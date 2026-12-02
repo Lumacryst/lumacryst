@@ -25,16 +25,16 @@ class SceneGraph:
         self.root.add(self.background, self.content)
         self.material = ImpostorMaterial(pick_write=True)
         self.render_scene: RenderScene | None = None
-        self._atom_ids: dict[int, np.ndarray] = {}  # id(world object) -> atom indices
+        self._pick_map: dict[int, tuple[str, np.ndarray]] = {}  # id(object) -> (role, ids)
 
     def set_scene(self, rs: RenderScene) -> None:
         self.render_scene = rs
         self.content.clear()
-        self._atom_ids.clear()
+        self._pick_map.clear()
         for b in rs.spheres:
             if len(b):
                 obj = AtomSpheres(b.centers, b.radii, b.colors, self.material)
-                self._atom_ids[id(obj)] = b.ids
+                self._pick_map[id(obj)] = (b.role, b.ids)
                 self.content.add(obj)
         for c in rs.cylinders:
             if len(c):
@@ -50,14 +50,19 @@ class SceneGraph:
                 self.content.add(line)
         self.set_background(rs.background)
 
-    def atom_from_pick(self, info: dict) -> int | None:
-        """Atom index from ``renderer.get_pick_info`` output, or None."""
+    def pick(self, info: dict) -> tuple[str, int] | None:
+        """(role, index) from ``renderer.get_pick_info`` output, e.g. ("atom", 12)."""
         obj = info.get("world_object")
-        ids = self._atom_ids.get(id(obj)) if obj is not None else None
-        if ids is None or "instance_index" not in info:
+        entry = self._pick_map.get(id(obj)) if obj is not None else None
+        if entry is None or "instance_index" not in info:
             return None
+        role, ids = entry
         k = int(info["instance_index"])
-        return int(ids[k]) if 0 <= k < len(ids) else None
+        return (role, int(ids[k])) if 0 <= k < len(ids) else None
+
+    def atom_from_pick(self, info: dict) -> int | None:
+        hit = self.pick(info)
+        return hit[1] if hit and hit[0] == "atom" else None
 
     def set_background(self, rgba) -> None:
         # Background colours are given in sRGB; pygfx takes them as such.

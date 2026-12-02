@@ -33,6 +33,8 @@ def _show_dialog(text: str, report_path: Path) -> None:
     app = QApplication.instance()
     if app is None or _installed["showing"]:
         return
+    if app.platformName() in ("offscreen", "minimal"):
+        return  # headless (CI, tests, batch use): nobody can click a dialog
     _installed["showing"] = True
     try:
         box = QMessageBox()

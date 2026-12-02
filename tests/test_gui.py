@@ -2,6 +2,7 @@
 
 import os
 
+import numpy as np
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -132,13 +133,13 @@ def test_tools_enable_with_context(window, h2o_file, tmp_path):
     assert window.actions["view.along_c"].isEnabled()
     window.actions["view.along_c"].trigger()  # top view, must not raise
     # Placeholders follow the context rules and say they are coming.
-    sites = window.actions["surface.sites"]
-    assert sites.isEnabled() and "D04" in sites.toolTip()
-    sites.trigger()
+    coverage = window.actions["surface.coverage"]
+    assert coverage.isEnabled() and "D09" in coverage.toolTip()
+    coverage.trigger()
     assert "coming in a future version" in window.statusBar().currentMessage()
 
     window.open_file(h2o_file)  # a molecule: surface tools don't apply
-    assert not sites.isEnabled() and "slab or cluster" in sites.toolTip()
+    assert not coverage.isEnabled() and "slab or cluster" in coverage.toolTip()
 
 
 def test_checkable_tools_follow_style(window, h2o_file):
@@ -300,3 +301,71 @@ def test_supercell_dialog_and_wrap(window, tmp_path):
     assert len(window.data.structure) == 24
     window.actions["build.wrap"].trigger()
     assert window.document.undo_label == "Wrap atoms into cell"
+
+
+# --- adsorption sites panel ---------------------------------------------------------
+@pytest.fixture
+def pt111_file(tmp_path):
+    from ase.build import fcc111
+
+    path = tmp_path / "Pt111.vasp"
+    write(path, fcc111("Pt", (3, 3, 3), vacuum=8.0), format="vasp")
+    return path
+
+
+def _markers(window):
+    return [b for b in window.graph.render_scene.spheres if b.role == "site"]
+
+
+def test_adsorption_panel_shows_and_filters_sites(window, pt111_file):
+    window.open_file(pt111_file)
+    assert window.actions["surface.sites"].isEnabled()
+    panel = window.show_adsorption_panel()
+    assert panel.isVisible() and len(panel.sites) == 9 + 27 + 9 + 9
+    assert len(_markers(window)[0]) == 54
+    panel.kind_checks["bridge"].setChecked(False)
+    assert len(_markers(window)[0]) == 27
+    assert not panel.kind_checks["4fold"].isVisible()  # no 4-fold sites on (111)
+    panel.kind_checks["bridge"].setChecked(True)
+    panel.close()
+    window.refresh()
+    assert _markers(window) == []
+
+
+def test_click_marker_places_adsorbate_and_undo(window, pt111_file):
+    from PySide6.QtWidgets import QApplication
+
+    window.open_file(pt111_file)
+    panel = window.show_adsorption_panel()
+    window.view_along(2)  # top view
+    panel.adsorbate.setCurrentText("CO")
+    window.canvas.force_draw()
+    QApplication.processEvents()
+    mk = _markers(window)[0]
+    j = next(j for j, k in enumerate(mk.ids) if panel.sites[k].kind == "fcc")
+    site = panel.sites[mk.ids[j]]
+    p = np.append(mk.centers[j], 1.0)
+    ndc = window.camera.camera_matrix @ p
+    ndc = ndc[:3] / ndc[3]
+    w, h = window.canvas.get_logical_size()
+    window.click((ndc[0] + 1) / 2 * w, (1 - ndc[1]) / 2 * h, button=1)
+
+    s = window.data.structure
+    assert s.symbols.count("C") == 1 and s.symbols.count("O") == 1
+    c = s.positions[s.symbols.index("C")]
+    assert c[2] == pytest.approx(site.position[2] + 1.3, abs=1e-6)  # default fcc height
+    assert window.document.undo_label == "Add CO at fcc site"
+    assert panel.occupied.sum() >= 1  # the site is now marked occupied
+    n_markers = len(_markers(window)[0])
+    assert n_markers < 54
+    window.undo()
+    assert len(window.data.structure) == 27 and len(_markers(window)[0]) == 54
+    panel.close()
+
+
+def test_adsorption_panel_explains_non_slab(window, h2o_file):
+    window.open_file(h2o_file)
+    assert not window.actions["surface.sites"].isEnabled()
+    panel = window.show_adsorption_panel()  # e.g. still open from before
+    assert panel.sites == [] and "slab" in panel.info.text().lower()
+    panel.close()

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import pygfx as gfx
-from PySide6.QtCore import QPoint, QUrl
+from PySide6.QtCore import QPoint, Qt, QUrl
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
@@ -43,11 +43,20 @@ from lumacryst.core.data import DataCollection
 from lumacryst.core.diagnostics import collect, format_markdown
 from lumacryst.core.paths import log_dir, redact_home
 from lumacryst.gui import iconset
+from lumacryst.gui.adsorption_panel import AdsorptionPanel
 from lumacryst.gui.bug_dialog import BugReportDialog
 from lumacryst.gui.ribbon import Ribbon
 from lumacryst.io.readers import FILE_FILTER, ReadError
 from lumacryst.pipeline.document import Document
-from lumacryst.pipeline.steps import DeleteAtoms, SetElement, Step, StepError, Supercell, Wrap
+from lumacryst.pipeline.steps import (
+    AddAdsorbate,
+    DeleteAtoms,
+    SetElement,
+    Step,
+    StepError,
+    Supercell,
+    Wrap,
+)
 from lumacryst.render.realtime import gpu
 from lumacryst.render.realtime.view import SceneGraph, fit_camera, render_image
 from lumacryst.visual.build import STYLES, Style, build_scene
@@ -69,6 +78,7 @@ class MainWindow(QMainWindow):
         self.selection: set[int] = set()
         self.style_ = Style()
         self._press: tuple[float, float, int] | None = None
+        self.adsorption: AdsorptionPanel | None = None
 
         # --- commands -------------------------------------------------------------
         self.registry = build_registry()
@@ -133,6 +143,7 @@ class MainWindow(QMainWindow):
 
     def _after_edit(self, message: str) -> None:
         self.selection.clear()  # indices are not stable across edits
+        self._update_adsorption_sites()
         self.refresh()
         self.status_label.setText(self._describe(self.data))
         self.statusBar().showMessage(message, 4000)
@@ -145,7 +156,10 @@ class MainWindow(QMainWindow):
     def refresh(self, reset_camera: bool = False) -> None:
         if self.data is None:
             return
-        rs = build_scene(self.data, self.style_, self.selection)
+        markers = None
+        if self.adsorption is not None and self.adsorption.isVisible():
+            markers = self.adsorption.markers(self.style_)
+        rs = build_scene(self.data, self.style_, self.selection, markers)
         self.graph.set_scene(rs)
         if reset_camera and rs.camera:
             fit_camera(self.camera, rs.camera)
@@ -171,6 +185,7 @@ class MainWindow(QMainWindow):
         self.document = document
         self.selection.clear()
         data = document.data
+        self._update_adsorption_sites()
         self.refresh(reset_camera=True)
         self.update_commands()
         name = Path(path).name
@@ -378,7 +393,12 @@ class MainWindow(QMainWindow):
         """Handle a click in the viewport (also used by tests)."""
         if self.data is None:
             return
-        atom = self.pick_atom(x, y)
+        hit = self.graph.pick(self.renderer.get_pick_info((x, y)))
+        if hit and hit[0] == "site":
+            if button == 1:
+                self.place_at_site(hit[1])
+            return
+        atom = hit[1] if hit and hit[0] == "atom" else None
         extend = "Shift" in modifiers or "Control" in modifiers or "Meta" in modifiers
         if button == 1:
             if atom is None:
@@ -467,6 +487,43 @@ class MainWindow(QMainWindow):
         lay.addWidget(bb)
         dlg.open()
 
+    # ------------------------------------------------------------------ adsorption
+    def show_adsorption_panel(self) -> AdsorptionPanel:
+        if self.adsorption is None:
+            self.adsorption = AdsorptionPanel(self)
+            self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.adsorption)
+            self.adsorption.changed.connect(self.refresh)
+            self.adsorption.visibilityChanged.connect(lambda _v: self.refresh())
+        self.adsorption.show()
+        self.adsorption.raise_()
+        self._update_adsorption_sites()
+        self.refresh()
+        return self.adsorption
+
+    def _update_adsorption_sites(self) -> None:
+        if self.adsorption is None or not self.adsorption.isVisible():
+            return
+        data = self.data
+        if data is None or context_for(data).kind != "slab":
+            self.adsorption.recompute(None)
+        else:
+            self.adsorption.recompute(data.structure)
+
+    def place_at_site(self, site_index: int) -> bool:
+        panel = self.adsorption
+        if panel is None or not (0 <= site_index < len(panel.sites)):
+            return False
+        site = panel.sites[site_index]
+        step = AddAdsorbate(
+            panel.adsorbate.currentText(),
+            site.position,
+            site.normal,
+            panel.height_for(site.kind),
+            panel.rotation.value(),
+            site=site.kind,
+        )
+        return self.apply_step(step)
+
     # ------------------------------------------------------------------ style & view
     def set_style(self, **changes) -> None:
         fields = {**self.style_.__dict__, **changes}
@@ -515,6 +572,8 @@ class MainWindow(QMainWindow):
         r.bind("build.replace", self.replace_selected)
         r.bind("build.wrap", lambda: self.apply_step(Wrap()))
         r.bind("analyze.info", self.atom_info)
+        r.bind("surface.sites", self.show_adsorption_panel)
+        r.bind("surface.place", self.show_adsorption_panel)
 
     def _build_command_actions(self) -> None:
         self.actions: dict[str, QAction] = {}

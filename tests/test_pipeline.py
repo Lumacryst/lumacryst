@@ -8,6 +8,7 @@ from lumacryst.io.readers import ReadError
 from lumacryst.pipeline.document import Document, FileSource, PipelineState
 from lumacryst.pipeline.steps import (
     STEP_TYPES,
+    AddAdsorbate,
     DeleteAtoms,
     SetElement,
     Step,
@@ -148,6 +149,7 @@ def test_every_step_type_roundtrips():
         "set_element": SetElement((0,), "N"),
         "supercell": Supercell((2, 3, 1)),
         "wrap": Wrap(),
+        "add_adsorbate": AddAdsorbate("CO", (0.0, 1.0, 2.0), (0.0, 0.0, 1.0), 1.8, 0.0, "ontop"),
     }
     assert set(examples) == set(STEP_TYPES)
     for step in examples.values():
