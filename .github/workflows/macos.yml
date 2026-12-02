@@ -1,0 +1,30 @@
+name: macOS
+
+# Not run on every pull request: GitHub's hosted macOS runners are frequently
+# unavailable ("capacity constraints"). Start it from the Actions tab, or let the
+# weekly schedule run it.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 7 * * 1"  # Mondays 07:23 UTC
+
+jobs:
+  macos:
+    name: full suite incl. gui + render (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[gui,dev]"
+      - name: GPU adapters
+        run: lumacryst info
+      - name: Test
+        run: pytest -rs

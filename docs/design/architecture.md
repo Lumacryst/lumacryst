@@ -1,6 +1,6 @@
 # LumaCryst — Architecture
 
-*v0.2 · 2 Dec 2026 · license BSD-3-Clause · GitHub organization `lumacryst` (to be created)*
+*v0.3 · 2 Dec 2026 · license BSD-3-Clause · GitHub organization `lumacryst` (to be created)*
 
 Companion to `feature-inventory.md`. Feature IDs below (B03, G03, Q01, …) refer to that document.
 
@@ -153,8 +153,12 @@ A test scene (CO on Pt(111), 108 atoms) was rendered with both tiers in a CPU-on
 
 ## 7. GUI (`lumacryst.gui`)
 
-- **Main window**: central viewport(s) (multi-viewport layouts, G09), left dock = pipeline editor, right dock = context panel for the selected step/object, bottom dock = console / plots / log.
-- **Command system**: every action is a `Command` (id, title, icon, shortcut, enabled-when, handler). Menus, toolbars, the command palette (O07), keyboard shortcuts, undo, scripting and the CLI all go through it, so there is one implementation per action.
+- **Main window**: menu bar, then the **ribbon toolbar**, then the central viewport(s) (multi-viewport layouts, G09); left dock = pipeline editor, right dock = context panel for the selected step/object, bottom dock = console / plots / log.
+- **Command system** (`lumacryst.commands`, implemented): every action is a `Command` (id, title, tab, group, icon, shortcut, tooltip, requirements, handler). Menus, the ribbon, the command palette (O07), keyboard shortcuts, undo, scripting and the CLI all go through it, so there is one implementation per action. The full catalogue lives in `commands/catalog.py`; tools not yet built carry their feature ID (`planned="D04"`).
+- **Ribbon toolbar** (implemented): tabs Home · View · Build · Surface · Analyze · Electronic · Dynamics · Render, each with labelled groups of icon buttons (Lucide icons, ISC). Double-clicking a tab collapses the ribbon to give the viewport more room.
+- **Context-aware tools** (implemented): each command declares requirements (needs a structure / a cell / a slab or cluster / a trajectory / volumetric data / DFT output / a selection). The current context is derived from the data; slabs, wires, clusters and bulk are told apart by vacuum gaps along each lattice direction (≥ 5 Å). Unavailable tools are **greyed out, not hidden**, and their tooltip says why and what to do (e.g. "Needs a slab or cluster; the current structure looks like a bulk.").
+- **Builder dialogs**: every builder (bulk, slab, interface, nanoparticle, moiré, defects, …) opens a dialog that collects its parameters with a live preview; *OK* adds the corresponding pipeline step, the structure appears, and from then on the ribbon tools act on it. Re-opening the step reopens the same dialog to change parameters.
+- **Selection and context menu**: clicking selects atoms (shift/ctrl to extend, box/lasso selection, select by element/layer/expression via E11). Right-clicking the selection shows everything applicable to it: info (H02), measure (H01), delete / replace element / move (B05, B28), fix (B13), use as adsorption site (D07), colour, hide, and so on. The menu is built from the same command registry, filtered by the selection-aware requirements. Picking uses the ID buffer already written by the impostor shaders. Arrives together with undo/redo (pipeline), since edits must be undoable.
 - **Panels are plugins too**: built-in panels register the same way third-party ones do (O04), which keeps the plugin API honest.
 - **Console** (O01): in-process IPython kernel with `lumacryst.app`, `scene`, `pipeline`, `atoms` (current frame as `ase.Atoms`) pre-imported. Assigning `atoms` or calling `scene.show(obj)` updates the viewport through the command system (undoable).
 - **Threading**: Qt owns the main thread; pipeline evaluation and path tracing run in workers and post results back through signals.
@@ -272,6 +276,10 @@ Path tracing (tier 2) starts in Phase 1 using the prototype as its seed.
 
 | Date | Decision |
 |---|---|
+| 2 Dec 2026 | **UI model:** ribbon toolbar with category tabs generated from the command registry; context-aware tools greyed out with reasons; dialog-driven builders; click-to-select atoms with a context menu of all applicable actions. |
+| 2 Dec 2026 | **Next steps order:** (1) command system + ribbon, (2) pipeline with undo/redo + selection, (3) adsorption-site tool (D04–D07) pulled forward from Phase 2 as the first builder. |
+| 2 Dec 2026 | **ACAT + NumPy ≥ 2.4:** ACAT 2.0.3 calls `np.in1d`, removed in recent NumPy. LumaCryst's ACAT wrapper installs an `np.isin`-based shim before importing ACAT; with it, site identification works without asap3 (also on Windows): Pt(111) 96 sites (16 top, 48 bridge, 16 fcc, 16 hcp), Pt(100) top/bridge/4-fold, Pt(211) step/terrace/corner sites, ~0.1–0.2 s each. Report upstream to ACAT. |
+| 2 Dec 2026 | **CI:** this account gets one macOS runner at a time; workflows must contain at most one macOS job per run. |
 | 2 Dec 2026 | **Name changed to LumaCryst** ("luma", light + crystal). PyPI name `lumacryst` free; no existing software or trademark with this name found. GitHub organization and repo: `lumacryst/lumacryst` (fallback `lumacryst-dev` if taken). Python package, CLI command and project-file extension all use `lumacryst`. |
 | 2 Dec 2026 | Python ≥ 3.12, PySide6, pygfx/wgpu for real-time, Mitsuba 3 + OIDN for path tracing, Briefcase for installers. |
 | 2 Dec 2026 | OVITO-style non-destructive pipeline as the core abstraction (undo, project files, code export and CLI all derive from it). |
