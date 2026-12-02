@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from lumacryst.analysis.dimensionality import classify, vacuum_gaps
+from lumacryst.analysis.magnetic_order import MAGNETIC, MagneticOrder, moments
 from lumacryst.core.data import DataCollection, Structure
 from lumacryst.io.potcar import (
     PotcarError,
@@ -41,33 +42,6 @@ FUNCTIONALS = {
     "HSE06": "HSE06 (hybrid)",
 }
 VDW = {"none": "None", "D3": "DFT-D3 (zero damping)", "D3BJ": "DFT-D3(BJ)"}
-#: Elements that usually carry a moment: "auto" spin polarisation switches on for them.
-MAGNETIC = frozenset(
-    [
-        "V",
-        "Cr",
-        "Mn",
-        "Fe",
-        "Co",
-        "Ni",
-        "Ce",
-        "Pr",
-        "Nd",
-        "Pm",
-        "Sm",
-        "Eu",
-        "Gd",
-        "Tb",
-        "Dy",
-        "Ho",
-        "Er",
-        "Tm",
-        "Yb",
-        "U",
-        "Np",
-        "Pu",
-    ]
-)
 VACUUM_GAP = 5.0  # Å: axes with more vacuum than this get one k-point
 
 
@@ -87,6 +61,7 @@ class VaspSettings:
     potcar_set: str | None = None  # library set; None: newest PBE set
     line_divisions: int = 40
     hybrid_divisions: int = 12  # path points per segment for hybrids (each one costs)
+    magnetic_order: MagneticOrder | None = None  # None: ferromagnetic (or the file's moments)
 
     def symbol(self, element: str) -> str:
         return self.potcars.get(element) or default_symbol(element, self.preset)
@@ -197,7 +172,22 @@ def _mp_incar() -> dict:
 def spin_polarised(structure: Structure, s: VaspSettings) -> bool:
     if s.spin in ("on", "off"):
         return s.spin == "on"
+    if s.magnetic_order is not None or moments(structure) is not None:
+        return True
     return any(el in MAGNETIC for el in structure.symbols)
+
+
+def order_magnitudes(structure: Structure) -> dict[str, float]:
+    """Materials Project initial moment per element, for the moments of an order."""
+    elements = element_order(structure.symbols)
+    return dict(zip(elements, initial_moments(elements), strict=True))
+
+
+def magnetic_cell(structure: Structure, s: VaspSettings) -> Structure:
+    """The structure the inputs are written for: the magnetic cell of the chosen order."""
+    if s.magnetic_order is None:
+        return structure
+    return s.magnetic_order.apply(structure, order_magnitudes(structure))
 
 
 def initial_moments(symbols: list[str]) -> list[float]:
@@ -286,10 +276,18 @@ def build_incar(structure: Structure, s: VaspSettings, potcars: list[PotcarInfo]
     if spin_polarised(structure, s):
         inc.section("Magnetism")
         inc.set("ISPIN", 2, "spin polarised")
-        moments = initial_moments(symbols)
-        inc.set("MAGMOM", compress(moments), "initial moments (muB), Materials Project defaults")
-        notes.append("Initial magnetic moments are ferromagnetic; set MAGMOM by hand for "
-                     "antiferromagnetic orders.")  # fmt: skip
+        given = moments(structure)
+        if given is not None and s.magnetic_order is not None:
+            inc.set("MAGMOM", compress(list(given)),
+                    f"initial moments (muB): {s.magnetic_order.name} order")  # fmt: skip
+        elif given is not None:
+            inc.set("MAGMOM", compress(list(given)), "initial moments (muB) from the structure")
+            notes.append("MAGMOM is taken from the initial moments stored in the structure.")
+        else:
+            inc.set("MAGMOM", compress(initial_moments(symbols)),
+                    "initial moments (muB), Materials Project defaults")  # fmt: skip
+            notes.append("Initial magnetic moments are ferromagnetic; choose an "
+                         "antiferromagnetic order to compare (Magnetic order).")  # fmt: skip
     else:
         inc.set("ISPIN", 1, "not spin polarised")
 
@@ -391,6 +389,9 @@ def prepare(data: DataCollection | Structure, s: VaspSettings,
         raise ValueError("there is no structure")
     if s.task not in TASKS:
         raise ValueError(f"unknown task {s.task!r}")
+    if s.magnetic_order is not None and s.spin == "off":
+        raise ValueError("a magnetic order needs spin polarisation (spin is off)")
+    structure = magnetic_cell(structure, s)
     if s.task == "bands":
         return _band_workflow(structure, s, library)
     structure = grouped(structure)
@@ -404,8 +405,19 @@ def prepare(data: DataCollection | Structure, s: VaspSettings,
                      "available for hybrids); copy the WAVECAR of a static run here.")  # fmt: skip
     elif s.task == "dos":
         notes.append("Copy CHGCAR from the static (SCF) run into this folder before running.")
+    notes = _order_notes(s) + notes + _potcar_notes(infos, structure)
     return [InputFiles(s.task, structure, incar.text(), kpoints_text(mesh, spacing), symbols,
-                       infos, notes + _potcar_notes(infos, structure))]  # fmt: skip
+                       infos, notes)]  # fmt: skip
+
+
+def _order_notes(s: VaspSettings) -> list[str]:
+    o = s.magnetic_order
+    if o is None:
+        return []
+    return [f"Magnetic order {o.name}: {o.description}. Moments start from the Materials "
+            "Project magnitudes. Compare total energies per formula unit with the "
+            "ferromagnetic run and the other orders, at the same ENCUT and k-point "
+            "spacing; check the final moments in OUTCAR (the order can relax)."]  # fmt: skip
 
 
 def _band_workflow(structure: Structure, s: VaspSettings, library) -> list[InputFiles]:
@@ -416,8 +428,10 @@ def _band_workflow(structure: Structure, s: VaspSettings, library) -> list[Input
         raise ValueError("band paths are generated for bulk crystals (slab paths are planned)")
     kpath = standard_kpath(structure, "setyawan_curtarolo")
     prim = grouped(kpath.structure)
-    notes = [f"k-path {kpath.text} (Setyawan-Curtarolo), on the standard primitive cell "
-             f"({len(prim)} atoms)."]  # fmt: skip
+    notes = [*_order_notes(s),
+             f"k-path {kpath.text} (Setyawan-Curtarolo), on the standard primitive cell "
+             f"({len(prim)} atoms)" + (" of the magnetic structure." if moments(prim) is not None
+                                       else ".")]  # fmt: skip
     if not kpath.matches_cell(structure.cell):
         notes.append("The structure was converted to the standard primitive cell, which the "
                      "path is defined for; both runs use it.")  # fmt: skip
@@ -438,8 +452,10 @@ def _band_workflow(structure: Structure, s: VaspSettings, library) -> list[Input
                 write_hybrid_kpoints,
             )
 
-            moments = initial_moments(prim.symbols) if spin_polarised(prim, s) else None
-            frac, weights = irreducible_kpoints(prim, mesh, moments)
+            start = moments(prim)
+            if start is None and spin_polarised(prim, s):
+                start = initial_moments(prim.symbols)
+            frac, weights = irreducible_kpoints(prim, mesh, start)
             points = path_points(kpath, s.hybrid_divisions)
             grid = f"{mesh[0]}x{mesh[1]}x{mesh[2]}"
             comment = (f"{len(frac)} weighted k-points ({grid} mesh) + {len(points)} "

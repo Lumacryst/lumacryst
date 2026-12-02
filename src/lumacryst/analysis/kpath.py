@@ -120,24 +120,56 @@ def standard_kpath(structure: Structure, convention: str = "setyawan_curtarolo")
 def _setyawan_curtarolo(structure: Structure) -> KPath:
     from pymatgen.symmetry.bandstructure import HighSymmKpath
 
+    from lumacryst.analysis.magnetic_order import moments
+
+    m = moments(structure)
+    pmg = structure.to_pymatgen() if m is None else _spin_structure(structure, m)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        kp = HighSymmKpath(structure.to_pymatgen(), path_type="setyawan_curtarolo")
+        kp = HighSymmKpath(pmg, path_type="setyawan_curtarolo")
     coords = kp.kpath["kpoints"]
     segments = tuple(
         tuple((pretty_label(lab), np.asarray(coords[lab], float)) for lab in seg)
         for seg in kp.kpath["path"]
     )
-    prim = Structure.from_pymatgen(kp.prim)
+    prim = Structure.from_pymatgen(kp.prim) if m is None else _from_spin_structure(kp.prim)
     return KPath(np.asarray(kp.prim.lattice.matrix), segments, "setyawan_curtarolo", prim)
+
+
+def _spin_structure(structure: Structure, m: np.ndarray):
+    """pymatgen structure whose species carry the moments, so that symmetry (and the
+    standard primitive cell) is that of the magnetic structure."""
+    from pymatgen.core import Species
+    from pymatgen.core import Structure as PmgStructure
+
+    species = [Species(el, None, spin=round(float(x), 3)) if abs(x) > 1e-8 else el
+               for el, x in zip(structure.symbols, m, strict=True)]  # fmt: skip
+    frac = structure.positions @ np.linalg.inv(structure.cell)
+    return PmgStructure(structure.cell, species, frac)
+
+
+def _from_spin_structure(pmg) -> Structure:
+    from ase import Atoms
+
+    symbols = [site.specie.symbol for site in pmg]
+    spins = [float(getattr(site.specie, "spin", None) or 0.0) for site in pmg]
+    atoms = Atoms(symbols, scaled_positions=pmg.frac_coords, cell=pmg.lattice.matrix, pbc=True)
+    atoms.set_initial_magnetic_moments(spins)
+    return Structure.from_ase(atoms)
 
 
 def _hinuma(structure: Structure) -> KPath:
     import seekpath
     from ase import Atoms
 
-    cell = (structure.cell, structure.positions @ np.linalg.inv(structure.cell),
-            list(structure.numbers))  # fmt: skip
+    from lumacryst.analysis.magnetic_order import moments
+
+    m = moments(structure)
+    m = np.zeros(len(structure)) if m is None else m
+    keyed: dict = {}
+    types = [keyed.setdefault((int(z), round(float(x), 3)), len(keyed) + 1)
+             for z, x in zip(structure.numbers, m, strict=True)]  # fmt: skip
+    cell = (structure.cell, structure.positions @ np.linalg.inv(structure.cell), types)
     with warnings.catch_warnings():  # spglib's error-handling deprecation notice
         warnings.simplefilter("ignore", DeprecationWarning)
         res = seekpath.get_path(cell, with_time_reversal=True)
@@ -150,9 +182,13 @@ def _hinuma(structure: Structure) -> KPath:
             segments.append([(pretty_label(a), np.asarray(coords[a], float)),
                              (pretty_label(b), np.asarray(coords[b], float))])  # fmt: skip
     lattice = np.asarray(res["primitive_lattice"], float)
-    prim = Structure.from_ase(Atoms(numbers=res["primitive_types"],
-                                    scaled_positions=res["primitive_positions"],
-                                    cell=lattice, pbc=True))  # fmt: skip
+    back = {v: k for k, v in keyed.items()}
+    zs = [back[ty] for ty in res["primitive_types"]]
+    atoms = Atoms(numbers=[z for z, _ in zs], scaled_positions=res["primitive_positions"],
+                  cell=lattice, pbc=True)  # fmt: skip
+    if any(x for _, x in zs):
+        atoms.set_initial_magnetic_moments([x for _, x in zs])
+    prim = Structure.from_ase(atoms)
     return KPath(lattice, tuple(tuple(s) for s in segments), "hinuma", prim)
 
 

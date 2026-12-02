@@ -715,6 +715,16 @@ def test_vasp_inputs_window(window, tmp_path, h2o_file):
     assert "NCORE = 4" in (written[0] / "INCAR").read_text()
     assert (written[0] / "POTCAR").is_file()
 
+    # Antiferromagnetic orders of the conventional NiO cell; type II is the real one.
+    assert w.order.isEnabled() and w.order.count() > 2
+    k = next(i for i in range(w.order.count()) if w.order.itemText(i).startswith("Type II"))
+    w.order.setCurrentIndex(k)
+    assert "Type II (fcc) order" in w.incar_view.toPlainText()
+    assert len(w.files[0].structure) == 16 and "Magnetic order" in w.notes_view.toPlainText()
+    w.spin.setCurrentIndex(w.spin.findData("off"))
+    assert not w.order.isEnabled() and "ISPIN = 1" in w.incar_view.toPlainText()
+    w.spin.setCurrentIndex(w.spin.findData("auto"))
+
     # A new window finds the remembered library.
     window.vasp_window = None
     window.actions["elec.kpoints"].trigger()

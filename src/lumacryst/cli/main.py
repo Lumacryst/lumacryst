@@ -238,6 +238,23 @@ def _cmd_vasp_inputs(args: argparse.Namespace) -> int:
     except ReadError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
+    order = None
+    if args.list_orders or args.order:
+        from lumacryst.analysis.magnetic_order import enumerate_orders
+
+        orders = enumerate_orders(data.structure)
+        if args.list_orders:
+            if not orders:
+                print("no compensated collinear orders (no magnetic atoms, or none fit)")
+            for k, o in enumerate(orders, 1):
+                print(f"{k:3d}  {o.name}: {o.description}")
+            return 0
+        chosen = [o for k, o in enumerate(orders, 1)
+                  if args.order in (str(k), o.name, o.name.split(" (")[0])]  # fmt: skip
+        if not chosen:
+            print(f"error: no order {args.order!r}; see --list-orders", file=sys.stderr)
+            return 1
+        order = chosen[0]
     library = None
     try:
         library = pot.PotcarLibrary(args.potcar_dir) if args.potcar_dir else (
@@ -251,6 +268,7 @@ def _cmd_vasp_inputs(args: argparse.Namespace) -> int:
         hubbard_u="off" if args.no_u else "auto", vdw=args.vdw, dipole=args.dipole,
         kspacing=args.kspacing, encut=args.encut, preset=args.preset, potcars=potcars,
         potcar_set=args.potcar_set, hybrid_divisions=args.hybrid_divisions,
+        magnetic_order=order,
     )  # fmt: skip
     try:
         files = prepare(data, s, library)
@@ -368,6 +386,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_v.add_argument("--dipole", choices=("auto", "on", "off"), default="auto")
     p_v.add_argument("--kspacing", type=float, default=0.25, help="1/A incl. 2pi (0.25)")
     p_v.add_argument("--encut", type=float, help="eV (default: 1.3 x largest ENMAX)")
+    p_v.add_argument("--list-orders", action="store_true",
+                     help="list the antiferromagnetic orders of the cell and stop")  # fmt: skip
+    p_v.add_argument("--order", metavar="N|NAME",
+                     help="write inputs for an antiferromagnetic order: its number in "
+                          "--list-orders or its name, e.g. G-type")  # fmt: skip
     p_v.add_argument("--hybrid-divisions", type=int, default=12, metavar="N",
                      help="HSE bands: zero-weight points per path segment (12)")  # fmt: skip
     p_v.add_argument("--potcar-dir", help="your POTCAR folder (default: the saved one)")
