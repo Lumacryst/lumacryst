@@ -28,15 +28,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macOS is covered by the gui job below: this account gets one macOS
+        # runner at a time, and a second queued macOS job is cancelled.
+        os: [ubuntu-latest, windows-latest]
         python: ["3.12", "3.13", "3.14"]
-        # macOS runners are scarce (and cost 10x minutes on private repos):
-        # test one Python version there; Linux and Windows cover the rest.
-        exclude:
-          - os: macos-latest
-            python: "3.12"
-          - os: macos-latest
-            python: "3.14"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -53,7 +48,7 @@ jobs:
         run: lumacryst info
 
   gui:
-    name: gui + render (${{ matrix.os }})
+    name: full suite incl. gui + render (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -79,4 +74,4 @@ jobs:
       - name: GPU adapters
         run: lumacryst info
       - name: Test (render and GUI tests skip if no GPU adapter is available)
-        run: pytest -rs tests/test_render.py tests/test_gui.py tests/test_cli.py
+        run: pytest -rs
