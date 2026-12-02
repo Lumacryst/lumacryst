@@ -1,5 +1,5 @@
-"""VASP Inputs window (I01-I04): task, functional, spin/+U, k-points and POTCARs, with
-live previews of every file and one button to write the folder(s)."""
+"""VASP Inputs window (I01-I04): task, functional, spin/+U, magnetic order, k-points and
+POTCARs, with live previews of every file and one button to write the folder(s)."""
 
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from lumacryst.analysis.magnetic_order import MagneticOrder, enumerate_orders
 from lumacryst.core import settings as user_settings
 from lumacryst.core.data import DataCollection
 from lumacryst.io import potcar as pot
@@ -68,6 +69,13 @@ class VaspInputsWindow(QWidget):
         self.task = _combo(TASKS, "relax")
         self.functional = _combo(FUNCTIONALS, "PBE")
         self.spin = _combo(SPIN, "auto")
+        self.order = QComboBox()
+        self.order.setToolTip(
+            "Collinear antiferromagnetic orders of this cell and of its doubled cells, "
+            "one per symmetry-distinct arrangement. The inputs are written for the "
+            "magnetic cell; compare total energies with the ferromagnetic run."
+        )
+        self.orders: list[MagneticOrder] = []
         self.hubbard = _combo(HUBBARD, "auto")
         self.vdw = _combo(VDW, "none")
         self.dipole = _combo(DIPOLE, "auto")
@@ -94,6 +102,7 @@ class VaspInputsWindow(QWidget):
         calc.addRow("Task", self.task)
         calc.addRow("Functional", self.functional)
         calc.addRow("Spin", self.spin)
+        calc.addRow("Magnetic order", self.order)
         calc.addRow("DFT+U", self.hubbard)
         calc.addRow("van der Waals", self.vdw)
         calc.addRow("Dipole correction", self.dipole)
@@ -171,7 +180,7 @@ class VaspInputsWindow(QWidget):
         outer.addWidget(left_widget)
         outer.addLayout(right, 1)
 
-        for box in (self.task, self.functional, self.spin, self.hubbard, self.vdw,
+        for box in (self.task, self.functional, self.spin, self.order, self.hubbard, self.vdw,
                     self.dipole, self.preset, self.potcar_set):  # fmt: skip
             box.currentIndexChanged.connect(self.regenerate)
         self.kspacing.valueChanged.connect(self.regenerate)
@@ -237,7 +246,25 @@ class VaspInputsWindow(QWidget):
         self.data = data
         self._incar_edited = False
         self._fill_table()
+        self._fill_orders()
         self.regenerate()
+
+    def _fill_orders(self) -> None:
+        structure = self.data.structure if self.data else None
+        try:
+            self.orders = enumerate_orders(structure) if structure is not None else []
+        except Exception:  # unusual cells: offer ferromagnetic only
+            self.orders = []
+        self._syncing = True
+        try:
+            self.order.clear()
+            self.order.addItem("Ferromagnetic", -1)
+            for k, o in enumerate(self.orders):
+                self.order.addItem(f"{o.name} ({o.n_atoms} atoms)", k)
+                self.order.setItemData(k + 1, o.description, Qt.ItemDataRole.ToolTipRole)
+            self.order.setEnabled(bool(self.orders))
+        finally:
+            self._syncing = False
 
     def _fill_table(self) -> None:
         from lumacryst.io.potcar import element_order
@@ -291,7 +318,14 @@ class VaspInputsWindow(QWidget):
             preset=self.preset.currentData(),
             potcars=choices,
             potcar_set=self.potcar_set.currentData(),
+            magnetic_order=self.selected_order(),
         )
+
+    def selected_order(self) -> MagneticOrder | None:
+        k = self.order.currentData()
+        if k is None or k < 0 or k >= len(self.orders) or self.spin.currentData() == "off":
+            return None
+        return self.orders[k]
 
     # ------------------------------------------------------------------ previews
     def regenerate(self, *_args) -> None:
@@ -301,8 +335,7 @@ class VaspInputsWindow(QWidget):
         if sender in (self.preset, self.potcar_set):
             self._fill_variants()
         s = self.settings()
-        mesh = kpoint_mesh(self.data.structure, s.kspacing)
-        self.mesh_label.setText(f"mesh {mesh[0]} × {mesh[1]} × {mesh[2]}")
+        self.order.setEnabled(bool(self.orders) and s.spin != "off")
         try:
             self.files = prepare(self.data, s, self.library)
         except Exception as e:
@@ -310,6 +343,8 @@ class VaspInputsWindow(QWidget):
             self.status.setText(f"<span style='color:#b00020'>{e}</span>")
             self.write_button.setEnabled(False)
             return
+        mesh = kpoint_mesh(self.files[0].structure, s.kspacing)
+        self.mesh_label.setText(f"mesh {mesh[0]} × {mesh[1]} × {mesh[2]}")
         self._show_potcar_info()
         current = self.folder.currentText()
         self._syncing = True
@@ -392,5 +427,5 @@ class VaspInputsWindow(QWidget):
             self.kspacing.setFocus()
             self.previews.setCurrentIndex(1)
         elif what == "magnetism":
-            self.spin.setFocus()
+            (self.order if self.order.isEnabled() else self.spin).setFocus()
             self.previews.setCurrentIndex(0)

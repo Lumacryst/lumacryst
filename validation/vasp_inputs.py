@@ -16,6 +16,18 @@
    and an antiferromagnet whose opposite moments lower the symmetry. The written
    KPOINTS has the weighted mesh (weights summing to the mesh size) and the path
    with weight 0, labels at the path's corners.
+6. Antiferromagnetic orders (I04). (a) Completeness and uniqueness: every compensated
+   order with q in {0, 1/2}^3 is built by brute force and grouped with pymatgen's
+   StructureMatcher (spins as species, global flip allowed), independently of our
+   symmetry argument; the groups must be exactly our list, one order per group.
+   (b) The named orders equal their textbook definitions (Wollan and Koehler 1955 for
+   perovskites; Roth 1958 for NiO): with the magnetic ions at integer positions in
+   units of the cubic lattice constant, G = (-1)^(x+y+z), C = (-1)^(x+y), A = (-1)^z;
+   fcc type I has ferromagnetic (001) sheets and type II ferromagnetic (111) sheets.
+   (c) Every order has zero net moment per element. (d) The type-II NiO cell has the
+   rhombohedral symmetry R-3m (166) once the spins are told apart, and its band path
+   is the rhombohedral one; MnF2 (rutile) contains the observed order (corner up,
+   body centre down) in its own cell.
 
 Run: python validation/vasp_inputs.py   (exit status 1 on failure)
 """
@@ -273,8 +285,197 @@ def hybrid() -> bool:
     return ok
 
 
+def _spin_pmg(cell, flip=1.0):
+    from pymatgen.core import Species
+    from pymatgen.core import Structure as PS
+
+    from lumacryst.analysis.magnetic_order import moments
+
+    m = moments(cell)
+    species = [Species(el, None, spin=round(flip * x, 3)) if abs(x) > 1e-8 else el
+               for el, x in zip(cell.symbols, m, strict=True)]  # fmt: skip
+    return PS(cell.cell, species, cell.to_ase().get_scaled_positions())
+
+
+def _brute_force_classes(structure) -> tuple[int, list[int]]:
+    """Group every compensated (q, signs) configuration with StructureMatcher; return
+    the number of groups and, for each of our orders, the group it falls in."""
+    from itertools import product
+
+    from pymatgen.analysis.structure_matcher import StructureMatcher
+
+    from lumacryst.analysis import magnetic_order as mo
+
+    mag = mo.magnetic_atoms(structure)
+    periodic = mo._periodic_axes(structure)
+    cells = []
+    for v in product((0, 1), repeat=3):
+        if any(v[i] and not periodic[i] for i in range(3)):
+            continue
+        matrix = mo._supercell_matrix(np.asarray(v), structure, periodic)
+        for rest in product((1, -1), repeat=len(mag) - 1):
+            s = (1, *rest)
+            if not any(v):
+                els = {structure.symbols[i] for i in mag}
+                if any(sum(x for x, i in zip(s, mag, strict=True)
+                           if structure.symbols[i] == el) for el in els):  # fmt: skip
+                    continue
+            signs = [0.0] * len(structure)
+            for x, i in zip(s, mag, strict=True):
+                signs[i] = 2.0 * x
+            cells.append(mo._magnetic_cell(structure, np.asarray(v), signs, matrix))
+    sm = StructureMatcher(ltol=0.01, stol=0.01, angle_tol=0.5, primitive_cell=False,
+                          scale=False, attempt_supercell=True)  # fmt: skip
+    groups: list[list] = []  # representatives (cell, pymatgen structure, flipped)
+    for c in cells:
+        a = _spin_pmg(c)
+        for g in groups:
+            if len(g[0]) == len(c) and (sm.fit(g[1], a) or sm.fit(g[2], a)):
+                break
+        else:
+            groups.append((c, a, _spin_pmg(c, -1.0)))
+    ours = enumerate_orders_all(structure)
+    member = []
+    for o in ours:
+        a = _spin_pmg(o.apply(structure, default=2.0))
+        idx = [k for k, g in enumerate(groups) if len(g[0]) == o.n_atoms
+               and (sm.fit(g[1], a) or sm.fit(g[2], a))]  # fmt: skip
+        member.append(idx[0] if len(idx) == 1 else -1)
+    return len(groups), member
+
+
+def enumerate_orders_all(structure):
+    from lumacryst.analysis.magnetic_order import enumerate_orders
+
+    return enumerate_orders(structure, max_orders=1000)
+
+
+def magnetic_orders() -> bool:
+    from ase import Atoms
+    from ase.build import bulk
+
+    from lumacryst.analysis.kpath import standard_kpath
+    from lumacryst.analysis.magnetic_order import moments
+
+    ok = True
+    a = 3.9
+    perovskite = Atoms("SrMnO3", scaled_positions=[[0, 0, 0], [.5, .5, .5], [.5, .5, 0],
+                                                   [.5, 0, .5], [0, .5, .5]],
+                       cell=[a, a, a], pbc=True)  # fmt: skip
+    tetragonal = perovskite.copy()
+    tetragonal.set_cell([a, a, 1.04 * a], scale_atoms=True)
+    u = 0.305  # MnF2, rutile (P4_2/mnm), a = 4.87, c = 3.31 Angstrom
+    mnf2 = Atoms("Mn2F4", scaled_positions=[[0, 0, 0], [.5, .5, .5], [u, u, 0], [-u, -u, 0],
+                                            [.5 + u, .5 - u, .5], [.5 - u, .5 + u, .5]],
+                 cell=[4.87, 4.87, 3.31], pbc=True)  # fmt: skip
+    cases = {
+        "SrMnO3 cubic": perovskite,
+        "SrMnO3 tetragonal (c/a = 1.04)": tetragonal,
+        "NiO primitive": bulk("NiO", "rocksalt", a=4.17),
+        "NiO conventional": bulk("NiO", "rocksalt", a=4.17, cubic=True),
+        "Cr bcc conventional": bulk("Cr", "bcc", a=2.88, cubic=True),
+        "MnF2 rutile": mnf2,
+    }
+    found = {}
+    for name, atoms in cases.items():
+        s = Structure.from_ase(atoms)
+        n_groups, member = _brute_force_classes(s)
+        ours = enumerate_orders_all(s)
+        found[name] = (s, ours)
+        good = len(ours) == n_groups and sorted(member) == list(range(n_groups))
+        ok &= check(f"AFM orders: {name}", f"{n_groups} classes (brute force)",
+                    f"{len(ours)} orders, one per class" if good else
+                    f"{len(ours)} orders, classes {member}", good)  # fmt: skip
+        compensated = True
+        for o in ours:
+            cell = o.apply(s, default=2.0)
+            m = moments(cell)
+            for el in set(cell.symbols):
+                sel = np.asarray(cell.symbols) == el
+                compensated &= abs(m[sel].sum()) < 1e-9
+        ok &= check(f"  zero net moment: {name}", "0 per element",
+                    "0" if compensated else "non-zero", compensated)  # fmt: skip
+
+    def textbook(name, case, formula, sites="Mn"):
+        s, ours = found[case]
+        hits = [o for o in ours if o.name == name]
+        if len(hits) != 1:
+            return check(f"{name} in {case}", "exactly one", f"{len(hits)}", False)
+        cell = hits[0].apply(s, default=2.0)
+        m = moments(cell)
+        sel = np.asarray(cell.symbols) == sites
+        x = cell.positions[sel] / (a if case.startswith("SrMnO3 cubic") else 4.17)
+        x = x - x[0]
+        expected = np.asarray([formula(np.rint(r).astype(int)) for r in x])
+        sign = np.sign(m[sel])
+        good = np.all(expected == sign) or np.all(expected == -sign)
+        return check(f"{name} = textbook ({case})", "definition", "matches" if good
+                     else "differs", good)  # fmt: skip
+
+    ok &= textbook("G-type", "SrMnO3 cubic", lambda r: (-1) ** int(r.sum()))
+    # In the cubic cell C and A have three domains; ours is one of them: accept any axis.
+    for name, f in (("C-type", lambda r, i: (-1) ** int(r.sum() - r[i])),
+                    ("A-type", lambda r, i: (-1) ** int(r[i]))):  # fmt: skip
+        s, ours = found["SrMnO3 cubic"]
+        hit = next(o for o in ours if o.name == name)
+        cell = hit.apply(s, default=2.0)
+        m = moments(cell)
+        sel = np.asarray(cell.symbols) == "Mn"
+        x = np.rint((cell.positions[sel] - cell.positions[sel][0]) / a).astype(int)
+        good = any(np.all(np.sign(m[sel]) * np.sign(m[sel][0])
+                          == np.asarray([f(r, i) for r in x])) for i in range(3))  # fmt: skip
+        ok &= check(f"{name} = textbook (SrMnO3 cubic)", "definition (one domain)",
+                    "matches" if good else "differs", good)  # fmt: skip
+    # fcc: twice the cubic coordinates (h) are integers. Type I: ferromagnetic (001)
+    # sheets, sign (-1)^(2z); type II: ferromagnetic (111) sheets, (-1)^(x+y+z).
+    for case in ("NiO primitive", "NiO conventional"):
+        s, ours = found[case]
+        for name in ("Type I (fcc)", "Type II (fcc)"):
+            hit = [o for o in ours if o.name == name]
+            cell = hit[0].apply(s, default=2.0) if len(hit) == 1 else None
+            good = cell is not None
+            if good:
+                m = moments(cell)
+                sel = np.asarray(cell.symbols) == "Ni"
+                h = np.rint(2 * (cell.positions[sel] - cell.positions[sel][0]) / 4.17).astype(int)
+                sg = np.sign(m[sel]) * np.sign(m[sel][0])
+                if name.startswith("Type I "):  # ferromagnetic (001) sheets: (-1)^(2z)
+                    cands = [np.where(h[:, i] % 2 == 0, 1, -1) for i in range(3)]
+                else:  # ferromagnetic (111) sheets: (-1)^(x+y+z), with x+y+z integer
+                    cands = [
+                        np.where((h @ np.asarray(w)) // 2 % 2 == 0, 1, -1)
+                        for w in ((1, 1, 1), (1, 1, -1), (1, -1, 1), (-1, 1, 1))
+                    ]
+                good = any(np.all(sg == c) for c in cands)
+            ok &= check(f"{name} = textbook ({case})", "Roth 1958 (one domain)",
+                        "matches" if good else f"{len(hit)} found / differs", good)  # fmt: skip
+
+    s, ours = found["MnF2 rutile"]
+    hit = [o for o in ours if not any(o.q) and o.signs[0] == -o.signs[1]]
+    ok &= check("MnF2: observed order in the list", "corner up, body centre down",
+                hit[0].name if hit else "missing", bool(hit))  # fmt: skip
+
+    import spglib
+
+    s, ours = found["NiO primitive"]
+    cell = next(o for o in ours if o.name == "Type II (fcc)").apply(s, default=2.0)
+    m = moments(cell)
+    types = [int(z) * 10 + int(np.sign(x)) + 1 for z, x in zip(cell.numbers, m, strict=True)]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        sg = spglib.get_symmetry_dataset((cell.cell, cell.to_ase().get_scaled_positions(),
+                                          types))  # fmt: skip
+    kp = standard_kpath(cell)
+    labels = {lab for seg in kp.segments for lab, _ in seg}
+    good = sg.number == 166 and {"L", "F", "Z"} <= labels and len(kp.structure) == 4
+    ok &= check("NiO type II: magnetic symmetry and path", "R-3m (166), rhombohedral path",
+                f"{sg.international} ({sg.number}), {len(kp.structure)} atoms, "
+                f"{'/'.join(sorted(labels))}", good)  # fmt: skip
+    return ok
+
+
 def main() -> int:
-    ok = mp_defaults() & meshes() & file_formats() & hybrid()
+    ok = mp_defaults() & meshes() & file_formats() & hybrid() & magnetic_orders()
     w = max(len(r[0]) for r in rows)
     for name, ref, ours, good in rows:
         print(f"{name:<{w}}  {'ok' if good else 'FAIL'}  reference {ref}  |  LumaCryst {ours}")
