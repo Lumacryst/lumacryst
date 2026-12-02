@@ -171,7 +171,7 @@ def _path_geometry(cart: np.ndarray):
 def _labels(kpts, path: Path, kpoints_file, line_mode: bool, pmg) -> tuple:
     labels: dict[int, str] = {}
     kp_path = Path(kpoints_file) if kpoints_file else path.with_name("KPOINTS")
-    if line_mode and kp_path.is_file():
+    if kp_path.is_file():  # line mode, or explicit lists with labels (hybrid band runs)
         labels = _labels_from_kpoints(kp_path, kpts)
     if not labels:
         labels = _labels_from_symmetry(kpts, pmg)

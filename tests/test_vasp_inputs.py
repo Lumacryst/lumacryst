@@ -226,3 +226,37 @@ def test_cli(tmp_path, capsys):
     assert main(["vasp-inputs", str(src), "-o", str(out2), "--potcar", "Si=Si_GW"]) == 0
     assert (out2 / "POTCAR.spec").read_text() == "Si_GW\n"
     assert main(["vasp-inputs", str(src), "--potcar-dir", str(tmp_path / "none")]) == 1
+
+
+# --------------------------------------------------------------------------- hybrids (I06)
+def test_hybrid_band_workflow(library, tmp_path):
+    from pymatgen.io.vasp.inputs import Kpoints
+
+    si = Structure.from_ase(bulk("Si", "diamond", a=5.43))
+    files = prepare(si, VaspSettings(task="bands", functional="HSE06", hybrid_divisions=10),
+                    library)  # fmt: skip
+    scf, bands = (incar_dict(f.incar) for f in files)
+    assert scf["LHFCALC"] and scf["LWAVE"] is True
+    assert bands["ISTART"] == 1 and "ICHARG" not in bands and bands["LHFCALC"]
+    written = write_inputs(files, tmp_path / "hse", library)
+    kp = Kpoints.from_file(str(written[1] / "KPOINTS"))
+    w = np.asarray(kp.kpts_weights)
+    n_zero = int((w == 0).sum())
+    assert n_zero == 10 * 10 and w.sum() == np.prod(kpoint_mesh(si, 0.25))
+    assert "zero-weight" in files[1].notes[0]
+    dos = prepare(si, VaspSettings(task="dos", functional="HSE06"))[0]
+    assert "ICHARG" not in incar_dict(dos.incar) and "Hybrid DOS" in " ".join(dos.notes)
+
+
+def test_irreducible_kpoints():
+    from lumacryst.analysis.kpath import irreducible_kpoints
+
+    si = Structure.from_ase(bulk("Si", "diamond", a=5.43))
+    frac, weights = irreducible_kpoints(si, (8, 8, 8))
+    assert len(frac) == 29 and weights.sum() == 512
+    assert np.all(frac > -0.5 - 1e-9) and np.all(frac <= 0.5 + 1e-9)
+    ni = bulk("Ni", "fcc", a=3.52, cubic=True)
+    up_down = [2.0 if z < 0.25 else -2.0 for z in ni.get_scaled_positions()[:, 2]]
+    fm = irreducible_kpoints(Structure.from_ase(ni), (4, 4, 4), [2.0] * 4)[0]
+    af = irreducible_kpoints(Structure.from_ase(ni), (4, 4, 4), up_down)[0]
+    assert len(af) > len(fm)
