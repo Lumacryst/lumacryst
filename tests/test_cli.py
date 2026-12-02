@@ -64,7 +64,8 @@ def test_render_command(tmp_path, capsys):
 
 def test_render_pathtrace(tmp_path, capsys):
     pytest.importorskip("pygfx")
-    pytest.importorskip("mitsuba")
+    if not _mitsuba_installed():
+        pytest.skip("Mitsuba not installed")
     from ase.build import molecule
     from ase.io import write
     from PIL import Image
@@ -108,3 +109,10 @@ def test_logs_are_written(tmp_path):
         h.flush()
     assert path.parent == tmp_path
     assert any("hello log" in line for line in lc_logging.recent_log_lines())
+
+
+def _mitsuba_installed() -> bool:
+    """Checked without importing it: tests must not load Dr.Jit in-process."""
+    import importlib.util
+
+    return importlib.util.find_spec("mitsuba") is not None

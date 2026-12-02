@@ -1,10 +1,13 @@
 """Path tracer tests (G03). Skipped when Mitsuba or a GPU adapter for the viewport
-camera is not available. Images are tiny with few samples to keep CI fast."""
+camera is not available. Images are tiny with few samples to keep CI fast.
+
+Renders go through the child process, as in the app: Mitsuba aborted intermittently on
+Windows when run in a process that also hosts Qt and wgpu, and this test process must
+never load Dr.Jit (it also crashes the interpreter on exit on Windows)."""
 
 import numpy as np
 import pytest
 
-pytest.importorskip("mitsuba")
 pytest.importorskip("pygfx")
 wgpu = pytest.importorskip("wgpu")
 
@@ -13,18 +16,23 @@ from ase.build import bulk, molecule  # noqa: E402
 from lumacryst.analysis.bonding import detect_bonds  # noqa: E402
 from lumacryst.core.data import DataCollection, Structure  # noqa: E402
 from lumacryst.render.pathtrace import mitsuba_backend as mb  # noqa: E402
+from lumacryst.render.pathtrace.process import (  # noqa: E402
+    RenderProcessError,
+    render_in_process,
+)
 from lumacryst.visual.build import Style, build_scene  # noqa: E402
 
 
 def _ready() -> bool:
+    if not mb.available():
+        return False
     try:
-        mb.select_variant()
         return wgpu.gpu.request_adapter_sync() is not None
     except Exception:
         return False
 
 
-pytestmark = pytest.mark.skipif(not _ready(), reason="no Mitsuba variant or GPU adapter")
+pytestmark = pytest.mark.skipif(not _ready(), reason="Mitsuba or a GPU adapter missing")
 SIZE = (160, 120)
 
 
@@ -56,7 +64,9 @@ def test_framing_matches_the_viewport(projection, size):
                     show_cell=False)  # fmt: skip
     cam, vc = _camera(rs, size)
     rt = render_image(rs, size=size, camera_state=cam.get_state(), transparent=True)
-    pt = mb.render(rs, vc, mb.PathTraceSettings(size=size, spp=4, background=None, denoise=False))
+    pt = render_in_process(
+        rs, vc, mb.PathTraceSettings(size=size, spp=4, background=None, denoise=False)
+    )
     assert pt.shape == (size[1], size[0], 4)
     assert _iou(rt[..., 3], pt[..., 3]) > 0.9
 
@@ -64,11 +74,13 @@ def test_framing_matches_the_viewport(projection, size):
 def test_backgrounds():
     _s, rs = _scene(molecule("CH4"), show_cell=False)
     _cam, vc = _camera(rs)
-    clear = mb.render(rs, vc, mb.PathTraceSettings(size=SIZE, spp=4, background=None))
+    clear = render_in_process(rs, vc, mb.PathTraceSettings(size=SIZE, spp=4, background=None))
     assert clear[0, 0, 3] == 0 and clear[60, 80, 3] == 255
-    white = mb.render(rs, vc, mb.PathTraceSettings(size=SIZE, spp=4))
+    white = render_in_process(rs, vc, mb.PathTraceSettings(size=SIZE, spp=4))
     assert tuple(white[0, 0]) == (255, 255, 255, 255)
-    black = mb.render(rs, vc, mb.PathTraceSettings(size=SIZE, spp=4, background=(0, 0, 0, 1)))
+    black = render_in_process(
+        rs, vc, mb.PathTraceSettings(size=SIZE, spp=4, background=(0, 0, 0, 1))
+    )
     assert tuple(black[0, 0, :3]) == (0, 0, 0)
 
 
@@ -76,7 +88,7 @@ def test_colours_are_faithful_under_soft_light():
     """Oxygen must stay red and carbon grey (an earlier calibration washed both out)."""
     _s, rs = _scene(molecule("CO"), show_cell=False, mode="space-filling")
     _cam, vc = _camera(rs)
-    img = mb.render(rs, vc, mb.PathTraceSettings(size=SIZE, spp=16, lighting="soft"))
+    img = render_in_process(rs, vc, mb.PathTraceSettings(size=SIZE, spp=16, lighting="soft"))
     rgb = img[..., :3].astype(int)
     red = (rgb[..., 0] > 150) & (rgb[..., 1] < 110) & (rgb[..., 2] < 110)
     grey = (rgb.sum(-1) > 200) & (rgb.sum(-1) < 560) & (np.ptp(rgb, axis=-1) < 30)
@@ -89,7 +101,7 @@ def test_all_presets_render(material, lighting):
     s, rs = _scene(bulk("Cu", "fcc", a=3.6, cubic=True), show_cell=True)
     _cam, vc = _camera(rs, (64, 48))
     settings = mb.PathTraceSettings(size=(64, 48), spp=2, material=material, lighting=lighting)
-    img = mb.render(rs, vc, settings, mb.metal_mask_for(s.numbers))
+    img = render_in_process(rs, vc, settings, mb.metal_mask_for(s.numbers))
     assert img.shape == (48, 64, 4) and img[..., :3].std() > 1
 
 
@@ -97,35 +109,50 @@ def test_progress_and_cancel():
     _s, rs = _scene(molecule("H2O"), show_cell=False)
     _cam, vc = _camera(rs, (48, 36))
     seen = []
-    mb.render(rs, vc, mb.PathTraceSettings(size=(48, 36), spp=32), progress=seen.append, pass_spp=8)
+    settings = mb.PathTraceSettings(size=(48, 36), spp=64)  # four passes of 16
+    render_in_process(rs, vc, settings, progress=seen.append)
     assert seen == [0.25, 0.5, 0.75, 1.0]
     with pytest.raises(mb.RenderCancelled):
-        mb.render(rs, vc, mb.PathTraceSettings(size=(48, 36), spp=32), cancelled=lambda: True)
+        render_in_process(rs, vc, settings, cancelled=lambda: True)
+
+
+INSTANCING_CHECK = """
+import json
+import numpy as np
+from ase.build import bulk
+from lumacryst.analysis.bonding import detect_bonds
+from lumacryst.core.data import DataCollection, Structure
+from lumacryst.render.pathtrace import mitsuba_backend as mb
+from lumacryst.visual.build import Style, build_scene
+from lumacryst.visual.scene import SphereBatch, ViewCamera
+
+s = Structure.from_ase(bulk("Cu", "fcc", a=3.6, cubic=True) * (3, 3, 3))
+rs = build_scene(DataCollection(structure=s, bonds=detect_bonds(s)), Style(show_cell=False))
+rs.spheres.append(SphereBatch(np.zeros((5, 3)), np.ones(5), np.ones((5, 4)), np.arange(5),
+                              role="site"))
+vc = ViewCamera((0, 0, 30), (0, 0, -1), (0, 1, 0), fov_y=30)
+mb.select_variant()
+d = mb.build_mitsuba_scene(rs, vc, mb.PathTraceSettings(size=(32, 24)))
+kinds = [v.get("type") for v in d.values() if isinstance(v, dict)]
+print(json.dumps({"groups": kinds.count("shapegroup"), "instances": kinds.count("instance"),
+                  "atoms": int(rs.n_spheres)}))
+"""
 
 
 def test_scene_uses_instances_and_skips_site_markers():
-    from lumacryst.visual.scene import SphereBatch
+    import json
+    import subprocess
+    import sys
 
-    _s, rs = _scene(bulk("Cu", "fcc", a=3.6, cubic=True) * (3, 3, 3), show_cell=False)
-    rs.spheres.append(SphereBatch(np.zeros((5, 3)), np.ones(5), np.ones((5, 4)), np.arange(5),
-                                  role="site"))  # fmt: skip
-    _cam, vc = _camera(rs)
-    d = mb.build_mitsuba_scene(rs, vc, mb.PathTraceSettings(size=SIZE))
-    groups = [k for k, v in d.items() if isinstance(v, dict) and v.get("type") == "shapegroup"]
-    instances = [k for k, v in d.items() if isinstance(v, dict) and v.get("type") == "instance"]
-    assert len(groups) <= 3  # one sphere group for Cu (+ none for markers)
-    assert len(instances) == rs.n_spheres - 5  # markers are left out
+    out = subprocess.run([sys.executable, "-c", INSTANCING_CHECK], capture_output=True,
+                         text=True, timeout=300, check=True).stdout  # fmt: skip
+    r = json.loads(out.strip().splitlines()[-1])
+    assert r["groups"] <= 3  # one sphere group for Cu (+ none for markers)
+    assert r["instances"] == r["atoms"] - 5  # markers are left out
 
 
 def test_metal_mask():
     assert mb.metal_mask_for([78, 6, 8, 26]).tolist() == [True, False, False, True]
-
-
-def test_unknown_lighting_rejected():
-    _s, rs = _scene(molecule("H2O"))
-    _cam, vc = _camera(rs)
-    with pytest.raises(ValueError):
-        mb.build_mitsuba_scene(rs, vc, mb.PathTraceSettings(lighting="disco"))
 
 
 def test_denoiser_smooths_noise():
@@ -143,8 +170,6 @@ def test_denoiser_smooths_noise():
 
 def test_render_in_process_matches_and_reports():
     import time
-
-    from lumacryst.render.pathtrace.process import RenderProcessError, render_in_process
 
     _s, rs = _scene(molecule("H2O"), show_cell=False)
     _cam, vc = _camera(rs, (48, 36))

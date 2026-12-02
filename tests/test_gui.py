@@ -509,7 +509,8 @@ def test_clicking_an_image_selects_its_atom(window, tmp_path):
 
 
 def test_path_trace_dialog_renders_and_saves(window, h2o_file, tmp_path):
-    pytest.importorskip("mitsuba")
+    if not _mitsuba_installed():
+        pytest.skip("Mitsuba not installed")
     from PIL import Image
 
     from lumacryst.render.pathtrace.mitsuba_backend import PathTraceSettings
@@ -542,3 +543,10 @@ def test_path_trace_dialog_renders_and_saves(window, h2o_file, tmp_path):
     window.actions["render.lighting"].trigger()  # reuses the same dialog
     assert window._pathtrace is dlg
     dlg.close()
+
+
+def _mitsuba_installed() -> bool:
+    """Checked without importing it: tests must not load Dr.Jit in-process."""
+    import importlib.util
+
+    return importlib.util.find_spec("mitsuba") is not None

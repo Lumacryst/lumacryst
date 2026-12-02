@@ -107,14 +107,20 @@ def _pathtrace(data, style, args, Image) -> int:
     def progress(f: float) -> None:
         print(f"\r  {f:4.0%}", end="", file=sys.stderr, flush=True)
 
-    print(f"Path tracing with {mb.select_variant()} at {settings.spp} spp", file=sys.stderr)
-    img = mb.render(
-        rs,
-        view_camera(camera_for(rs, args.size), args.size),
-        settings,
-        mb.metal_mask_for(data.structure.numbers),
-        progress=progress,
-    )
+    print(f"Path tracing at {settings.spp} samples per pixel", file=sys.stderr)
+    from lumacryst.render.pathtrace.process import RenderProcessError, render_in_process
+
+    try:
+        img = render_in_process(
+            rs,
+            view_camera(camera_for(rs, args.size), args.size),
+            settings,
+            mb.metal_mask_for(data.structure.numbers),
+            progress=progress,
+        )
+    except RenderProcessError as e:
+        print(f"\nerror: path tracing failed: {e}", file=sys.stderr)
+        return 1
     print(file=sys.stderr)
     Image.fromarray(img).save(args.output)
     print(f"Saved {args.output} ({args.size[0]}x{args.size[1]}, {settings.spp} spp)")

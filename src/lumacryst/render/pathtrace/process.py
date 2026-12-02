@@ -106,7 +106,9 @@ def _child() -> int:
 
     try:
         scene, camera, settings, metal_mask = pickle.load(sys.stdin.buffer)
-        from lumacryst.render.pathtrace.mitsuba_backend import render
+        from lumacryst.render.pathtrace.mitsuba_backend import render, select_variant
+
+        print(f"Mitsuba variant: {select_variant()}", file=sys.stderr)
 
         img = render(scene, camera, settings, metal_mask, progress=lambda f: send("progress", f))
     except Exception as e:
