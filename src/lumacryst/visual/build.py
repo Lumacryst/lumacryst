@@ -55,6 +55,9 @@ class Style:
     iso: IsoSettings = field(default_factory=IsoSettings)
     #: Use the full grid for isosurfaces (path tracing) instead of a sampled one.
     iso_full_resolution: bool = False
+    #: A slicing plane to show (F02): analysis.slices.SlicePlane, with its 2D repeats.
+    slice_plane: object = None
+    slice_repeat: tuple[int, int] = (1, 1)
 
     def __post_init__(self):
         if self.mode not in STYLES:
@@ -135,6 +138,9 @@ def build_scene(
     if style.show_iso and data.volumetric is not None:
         scene.meshes.extend(_iso_meshes(data, style))
 
+    if style.slice_plane is not None and s.has_cell:
+        scene.meshes.append(_plane_mesh(s.cell, style.slice_plane, style.slice_repeat))
+
     lo, hi = scene.bounds()
     center = (lo + hi) / 2
     radius = float(np.linalg.norm(hi - lo) / 2) or 1.0
@@ -179,3 +185,16 @@ def _iso_meshes(data: DataCollection, style: Style) -> list[MeshBatch]:
         normals = np.tile(mesh.normals, (len(shifts), 1))
         out.append(MeshBatch(verts, faces, normals, rgba))
     return out
+
+
+PLANE_COLOR = (0.42, 0.5, 0.68, 0.38)
+
+
+def _plane_mesh(cell, plane, repeat) -> MeshBatch:
+    """The slicing plane over its 2D cell(s), as two triangles."""
+    from lumacryst.analysis.slices import plane_frame, plane_quad
+
+    corners = plane_quad(cell, plane, repeat)
+    normal = plane_frame(cell, plane)[3]
+    faces = np.array([[0, 1, 2], [0, 2, 3]])
+    return MeshBatch(corners, faces, np.tile(normal, (4, 1)), PLANE_COLOR, role="plane")

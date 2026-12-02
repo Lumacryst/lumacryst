@@ -6,6 +6,10 @@
    and pymatgen's own convention (electrons = sum of the stored rho*V values / grid
    points). Spin-polarised files must also return the known total moment.
 2. LOCPOT values are not rescaled (eV), ELFCAR stays within [0, 1].
+4. Slices (F02). Planes through grid layers reproduce the stored values; oblique (hkl)
+   slices of an analytic periodic field in a triclinic cell match the field; every
+   sample lies on its plane; the 2D cell of a plane has area V / d_hkl; the atoms found
+   on NaCl's (001) and (111) planes are the known ones.
 3. Isosurface geometry. The level-L surface of exp(-r^2 / 2 sigma^2) is a sphere of
    radius sigma * sqrt(-2 ln L). We compare vertex distances and surface area with the
    analytic values in cubic, hexagonal and triclinic cells, with the sphere cut by
@@ -146,9 +150,73 @@ def check_isosurfaces(rows) -> bool:
     return ok
 
 
+def check_slices(rows) -> bool:
+    from lumacryst.analysis.slices import SlicePlane, atoms_on_plane, compute_slice
+    from lumacryst.core.data import Structure
+
+    ok = True
+    cell = ISO_CELLS["triclinic"]
+    n = (40, 44, 48)
+    frac = np.stack(np.meshgrid(*[np.arange(k) / k for k in n], indexing="ij"), -1)
+
+    def field(f):
+        return np.cos(2 * np.pi * f[..., 0]) + 0.5 * np.sin(2 * np.pi * (f[..., 1] + 2 * f[..., 2]))
+
+    grid = VolumetricGrid({"v": field(frac)}, cell)
+    # a plane through grid layer k = 12 of axis c: (001) at s = 12/48
+    sl = compute_slice(grid, "v", SlicePlane((0, 0, 1), 12 / 48), pixel=0.2)
+    xs = np.linspace(*sl.extent[:2], sl.values.shape[1])
+    ys = np.linspace(*sl.extent[2:], sl.values.shape[0])
+    pts = sl.to_space(np.stack(np.meshgrid(xs, ys), -1))
+    f = pts @ np.linalg.inv(cell)
+    err = float(np.nanmax(np.abs(sl.values - field(f))))
+    on = float(np.max(np.abs(((f @ (0, 0, 1)) - 12 / 48) - np.round(f @ (0, 0, 1) - 12 / 48))))
+    good = err < 1e-4 and on < 1e-9
+    rows.append(("slice (001) through a grid layer", "exact field", f"max |Δ| {err:.1e}",
+                 f"plane {on:.0e}", good))  # fmt: skip
+    ok &= good
+    for hkl in ((1, 1, 1), (2, -1, 0), (1, 2, 3)):
+        sl = compute_slice(grid, "v", SlicePlane(hkl, 0.31), pixel=0.1)
+        xs = np.linspace(*sl.extent[:2], sl.values.shape[1])
+        ys = np.linspace(*sl.extent[2:], sl.values.shape[0])
+        f = sl.to_space(np.stack(np.meshgrid(xs, ys), -1)) @ np.linalg.inv(cell)
+        err = float(np.max(np.abs(sl.values - field(f))))
+        s = f @ np.asarray(hkl, float) - 0.31
+        on = float(np.max(np.abs(s - np.round(s))))
+        area = float(np.linalg.norm(np.cross(sl.u, sl.v)))
+        ref_area = abs(np.linalg.det(cell)) / sl.d_spacing
+        good = err < 2e-3 and on < 1e-9 and abs(area - ref_area) < 1e-9 * ref_area
+        rows.append((f"slice {hkl} of an analytic field", "field; area V/d",
+                     f"max |Δ| {err:.1e}; area {area:.4f}", f"{ref_area:.4f}", good))  # fmt: skip
+        ok &= good
+    from ase.build import bulk
+
+    nacl = Structure.from_ase(bulk("NaCl", "rocksalt", a=5.64, cubic=True))
+    g = VolumetricGrid({"v": np.zeros((8, 8, 8))}, nacl.cell)
+    # Conventional cubic cell: the (111) 2D cell has area a²√3 and an fcc (111) layer
+    # holds one atom per a²√3/4, so 4 atoms; (001) holds 2 Na + 2 Cl per a².
+    for hkl, s, expected in (((0, 0, 1), 0.0, {"Na": 2, "Cl": 2}),
+                             ((1, 1, 1), 0.0, {"Na": 4}), ((1, 1, 1), 0.5, {"Cl": 4})):  # fmt: skip
+        sl = compute_slice(g, "v", SlicePlane(hkl, s), pixel=0.2)
+        # atoms strictly inside one 2D cell (half-open), so edges are not counted twice
+        found: dict[str, int] = {}
+        m = np.linalg.inv(
+            np.stack([sl.to_plane(sl.origin + sl.u), sl.to_plane(sl.origin + sl.v)]).T
+        )
+        for sym, p, _d in atoms_on_plane(nacl, sl, 0.1):
+            a, b = m @ np.asarray(p)
+            if -1e-6 <= a < 1 - 1e-6 and -1e-6 <= b < 1 - 1e-6:
+                found[sym] = found.get(sym, 0) + 1
+        good = found == expected
+        rows.append((f"atoms on NaCl {hkl} at s = {s}", "per 2D cell", str(found),
+                     str(expected), good))  # fmt: skip
+        ok &= good
+    return ok
+
+
 def main() -> int:
     rows: list[tuple] = []
-    ok = check_charge(rows) & check_isosurfaces(rows)
+    ok = check_charge(rows) & check_isosurfaces(rows) & check_slices(rows)
     w = max(len(r[0]) for r in rows)
     print(f"{'check':<{w}}  {'reference':>12}  {'LumaCryst':>20}  {'rel. error':>12}")
     for name, ref, ours, err, good in rows:

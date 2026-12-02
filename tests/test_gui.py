@@ -727,6 +727,39 @@ def test_vasp_inputs_window(window, tmp_path, h2o_file):
     assert window.actions["elec.vasp_inputs"].isEnabled()  # molecules are fine (Γ only)
 
 
+def test_slices_window(window, chgcar_file, h2o_file, tmp_path):
+    assert window.open_file(chgcar_file)
+    assert window.actions["elec.slices"].isEnabled()
+    window.actions["elec.slices"].trigger()
+    w = window.slices_window
+    assert w.isVisible() and w.slice is not None
+    assert [m.role for m in window.graph.render_scene.meshes].count("plane") == 1
+    w.h.setValue(1)
+    w.k.setValue(1)
+    w.l.setValue(1)
+    w.position.setValue(0.5)
+    w.recompute()
+    assert w.slice.plane.hkl == (1, 1, 1) and w.position_slider.value() == 500
+    assert "d =" in w.distance.text()
+    w.channel.setCurrentIndex(w.channel.findData("magnetization"))
+    w.contours.setValue(5)
+    w.recompute()
+    assert w.figure.axes[0].get_images()[0].norm.vmin < 0
+    w.auto_range.setChecked(False)
+    assert w.vmin.isEnabled() and w.vmin.value() < 0
+    assert w.export_figure(tmp_path / "s.png", dpi=60).stat().st_size > 3000
+    assert w.export_csv(tmp_path / "s.csv").exists()
+    w.show_in_3d.setChecked(False)
+    w.recompute()
+    assert "plane" not in [m.role for m in window.graph.render_scene.meshes]
+    w.show_in_3d.setChecked(True)
+    w.recompute()
+    w.hide()
+    assert "plane" not in [m.role for m in window.graph.render_scene.meshes]
+    window.open_file(h2o_file)
+    assert not window.actions["elec.slices"].isEnabled()
+
+
 def _mitsuba_installed() -> bool:
     """Checked without importing it: tests must not load Dr.Jit in-process."""
     import importlib.util
