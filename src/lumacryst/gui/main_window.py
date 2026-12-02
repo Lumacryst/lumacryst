@@ -91,6 +91,7 @@ class MainWindow(QMainWindow):
         self.electronic_window = None
         self.brillouin_window = None
         self.vasp_window = None
+        self.slices_window = None
         self._pathtrace = None
 
         # --- commands -------------------------------------------------------------
@@ -163,6 +164,7 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(message, 4000)
         self.update_commands()
         self._sync_electronic()
+        self._sync_slices()
 
     # ------------------------------------------------------------------ rendering
     def _draw(self) -> None:
@@ -208,6 +210,7 @@ class MainWindow(QMainWindow):
             self.show_electronic()  # opening DFT output shows its bands and DOS
         else:
             self._sync_electronic()
+        self._sync_slices()
         name = Path(path).name
         self.setWindowTitle(f"{name} — LumaCryst")
         self.status_label.setText(self._describe(data))
@@ -585,6 +588,27 @@ class MainWindow(QMainWindow):
         self.brillouin_window.raise_()
         return self.brillouin_window
 
+    def show_slices(self):
+        """2D sections through the volumetric data (F02)."""
+        from lumacryst.gui.slices_window import SlicesWindow
+
+        if self.data is None or self.data.volumetric is None:
+            QMessageBox.information(self, "Slices", "Open volumetric data (CHGCAR, ...) first.")
+            return None
+        if self.slices_window is None:
+            self.slices_window = SlicesWindow(self)
+            self.slices_window.plane_changed.connect(self._slice_plane_changed)
+        self.slices_window.show()
+        self.slices_window.raise_()
+        self.slices_window.set_data(self.data)
+        return self.slices_window
+
+    def _slice_plane_changed(self) -> None:
+        shown = self.slices_window.plane_for_3d() if self.slices_window else None
+        plane, repeat = shown if shown else (None, (1, 1))
+        if plane != self.style_.slice_plane or repeat != self.style_.slice_repeat:
+            self.set_style(slice_plane=plane, slice_repeat=repeat)
+
     def show_vasp_inputs(self, focus: str | None = None):
         """VASP input files for the current structure (I01-I04)."""
         from lumacryst.gui.vasp_dialog import VaspInputsWindow
@@ -604,6 +628,17 @@ class MainWindow(QMainWindow):
     def show_masses(self):
         w = self.show_electronic()
         return w.show_masses() if w is not None else None
+
+    def _sync_slices(self) -> None:
+        w = self.slices_window
+        if w is None:
+            return
+        if self.data is None or self.data.volumetric is None:
+            w.hide()
+            if self.style_.slice_plane is not None:
+                self.style_ = replace(self.style_, slice_plane=None)
+        elif w.isVisible() and w.data is not self.data:
+            w.set_data(self.data)
 
     def _sync_electronic(self) -> None:
         """After edits or a new document: follow the data, keep an added DOS."""
@@ -680,6 +715,7 @@ class MainWindow(QMainWindow):
         self.status_label.setText(self._describe(document.data))
         self.update_commands()
         self._sync_electronic()
+        self._sync_slices()
 
     def build_new(self, builder: str, **params) -> bool:
         try:
@@ -856,6 +892,7 @@ class MainWindow(QMainWindow):
         r.bind("elec.bz", self.show_brillouin)
         r.bind("elec.effective_mass", self.show_masses)
         r.bind("elec.vasp_inputs", self.show_vasp_inputs)
+        r.bind("elec.slices", self.show_slices)
         r.bind("elec.kpoints", lambda: self.show_vasp_inputs("kpoints"))
         r.bind("elec.magmom", lambda: self.show_vasp_inputs("magnetism"))
         r.bind("render.materials", lambda: self.pathtrace_dialog("material"))
