@@ -135,7 +135,9 @@ mb.select_variant()
 d = mb.build_mitsuba_scene(rs, vc, mb.PathTraceSettings(size=(32, 24)))
 kinds = [v.get("type") for v in d.values() if isinstance(v, dict)]
 print(json.dumps({"groups": kinds.count("shapegroup"), "instances": kinds.count("instance"),
-                  "atoms": int(rs.n_spheres)}))
+                  "atoms": int(rs.n_spheres)}), flush=True)
+import os
+os._exit(0)  # Dr.Jit crashes the interpreter on exit on Windows
 """
 
 
