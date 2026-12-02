@@ -27,3 +27,12 @@ def test_gpu_probe_never_raises():
 
 def test_gpu_probe_timeout_is_reported():
     assert "timed out" in d.probe_gpu(timeout=0.001)["error"]
+
+
+def test_hard_exit_returns_the_code():
+    import subprocess
+    import sys
+
+    code = "from lumacryst.core.exit import hard_exit; print('bye', flush=True); hard_exit(7)"
+    p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert p.returncode == 7 and p.stdout.strip() == "bye"

@@ -1,6 +1,7 @@
 import json
 import logging
 
+import numpy as np
 import pytest
 
 import lumacryst
@@ -61,6 +62,29 @@ def test_render_command(tmp_path, capsys):
     assert code == 0 and out.stat().st_size > 1000
 
 
+def test_render_pathtrace(tmp_path, capsys):
+    pytest.importorskip("pygfx")
+    if not _mitsuba_installed():
+        pytest.skip("Mitsuba not installed")
+    from ase.build import molecule
+    from ase.io import write
+    from PIL import Image
+
+    src = tmp_path / "h2o.xyz"
+    write(src, molecule("H2O"))
+    out = tmp_path / "h2o.png"
+    argv = ["render", str(src), "-o", str(out), "--size", "64x48", "--pathtrace", "--spp", "4"]
+    assert main([*argv, "--transparent", "--lighting", "soft", "--material", "matte"]) == 0
+    assert "4 spp" in capsys.readouterr().out
+    img = np.asarray(Image.open(out))
+    assert img.shape == (48, 64, 4) and img[0, 0, 3] == 0 and img[..., 3].max() == 255
+
+
+def test_render_pathtrace_rejects_unknown_preset():
+    with pytest.raises(SystemExit):
+        main(["render", "x.cif", "--pathtrace", "--lighting", "disco"])
+
+
 def test_render_rejects_bad_size(capsys):
     with pytest.raises(SystemExit):
         main(["render", "x.cif", "--size", "big"])
@@ -85,3 +109,10 @@ def test_logs_are_written(tmp_path):
         h.flush()
     assert path.parent == tmp_path
     assert any("hello log" in line for line in lc_logging.recent_log_lines())
+
+
+def _mitsuba_installed() -> bool:
+    """Checked without importing it: tests must not load Dr.Jit in-process."""
+    import importlib.util
+
+    return importlib.util.find_spec("mitsuba") is not None

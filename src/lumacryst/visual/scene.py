@@ -86,6 +86,25 @@ class CameraSpec:
     fov: float = 30.0  # degrees, perspective only
 
 
+@dataclass(frozen=True)
+class ViewCamera:
+    """A concrete camera (where it is, where it looks), shared by all backends.
+
+    Exactly one of ``fov_y`` (perspective, degrees, vertical) or ``ortho_height``
+    (orthographic, visible height in Å) is set.
+    """
+
+    eye: tuple[float, float, float]
+    forward: tuple[float, float, float]
+    up: tuple[float, float, float]
+    fov_y: float | None = None
+    ortho_height: float | None = None
+
+    @property
+    def orthographic(self) -> bool:
+        return self.fov_y is None
+
+
 @dataclass
 class RenderScene:
     spheres: list[SphereBatch] = field(default_factory=list)

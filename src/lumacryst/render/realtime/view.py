@@ -7,7 +7,7 @@ import pygfx as gfx
 
 from lumacryst.render.realtime import gpu
 from lumacryst.render.realtime.impostors import AtomSpheres, BondCylinders, ImpostorMaterial
-from lumacryst.visual.scene import CameraSpec, RenderScene
+from lumacryst.visual.scene import CameraSpec, RenderScene, ViewCamera
 
 
 def _srgb_to_linear(c):
@@ -87,6 +87,36 @@ def fit_camera(cam: gfx.Camera, spec: CameraSpec, margin: float = 1.08) -> None:
     cam.show_object(
         (*spec.center, spec.radius * margin), view_dir=spec.view_dir, up=spec.up, scale=1.0
     )
+
+
+def view_camera(camera: gfx.Camera, size: tuple[int, int]) -> ViewCamera:
+    """Freeze a pygfx camera into a backend-neutral ViewCamera for an image of ``size``.
+
+    The field of view is read from pygfx's own projection matrix at that aspect ratio,
+    so other renderers frame the scene exactly like the viewport.
+    """
+    cam = gfx.PerspectiveCamera()
+    cam.set_state(camera.get_state())
+    cam.set_view_size(*size)  # projection_matrix is recomputed lazily
+    world = np.asarray(cam.world.matrix)
+    eye = world[:3, 3]
+    forward = -world[:3, 2] / np.linalg.norm(world[:3, 2])
+    up = world[:3, 1] / np.linalg.norm(world[:3, 1])
+    proj = np.asarray(cam.projection_matrix)
+    as_tuple = lambda v: tuple(float(x) for x in v)  # noqa: E731
+    if cam.fov > 0:
+        fov_y = float(np.degrees(2 * np.arctan(1.0 / proj[1, 1])))
+        return ViewCamera(as_tuple(eye), as_tuple(forward), as_tuple(up), fov_y=fov_y)
+    return ViewCamera(as_tuple(eye), as_tuple(forward), as_tuple(up),
+                      ortho_height=float(2.0 / proj[1, 1]))  # fmt: skip
+
+
+def camera_for(rs: RenderScene, size: tuple[int, int], camera_state: dict | None = None):
+    """pygfx camera framing ``rs`` (or restored from ``camera_state``) for ``size``."""
+    camera = make_camera(rs.camera, aspect=size[0] / size[1])
+    if camera_state:
+        camera.set_state(camera_state)
+    return camera
 
 
 def render_image(
