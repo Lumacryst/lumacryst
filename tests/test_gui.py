@@ -101,3 +101,60 @@ def test_crash_handler_writes_report(tmp_path, monkeypatch):
         crash.handle_exception(type(e), e, e.__traceback__)
     reports = list(tmp_path.glob("crash-*.txt"))
     assert reports and "RuntimeError: boom" in reports[0].read_text()
+
+
+def test_ribbon_has_all_tabs_and_groups(window):
+    from lumacryst.commands.registry import TABS
+
+    tabs = [window.ribbon.tabs.tabText(i) for i in range(window.ribbon.tabs.count())]
+    assert tabs == list(TABS)
+    assert len(window.ribbon.buttons()) == len(window.registry)
+
+
+def test_tools_enable_with_context(window, h2o_file, tmp_path):
+    from ase.build import fcc111
+
+    window.data = None
+    window.update_commands()
+    assert window.actions["file.open"].isEnabled()
+    assert not window.actions["file.export_image"].isEnabled()
+    assert "Open or build" in window.actions["file.export_image"].toolTip()
+
+    window.open_file(h2o_file)  # molecule: no cell
+    assert window.actions["file.export_image"].isEnabled()
+    assert not window.actions["view.along_c"].isEnabled()
+    assert "unit cell" in window.actions["view.along_c"].toolTip()
+
+    slab = tmp_path / "slab.vasp"
+    write(slab, fcc111("Pt", (3, 3, 3), vacuum=7.0), format="vasp")
+    window.open_file(slab)
+    assert "slab" in window.status_label.text()
+    assert window.actions["view.along_c"].isEnabled()
+    window.actions["view.along_c"].trigger()  # top view, must not raise
+    # Planned tools stay disabled and say why.
+    assert not window.actions["surface.sites"].isEnabled()
+    assert "D04" in window.actions["surface.sites"].toolTip()
+
+
+def test_checkable_tools_follow_style(window, h2o_file):
+    window.open_file(h2o_file)
+    window.actions["view.style.space-filling"].trigger()
+    assert window.style_.mode == "space-filling"
+    assert window.actions["view.style.space-filling"].isChecked()
+    assert not window.actions["view.style.ball-and-stick"].isChecked()
+    window.actions["view.bonds"].trigger()
+    assert window.style_.show_bonds is False and not window.actions["view.bonds"].isChecked()
+    window.actions["view.bonds"].trigger()
+    window.actions["view.style.ball-and-stick"].trigger()
+
+
+def test_ribbon_collapses(window):
+    window.ribbon.set_collapsed(True)
+    assert window.ribbon.collapsed and not window.ribbon.pages.isVisible()
+    window.ribbon.set_collapsed(False)
+    assert not window.ribbon.collapsed
+
+
+def test_menus_built_from_registry(window):
+    titles = [a.text() for a in window.menuBar().actions()]
+    assert titles == ["&File", "&Edit", "&View", "&Tools", "&Help"]
