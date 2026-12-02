@@ -9,8 +9,12 @@ from lumacryst.pipeline.document import Document, FileSource, PipelineState
 from lumacryst.pipeline.steps import (
     STEP_TYPES,
     AddAdsorbate,
+    CleaveSlab,
     DeleteAtoms,
+    FixAtoms,
+    FixLayers,
     SetElement,
+    SetVacuum,
     Step,
     StepError,
     Supercell,
@@ -150,6 +154,10 @@ def test_every_step_type_roundtrips():
         "supercell": Supercell((2, 3, 1)),
         "wrap": Wrap(),
         "add_adsorbate": AddAdsorbate("CO", (0.0, 1.0, 2.0), (0.0, 0.0, 1.0), 1.8, 0.0, "ontop"),
+        "cleave_slab": CleaveSlab((1, 1, 1), 9.0, 15.0, 0, (2, 2), True),
+        "set_vacuum": SetVacuum(12.0),
+        "fix_layers": FixLayers(2),
+        "fix_atoms": FixAtoms((0, 1), True),
     }
     assert set(examples) == set(STEP_TYPES)
     for step in examples.values():

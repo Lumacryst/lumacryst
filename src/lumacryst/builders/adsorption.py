@@ -11,8 +11,9 @@ Two engines:
     otherwise *fcc*. Step and terrace sites are told apart by coordination.
 
 ``"acat"``
-    ACAT's ``SlabAdsorptionSites`` for a named facet (fcc111, fcc211, ...).
-    Requires the facet name; ACAT's cluster sites need asap3 and are not used.
+    ACAT's ``SlabAdsorptionSites`` for a named facet (fcc111, fcc211, ...). Not
+    used by the application; kept as the reference that
+    ``validation/adsorption_sites.py`` compares against (ACAT is optional).
 """
 
 from __future__ import annotations

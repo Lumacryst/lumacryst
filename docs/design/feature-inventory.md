@@ -380,6 +380,7 @@ The heaviest original work is in **E/F/G (rendering)**, **O (pipeline + console)
 |---|---|
 | 2 Dec 2026 | A01, A08 (file reading, drag-and-drop) · E01, E02, E03 (styles, impostor renderer, unit cell) · E09 (Jmol/CPK colours) · G02 (high-resolution export) · G08 (part: perspective/orthographic, view along a/b/c) · Q01–Q04 (bug report, crash handler, diagnostics, safe mode) · ribbon with all tools (placeholders for the rest) |
 | 2 Dec 2026 | O02 (part: pipeline), H05 (undo/redo), E11 (part: click/shift-click selection, select all/invert/same element), H02 (atom info), B03 (supercell), B05 (part: delete, replace element), B14 (part: wrap) |
+| 2 Dec 2026 | **B01** bulk crystals (11 prototypes incl. cubic perovskite) · **D02** 11 standard surfaces · **D01** cleave any (hkl) with terminations · **D03** polar/symmetric check · **B13** fix layers / fix selected · **B14** vacuum · **A06** export (POSCAR with selective dynamics, CIF, XYZ, PDB, XSF, LAMMPS, traj, gen, JSON) |
 | 2 Dec 2026 | **D04, D06, D07**: adsorption sites (on-top, bridge, fcc, hcp, 3-fold, 4-fold; step/terrace) on any slab, validated against ACAT; coloured markers with filters; click-to-place 19 adsorbates with undo |
 
 ## Decision log

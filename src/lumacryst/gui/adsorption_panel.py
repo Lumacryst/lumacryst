@@ -21,7 +21,6 @@ from PySide6.QtWidgets import (
 )
 
 from lumacryst.builders.adsorption import (
-    ACAT_SURFACES,
     ADSORBATES,
     DEFAULT_HEIGHTS,
     SITE_COLORS,
@@ -68,19 +67,6 @@ class AdsorptionPanel(QDockWidget):
         self.info = QLabel()
         self.info.setWordWrap(True)
         lay.addWidget(self.info)
-
-        self.engine = QComboBox()
-        self.engine.addItem("LumaCryst (any slab)", ("lumacryst", None))
-        for facet in ACAT_SURFACES:
-            self.engine.addItem(f"ACAT: {facet}", ("acat", facet))
-        self.engine.setToolTip(
-            "LumaCryst finds sites on any slab without knowing the facet.\n"
-            "ACAT needs the facet and gives ACAT's own site labels."
-        )
-        self.engine.currentIndexChanged.connect(lambda _i: self.recompute(self.structure))
-        form = QFormLayout()
-        form.addRow("Engine", self.engine)
-        lay.addLayout(form)
 
         self.kind_box = QGroupBox("Show sites")
         kind_lay = QVBoxLayout(self.kind_box)
@@ -146,9 +132,8 @@ class AdsorptionPanel(QDockWidget):
             self.info.setText("Open a slab to see its adsorption sites.")
             self.changed.emit()
             return
-        engine, facet = self.engine.currentData()
         try:
-            self.sites = find_sites(structure, engine=engine, surface=facet)
+            self.sites = find_sites(structure)
         except SiteError as e:
             self.info.setText(f"<span style='color:#b35c00'>{e}</span>")
             self.changed.emit()

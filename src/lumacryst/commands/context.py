@@ -59,7 +59,7 @@ def classify(structure: Structure | None) -> tuple[str, int]:
         return ("molecule" if len(structure) < 30 else "cluster"), 0
     gaps = vacuum_gaps(structure)
     periodic = [bool(p) and g < VACUUM_GAP for p, g in zip(structure.pbc, gaps, strict=True)]
-    dims = sum(periodic)
+    dims = int(sum(periodic))
     kind = {3: "bulk", 2: "slab", 1: "wire"}.get(dims)
     if kind is None:
         kind = "molecule" if len(structure) < 30 else "cluster"
