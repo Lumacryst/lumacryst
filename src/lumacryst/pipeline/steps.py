@@ -1,0 +1,174 @@
+"""Pipeline steps (architecture §5).
+
+A step is an immutable, serializable operation ``DataCollection → DataCollection``.
+Indices in a step refer to the atoms of *its input*, i.e. the output of the
+previous step.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, fields
+from typing import Any, ClassVar
+
+import numpy as np
+
+from lumacryst.analysis.bonding import detect_bonds
+from lumacryst.core.data import DataCollection, Structure
+
+STEP_TYPES: dict[str, type[Step]] = {}
+
+
+class StepError(ValueError):
+    """A step cannot be applied to its input."""
+
+
+def register_step(cls: type[Step]) -> type[Step]:
+    if cls.type_name in STEP_TYPES:
+        raise ValueError(f"duplicate step type {cls.type_name!r}")
+    STEP_TYPES[cls.type_name] = cls
+    return cls
+
+
+@dataclass(frozen=True)
+class Step:
+    type_name: ClassVar[str] = "step"
+
+    def apply(self, data: DataCollection) -> DataCollection:
+        raise NotImplementedError
+
+    def describe(self) -> str:
+        """Short label used for undo/redo, e.g. 'Delete 3 atoms'."""
+        return self.type_name
+
+    def to_dict(self) -> dict[str, Any]:
+        d = asdict(self)
+        return {"type": self.type_name, **{k: _jsonable(v) for k, v in d.items()}}
+
+    @staticmethod
+    def from_dict(d: dict[str, Any]) -> Step:
+        d = dict(d)
+        cls = STEP_TYPES[d.pop("type")]
+        kwargs = {}
+        for f in fields(cls):
+            if f.name in d:
+                v = d[f.name]
+                kwargs[f.name] = tuple(v) if isinstance(v, list) else v
+        return cls(**kwargs)
+
+
+def _jsonable(v):
+    if isinstance(v, tuple):
+        return [_jsonable(x) for x in v]
+    if isinstance(v, np.integer):
+        return int(v)
+    return v
+
+
+def _structure(data: DataCollection) -> Structure:
+    if data.structure is None:
+        raise StepError("there is no structure to modify")
+    return data.structure
+
+
+def _rebuild(data: DataCollection, atoms) -> DataCollection:
+    s = Structure.from_ase(atoms)
+    return data.replace(structure=s, bonds=detect_bonds(s) if len(s) else None)
+
+
+def _check_indices(indices: tuple[int, ...], n: int) -> np.ndarray:
+    idx = np.asarray(indices, dtype=int)
+    if len(idx) == 0:
+        raise StepError("no atoms given")
+    if idx.min() < 0 or idx.max() >= n:
+        raise StepError(f"atom index out of range (structure has {n} atoms)")
+    return idx
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+# ---------------------------------------------------------------------------------
+@register_step
+@dataclass(frozen=True)
+class DeleteAtoms(Step):
+    """Remove atoms (B05)."""
+
+    type_name: ClassVar[str] = "delete_atoms"
+    indices: tuple[int, ...] = ()
+
+    def apply(self, data):
+        s = _structure(data)
+        idx = _check_indices(self.indices, len(s))
+        atoms = s.to_ase()
+        del atoms[np.unique(idx).tolist()]
+        return _rebuild(data, atoms)
+
+    def describe(self):
+        return f"Delete {_plural(len(set(self.indices)), 'atom')}"
+
+
+@register_step
+@dataclass(frozen=True)
+class SetElement(Step):
+    """Change the element of atoms (B05)."""
+
+    type_name: ClassVar[str] = "set_element"
+    indices: tuple[int, ...] = ()
+    symbol: str = "H"
+
+    def apply(self, data):
+        from ase.data import atomic_numbers
+
+        if self.symbol not in atomic_numbers or self.symbol == "X":
+            raise StepError(f"unknown element {self.symbol!r}")
+        s = _structure(data)
+        idx = _check_indices(self.indices, len(s))
+        atoms = s.to_ase()
+        numbers = atoms.numbers.copy()
+        numbers[idx] = atomic_numbers[self.symbol]
+        atoms.numbers = numbers
+        return _rebuild(data, atoms)
+
+    def describe(self):
+        return f"Replace {_plural(len(set(self.indices)), 'atom')} with {self.symbol}"
+
+
+@register_step
+@dataclass(frozen=True)
+class Supercell(Step):
+    """Repeat the cell along a, b and c (B03)."""
+
+    type_name: ClassVar[str] = "supercell"
+    repeat: tuple[int, int, int] = (1, 1, 1)
+
+    def apply(self, data):
+        s = _structure(data)
+        if not s.has_cell:
+            raise StepError("a supercell needs a unit cell")
+        if len(self.repeat) != 3 or min(self.repeat) < 1:
+            raise StepError("repeats must be three positive integers")
+        return _rebuild(data, s.to_ase().repeat(tuple(int(r) for r in self.repeat)))
+
+    def describe(self):
+        a, b, c = self.repeat
+        return f"Supercell {a}×{b}×{c}"
+
+
+@register_step
+@dataclass(frozen=True)
+class Wrap(Step):
+    """Move atoms back into the unit cell along periodic directions (B14)."""
+
+    type_name: ClassVar[str] = "wrap"
+
+    def apply(self, data):
+        s = _structure(data)
+        if not s.has_cell:
+            raise StepError("wrapping needs a unit cell")
+        atoms = s.to_ase()
+        atoms.wrap()
+        return _rebuild(data, atoms)
+
+    def describe(self):
+        return "Wrap atoms into cell"

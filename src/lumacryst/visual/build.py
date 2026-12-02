@@ -18,6 +18,11 @@ from lumacryst.visual.scene import (
 
 STYLES = ("ball-and-stick", "space-filling", "stick")
 
+#: Selected atoms are tinted towards this colour and drawn slightly larger.
+SELECTION_COLOR = np.array([1.0, 0.62, 0.05], dtype=np.float32)
+SELECTION_MIX = 0.55
+SELECTION_SCALE = 1.08
+
 
 @dataclass(frozen=True)
 class Style:
@@ -57,7 +62,8 @@ def cell_edges(cell: np.ndarray) -> np.ndarray:
     return np.array(segs, dtype=np.float32)
 
 
-def build_scene(data: DataCollection, style: Style | None = None) -> RenderScene:
+def build_scene(data: DataCollection, style: Style | None = None, selection=None) -> RenderScene:
+    """Build the scene. ``selection`` is an iterable of atom indices to highlight."""
     style = style or Style()
     scene = RenderScene(background=style.background)
     s = data.structure
@@ -68,10 +74,17 @@ def build_scene(data: DataCollection, style: Style | None = None) -> RenderScene
     numbers = np.asarray(s.numbers)
     colors = element_colors(numbers, style.color_scheme)
     radii = atom_radii(numbers, style)
+    bond_colors = colors
+    if selection:
+        sel = np.fromiter((i for i in selection if 0 <= i < len(s)), dtype=np.int64)
+        colors = colors.copy()
+        colors[sel, :3] = (1 - SELECTION_MIX) * colors[sel, :3] + SELECTION_MIX * SELECTION_COLOR
+        radii = radii.copy()
+        radii[sel] *= SELECTION_SCALE
     scene.spheres.append(SphereBatch(pos, radii, colors, np.arange(len(s))))
 
     if style.show_bonds and style.mode != "space-filling" and data.bonds and len(data.bonds):
-        scene.cylinders.append(_bond_cylinders(data, pos, colors, style))
+        scene.cylinders.append(_bond_cylinders(data, pos, bond_colors, style))
 
     if style.show_cell and s.has_cell:
         scene.lines.append(LineSegments(cell_edges(s.cell), color=style.cell_color))

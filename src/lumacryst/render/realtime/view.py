@@ -23,15 +23,19 @@ class SceneGraph:
         self.content = gfx.Group()
         self.background = gfx.Background.from_color("#ffffff")
         self.root.add(self.background, self.content)
-        self.material = ImpostorMaterial()
+        self.material = ImpostorMaterial(pick_write=True)
         self.render_scene: RenderScene | None = None
+        self._atom_ids: dict[int, np.ndarray] = {}  # id(world object) -> atom indices
 
     def set_scene(self, rs: RenderScene) -> None:
         self.render_scene = rs
         self.content.clear()
+        self._atom_ids.clear()
         for b in rs.spheres:
             if len(b):
-                self.content.add(AtomSpheres(b.centers, b.radii, b.colors, self.material))
+                obj = AtomSpheres(b.centers, b.radii, b.colors, self.material)
+                self._atom_ids[id(obj)] = b.ids
+                self.content.add(obj)
         for c in rs.cylinders:
             if len(c):
                 self.content.add(
@@ -45,6 +49,15 @@ class SceneGraph:
                 )
                 self.content.add(line)
         self.set_background(rs.background)
+
+    def atom_from_pick(self, info: dict) -> int | None:
+        """Atom index from ``renderer.get_pick_info`` output, or None."""
+        obj = info.get("world_object")
+        ids = self._atom_ids.get(id(obj)) if obj is not None else None
+        if ids is None or "instance_index" not in info:
+            return None
+        k = int(info["instance_index"])
+        return int(ids[k]) if 0 <= k < len(ids) else None
 
     def set_background(self, rgba) -> None:
         # Background colours are given in sRGB; pygfx takes them as such.
