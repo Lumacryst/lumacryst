@@ -152,8 +152,11 @@ def test_scene_instancing_modes_and_marker_skipping():
     env = {**os.environ, mb.VARIANT_ENV: "scalar_rgb"}  # builds a dict; no JIT needed
     p = subprocess.run([sys.executable, "-c", INSTANCING_CHECK], capture_output=True,
                        text=True, timeout=300, env=env)  # fmt: skip
-    assert p.returncode == 0, f"exit {p.returncode}\n{p.stderr[-3000:]}"
-    r = json.loads(p.stdout.strip().splitlines()[-1])
+    # Only the printed result counts: on Windows, Dr.Jit can still abort while the child
+    # process ends, after the work is done (the app ignores render children's exit codes).
+    lines = p.stdout.strip().splitlines()
+    assert lines, f"no result (exit {p.returncode})\n{p.stderr[-3000:]}"
+    r = json.loads(lines[-1])
     n = r["atoms"] - 5  # markers are left out
     assert r["True"] == {"shapegroup": 1, "instance": n, "sphere": 0}  # one group for Cu
     # Plain shapes for the scalar variant, whose instancing crashes in Mitsuba 3.9.
