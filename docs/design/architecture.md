@@ -135,10 +135,15 @@ Because every backend consumes the same RenderScene, a figure framed in the view
 - Offscreen canvas for high-resolution export (G02) and headless CI image tests.
 
 ### 6.3 Tier 2: publication path tracing (`render.pathtrace`, Mitsuba 3 + OIDN)
-- RenderScene → Mitsuba scene dict (spheres, cylinders, meshes, principled materials, area/HDRI lights, ground plane).
-- Variant selection at run time: `cuda_ad_rgb` (NVIDIA) → `llvm_ad_rgb` (CPU, all platforms) → `scalar_rgb` fallback.
-- Low sample count + OIDN denoise for previews; high sample count for finals; progress and cancel in the GUI.
-- Large systems: when atom count exceeds a threshold, switch from one shape per atom to instanced shapes to keep scene load time reasonable.
+- RenderScene → Mitsuba scene dict (`render/pathtrace/mitsuba_backend.py`). Atoms and bonds are always **instanced**: one unit sphere and one unit cylinder per colour, placed by per-atom transforms, so scene load time grows slowly with atom count. Two-colour bonds are split at the midpoint; the cell is drawn as thin dark cylinders; site markers are not rendered.
+- **Camera:** the viewport camera is converted to a backend-neutral `ViewCamera` (eye, forward, up, vertical FOV or orthographic height) by `render.realtime.view.view_camera`, so the path tracer frames exactly what the user framed. Tests check the silhouette against the real-time render (IoU > 0.9, perspective and orthographic, landscape and portrait).
+- **Materials (G12):** principled BSDF; glossy (default), matte, metallic (applied to metals only). Colours are converted from sRGB to linear.
+- **Lighting (G12):** a constant environment plus rectangular area lights placed in the camera frame at 4× the scene radius. Presets: studio (key and fill), soft, dramatic. Calibrated so that an environment of 1.0 alone reproduces the atom colour (no washed-out carbon).
+- Variant selection at run time: `cuda_ad_rgb` (NVIDIA) → `llvm_ad_rgb` (CPU, all platforms) → `scalar_rgb` fallback, each probed with a 4×4 render.
+- **Rendering:** progressive passes (16 spp each, different seeds) for progress and cancel; an AOV integrator also writes albedo and shading normals. Quality presets: preview 16, good 64, publication 256 spp.
+- **Denoising (G10):** OIDN `RT` filter in HDR mode, guided by the albedo and normal images. The Python binding does not wrap `oidnSetFilter1b`, so we call it from the library the binding loaded; its Linux wheel ships `libtbb.so.12.5` without the `libtbb.so.12` link, so we preload it (`RTLD_GLOBAL`) when the plain import fails. Any denoiser failure keeps the noisy image.
+- **Output:** premultiplied RGBA, composited over the chosen background (or kept transparent), converted to sRGB 8-bit; saved at 300 dpi.
+- No ground plane yet (a shadow catcher belongs with G06 cover-art effects).
 - Intel Macs: no Mitsuba/OIDN wheels, so tier 2 is hidden there and tier-1 offscreen export is used instead.
 
 ### 6.4 Tier 3: export (`render.export`)
@@ -276,6 +281,7 @@ Path tracing (tier 2) starts in Phase 1 using the prototype as its seed.
 
 | Date | Decision |
 |---|---|
+| 2 Dec 2026 | **Path tracing (G03, G10, G12):** Mitsuba 3 with instanced spheres and cylinders, the viewport camera passed through a backend-neutral `ViewCamera`, three materials and three lighting presets, and OIDN guided by albedo and normals. Renders run in a `QThread` from the Path Trace dialog (progress, stop, preview, save) and from `lumacryst render --pathtrace`. Speed on a two-core CPU: 1200 × 900 at 256 spp in about 2 minutes. The floor was dropped after tests (it showed a horizon band); G06 will add a shadow catcher. |
 | 2 Dec 2026 | **Periodic display (E03):** the structure stays as stored; the visual layer draws *display instances* (atom + image offset, atoms wrapped into the cell). Boundary atoms on (VESTA convention; half-bond stubs suppressed then). Bonded neighbours: one shell of images across the boundary, then completion along non-metal–non-metal bonds so molecules arrive whole without growing metal/ionic lattices; automatic mode = on for slabs, wires, clusters, molecules, off for bulk. Repeat images up to 10×10×10, display only. Picking an image selects its atom; selection tints every image. Vectorized: 108k atoms in ~0.05 s. Dimensionality analysis moved to `analysis/dimensionality.py`. |
 | 2 Dec 2026 | **ACAT removed from the app:** the Adsorption panel has a single engine (LumaCryst's own). ACAT is an optional dependency used only as the reference in validation; we do not wait for upstream fixes. Later catalysis tools (D08–D12) will be written in LumaCryst. |
 | 2 Dec 2026 | **Builders (B01, D01, D02, D03, B13, B14, A06):** builder output is a saveable `BuildSource` (builder name + parameters), so built structures are part of the pipeline like files. Cleaving uses pymatgen's SlabGenerator with oxidation states guessed first (needed for the polarity check), c perpendicular to the surface, then a Gauss reduction of the in-plane cell (e.g. fcc(211): 129° → 90°). Fixed atoms are ASE `FixAtoms` constraints, drawn muted, and exported as POSCAR selective dynamics (atoms grouped by element, coordinates wrapped). |

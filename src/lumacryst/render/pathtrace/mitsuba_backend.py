@@ -1,0 +1,430 @@
+"""Publication path tracer (G03, G06, G10, G12): RenderScene → Mitsuba 3 (+ OIDN).
+
+* Spheres and cylinders are *instances* of one unit shape per colour, so scenes
+  with tens of thousands of atoms load quickly.
+* Lights are placed relative to the camera, so every view is lit the same way.
+* The background is composited afterwards: the renderer hides emitters and
+  returns alpha, which gives exact white, any colour or a transparent PNG.
+* Albedo and normal images guide the denoiser (Intel Open Image Denoise).
+* Rendering is progressive (passes of a few samples per pixel) so callers can
+  show progress and cancel.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+from collections.abc import Callable
+from dataclasses import dataclass
+
+import numpy as np
+
+from lumacryst.visual.scene import RenderScene, ViewCamera
+
+log = logging.getLogger(__name__)
+
+MATERIALS = ("glossy", "matte", "metallic")
+LIGHTING = ("studio", "soft", "dramatic")
+QUALITY = {"preview": 16, "good": 64, "publication": 256}
+
+
+def metal_mask_for(numbers) -> np.ndarray:
+    """True for metal atoms (used by the "metallic" material)."""
+    from lumacryst.analysis.bonding import NON_METALS
+
+    return ~np.isin(np.asarray(numbers), list(NON_METALS))
+
+
+class RenderCancelled(Exception):
+    pass
+
+
+class PathTraceUnavailable(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class PathTraceSettings:
+    size: tuple[int, int] = (1600, 1200)
+    spp: int = 64
+    material: str = "glossy"
+    lighting: str = "studio"
+    background: tuple[float, float, float, float] | None = (
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+    )  # None = transparent
+    denoise: bool = True
+    max_depth: int = 8
+
+
+# --------------------------------------------------------------------------- variant
+_variant: dict[str, str | None] = {"name": None}
+
+
+def available() -> bool:
+    try:
+        import mitsuba  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def select_variant() -> str:
+    """Fastest working Mitsuba variant: CUDA (NVIDIA), then LLVM (CPU), then scalar."""
+    if _variant["name"]:
+        return _variant["name"]
+    try:
+        import mitsuba as mi
+    except ImportError as e:
+        raise PathTraceUnavailable(
+            "path tracing needs Mitsuba 3: pip install 'lumacryst[pathtrace]'"
+        ) from e
+    for v in ("cuda_ad_rgb", "llvm_ad_rgb", "scalar_rgb"):
+        if v not in mi.variants():
+            continue
+        try:
+            mi.set_variant(v)
+            probe = {
+                "type": "scene",
+                "integrator": {"type": "path"},
+                "sensor": {"type": "perspective",
+                           "film": {"type": "hdrfilm", "width": 4, "height": 4}},
+            }  # fmt: skip
+            mi.render(mi.load_dict(probe), spp=1)
+        except Exception as e:  # missing driver / LLVM library
+            log.info("Mitsuba variant %s unavailable: %s", v, e)
+            continue
+        _variant["name"] = v
+        log.info("Path tracing with Mitsuba variant %s", v)
+        return v
+    raise PathTraceUnavailable("no working Mitsuba variant on this machine")
+
+
+# --------------------------------------------------------------------------- scene
+def _srgb_to_linear(c):
+    c = np.asarray(c, dtype=np.float64)
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def _bsdf(rgb_srgb, material: str, metal: bool) -> dict:
+    color = {"type": "rgb", "value": [float(x) for x in _srgb_to_linear(rgb_srgb[:3])]}
+    if material == "matte":
+        return {"type": "principled", "base_color": color, "roughness": 0.85, "specular": 0.25}
+    if material == "metallic" and metal:
+        return {"type": "principled", "base_color": color, "roughness": 0.32, "metallic": 0.75,
+                "specular": 0.5}  # fmt: skip
+    return {"type": "principled", "base_color": color, "roughness": 0.3, "specular": 0.5}
+
+
+def _orthonormal(forward, up):
+    f = np.asarray(forward, float)
+    f /= np.linalg.norm(f)
+    u = np.asarray(up, float)
+    u = u - (u @ f) * f
+    u /= np.linalg.norm(u)
+    r = np.cross(f, u)
+    return f, u, r
+
+
+def _rotation_to(direction) -> np.ndarray:
+    """3×3 rotation taking +z to ``direction`` (unit)."""
+    z = np.array([0.0, 0.0, 1.0])
+    d = np.asarray(direction, float)
+    d /= np.linalg.norm(d)
+    v = np.cross(z, d)
+    c = float(z @ d)
+    if np.linalg.norm(v) < 1e-12:
+        return np.eye(3) if c > 0 else np.diag([1.0, -1.0, -1.0])
+    vx = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+    return np.eye(3) + vx + vx @ vx * (1 / (1 + c))
+
+
+def build_mitsuba_scene(
+    rs: RenderScene,
+    cam: ViewCamera,
+    settings: PathTraceSettings,
+    metal_mask: np.ndarray | None = None,
+) -> dict:
+    """Mitsuba scene dict. ``metal_mask[atom]`` marks metals for the metallic material."""
+    import mitsuba as mi
+
+    T = mi.ScalarTransform4f
+    w, h = settings.size
+    lo, hi = rs.bounds()
+    centre = (lo + hi) / 2
+    radius = float(np.linalg.norm(hi - lo) / 2) or 1.0
+    f, u, r = _orthonormal(cam.forward, cam.up)
+    eye = np.asarray(cam.eye, float)
+
+    if cam.orthographic:
+        # pygfx keeps orthographic cameras at the scene centre; back away for ray tracing.
+        # Keep the lateral offset (panning), move the eye 4 radii behind the centre.
+        eye = eye - f * (np.dot(eye - centre, f) + 4 * radius)
+        half_h = cam.ortho_height / 2
+        to_world = T().look_at(origin=eye.tolist(), target=(eye + f).tolist(), up=u.tolist())
+        # Mitsuba's orthographic sensor already divides y by the film aspect ratio,
+        # so both axes are scaled by the visible half-width.
+        half_w = half_h * w / h
+        sensor = {"type": "orthographic", "to_world": to_world @ T().scale([half_w, half_w, 1.0])}
+    else:
+        to_world = T().look_at(origin=eye.tolist(), target=(eye + f).tolist(), up=u.tolist())
+        sensor = {"type": "perspective", "fov": float(cam.fov_y), "fov_axis": "y",
+                  "to_world": to_world}  # fmt: skip
+    sensor["film"] = {"type": "hdrfilm", "width": int(w), "height": int(h),
+                      "pixel_format": "rgba", "rfilter": {"type": "gaussian"}}  # fmt: skip
+    sensor["sampler"] = {"type": "multijitter", "sample_count": 16}  # stratified
+
+    scene: dict = {
+        "type": "scene",
+        # Colour plus albedo and normal guide images for the denoiser.
+        "integrator": {
+            "type": "aov",
+            "aovs": "albedo:albedo,nn:sh_normal",
+            "inner": {"type": "path", "max_depth": int(settings.max_depth), "hide_emitters": True},
+        },
+        "sensor": sensor,
+    }
+    scene.update(_lights(settings.lighting, centre, radius, f, u, r))
+
+    # ---- shapes, instanced per colour
+    groups: dict[tuple, str] = {}
+
+    def group_for(shape: str, rgba, metal: bool) -> str:
+        key = (shape, tuple(np.round(np.asarray(rgba[:3], float), 4)), metal)
+        if key not in groups:
+            gid = f"g{len(groups)}"
+            unit = {"type": "sphere", "radius": 1.0} if shape == "sphere" else {
+                "type": "cylinder", "p0": [0, 0, 0], "p1": [0, 0, 1], "radius": 1.0}  # fmt: skip
+            unit["bsdf"] = _bsdf(rgba, settings.material, metal)
+            scene[gid] = {"type": "shapegroup", "shape": unit}
+            groups[key] = gid
+        return groups[key]
+
+    k = 0
+    for batch in rs.spheres:
+        if batch.role != "atom":
+            continue  # site markers etc. are not part of publication figures
+        metal = np.zeros(len(batch), bool)
+        if metal_mask is not None:
+            metal = np.asarray(metal_mask, bool)[batch.ids]
+        for c, rad, col, m in zip(batch.centers, batch.radii, batch.colors, metal, strict=True):
+            gid = group_for("sphere", col, bool(m))
+            scene[f"s{k}"] = {
+                "type": "instance",
+                "shapegroup": {"type": "ref", "id": gid},
+                "to_world": T().translate(c.tolist()) @ T().scale(float(rad)),
+            }
+            k += 1
+    for cb in rs.cylinders:
+        mid = (cb.p0 + cb.p1) / 2
+        for half, (a, b, col) in enumerate(((cb.p0, mid, cb.colors0), (mid, cb.p1, cb.colors1))):
+            for p, q, rad, cc in zip(a, b, cb.radii, col, strict=True):
+                d = q - p
+                L = float(np.linalg.norm(d))
+                if L < 1e-6:
+                    continue
+                R = _rotation_to(d / L)
+                M = np.eye(4)
+                M[:3, :3] = R @ np.diag([rad, rad, L])
+                M[:3, 3] = p
+                gid = group_for("cylinder", cc, False)
+                scene[f"c{k}_{half}"] = {
+                    "type": "instance",
+                    "shapegroup": {"type": "ref", "id": gid},
+                    "to_world": T(M.tolist()),
+                }
+                k += 1
+    # ---- unit-cell lines as thin dark cylinders
+    line_r = max(0.012 * radius / 4, 0.02)
+    for ls in rs.lines:
+        pts = ls.points.reshape(-1, 2, 3)
+        for a, b in pts:
+            d = b - a
+            L = float(np.linalg.norm(d))
+            if L < 1e-6:
+                continue
+            M = np.eye(4)
+            M[:3, :3] = _rotation_to(d / L) @ np.diag([line_r, line_r, L])
+            M[:3, 3] = a
+            gid = group_for("cylinder", (0.12, 0.12, 0.12, 1.0), False)
+            scene[f"l{k}"] = {
+                "type": "instance",
+                "shapegroup": {"type": "ref", "id": gid},
+                "to_world": T(M.tolist()),
+            }
+            k += 1
+
+    return scene
+
+
+def _lights(preset: str, centre, radius, f, u, r) -> dict:
+    """Area lights placed relative to the camera; radiance scaled with distance so the
+    exposure does not depend on the size of the structure."""
+    import mitsuba as mi
+
+    T = mi.ScalarTransform4f
+    # Calibrated so that a uniform environment of 1.0 reproduces the element colours
+    # exactly; presets add directional light on top of a dimmer environment.
+    presets = {
+        # env radiance, [(direction in camera frame (right, up, toward camera), strength, size)]
+        "studio": (0.32, [((-0.8, 1.0, 1.2), 1.05, 1.3), ((1.0, 0.2, 0.8), 0.18, 2.5)]),
+        "soft": (0.85, [((0.0, 1.0, 0.6), 0.25, 3.0)]),
+        "dramatic": (0.12, [((-1.2, 0.6, 0.4), 1.6, 1.3)]),
+    }
+    if preset not in presets:
+        raise ValueError(f"unknown lighting {preset!r}; choose from {LIGHTING}")
+    env, keys = presets[preset]
+    out = {"env": {"type": "constant", "radiance": {"type": "rgb", "value": [env] * 3}}}
+    for n, (d, irradiance, size) in enumerate(keys):
+        direction = d[0] * r + d[1] * u - d[2] * f
+        direction /= np.linalg.norm(direction)
+        dist = 4.0 * radius
+        pos = centre + direction * dist
+        side = size * radius
+        area = (2 * side) ** 2
+        radiance = irradiance * dist**2 / area * math.pi
+        frame = T().look_at(origin=pos.tolist(), target=centre.tolist(), up=u.tolist())
+        out[f"light{n}"] = {
+            "type": "rectangle",
+            "to_world": frame @ T().scale([side, side, 1.0]),
+            "emitter": {"type": "area", "radiance": {"type": "rgb", "value": [radiance] * 3}},
+        }
+    return out
+
+
+# --------------------------------------------------------------------------- render
+def render(
+    rs: RenderScene,
+    cam: ViewCamera,
+    settings: PathTraceSettings,
+    metal_mask: np.ndarray | None = None,
+    progress: Callable[[float], None] | None = None,
+    cancelled: Callable[[], bool] | None = None,
+    pass_spp: int = 16,
+) -> np.ndarray:
+    """Path-trace ``rs`` as seen by ``cam``; returns an (H, W, 4) uint8 sRGBA image."""
+    select_variant()
+    import mitsuba as mi
+
+    scene = mi.load_dict(build_mitsuba_scene(rs, cam, settings, metal_mask))
+    total = max(int(settings.spp), 1)
+    passes = max(1, math.ceil(total / pass_spp))
+    acc = None
+    for k in range(passes):
+        if cancelled and cancelled():
+            raise RenderCancelled()
+        spp = min(pass_spp, total - k * pass_spp)
+        img = np.array(mi.render(scene, spp=spp, seed=k), dtype=np.float32)
+        acc = img * spp if acc is None else acc + img * spp
+        if progress:
+            progress((k + 1) / passes)
+    channels = acc / total  # RGBA, albedo (3), normal (3)
+    linear = channels[..., :4].copy()
+    if settings.denoise:
+        linear[..., :3] = _denoise(linear[..., :3], channels[..., 4:7], channels[..., 7:10])
+    return _to_srgba(linear, settings.background)
+
+
+def _denoise(rgb: np.ndarray, albedo=None, normal=None) -> np.ndarray:
+    """Intel Open Image Denoise, guided by albedo and normal images when given.
+    Runs in HDR mode (linear radiance, highlights above 1 kept) when the binding's
+    library handle lets us set the flag; otherwise LDR on colours clamped to [0, 1]."""
+    oidn = _import_oidn()
+    if oidn is None:
+        return rgb
+    try:
+        set_bool = _oidn_set_bool(oidn)
+        src = np.ascontiguousarray(rgb if set_bool else np.clip(rgb, 0, 1), dtype=np.float32)
+        src = np.maximum(src, 0)
+        out = np.zeros_like(src)
+        dev = oidn.NewDevice()
+        oidn.CommitDevice(dev)
+        flt = oidn.NewFilter(dev, "RT")
+        h, w = src.shape[:2]
+        oidn.SetSharedFilterImage(flt, "color", src, oidn.FORMAT_FLOAT3, w, h)
+        guides = []
+        if albedo is not None and normal is not None:
+            alb = np.ascontiguousarray(np.clip(albedo, 0, 1), dtype=np.float32)
+            nrm = np.ascontiguousarray(np.clip(normal, -1, 1), dtype=np.float32)
+            guides = [alb, nrm]  # keep references alive while the filter runs
+            oidn.SetSharedFilterImage(flt, "albedo", alb, oidn.FORMAT_FLOAT3, w, h)
+            oidn.SetSharedFilterImage(flt, "normal", nrm, oidn.FORMAT_FLOAT3, w, h)
+        oidn.SetSharedFilterImage(flt, "output", out, oidn.FORMAT_FLOAT3, w, h)
+        if set_bool:
+            set_bool(flt, b"hdr", True)
+        oidn.CommitFilter(flt)
+        oidn.ExecuteFilter(flt)
+        oidn.ReleaseFilter(flt)
+        oidn.ReleaseDevice(dev)
+        del guides
+        return out
+    except Exception as e:
+        log.warning("Denoising failed, keeping the noisy image: %s", e)
+        return rgb
+
+
+def _import_oidn():
+    """Import the ``oidn`` binding, or None. Its Linux wheel bundles ``libtbb.so.12.5``
+    without the ``libtbb.so.12`` link the denoiser asks for, so we preload it; the
+    loader then matches the dependency by soname."""
+    try:
+        import oidn
+
+        return oidn
+    except ImportError:
+        return None
+    except OSError:
+        pass
+    import ctypes
+    import importlib.util
+    import sys
+    from pathlib import Path
+
+    spec = importlib.util.find_spec("oidn")
+    if spec is None or not spec.submodule_search_locations or sys.platform != "linux":
+        return None
+    for lib in sorted(Path(spec.submodule_search_locations[0]).glob("lib.linux*/libtbb.so*")):
+        try:
+            ctypes.CDLL(str(lib), mode=ctypes.RTLD_GLOBAL)
+        except OSError:
+            continue
+    try:
+        import oidn
+
+        return oidn
+    except (ImportError, OSError) as e:
+        log.warning("Open Image Denoise is unavailable: %s", e)
+        return None
+
+
+def _oidn_set_bool(oidn):
+    """``oidnSetFilter1b`` from the library the binding loaded (it does not wrap it)."""
+    lib = getattr(oidn, "__lib_oidn", None)
+    fn = getattr(lib, "oidnSetFilter1b", None) if lib is not None else None
+    if fn is None:
+        return None
+    import ctypes
+
+    fn.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_bool]
+    fn.restype = None
+    return fn
+
+
+def _linear_to_srgb(x):
+    x = np.clip(x, 0.0, 1.0)
+    return np.where(x <= 0.0031308, 12.92 * x, 1.055 * np.power(x, 1 / 2.4) - 0.055)
+
+
+def _to_srgba(linear: np.ndarray, background) -> np.ndarray:
+    alpha = np.clip(linear[..., 3:4], 0.0, 1.0)
+    rgb = linear[..., :3]  # Mitsuba's film output is already alpha-weighted (premultiplied)
+    if background is None:
+        straight = np.where(alpha > 1e-4, rgb / np.maximum(alpha, 1e-4), 0.0)
+        out = np.concatenate([_linear_to_srgb(straight), alpha], axis=-1)
+    else:
+        bg = _srgb_to_linear(np.asarray(background[:3], float))
+        comp = rgb + (1 - alpha) * bg
+        out = np.concatenate([_linear_to_srgb(comp), np.ones_like(alpha)], axis=-1)
+    return np.round(out * 255).astype(np.uint8)

@@ -86,7 +86,7 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[gui,dev]"
+          pip install -e ".[gui,pathtrace,dev]"
       - name: GPU adapters
         run: lumacryst info
       - name: Test (render and GUI tests skip if no GPU adapter is available)

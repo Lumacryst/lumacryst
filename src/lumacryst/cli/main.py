@@ -73,6 +73,8 @@ def _cmd_render(args: argparse.Namespace) -> int:
         show_cell=not args.no_cell,
         projection=args.projection,
     )
+    if args.pathtrace:
+        return _pathtrace(data, style, args, Image)
     img = render_image(
         build_scene(data, style),
         size=args.size,
@@ -81,6 +83,41 @@ def _cmd_render(args: argparse.Namespace) -> int:
     )
     Image.fromarray(img).save(args.output)
     print(f"Saved {args.output} ({args.size[0]}x{args.size[1]})")
+    return 0
+
+
+def _pathtrace(data, style, args, Image) -> int:
+    from lumacryst.render.pathtrace import mitsuba_backend as mb
+    from lumacryst.render.realtime.view import camera_for, view_camera
+    from lumacryst.visual.build import build_scene
+
+    if not mb.available():
+        print("error: path tracing needs: pip install 'lumacryst[pathtrace]'", file=sys.stderr)
+        return 1
+    rs = build_scene(data, style)
+    settings = mb.PathTraceSettings(
+        size=args.size,
+        spp=args.spp or mb.QUALITY[args.quality],
+        material=args.material,
+        lighting=args.lighting,
+        background=None if args.transparent else (1.0, 1.0, 1.0, 1.0),
+        denoise=not args.no_denoise,
+    )
+
+    def progress(f: float) -> None:
+        print(f"\r  {f:4.0%}", end="", file=sys.stderr, flush=True)
+
+    print(f"Path tracing with {mb.select_variant()} at {settings.spp} spp", file=sys.stderr)
+    img = mb.render(
+        rs,
+        view_camera(camera_for(rs, args.size), args.size),
+        settings,
+        mb.metal_mask_for(data.structure.numbers),
+        progress=progress,
+    )
+    print(file=sys.stderr)
+    Image.fromarray(img).save(args.output)
+    print(f"Saved {args.output} ({args.size[0]}x{args.size[1]}, {settings.spp} spp)")
     return 0
 
 
@@ -112,6 +149,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_bug.add_argument("--no-open", action="store_true", help="print the link only")
     p_bug.set_defaults(func=_cmd_report_bug)
 
+    from lumacryst.render.pathtrace.mitsuba_backend import LIGHTING, MATERIALS
     from lumacryst.visual.build import STYLES
     from lumacryst.visual.elements import COLOR_SCHEMES
 
@@ -127,6 +165,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_render.add_argument("--no-cell", action="store_true", help="hide the unit cell")
     p_render.add_argument("--transparent", action="store_true", help="transparent background")
     p_render.add_argument("--safe-mode", action="store_true", help="software-safe GPU settings")
+    pt = p_render.add_argument_group("publication path tracing (needs lumacryst[pathtrace])")
+    pt.add_argument("--pathtrace", action="store_true", help="path trace instead of rasterize")
+    pt.add_argument(
+        "--quality", choices=("preview", "good", "publication"), default="good",
+        help="samples per pixel preset: 16, 64 or 256",
+    )  # fmt: skip
+    pt.add_argument("--spp", type=int, help="samples per pixel (overrides --quality)")
+    pt.add_argument("--material", choices=MATERIALS, default="glossy")
+    pt.add_argument("--lighting", choices=LIGHTING, default="studio")
+    pt.add_argument("--no-denoise", action="store_true", help="skip Open Image Denoise")
     p_render.set_defaults(func=_cmd_render)
 
     p_gui = sub.add_parser("gui", help="open the graphical interface (default)")

@@ -18,12 +18,25 @@ See [`docs/design/`](docs/design/) for the full feature inventory and architectu
 
 ![LumaCryst Phase 0 viewer: CO on Pt(111)](docs/images/phase0-viewer.png)
 
+### Path-traced figures
+
+**Render → Path Trace** (or `lumacryst render --pathtrace`) re-renders the current view with
+[Mitsuba 3](https://www.mitsuba-renderer.org) and Intel Open Image Denoise: soft shadows,
+glossy, matte or metallic materials, studio lighting and transparent backgrounds.
+
+| CO and O on Pt(111) | C<sub>60</sub> |
+| --- | --- |
+| ![Path-traced Pt(111) slab with CO and O](docs/gallery/pt111_co.png) | ![Path-traced C60](docs/gallery/c60.png) |
+
+<sub>1200 × 900, 256 samples per pixel, about two minutes each on a two-core CPU.</sub>
+
 ## Installation (developers)
 
 ```bash
 git clone https://github.com/Lumacryst/lumacryst
 cd lumacryst
 pip install -e ".[gui,dev]"
+pip install -e ".[gui,pathtrace,dev]"   # with the publication path tracer
 ```
 
 ## Usage
@@ -32,6 +45,7 @@ pip install -e ".[gui,dev]"
 lumacryst                         # open the viewer
 lumacryst POSCAR                  # open a file (CIF, POSCAR/CONTCAR, XYZ, PDB, XSF, LAMMPS data, ...)
 lumacryst render in.cif -o fig.png --size 3200x2400 --style space-filling --transparent
+lumacryst render in.cif -o fig.png --pathtrace --quality publication --lighting studio
 lumacryst info                    # system diagnostics
 lumacryst --safe-mode             # software-safe GPU settings, if the viewer fails to start
 ```

@@ -86,6 +86,7 @@ class MainWindow(QMainWindow):
         self.style_ = Style()
         self._press: tuple[float, float, int] | None = None
         self.adsorption: AdsorptionPanel | None = None
+        self._pathtrace = None
 
         # --- commands -------------------------------------------------------------
         self.registry = build_registry()
@@ -282,6 +283,33 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"Saved {Path(path).name} ({size[0]} × {size[1]})", 6000)
         return Path(path)
 
+    def pathtrace_dialog(self, focus: str | None = None):
+        """Open the Path Trace dialog (G03). ``focus`` is "material" or "lighting"."""
+        from lumacryst.render.pathtrace import mitsuba_backend as mb
+
+        if self.data is None:
+            QMessageBox.information(self, "Path Trace", "Open a structure first.")
+            return None
+        if not mb.available():
+            QMessageBox.information(
+                self,
+                "Path Trace",
+                "Publication rendering needs the path tracer:\n\n"
+                "    pip install 'lumacryst[pathtrace]'",
+            )
+            return None
+        from lumacryst.gui.pathtrace_dialog import PathTraceDialog
+
+        if self._pathtrace is None:
+            self._pathtrace = PathTraceDialog(self)
+        dlg = self._pathtrace
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
+        if focus in ("material", "lighting"):
+            getattr(dlg, focus).setFocus()
+        return dlg
+
     # ------------------------------------------------------------------ help
     def report_bug(self) -> BugReportDialog:
         dlg = BugReportDialog(self)
@@ -442,7 +470,9 @@ class MainWindow(QMainWindow):
             menu.addSeparator()
             menu.addAction(A["edit.delete"])
         else:
-            menu.addActions([A["select.all"], A["view.reset"], A["file.export_image"]])
+            menu.addActions(
+                [A["select.all"], A["view.reset"], A["file.export_image"], A["render.pathtrace"]]
+            )
             menu.addSeparator()
             for mode in STYLES:
                 menu.addAction(A[f"view.style.{mode}"])
@@ -712,6 +742,9 @@ class MainWindow(QMainWindow):
         r.bind("build.fix", self.fix_selected)
         r.bind("file.export_structure", self.export_structure_dialog)
         r.bind("surface.place", self.show_adsorption_panel)
+        r.bind("render.pathtrace", self.pathtrace_dialog)
+        r.bind("render.materials", lambda: self.pathtrace_dialog("material"))
+        r.bind("render.lighting", lambda: self.pathtrace_dialog("lighting"))
 
     def _build_command_actions(self) -> None:
         self.actions: dict[str, QAction] = {}
@@ -799,7 +832,9 @@ class MainWindow(QMainWindow):
         A = self.actions
         mb = self.menuBar()
         m = mb.addMenu("&File")
-        m.addActions([A["file.open"], A["file.save"], A["file.export_image"]])
+        m.addActions(
+            [A["file.open"], A["file.save"], A["file.export_image"], A["render.pathtrace"]]
+        )
         m.addSeparator()
         m.addAction(self._plain_action("&Quit", self.close, QKeySequence.StandardKey.Quit))
 

@@ -506,3 +506,39 @@ def test_clicking_an_image_selects_its_atom(window, tmp_path):
     hit = window.pick_atom((ndc[0] + 1) / 2 * w, (1 - ndc[1]) / 2 * h)
     assert hit is not None and 0 <= hit < len(window.data.structure)
     window.set_style(mode="ball-and-stick")
+
+
+def test_path_trace_dialog_renders_and_saves(window, h2o_file, tmp_path):
+    pytest.importorskip("mitsuba")
+    from PIL import Image
+
+    from lumacryst.render.pathtrace.mitsuba_backend import PathTraceSettings
+
+    window.open_file(h2o_file)
+    assert window.actions["render.pathtrace"].isEnabled()
+    window.actions["render.pathtrace"].trigger()
+    dlg = window._pathtrace
+    assert dlg is not None and dlg.isVisible()
+    s = dlg.settings()
+    assert s.spp == 64 and s.material == "glossy" and s.background == (1, 1, 1, 1)
+    dlg.background.setCurrentText("Transparent")
+    assert dlg.settings().background is None
+
+    worker = dlg.start(settings=PathTraceSettings(size=(64, 48), spp=4, background=None))
+    assert worker is not None and not dlg.render_button.isEnabled()
+    assert dlg.wait(300)
+    assert dlg.image is not None and dlg.image.shape == (48, 64, 4)
+    assert dlg.save_button.isEnabled() and "Done" in dlg.status.text()
+    out = dlg.save(tmp_path / "pt.png")
+    assert Image.open(out).size == (64, 48)
+
+    # Stopping mid-render leaves the previous image in place.
+    dlg.start(settings=PathTraceSettings(size=(320, 240), spp=4096))
+    dlg.stop()
+    assert dlg.wait(300)
+    assert dlg.status.text() == "Stopped." and dlg.image.shape == (48, 64, 4)
+    assert dlg.render_button.isEnabled()
+
+    window.actions["render.lighting"].trigger()  # reuses the same dialog
+    assert window._pathtrace is dlg
+    dlg.close()
