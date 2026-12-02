@@ -647,6 +647,31 @@ class MainWindow(QMainWindow):
         fit_camera(self.camera, spec)
         self.canvas.request_draw()
 
+    def repeat_dialog(self) -> None:
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Repeat Images")
+        form = QFormLayout(dlg)
+        spins = []
+        for axis, n in zip("abc", self.style_.repeat, strict=True):
+            sp = QSpinBox()
+            sp.setRange(1, 10)
+            sp.setValue(n)
+            form.addRow(f"Cells along {axis}", sp)
+            spins.append(sp)
+        note = QLabel("<span style='color:#5a6170'>Display only: the structure, export and "
+                      "undo history are unchanged.</span>")  # fmt: skip
+        note.setWordWrap(True)
+        form.addRow(note)
+        bb = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        bb.accepted.connect(dlg.accept)
+        bb.rejected.connect(dlg.reject)
+        form.addRow(bb)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.set_style(repeat=tuple(sp.value() for sp in spins))
+            self.reset_view()
+
     # ------------------------------------------------------------------ commands
     def _bind_handlers(self) -> None:
         r = self.registry
@@ -676,6 +701,9 @@ class MainWindow(QMainWindow):
         r.bind("build.wrap", lambda: self.apply_step(Wrap()))
         r.bind("analyze.info", self.atom_info)
         r.bind("surface.sites", self.show_adsorption_panel)
+        r.bind("view.boundary", lambda on: self.set_style(boundary=on))
+        r.bind("view.complete", lambda on: self.set_style(complete_bonds=on))
+        r.bind("view.repeat", self.repeat_dialog)
         r.bind("build.bulk", self.bulk_dialog)
         r.bind("surface.standard", self.surface_dialog)
         r.bind("surface.cleave", self.cleave_dialog)
@@ -753,6 +781,11 @@ class MainWindow(QMainWindow):
         self.actions["view.cell"].setChecked(st.show_cell)
         self.actions["view.bonds"].setChecked(st.show_bonds)
         self.actions["view.ortho"].setChecked(st.projection == "orthographic")
+        self.actions["view.boundary"].setChecked(st.boundary)
+        complete = st.complete_bonds
+        if complete is None:
+            complete = context_for(self.data).kind not in ("bulk", "none")
+        self.actions["view.complete"].setChecked(complete)
 
     # ------------------------------------------------------------------ UI setup
     def _plain_action(self, text, slot, shortcut=None) -> QAction:

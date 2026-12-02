@@ -208,8 +208,8 @@ def test_click_selects_atom_and_highlights(window, h2o_file):
     assert "O #" in window.selection_label.text()
     assert window.actions["edit.delete"].isEnabled()
     # Highlight: the selected atom's colour changed in the scene description.
-    colors = window.graph.render_scene.spheres[0].colors
-    assert colors[o_index, 1] > 0.3  # oxygen red tinted towards orange
+    batch = window.graph.render_scene.spheres[0]
+    assert batch.colors[batch.ids == o_index, 1].min() > 0.3  # red tinted towards orange
     # Click on empty space clears the selection.
     window.click(2, 2, button=1)
     assert window.selection == set()
@@ -437,10 +437,10 @@ def test_build_cleave_fix_export_workflow(window, tmp_path):
 
     window.apply_step(FixLayers(2))
     assert "8 fixed" in window.status_label.text()
-    # Fixed atoms drawn muted.
-    colors = window.graph.render_scene.spheres[0].colors
-    fixed = window.data.structure.fixed
-    assert colors[fixed, 0].mean() < colors[~fixed, 0].mean()
+    # Fixed atoms drawn muted (spheres map to atoms through their ids).
+    batch = window.graph.render_scene.spheres[0]
+    fixed = window.data.structure.fixed[batch.ids]
+    assert batch.colors[fixed, 0].mean() < batch.colors[~fixed, 0].mean()
 
     window.set_selection([len(window.data.structure) - 1])
     window.actions["build.fix"].trigger()
@@ -460,3 +460,49 @@ def test_build_bad_parameters_warn(window, monkeypatch):
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: shown.append(a))
     assert not window.build_new("surface", surface="fcc211", symbol="Pt", size=(2, 2, 3))
     assert shown
+
+
+# --- periodic display ----------------------------------------------------------------
+def test_boundary_complete_and_repeat_tools(window, tmp_path):
+    from ase.build import bulk
+
+    path = tmp_path / "nacl.cif"
+    write(path, bulk("NaCl", "rocksalt", a=5.64, cubic=True))
+    window.open_file(path)
+    spheres = lambda: window.graph.render_scene.n_spheres  # noqa: E731
+    assert window.actions["view.boundary"].isChecked() and spheres() == 27
+    assert not window.actions["view.complete"].isChecked()  # automatic: off for bulk
+    window.actions["view.boundary"].trigger()
+    assert not window.style_.boundary and spheres() == 8
+    window.set_style(repeat=(2, 1, 1))
+    assert spheres() == 16
+    window.set_style(repeat=(1, 1, 1), boundary=True)
+    window.actions["view.complete"].trigger()
+    assert window.style_.complete_bonds is True and spheres() > 27
+    window.set_style(complete_bonds=None)
+    assert len(window.data.structure) == 8  # display only: the structure is unchanged
+
+
+def test_clicking_an_image_selects_its_atom(window, tmp_path):
+    from ase.build import bulk
+    from PySide6.QtWidgets import QApplication
+
+    path = tmp_path / "nacl.cif"
+    write(path, bulk("NaCl", "rocksalt", a=5.64, cubic=True))
+    window.open_file(path)
+    window.set_style(mode="space-filling")
+    window.view_along(2)
+    window.canvas.force_draw()
+    QApplication.processEvents()
+    b = window.graph.render_scene.spheres[0]
+    # Pick the image instance (not the home one) of some atom that is drawn twice.
+    ids, counts = np.unique(b.ids, return_counts=True)
+    atom = int(ids[counts > 1][0])
+    k = np.flatnonzero(b.ids == atom)[-1]
+    p = np.append(b.centers[k], 1.0)
+    ndc = window.camera.camera_matrix @ p
+    ndc = ndc[:3] / ndc[3]
+    w, h = window.canvas.get_logical_size()
+    hit = window.pick_atom((ndc[0] + 1) / 2 * w, (1 - ndc[1]) / 2 * h)
+    assert hit is not None and 0 <= hit < len(window.data.structure)
+    window.set_style(mode="ball-and-stick")
