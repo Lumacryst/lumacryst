@@ -71,8 +71,13 @@ def available() -> bool:
     return importlib.util.find_spec("mitsuba") is not None
 
 
+VARIANT_ENV = "LUMACRYST_MITSUBA_VARIANT"
+VARIANTS = ("cuda_ad_rgb", "llvm_ad_rgb", "scalar_rgb")
+
+
 def select_variant() -> str:
-    """Fastest working Mitsuba variant: CUDA (NVIDIA), then LLVM (CPU), then scalar."""
+    """Fastest working Mitsuba variant: CUDA (NVIDIA), then LLVM (CPU), then scalar.
+    The environment variable ``LUMACRYST_MITSUBA_VARIANT`` forces one."""
     if _variant["name"]:
         return _variant["name"]
     try:
@@ -81,7 +86,16 @@ def select_variant() -> str:
         raise PathTraceUnavailable(
             "path tracing needs Mitsuba 3: pip install 'lumacryst[pathtrace]'"
         ) from e
-    for v in ("cuda_ad_rgb", "llvm_ad_rgb", "scalar_rgb"):
+    import os
+
+    forced = os.environ.get(VARIANT_ENV, "").strip()
+    if forced:
+        if forced not in mi.variants():
+            raise PathTraceUnavailable(f"{VARIANT_ENV}={forced} is not an installed variant")
+        mi.set_variant(forced)
+        _variant["name"] = forced
+        return forced
+    for v in VARIANTS:
         if v not in mi.variants():
             continue
         try:
@@ -146,8 +160,10 @@ def build_mitsuba_scene(
     cam: ViewCamera,
     settings: PathTraceSettings,
     metal_mask: np.ndarray | None = None,
+    instanced: bool | None = None,
 ) -> dict:
-    """Mitsuba scene dict. ``metal_mask[atom]`` marks metals for the metallic material."""
+    """Mitsuba scene dict. ``metal_mask[atom]`` marks metals for the metallic material.
+    ``instanced`` defaults to True except on the scalar variant (see below)."""
     import mitsuba as mi
 
     T = mi.ScalarTransform4f
@@ -188,19 +204,54 @@ def build_mitsuba_scene(
     }
     scene.update(_lights(settings.lighting, centre, radius, f, u, r))
 
-    # ---- shapes, instanced per colour
+    # ---- shapes: instances of one unit shape per colour; plain shapes on the scalar
+    # variant, whose instancing crashes in Mitsuba 3.9
+    if instanced is None:
+        instanced = not str(mi.variant()).startswith("scalar")
     groups: dict[tuple, str] = {}
 
-    def group_for(shape: str, rgba, metal: bool) -> str:
-        key = (shape, tuple(np.round(np.asarray(rgba[:3], float), 4)), metal)
+    def material(shape: str, rgba, metal: bool) -> str:
+        key = (shape if instanced else "", tuple(np.round(np.asarray(rgba[:3], float), 4)), metal)
         if key not in groups:
             gid = f"g{len(groups)}"
-            unit = {"type": "sphere", "radius": 1.0} if shape == "sphere" else {
-                "type": "cylinder", "p0": [0, 0, 0], "p1": [0, 0, 1], "radius": 1.0}  # fmt: skip
-            unit["bsdf"] = _bsdf(rgba, settings.material, metal)
-            scene[gid] = {"type": "shapegroup", "shape": unit}
+            bsdf = _bsdf(rgba, settings.material, metal)
+            if instanced:
+                if shape == "sphere":
+                    unit = {"type": "sphere", "radius": 1.0}
+                else:
+                    unit = {"type": "cylinder", "p0": [0, 0, 0], "p1": [0, 0, 1], "radius": 1.0}
+                unit["bsdf"] = bsdf
+                scene[gid] = {"type": "shapegroup", "shape": unit}
+            else:
+                scene[gid] = {**bsdf, "id": gid}
             groups[key] = gid
         return groups[key]
+
+    def sphere(key: str, c, rad: float, rgba, metal: bool) -> None:
+        gid = material("sphere", rgba, metal)
+        if instanced:
+            to_world = T().translate(c.tolist()) @ T().scale(float(rad))
+            scene[key] = {"type": "instance", "shapegroup": {"type": "ref", "id": gid},
+                          "to_world": to_world}  # fmt: skip
+        else:
+            scene[key] = {"type": "sphere", "center": c.tolist(), "radius": float(rad),
+                          "bsdf": {"type": "ref", "id": gid}}  # fmt: skip
+
+    def cylinder(key: str, p, q, rad: float, rgba, metal: bool = False) -> None:
+        d = q - p
+        L = float(np.linalg.norm(d))
+        if L < 1e-6:
+            return
+        gid = material("cylinder", rgba, metal)
+        if instanced:
+            M = np.eye(4)
+            M[:3, :3] = _rotation_to(d / L) @ np.diag([rad, rad, L])
+            M[:3, 3] = p
+            scene[key] = {"type": "instance", "shapegroup": {"type": "ref", "id": gid},
+                          "to_world": T(M.tolist())}  # fmt: skip
+        else:
+            scene[key] = {"type": "cylinder", "p0": p.tolist(), "p1": q.tolist(),
+                          "radius": float(rad), "bsdf": {"type": "ref", "id": gid}}  # fmt: skip
 
     k = 0
     for batch in rs.spheres:
@@ -210,50 +261,19 @@ def build_mitsuba_scene(
         if metal_mask is not None:
             metal = np.asarray(metal_mask, bool)[batch.ids]
         for c, rad, col, m in zip(batch.centers, batch.radii, batch.colors, metal, strict=True):
-            gid = group_for("sphere", col, bool(m))
-            scene[f"s{k}"] = {
-                "type": "instance",
-                "shapegroup": {"type": "ref", "id": gid},
-                "to_world": T().translate(c.tolist()) @ T().scale(float(rad)),
-            }
+            sphere(f"s{k}", c, rad, col, bool(m))
             k += 1
     for cb in rs.cylinders:
         mid = (cb.p0 + cb.p1) / 2
         for half, (a, b, col) in enumerate(((cb.p0, mid, cb.colors0), (mid, cb.p1, cb.colors1))):
             for p, q, rad, cc in zip(a, b, cb.radii, col, strict=True):
-                d = q - p
-                L = float(np.linalg.norm(d))
-                if L < 1e-6:
-                    continue
-                R = _rotation_to(d / L)
-                M = np.eye(4)
-                M[:3, :3] = R @ np.diag([rad, rad, L])
-                M[:3, 3] = p
-                gid = group_for("cylinder", cc, False)
-                scene[f"c{k}_{half}"] = {
-                    "type": "instance",
-                    "shapegroup": {"type": "ref", "id": gid},
-                    "to_world": T(M.tolist()),
-                }
+                cylinder(f"c{k}_{half}", p, q, float(rad), cc)
                 k += 1
     # ---- unit-cell lines as thin dark cylinders
     line_r = max(0.012 * radius / 4, 0.02)
     for ls in rs.lines:
-        pts = ls.points.reshape(-1, 2, 3)
-        for a, b in pts:
-            d = b - a
-            L = float(np.linalg.norm(d))
-            if L < 1e-6:
-                continue
-            M = np.eye(4)
-            M[:3, :3] = _rotation_to(d / L) @ np.diag([line_r, line_r, L])
-            M[:3, 3] = a
-            gid = group_for("cylinder", (0.12, 0.12, 0.12, 1.0), False)
-            scene[f"l{k}"] = {
-                "type": "instance",
-                "shapegroup": {"type": "ref", "id": gid},
-                "to_world": T(M.tolist()),
-            }
+        for a, b in ls.points.reshape(-1, 2, 3):
+            cylinder(f"l{k}", a, b, line_r, (0.12, 0.12, 0.12, 1.0))
             k += 1
 
     return scene

@@ -132,25 +132,31 @@ rs.spheres.append(SphereBatch(np.zeros((5, 3)), np.ones(5), np.ones((5, 4)), np.
                               role="site"))
 vc = ViewCamera((0, 0, 30), (0, 0, -1), (0, 1, 0), fov_y=30)
 mb.select_variant()
-d = mb.build_mitsuba_scene(rs, vc, mb.PathTraceSettings(size=(32, 24)))
-kinds = [v.get("type") for v in d.values() if isinstance(v, dict)]
-print(json.dumps({"groups": kinds.count("shapegroup"), "instances": kinds.count("instance"),
-                  "atoms": int(rs.n_spheres)}), flush=True)
+r = {"atoms": int(rs.n_spheres)}
+for mode in (True, False):
+    d = mb.build_mitsuba_scene(rs, vc, mb.PathTraceSettings(size=(32, 24)), instanced=mode)
+    kinds = [v.get("type") for v in d.values() if isinstance(v, dict)]
+    r[str(mode)] = {k: kinds.count(k) for k in ("shapegroup", "instance", "sphere")}
+print(json.dumps(r), flush=True)
 import os
 os._exit(0)  # Dr.Jit crashes the interpreter on exit on Windows
 """
 
 
-def test_scene_uses_instances_and_skips_site_markers():
+def test_scene_instancing_modes_and_marker_skipping():
     import json
+    import os
     import subprocess
     import sys
 
+    env = {**os.environ, mb.VARIANT_ENV: "scalar_rgb"}  # builds a dict; no JIT needed
     out = subprocess.run([sys.executable, "-c", INSTANCING_CHECK], capture_output=True,
-                         text=True, timeout=300, check=True).stdout  # fmt: skip
+                         text=True, timeout=300, check=True, env=env).stdout  # fmt: skip
     r = json.loads(out.strip().splitlines()[-1])
-    assert r["groups"] <= 3  # one sphere group for Cu (+ none for markers)
-    assert r["instances"] == r["atoms"] - 5  # markers are left out
+    n = r["atoms"] - 5  # markers are left out
+    assert r["True"] == {"shapegroup": 1, "instance": n, "sphere": 0}  # one group for Cu
+    # Plain shapes for the scalar variant, whose instancing crashes in Mitsuba 3.9.
+    assert r["False"] == {"shapegroup": 0, "instance": 0, "sphere": n}
 
 
 def test_metal_mask():
@@ -189,3 +195,26 @@ def test_render_in_process_matches_and_reports():
         render_in_process(rs, vc, mb.PathTraceSettings(size=(800, 600), spp=100000),
                           cancelled=lambda: time.monotonic() - t0 > 3)  # fmt: skip
     assert time.monotonic() - t0 < 20  # stopped mid-pass, not after 100k samples
+
+
+def test_llvm_crash_falls_back_to_scalar(monkeypatch):
+    """A crashing LLVM child (as with some system LLVM builds on Windows) is retried with
+    the scalar variant, which then sticks for the session."""
+    from lumacryst.render.pathtrace import process
+
+    monkeypatch.setitem(process._session, "variant", None)
+    monkeypatch.setenv(process.TEST_ABORT_ENV, "llvm_ad_rgb")
+    monkeypatch.setenv(mb.VARIANT_ENV, "llvm_ad_rgb")
+    _s, rs = _scene(molecule("H2O"), show_cell=False)
+    _cam, vc = _camera(rs, (32, 24))
+    img = render_in_process(rs, vc, mb.PathTraceSettings(size=(32, 24), spp=4))
+    assert img.shape == (24, 32, 4) and process._session["variant"] == "scalar_rgb"
+
+    # Other failures are not retried.
+    monkeypatch.setitem(process._session, "variant", None)
+    monkeypatch.setenv(process.TEST_ABORT_ENV, "scalar_rgb")
+    monkeypatch.setenv(mb.VARIANT_ENV, "scalar_rgb")
+    with pytest.raises(RenderProcessError) as info:
+        render_in_process(rs, vc, mb.PathTraceSettings(size=(32, 24), spp=4))
+    assert info.value.crashed and info.value.variant == "scalar_rgb"
+    assert process._session["variant"] is None
