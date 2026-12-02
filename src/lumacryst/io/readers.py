@@ -7,6 +7,7 @@ from pathlib import Path
 
 from lumacryst.analysis.bonding import detect_bonds
 from lumacryst.core.data import DataCollection, Structure
+from lumacryst.io.electronic import ElectronicReadError, is_vasprun, read_vasprun
 from lumacryst.io.volumetric import FORMATS as VOLUMETRIC_FORMATS
 from lumacryst.io.volumetric import (
     VolumetricReadError,
@@ -39,7 +40,8 @@ VASP_NAMES = ("POSCAR", "CONTCAR")
 FILE_FILTER = (
     "Structure and volumetric files (*.cif *.vasp *.poscar POSCAR* CONTCAR* *.xyz *.extxyz "
     "*.pdb *.xsf *.cube *.traj *.lmp *.data *.in *.pwi *.gen CHGCAR* CHG PARCHG* AECCAR* "
-    "LOCPOT* ELFCAR*);;"
+    "LOCPOT* ELFCAR* vasprun*.xml vasprun*.xml.gz);;"
+    "VASP output (vasprun*.xml vasprun*.xml.gz);;"
     "Volumetric data (CHGCAR* CHG PARCHG* AECCAR* LOCPOT* ELFCAR* *.cube *.xsf);;"
     "All files (*)"
 )
@@ -80,6 +82,8 @@ def read_structure(
         vol_fmt = guess_volumetric_format(path)
     if vol_fmt is not None:
         return _read_volumetric(path, vol_fmt, bonds)
+    if format in (None, "vasprun") and is_vasprun(path):
+        return _read_vasprun(path, bonds)
     fmt = format or guess_format(path)
     kwargs = {}
     if fmt == "lammps-data":
@@ -126,4 +130,18 @@ def _read_volumetric(path: Path, fmt: str, bonds: bool) -> DataCollection:
         source=str(path),
         metadata={"format": fmt},
         volumetric=grid,
+    )
+
+
+def _read_vasprun(path: Path, bonds: bool) -> DataCollection:
+    try:
+        structure, es = read_vasprun(path)
+    except ElectronicReadError as e:
+        raise ReadError(str(e)) from e
+    return DataCollection(
+        structure=structure,
+        bonds=detect_bonds(structure) if bonds else None,
+        source=str(path),
+        metadata={"format": "vasprun"},
+        electronic=es,
     )

@@ -33,6 +33,7 @@ dependencies = [
     "spglib>=2.5",
     "scipy>=1.11",
     "scikit-image>=0.22",
+    "matplotlib>=3.8",
     "platformdirs>=4.2",
 ]
 

@@ -43,6 +43,6 @@ def context_for(data: DataCollection | None, n_selected: int = 0) -> Context:
         periodic_dims=dims,
         n_frames=int(md.get("n_frames", 1)),
         has_volumetric=data.volumetric is not None,
-        has_electronic=bool(md.get("electronic")),
+        has_electronic=data.electronic is not None,
         n_selected=n_selected,
     )
