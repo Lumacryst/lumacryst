@@ -1,0 +1,113 @@
+"""Backend-neutral scene description (architecture §6.1).
+
+Every render backend (real-time, path tracer, exporters) consumes the same
+RenderScene, so a figure framed in the viewport is identical everywhere.
+Colours are sRGB in [0, 1].
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+
+def _f32(a, shape_tail: tuple[int, ...]) -> np.ndarray:
+    arr = np.ascontiguousarray(a, dtype=np.float32)
+    if arr.shape[1:] != shape_tail:
+        raise ValueError(f"expected shape (N, {shape_tail}), got {arr.shape}")
+    return arr
+
+
+@dataclass
+class SphereBatch:
+    centers: np.ndarray  # (N, 3)
+    radii: np.ndarray  # (N,)
+    colors: np.ndarray  # (N, 4) sRGBA
+    ids: np.ndarray  # (N,) atom index, for picking
+
+    def __post_init__(self):
+        self.centers = _f32(self.centers, (3,))
+        self.radii = np.ascontiguousarray(self.radii, dtype=np.float32).reshape(-1)
+        self.colors = _f32(self.colors, (4,))
+        self.ids = np.ascontiguousarray(self.ids, dtype=np.int64).reshape(-1)
+        n = len(self.centers)
+        if not (len(self.radii) == len(self.colors) == len(self.ids) == n):
+            raise ValueError("SphereBatch arrays must have the same length")
+
+    def __len__(self) -> int:
+        return len(self.centers)
+
+
+@dataclass
+class CylinderBatch:
+    """Cylinders from ``p0`` to ``p1``; first half coloured ``colors0``, second ``colors1``."""
+
+    p0: np.ndarray  # (M, 3)
+    p1: np.ndarray  # (M, 3)
+    radii: np.ndarray  # (M,)
+    colors0: np.ndarray  # (M, 4)
+    colors1: np.ndarray  # (M, 4)
+
+    def __post_init__(self):
+        self.p0 = _f32(self.p0, (3,))
+        self.p1 = _f32(self.p1, (3,))
+        self.radii = np.ascontiguousarray(self.radii, dtype=np.float32).reshape(-1)
+        self.colors0 = _f32(self.colors0, (4,))
+        self.colors1 = _f32(self.colors1, (4,))
+        m = len(self.p0)
+        if not (len(self.p1) == len(self.radii) == len(self.colors0) == len(self.colors1) == m):
+            raise ValueError("CylinderBatch arrays must have the same length")
+
+    def __len__(self) -> int:
+        return len(self.p0)
+
+
+@dataclass
+class LineSegments:
+    points: np.ndarray  # (2K, 3): consecutive pairs are segments
+    color: tuple[float, float, float, float] = (0.15, 0.15, 0.15, 1.0)
+    width: float = 1.5  # screen pixels
+
+    def __post_init__(self):
+        self.points = _f32(self.points, (3,))
+
+
+@dataclass
+class CameraSpec:
+    """Where to look from. ``view_dir`` points from the camera towards the scene."""
+
+    center: tuple[float, float, float]
+    radius: float  # radius of a sphere containing everything worth seeing
+    view_dir: tuple[float, float, float] = (-0.35, 0.85, -0.4)
+    up: tuple[float, float, float] = (0.0, 0.0, 1.0)
+    projection: str = "perspective"  # or "orthographic"
+    fov: float = 30.0  # degrees, perspective only
+
+
+@dataclass
+class RenderScene:
+    spheres: list[SphereBatch] = field(default_factory=list)
+    cylinders: list[CylinderBatch] = field(default_factory=list)
+    lines: list[LineSegments] = field(default_factory=list)
+    background: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0)
+    camera: CameraSpec | None = None
+
+    @property
+    def n_spheres(self) -> int:
+        return sum(len(b) for b in self.spheres)
+
+    @property
+    def n_cylinders(self) -> int:
+        return sum(len(b) for b in self.cylinders)
+
+    def bounds(self) -> tuple[np.ndarray, np.ndarray] | None:
+        pts = [b.centers - b.radii[:, None] for b in self.spheres]
+        pts += [b.centers + b.radii[:, None] for b in self.spheres]
+        pts += [ls.points for ls in self.lines]
+        pts += [b.p0 for b in self.cylinders] + [b.p1 for b in self.cylinders]
+        pts = [p for p in pts if len(p)]
+        if not pts:
+            return None
+        allp = np.concatenate(pts)
+        return allp.min(axis=0), allp.max(axis=0)

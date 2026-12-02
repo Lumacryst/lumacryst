@@ -1,0 +1,108 @@
+"""Turn a RenderScene into pygfx objects and render it (interactive or offscreen)."""
+
+from __future__ import annotations
+
+import numpy as np
+import pygfx as gfx
+
+from lumacryst.render.realtime import gpu
+from lumacryst.render.realtime.impostors import AtomSpheres, BondCylinders, ImpostorMaterial
+from lumacryst.visual.scene import CameraSpec, RenderScene
+
+
+def _srgb_to_linear(c):
+    c = np.asarray(c, dtype=np.float64)
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+class SceneGraph:
+    """pygfx scene built from a RenderScene; reusable across renderers."""
+
+    def __init__(self):
+        self.root = gfx.Scene()
+        self.content = gfx.Group()
+        self.background = gfx.Background.from_color("#ffffff")
+        self.root.add(self.background, self.content)
+        self.material = ImpostorMaterial()
+        self.render_scene: RenderScene | None = None
+
+    def set_scene(self, rs: RenderScene) -> None:
+        self.render_scene = rs
+        self.content.clear()
+        for b in rs.spheres:
+            if len(b):
+                self.content.add(AtomSpheres(b.centers, b.radii, b.colors, self.material))
+        for c in rs.cylinders:
+            if len(c):
+                self.content.add(
+                    BondCylinders(c.p0, c.p1, c.radii, c.colors0, c.colors1, self.material)
+                )
+        for ls in rs.lines:
+            if len(ls.points):
+                line = gfx.Line(
+                    gfx.Geometry(positions=ls.points),
+                    gfx.LineSegmentMaterial(thickness=ls.width, color=ls.color, aa=True),
+                )
+                self.content.add(line)
+        self.set_background(rs.background)
+
+    def set_background(self, rgba) -> None:
+        # Background colours are given in sRGB; pygfx takes them as such.
+        self.background.material.set_colors(tuple(float(x) for x in rgba))
+
+
+def make_camera(spec: CameraSpec | None, aspect: float = 4 / 3) -> gfx.Camera:
+    if spec is None:
+        spec = CameraSpec(center=(0.0, 0.0, 0.0), radius=5.0)
+    fov = spec.fov if spec.projection == "perspective" else 0
+    cam = gfx.PerspectiveCamera(fov, aspect, depth_range=None)
+    fit_camera(cam, spec)
+    return cam
+
+
+def fit_camera(cam: gfx.Camera, spec: CameraSpec, margin: float = 1.08) -> None:
+    """Frame the bounding sphere given by the spec."""
+    if spec.projection == "perspective":
+        cam.fov = spec.fov
+    else:
+        cam.fov = 0
+    cam.show_object(
+        (*spec.center, spec.radius * margin), view_dir=spec.view_dir, up=spec.up, scale=1.0
+    )
+
+
+def render_image(
+    rs: RenderScene,
+    size: tuple[int, int] = (1200, 900),
+    camera_state: dict | None = None,
+    transparent: bool = False,
+    safe_mode: bool = False,
+) -> np.ndarray:
+    """Render headlessly; returns an (H, W, 4) uint8 sRGBA image."""
+    from rendercanvas.offscreen import RenderCanvas
+
+    gpu.configure(safe_mode)
+    w, h = size
+    canvas = RenderCanvas(size=(w, h), pixel_ratio=1)
+    renderer = gfx.renderers.WgpuRenderer(canvas)
+    graph = SceneGraph()
+    graph.set_scene(rs)
+    if transparent:
+        graph.background.visible = False
+    camera = make_camera(rs.camera, aspect=w / h)
+    if camera_state:
+        camera.set_state(camera_state)
+    canvas.request_draw(lambda: renderer.render(graph.root, camera))
+    img = np.asarray(canvas.draw()).copy()
+    if transparent:
+        img = _unpremultiply(img)
+    return img
+
+
+def _unpremultiply(img: np.ndarray) -> np.ndarray:
+    a = img[..., 3:4].astype(np.float32) / 255.0
+    rgb = img[..., :3].astype(np.float32)
+    out = img.copy()
+    nz = a[..., 0] > 0
+    out[..., :3][nz] = np.clip(rgb[nz] / a[nz], 0, 255).astype(np.uint8)
+    return out

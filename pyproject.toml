@@ -41,6 +41,7 @@ gui = [
     "wgpu>=0.33",
     "rendercanvas>=3.0",
     "qtconsole>=5.6",
+    "pillow>=10",
 ]
 pathtrace = [
     "mitsuba>=3.6; (platform_system != 'Darwin' or platform_machine == 'arm64') and platform_machine != 'ARM64'",
@@ -78,3 +79,4 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+allowed-confusables = ["×", "–", "·", "…", "→"]

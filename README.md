@@ -16,20 +16,34 @@ LumaCryst brings together structure building, visualization, calculation setup a
 
 See [`docs/design/`](docs/design/) for the full feature inventory and architecture.
 
+![LumaCryst Phase 0 viewer: CO on Pt(111)](docs/images/phase0-viewer.png)
+
 ## Installation (developers)
 
 ```bash
 git clone https://github.com/Lumacryst/lumacryst
 cd lumacryst
-pip install -e ".[dev]"
-lumacryst info        # print system diagnostics
+pip install -e ".[gui,dev]"
 ```
+
+## Usage
+
+```bash
+lumacryst                         # open the viewer
+lumacryst POSCAR                  # open a file (CIF, POSCAR/CONTCAR, XYZ, PDB, XSF, LAMMPS data, ...)
+lumacryst render in.cif -o fig.png --size 3200x2400 --style space-filling --transparent
+lumacryst info                    # system diagnostics
+lumacryst --safe-mode             # software-safe GPU settings, if the viewer fails to start
+```
+
+In the viewer: drag to rotate, right-drag to pan, scroll to zoom, **R** resets the view,
+**O** toggles orthographic projection, **Ctrl+E** exports a high-resolution image.
 
 Requires Python 3.12 or newer.
 
 ## Reporting bugs
 
-Use **Help → Report a Bug** inside the app (coming in Phase 0), or run `lumacryst report-bug`. Both open a pre-filled GitHub issue that you can review before submitting; LumaCryst never sends data on its own.
+Use **Help → Report a Bug** (or the toolbar button) inside the app, or run `lumacryst report-bug`. Both open a pre-filled GitHub issue that you can review before submitting; LumaCryst never sends data on its own.
 
 ## License
 
