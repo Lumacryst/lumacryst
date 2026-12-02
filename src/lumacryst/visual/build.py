@@ -6,8 +6,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from lumacryst.analysis.dimensionality import classify
 from lumacryst.core.data import DataCollection
 from lumacryst.visual.elements import DEFAULT_SCHEME, covalent_radius, element_colors, vdw_radius
+from lumacryst.visual.periodic import periodic_display
 from lumacryst.visual.scene import (
     CameraSpec,
     CylinderBatch,
@@ -39,6 +41,13 @@ class Style:
     cell_color: tuple[float, float, float, float] = (0.2, 0.2, 0.2, 1.0)
     background: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0)
     projection: str = "perspective"
+    #: Periodic display (E03): draw atoms on cell faces/edges/corners on both sides.
+    boundary: bool = True
+    #: Cells to show along a, b, c (display only; the structure is unchanged).
+    repeat: tuple[int, int, int] = (1, 1, 1)
+    #: Draw images bonded across the boundary: True, False, or None = automatic
+    #: (on for slabs, wires, clusters and molecules; off for bulk).
+    complete_bonds: bool | None = None
 
     def __post_init__(self):
         if self.mode not in STYLES:
@@ -80,7 +89,6 @@ def build_scene(
     if s is None or len(s) == 0:
         return scene
 
-    pos = np.asarray(s.positions, dtype=np.float32)
     numbers = np.asarray(s.numbers)
     colors = element_colors(numbers, style.color_scheme)
     radii = atom_radii(numbers, style)
@@ -94,12 +102,25 @@ def build_scene(
         colors[sel, :3] = (1 - SELECTION_MIX) * colors[sel, :3] + SELECTION_MIX * SELECTION_COLOR
         radii = radii.copy()
         radii[sel] *= SELECTION_SCALE
-    scene.spheres.append(SphereBatch(pos, radii, colors, np.arange(len(s))))
+
+    complete = style.complete_bonds
+    if complete is None:
+        complete = classify(s)[0] != "bulk"
+    draw_bonds = style.show_bonds and style.mode != "space-filling" and data.bonds is not None
+    disp, dbonds = periodic_display(
+        s,
+        data.bonds if draw_bonds else None,
+        boundary=style.boundary,
+        repeat=style.repeat,
+        complete_bonds=complete,
+    )
+    a = disp.atom
+    scene.spheres.append(SphereBatch(disp.positions, radii[a], colors[a], a))
     if markers is not None and len(markers):
         scene.spheres.append(markers)
 
-    if style.show_bonds and style.mode != "space-filling" and data.bonds and len(data.bonds):
-        scene.cylinders.append(_bond_cylinders(data, pos, bond_colors, style))
+    if draw_bonds and (len(dbonds.full) or len(dbonds.half)):
+        scene.cylinders.append(_bond_cylinders(disp, dbonds, bond_colors, style))
 
     if style.show_cell and s.has_cell:
         scene.lines.append(LineSegments(cell_edges(s.cell), color=style.cell_color))
@@ -113,30 +134,19 @@ def build_scene(
     return scene
 
 
-def _bond_cylinders(data, pos, colors, style) -> CylinderBatch:
-    """Two-colour bonds. Bonds across a periodic boundary become two half-bonds,
-    one sticking out of each atom towards the other's periodic image."""
-    b = data.bonds
-    i, j = b.pairs[:, 0], b.pairs[:, 1]
-    shift = (b.offsets @ data.structure.cell).astype(np.float32)
-    periodic = b.periodic
-
-    # Internal bonds: one cylinder each, split in the middle.
-    ii, jj = i[~periodic], j[~periodic]
-    p0 = [pos[ii]]
-    p1 = [pos[jj]]
-    c0 = [colors[ii]]
-    c1 = [colors[jj]]
-
-    # Periodic bonds: half-bond from i towards image of j, and from j back towards i.
-    ip, jp, sp = i[periodic], j[periodic], shift[periodic]
-    mid_i = (pos[ip] + pos[jp] + sp) / 2
-    mid_j = (pos[ip] - sp + pos[jp]) / 2
-    p0 += [pos[ip], pos[jp]]
-    p1 += [mid_i, mid_j]
-    c0 += [colors[ip], colors[jp]]
-    c1 += [colors[ip], colors[jp]]
-
+def _bond_cylinders(disp, dbonds, colors, style) -> CylinderBatch:
+    """Two-colour bonds between displayed atoms; half-bonds towards images that are
+    not drawn (only when boundary atoms are off, as in VESTA)."""
+    pos, atom = disp.positions, disp.atom
+    i, j = dbonds.full[:, 0], dbonds.full[:, 1]
+    p0, p1 = [pos[i]], [pos[j]]
+    c0, c1 = [colors[atom[i]]], [colors[atom[j]]]
+    if not style.boundary and len(dbonds.half):
+        h = dbonds.half
+        p0.append(pos[h])
+        p1.append(dbonds.half_end)
+        c0.append(colors[atom[h]])
+        c1.append(colors[atom[h]])
     p0a, p1a = np.concatenate(p0), np.concatenate(p1)
     r = np.full(len(p0a), style.bond_radius, dtype=np.float32)
     return CylinderBatch(p0a, p1a, r, np.concatenate(c0), np.concatenate(c1))
