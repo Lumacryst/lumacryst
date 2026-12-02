@@ -30,6 +30,13 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         python: ["3.12", "3.13", "3.14"]
+        # macOS runners are scarce (and cost 10x minutes on private repos):
+        # test one Python version there; Linux and Windows cover the rest.
+        exclude:
+          - os: macos-latest
+            python: "3.12"
+          - os: macos-latest
+            python: "3.14"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
