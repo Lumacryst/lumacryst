@@ -683,6 +683,50 @@ def test_brillouin_zone_and_masses(window, tmp_path, h2o_file):
     assert not window.actions["elec.bz"].isEnabled()
 
 
+def test_vasp_inputs_window(window, tmp_path, h2o_file):
+    import sys
+    from pathlib import Path
+
+    from pymatgen.core import Lattice
+    from pymatgen.core import Structure as PS
+
+    sys.path.insert(0, str(Path(__file__).parent))
+    from fake_potcars import make_library
+
+    src = tmp_path / "NiO.cif"
+    PS.from_spacegroup("Fm-3m", Lattice.cubic(4.17), ["Ni", "O"],
+                       [[0, 0, 0], [0.5, 0.5, 0.5]]).to(filename=str(src))  # fmt: skip
+    assert window.open_file(src)
+    assert window.actions["elec.vasp_inputs"].isEnabled()
+    window.actions["elec.vasp_inputs"].trigger()
+    w = window.vasp_window
+    assert w.isVisible() and "POTCAR.spec" in w.status.text()  # no library yet
+    assert "LDAUU = 6.2 0" in w.incar_view.toPlainText()
+
+    assert w.set_library(make_library(tmp_path / "pots"))
+    assert "POTCAR and README" in w.status.text()
+    assert w.table.item(0, 2).text() == "370"  # Ni_pv ENMAX from the (fake) header
+    w.kspacing.setValue(0.4)
+    assert w.mesh_label.text().startswith("mesh ")
+
+    # Edit the INCAR by hand; it is written as edited.
+    w.incar_view.setPlainText(w.incar_view.toPlainText() + "NCORE = 4\n")
+    written = w.write(tmp_path / "out")
+    assert "NCORE = 4" in (written[0] / "INCAR").read_text()
+    assert (written[0] / "POTCAR").is_file()
+
+    # A new window finds the remembered library.
+    window.vasp_window = None
+    window.actions["elec.kpoints"].trigger()
+    w = window.vasp_window
+    assert w.library is not None
+    w.task.setCurrentIndex(w.task.findData("bands"))
+    assert w.folder.count() == 2 and w.incar_view.isReadOnly()
+
+    window.open_file(h2o_file)
+    assert window.actions["elec.vasp_inputs"].isEnabled()  # molecules are fine (Γ only)
+
+
 def _mitsuba_installed() -> bool:
     """Checked without importing it: tests must not load Dr.Jit in-process."""
     import importlib.util

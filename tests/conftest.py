@@ -8,6 +8,12 @@ import pytest
 _status = {"code": 0}
 
 
+@pytest.fixture(autouse=True)
+def isolated_settings(tmp_path_factory, monkeypatch):
+    """Tests never read or write the user's real settings (POTCAR folder, ...)."""
+    monkeypatch.setenv("LUMACRYST_CONFIG_DIR", str(tmp_path_factory.mktemp("config")))
+
+
 def pytest_sessionfinish(session, exitstatus):
     _status["code"] = int(exitstatus)
 

@@ -227,6 +227,44 @@ def _cmd_electronic(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_vasp_inputs(args: argparse.Namespace) -> int:
+    """INCAR, KPOINTS, POSCAR and POTCAR (or POTCAR.spec) for a structure (I01-I04)."""
+    from lumacryst.io import potcar as pot
+    from lumacryst.io.readers import ReadError, read_structure
+    from lumacryst.io.vasp_inputs import VaspSettings, prepare, write_inputs
+
+    try:
+        data = read_structure(args.input, bonds=False)
+    except ReadError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    library = None
+    try:
+        library = pot.PotcarLibrary(args.potcar_dir) if args.potcar_dir else (
+            pot.configured_library())  # fmt: skip
+    except pot.PotcarError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    potcars = dict(item.split("=", 1) for item in (args.potcar or []))
+    s = VaspSettings(
+        task=args.task, functional=args.functional, spin=args.spin,
+        hubbard_u="off" if args.no_u else "auto", vdw=args.vdw, dipole=args.dipole,
+        kspacing=args.kspacing, encut=args.encut, preset=args.preset, potcars=potcars,
+        potcar_set=args.potcar_set,
+    )  # fmt: skip
+    try:
+        files = prepare(data, s, library)
+        written = write_inputs(files, args.output, library, s.potcar_set)
+    except (ValueError, OSError, pot.PotcarError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    for f, folder in zip(files, written, strict=True):
+        print(f"{folder}: {', '.join(f.potcar_symbols)}")
+        for note in f.notes:
+            print(f"  - {note}")
+    return 0
+
+
 def _cmd_gui(args: argparse.Namespace) -> int:
     try:
         from lumacryst.gui.app import run
@@ -313,6 +351,30 @@ def build_parser() -> argparse.ArgumentParser:
     p_el.add_argument("--mass-points", type=int, default=3, help="points per mass fit (≥ 3)")
     p_el.set_defaults(func=_cmd_electronic)
 
+    from lumacryst.io.potcar import PRESETS
+    from lumacryst.io.vasp_inputs import FUNCTIONALS, TASKS, VDW
+
+    p_v = sub.add_parser("vasp-inputs", help="write INCAR, KPOINTS, POSCAR and POTCAR",
+                         description="Annotated VASP inputs for a structure. POTCARs come "
+                         "from your own library (--potcar-dir, or the folder set in the GUI); "
+                         "without one, POTCAR.spec lists the symbols.")  # fmt: skip
+    p_v.add_argument("input", help="structure file")
+    p_v.add_argument("-o", "--output", default="vasp", help="folder to write (default: vasp)")
+    p_v.add_argument("--task", choices=list(TASKS), default="relax")
+    p_v.add_argument("--functional", choices=list(FUNCTIONALS), default="PBE")
+    p_v.add_argument("--spin", choices=("auto", "on", "off"), default="auto")
+    p_v.add_argument("--no-u", action="store_true", help="no DFT+U")
+    p_v.add_argument("--vdw", choices=list(VDW), default="none")
+    p_v.add_argument("--dipole", choices=("auto", "on", "off"), default="auto")
+    p_v.add_argument("--kspacing", type=float, default=0.25, help="1/A incl. 2pi (0.25)")
+    p_v.add_argument("--encut", type=float, help="eV (default: 1.3 x largest ENMAX)")
+    p_v.add_argument("--potcar-dir", help="your POTCAR folder (default: the saved one)")
+    p_v.add_argument("--potcar-set", help="set inside the folder, e.g. potpaw_PBE.54")
+    p_v.add_argument("--preset", choices=list(PRESETS), default="materials_project")
+    p_v.add_argument("--potcar", action="append", metavar="EL=SYMBOL",
+                     help="override a choice, e.g. --potcar Fe=Fe_sv (repeatable)")  # fmt: skip
+    p_v.set_defaults(func=_cmd_vasp_inputs)
+
     p_gui = sub.add_parser("gui", help="open the graphical interface (default)")
     p_gui.add_argument("files", nargs="*", help="structure files to open")
     p_gui.add_argument("--safe-mode", action="store_true", help="software-safe GPU settings")
@@ -320,7 +382,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-SUBCOMMANDS = ("info", "report-bug", "render", "electronic", "gui")
+SUBCOMMANDS = ("info", "report-bug", "render", "electronic", "vasp-inputs", "gui")
 
 
 def main(argv: list[str] | None = None) -> int:

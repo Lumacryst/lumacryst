@@ -51,6 +51,7 @@ lumacryst render CHGCAR -o spin.png --iso-channel magnetization --iso-level 0.02
 lumacryst vasprun.xml              # structure + Electronic Structure window (bands, DOS, gap)
 lumacryst electronic bands/vasprun.xml --dos-file scf/vasprun.xml -o bands.pdf --project "Fe d,O p"
 lumacryst electronic bands/vasprun.xml --masses   # band gap and effective masses
+lumacryst vasp-inputs POSCAR -o relax --task relax   # INCAR, KPOINTS, POSCAR, POTCAR
 lumacryst info                    # system diagnostics
 lumacryst --safe-mode             # software-safe GPU settings, if the viewer fails to start
 ```
@@ -59,6 +60,10 @@ In the viewer: drag to rotate, right-drag to pan, scroll to zoom, **R** resets t
 **O** toggles orthographic projection, **Ctrl+E** exports a high-resolution image.
 
 Requires Python 3.12 or newer.
+
+### VASP inputs and your POTCARs
+
+**Electronic → VASP Inputs** writes annotated INCAR, KPOINTS and POSCAR files for relaxations, static runs, band structures (SCF + bands folders) and DOS. POTCARs are licensed to each VASP group, so LumaCryst never ships them: choose the folder that holds yours once (for example `potpaw_PBE.54`, or a folder containing several such sets; pymatgen's `PMG_VASP_PSP_DIR` layout works too) and it is remembered. LumaCryst then picks a POTCAR for each element (Materials Project choices by default, changeable per element), reads ENMAX and ZVAL from the files, sets ENCUT and assembles the POTCAR. Without a folder it writes `POTCAR.spec` with the symbols, so you can assemble the POTCAR on your cluster. On the command line: `lumacryst vasp-inputs POSCAR --potcar-dir ~/potcars`.
 
 ## Reporting bugs
 
