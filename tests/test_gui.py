@@ -163,3 +163,140 @@ def test_ribbon_collapses(window):
 def test_menus_built_from_registry(window):
     titles = [a.text() for a in window.menuBar().actions()]
     assert titles == ["&File", "&Edit", "&View", "&Tools", "&Help"]
+
+
+# --- selection, picking, context menu, undo ----------------------------------------
+def _screen_pos(window, atom_index):
+    """Project an atom's centre to logical pixel coordinates in the viewport."""
+    import numpy as np
+
+    p = np.append(window.data.structure.positions[atom_index], 1.0)
+    ndc = window.camera.camera_matrix @ p
+    ndc = ndc[:3] / ndc[3]
+    w, h = window.canvas.get_logical_size()
+    return (ndc[0] + 1) / 2 * w, (1 - ndc[1]) / 2 * h
+
+
+def _render(window):
+    from PySide6.QtWidgets import QApplication
+
+    window.canvas.force_draw()
+    QApplication.processEvents()
+
+
+def test_click_selects_atom_and_highlights(window, h2o_file):
+    window.open_file(h2o_file)
+    window.set_style(mode="space-filling")
+    _render(window)
+    o_index = window.data.structure.symbols.index("O")
+    x, y = _screen_pos(window, o_index)
+    assert window.pick_atom(x, y) == o_index
+    window.click(x, y, button=1)
+    assert window.selection == {o_index}
+    assert "O #" in window.selection_label.text()
+    assert window.actions["edit.delete"].isEnabled()
+    # Highlight: the selected atom's colour changed in the scene description.
+    colors = window.graph.render_scene.spheres[0].colors
+    assert colors[o_index, 1] > 0.3  # oxygen red tinted towards orange
+    # Click on empty space clears the selection.
+    window.click(2, 2, button=1)
+    assert window.selection == set()
+    assert not window.actions["edit.delete"].isEnabled()
+    window.set_style(mode="ball-and-stick")
+
+
+def test_shift_click_toggles(window, h2o_file):
+    from dataclasses import replace
+
+    from lumacryst.render.realtime.view import fit_camera
+
+    window.open_file(h2o_file)
+    # Look straight at the molecular plane (yz) so no atom hides another.
+    fit_camera(window.camera, replace(window.graph.render_scene.camera, view_dir=(1, 0, 0)))
+    h = [i for i, s in enumerate(window.data.structure.symbols) if s == "H"]
+    for i in h:
+        _render(window)  # each selection rebuilds the scene; pick from the new frame
+        window.click(*_screen_pos(window, i), button=1, modifiers=("Shift",))
+    assert window.selection == set(h)
+    _render(window)
+    window.click(*_screen_pos(window, h[0]), button=1, modifiers=("Shift",))
+    assert window.selection == {h[1]}
+
+
+def test_selection_commands(window, h2o_file):
+    window.open_file(h2o_file)
+    window.actions["select.all"].trigger()
+    assert window.selection == {0, 1, 2}
+    window.set_selection([1])
+    window.actions["select.same_element"].trigger()
+    assert window.selection == {1, 2}  # both hydrogens
+    window.actions["select.invert"].trigger()
+    assert window.selection == {0}
+    table = window.selection_table()
+    assert table.splitlines()[0].startswith("index\telement")
+    assert table.splitlines()[1].split("\t")[1] == "O"
+    window.actions["select.clear"].trigger()
+    assert window.selection == set()
+
+
+def test_context_menus(window, h2o_file):
+    window.open_file(h2o_file)
+    window.set_selection([0])
+    texts = [a.text() for a in window.context_menu(0).actions()]
+    assert "Copy Coordinates" in texts and "Delete" in texts and "Replace Element" in texts
+    assert "Measure" in texts  # placeholder, still listed
+    empty = [a.text() for a in window.context_menu(None).actions()]
+    assert "Select All" in empty and "Reset View" in empty
+
+
+def test_delete_replace_undo_redo(window, h2o_file):
+    window.open_file(h2o_file)
+    assert not window.actions["edit.undo"].isEnabled()
+    o = window.data.structure.symbols.index("O")
+    window.set_selection([o])
+    window.replace_selected("s")
+    assert window.data.structure.formula == "H2S"
+    assert window.selection == set()  # cleared after edits
+    window.set_selection([0, 1])
+    window.actions["edit.delete"].trigger()
+    assert len(window.data.structure) == 1
+    assert window.actions["edit.undo"].isEnabled()
+    assert "Delete 2 atoms" in window.actions["edit.undo"].toolTip()
+    window.actions["edit.undo"].trigger()
+    assert len(window.data.structure) == 3
+    window.actions["edit.undo"].trigger()
+    assert window.data.structure.formula == "H2O"
+    assert not window.actions["edit.undo"].isEnabled()
+    window.actions["edit.redo"].trigger()
+    assert window.data.structure.formula == "H2S"
+
+
+def test_bad_edit_shows_warning(window, h2o_file, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    shown = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: shown.append(a))
+    window.open_file(h2o_file)
+    window.set_selection([0])
+    window.replace_selected("Qq")
+    assert shown and window.data.structure.formula == "H2O" and not window.document.can_undo
+
+
+def test_supercell_dialog_and_wrap(window, tmp_path):
+    from ase.build import bulk
+
+    from lumacryst.gui.main_window import SupercellDialog
+
+    path = tmp_path / "si.vasp"
+    write(path, bulk("Si", "diamond", a=5.43), format="vasp")
+    window.open_file(path)
+    dlg = SupercellDialog(2)
+    for sp, v in zip(dlg.spins, (2, 2, 3), strict=True):
+        sp.setValue(v)
+    assert dlg.repeat() == (2, 2, 3) and "24 atoms" in dlg.preview.text()
+    from lumacryst.pipeline.steps import Supercell
+
+    window.apply_step(Supercell(dlg.repeat()))
+    assert len(window.data.structure) == 24
+    window.actions["build.wrap"].trigger()
+    assert window.document.undo_label == "Wrap atoms into cell"

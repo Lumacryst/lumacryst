@@ -1,0 +1,154 @@
+import numpy as np
+import pytest
+from ase.build import bulk, fcc111, molecule
+from ase.io import write
+
+from lumacryst.core.data import DataCollection, Structure
+from lumacryst.io.readers import ReadError
+from lumacryst.pipeline.document import Document, FileSource, PipelineState
+from lumacryst.pipeline.steps import (
+    STEP_TYPES,
+    DeleteAtoms,
+    SetElement,
+    Step,
+    StepError,
+    Supercell,
+    Wrap,
+)
+
+
+def doc_of(atoms):
+    return Document.from_data(DataCollection(structure=Structure.from_ase(atoms)))
+
+
+# --- steps ------------------------------------------------------------------------
+def test_delete_atoms_and_bonds_recomputed():
+    d = doc_of(molecule("H2O"))
+    d.apply(DeleteAtoms((1,)))
+    assert d.data.structure.symbols == ["O", "H"]
+    assert len(d.data.bonds) == 1
+
+
+def test_set_element():
+    d = doc_of(molecule("CH4"))
+    d.apply(SetElement((1, 2), "F"))
+    assert d.data.structure.formula == "CH2F2"
+
+
+def test_supercell_and_wrap():
+    d = doc_of(bulk("Si", "diamond", a=5.43))
+    d.apply(Supercell((2, 2, 3)))
+    assert len(d.data.structure) == 2 * 12
+    atoms = d.data.structure.to_ase()
+    atoms.positions += 50.0
+    d2 = Document.from_data(DataCollection(structure=Structure.from_ase(atoms)), "shifted")
+    d2.apply(Wrap())
+    frac = d2.data.structure.to_ase().get_scaled_positions(wrap=False)
+    assert frac.min() >= -1e-9 and frac.max() < 1 + 1e-9
+
+
+@pytest.mark.parametrize(
+    "step",
+    [DeleteAtoms((99,)), DeleteAtoms(()), SetElement((0,), "Xx"), Supercell((0, 1, 1))],
+)
+def test_invalid_steps_raise_and_change_nothing(step):
+    d = doc_of(molecule("H2O"))
+    before = d.state
+    with pytest.raises(StepError):
+        d.apply(step)
+    assert d.state == before and not d.can_undo
+
+
+def test_supercell_needs_cell():
+    with pytest.raises(StepError):
+        doc_of(molecule("H2O")).apply(Supercell((2, 2, 2)))
+
+
+def test_step_descriptions():
+    assert DeleteAtoms((1, 2, 2)).describe() == "Delete 2 atoms"
+    assert DeleteAtoms((4,)).describe() == "Delete 1 atom"
+    assert SetElement((0,), "O").describe() == "Replace 1 atom with O"
+    assert Supercell((2, 2, 1)).describe() == "Supercell 2×2×1"
+
+
+# --- undo / redo -----------------------------------------------------------------
+def test_undo_redo_cycle():
+    d = doc_of(fcc111("Pt", (2, 2, 3), vacuum=6.0))
+    n0 = len(d.data.structure)
+    d.apply(DeleteAtoms((0,)))
+    d.apply(Supercell((2, 1, 1)))
+    assert len(d.data.structure) == 2 * (n0 - 1)
+    assert d.undo_label == "Supercell 2×1×1"
+    assert d.undo() == "Supercell 2×1×1"
+    assert len(d.data.structure) == n0 - 1
+    assert d.undo() == "Delete 1 atom"
+    assert len(d.data.structure) == n0 and not d.can_undo and d.undo() is None
+    assert d.redo() == "Delete 1 atom" and d.redo() == "Supercell 2×1×1"
+    assert len(d.data.structure) == 2 * (n0 - 1) and not d.can_redo
+
+
+def test_new_edit_clears_redo():
+    d = doc_of(molecule("CH4"))
+    d.apply(DeleteAtoms((4,)))
+    d.undo()
+    d.apply(SetElement((1,), "Cl"))
+    assert not d.can_redo
+
+
+def test_history_limit():
+    d = doc_of(molecule("CH4"))
+    d.max_history = 3
+    for k in range(5):
+        d.apply(SetElement((1,), ["F", "Cl", "Br", "I", "F"][k]))
+    undone = 0
+    while d.undo():
+        undone += 1
+    assert undone == 3
+
+
+def test_cache_reuses_prefix(monkeypatch):
+    d = doc_of(bulk("Cu", cubic=True))
+    d.apply(Supercell((2, 2, 2)))
+    calls = []
+    original = Supercell.apply
+    monkeypatch.setattr(Supercell, "apply", lambda self, x: calls.append(1) or original(self, x))
+    d.apply(DeleteAtoms((0,)))
+    d.undo()
+    d.redo()
+    assert calls == []  # the supercell result came from the cache
+
+
+# --- files and serialization -------------------------------------------------------
+def test_open_file_and_json_roundtrip(tmp_path):
+    path = tmp_path / "water.xyz"
+    write(path, molecule("H2O"))
+    d = Document.open(path)
+    d.apply(SetElement((0,), "S"))
+    d.apply(DeleteAtoms((2,)))
+    state = PipelineState.from_json(d.state.to_json())
+    assert state == d.state
+    assert isinstance(state.source, FileSource)
+    again = Document(state.source)
+    for s in state.steps:
+        again.apply(s)
+    np.testing.assert_allclose(again.data.structure.positions, d.data.structure.positions)
+    assert again.data.structure.symbols == ["S", "H"]
+
+
+def test_open_bad_file_raises(tmp_path):
+    bad = tmp_path / "x.cif"
+    bad.write_text("garbage")
+    with pytest.raises(ReadError):
+        Document.open(bad)
+
+
+def test_every_step_type_roundtrips():
+    examples = {
+        "delete_atoms": DeleteAtoms((1, 3)),
+        "set_element": SetElement((0,), "N"),
+        "supercell": Supercell((2, 3, 1)),
+        "wrap": Wrap(),
+    }
+    assert set(examples) == set(STEP_TYPES)
+    for step in examples.values():
+        assert Step.from_dict(step.to_dict()) == step

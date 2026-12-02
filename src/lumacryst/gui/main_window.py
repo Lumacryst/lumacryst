@@ -8,8 +8,15 @@ from pathlib import Path
 
 import numpy as np
 import pygfx as gfx
-from PySide6.QtCore import QUrl
-from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QGuiApplication, QKeySequence
+from PySide6.QtCore import QPoint, QUrl
+from PySide6.QtGui import (
+    QAction,
+    QActionGroup,
+    QDesktopServices,
+    QFontDatabase,
+    QGuiApplication,
+    QKeySequence,
+)
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -17,9 +24,13 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QFileDialog,
     QFormLayout,
+    QInputDialog,
     QLabel,
     QMainWindow,
+    QMenu,
     QMessageBox,
+    QPlainTextEdit,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -34,7 +45,9 @@ from lumacryst.core.paths import log_dir, redact_home
 from lumacryst.gui import iconset
 from lumacryst.gui.bug_dialog import BugReportDialog
 from lumacryst.gui.ribbon import Ribbon
-from lumacryst.io.readers import FILE_FILTER, ReadError, read_structure
+from lumacryst.io.readers import FILE_FILTER, ReadError
+from lumacryst.pipeline.document import Document
+from lumacryst.pipeline.steps import DeleteAtoms, SetElement, Step, StepError, Supercell, Wrap
 from lumacryst.render.realtime import gpu
 from lumacryst.render.realtime.view import SceneGraph, fit_camera, render_image
 from lumacryst.visual.build import STYLES, Style, build_scene
@@ -52,8 +65,10 @@ class MainWindow(QMainWindow):
         self.resize(1200, 820)
         self.setAcceptDrops(True)
 
-        self.data: DataCollection | None = None
+        self.document: Document | None = None
+        self.selection: set[int] = set()
         self.style_ = Style()
+        self._press: tuple[float, float, int] | None = None
 
         # --- commands -------------------------------------------------------------
         self.registry = build_registry()
@@ -74,13 +89,53 @@ class MainWindow(QMainWindow):
         self.graph = SceneGraph()
         self.camera = gfx.PerspectiveCamera(30, depth_range=None)
         self.controller = gfx.OrbitController(self.camera, register_events=self.renderer)
+        self.renderer.add_event_handler(self._on_pointer, "pointer_down", "pointer_up")
         self.canvas.request_draw(self._draw)
 
         self._build_menus()
         self.status_label = QLabel("Open a structure file (Ctrl+O) or drop one here.")
         self.statusBar().addWidget(self.status_label, 1)
+        self.selection_label = QLabel("")
+        self.statusBar().addPermanentWidget(self.selection_label)
         if gpu.is_safe_mode():
             self.statusBar().addPermanentWidget(QLabel("Safe mode"))
+        self.update_commands()
+
+    # ------------------------------------------------------------------ document
+    @property
+    def data(self) -> DataCollection | None:
+        return self.document.data if self.document else None
+
+    @data.setter
+    def data(self, value: DataCollection | None) -> None:
+        self.document = Document.from_data(value) if value is not None else None
+        self.selection.clear()
+
+    def apply_step(self, step: Step) -> bool:
+        """Apply an edit through the document so it can be undone."""
+        if self.document is None:
+            return False
+        try:
+            self.document.apply(step)
+        except StepError as e:
+            QMessageBox.warning(self, step.describe(), str(e))
+            return False
+        self._after_edit(step.describe())
+        return True
+
+    def undo(self) -> None:
+        if self.document and (label := self.document.undo()):
+            self._after_edit(f"Undo: {label}")
+
+    def redo(self) -> None:
+        if self.document and (label := self.document.redo()):
+            self._after_edit(f"Redo: {label}")
+
+    def _after_edit(self, message: str) -> None:
+        self.selection.clear()  # indices are not stable across edits
+        self.refresh()
+        self.status_label.setText(self._describe(self.data))
+        self.statusBar().showMessage(message, 4000)
         self.update_commands()
 
     # ------------------------------------------------------------------ rendering
@@ -90,7 +145,7 @@ class MainWindow(QMainWindow):
     def refresh(self, reset_camera: bool = False) -> None:
         if self.data is None:
             return
-        rs = build_scene(self.data, self.style_)
+        rs = build_scene(self.data, self.style_, self.selection)
         self.graph.set_scene(rs)
         if reset_camera and rs.camera:
             fit_camera(self.camera, rs.camera)
@@ -109,11 +164,13 @@ class MainWindow(QMainWindow):
 
     def open_file(self, path: str | Path) -> bool:
         try:
-            data = read_structure(path)
+            document = Document.open(path)
         except ReadError as e:
             QMessageBox.warning(self, "Could not open file", str(e))
             return False
-        self.data = data
+        self.document = document
+        self.selection.clear()
+        data = document.data
         self.refresh(reset_camera=True)
         self.update_commands()
         name = Path(path).name
@@ -226,6 +283,190 @@ class MainWindow(QMainWindow):
             "github.com/Lumacryst/lumacryst</a></p>",
         )
 
+    # ------------------------------------------------------------------ selection
+    def set_selection(self, indices, mode: str = "replace") -> None:
+        """mode: 'replace', 'add' or 'toggle'."""
+        n = len(self.data.structure) if self.data else 0
+        new = {int(i) for i in indices if 0 <= int(i) < n}
+        if mode == "replace":
+            self.selection = new
+        elif mode == "add":
+            self.selection |= new
+        elif mode == "toggle":
+            self.selection ^= new
+        else:
+            raise ValueError(mode)
+        self._selection_changed()
+
+    def clear_selection(self) -> None:
+        self.set_selection([], "replace")
+
+    def select_all(self) -> None:
+        if self.data:
+            self.set_selection(range(len(self.data.structure)))
+
+    def invert_selection(self) -> None:
+        if self.data:
+            n = len(self.data.structure)
+            self.set_selection(set(range(n)) - self.selection)
+
+    def select_same_element(self) -> None:
+        if not (self.data and self.selection):
+            return
+        numbers = self.data.structure.numbers
+        wanted = {int(numbers[i]) for i in self.selection}
+        self.set_selection(np.flatnonzero(np.isin(numbers, list(wanted))))
+
+    def _selection_changed(self) -> None:
+        self.refresh()
+        self.selection_label.setText(self._selection_summary())
+        self.update_commands()
+
+    def _selection_summary(self) -> str:
+        if not self.selection or not self.data:
+            return ""
+        s = self.data.structure
+        if len(self.selection) == 1:
+            i = next(iter(self.selection))
+            x, y, z = s.positions[i]
+            return f"{s.symbols[i]} #{i}   ({x:.3f}, {y:.3f}, {z:.3f}) Å"
+        syms = np.array(s.symbols)[sorted(self.selection)]
+        counts = ", ".join(
+            f"{n} {e}" for e, n in zip(*np.unique(syms, return_counts=True), strict=True)
+        )
+        return f"{len(self.selection)} atoms selected ({counts})"
+
+    def selection_table(self) -> str:
+        """Tab-separated index, element, Cartesian and fractional coordinates."""
+        if not (self.data and self.selection):
+            return ""
+        s = self.data.structure
+        idx = sorted(self.selection)
+        header = ["index", "element", "x (Å)", "y (Å)", "z (Å)"]
+        frac = None
+        if s.has_cell:
+            frac = np.linalg.solve(s.cell.T, s.positions[idx].T).T
+            header += ["a (frac)", "b (frac)", "c (frac)"]
+        lines = ["\t".join(header)]
+        for k, i in enumerate(idx):
+            row = [str(i), s.symbols[i], *(f"{v:.6f}" for v in s.positions[i])]
+            if frac is not None:
+                row += [f"{v:.6f}" for v in frac[k]]
+            lines.append("\t".join(row))
+        return "\n".join(lines)
+
+    def copy_selection(self) -> None:
+        QGuiApplication.clipboard().setText(self.selection_table())
+        self.statusBar().showMessage("Coordinates copied to the clipboard", 4000)
+
+    # ------------------------------------------------------------------ mouse
+    def pick_atom(self, x: float, y: float) -> int | None:
+        return self.graph.atom_from_pick(self.renderer.get_pick_info((x, y)))
+
+    def _on_pointer(self, event) -> None:
+        if event.type == "pointer_down":
+            self._press = (event.x, event.y, event.button)
+            return
+        press, self._press = self._press, None
+        if press is None or press[2] != event.button:
+            return
+        if (event.x - press[0]) ** 2 + (event.y - press[1]) ** 2 > 16:
+            return  # a drag (rotate / pan), not a click
+        self.click(event.x, event.y, event.button, event.modifiers)
+
+    def click(self, x: float, y: float, button: int = 1, modifiers=()) -> None:
+        """Handle a click in the viewport (also used by tests)."""
+        if self.data is None:
+            return
+        atom = self.pick_atom(x, y)
+        extend = "Shift" in modifiers or "Control" in modifiers or "Meta" in modifiers
+        if button == 1:
+            if atom is None:
+                if not extend:
+                    self.clear_selection()
+            else:
+                self.set_selection([atom], "toggle" if extend else "replace")
+        elif button == 2:
+            if atom is not None and atom not in self.selection:
+                self.set_selection([atom])
+            menu = self.context_menu(atom)
+            menu.popup(self.canvas.mapToGlobal(QPoint(int(x), int(y))))
+
+    def context_menu(self, atom: int | None) -> QMenu:
+        """Right-click menu: every action that applies to what was clicked."""
+        A = self.actions
+        menu = QMenu(self)
+        if atom is not None and self.selection:
+            title = menu.addAction(self._selection_summary())
+            title.setEnabled(False)
+            menu.addSeparator()
+            menu.addActions([A["analyze.info"], A["analyze.measure"]])
+            menu.addAction(iconset.icon("clipboard-copy"), "Copy Coordinates", self.copy_selection)
+            menu.addSeparator()
+            menu.addActions([A["select.same_element"], A["select.invert"], A["select.clear"]])
+            menu.addSeparator()
+            menu.addActions(
+                [A["build.replace"], A["build.transform"], A["build.fix"], A["select.hide"]]
+            )
+            menu.addAction(A["surface.place"])
+            menu.addSeparator()
+            menu.addAction(A["edit.delete"])
+        else:
+            menu.addActions([A["select.all"], A["view.reset"], A["file.export_image"]])
+            menu.addSeparator()
+            for mode in STYLES:
+                menu.addAction(A[f"view.style.{mode}"])
+            menu.addSeparator()
+            menu.addActions([A["edit.undo"], A["edit.redo"]])
+        return menu
+
+    # ------------------------------------------------------------------ edit dialogs
+    def delete_selected(self) -> None:
+        if self.selection:
+            self.apply_step(DeleteAtoms(tuple(sorted(self.selection))))
+
+    def replace_selected(self, symbol: str | None = None) -> None:
+        if not self.selection:
+            return
+        if symbol is None:
+            current = self.data.structure.symbols[min(self.selection)]
+            symbol, ok = QInputDialog.getText(
+                self,
+                "Replace Element",
+                f"New element for {len(self.selection)} atom(s):",
+                text=current,
+            )
+            if not ok:
+                return
+        symbol = symbol.strip().capitalize()
+        self.apply_step(SetElement(tuple(sorted(self.selection)), symbol))
+
+    def supercell_dialog(self) -> None:
+        if not (self.data and self.data.structure.has_cell):
+            return
+        dlg = SupercellDialog(len(self.data.structure), self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.apply_step(Supercell(dlg.repeat()))
+
+    def atom_info(self) -> None:
+        if not self.selection:
+            return
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Atom Info")
+        dlg.resize(640, 320)
+        text = QPlainTextEdit(self.selection_table().replace("\t", "    "))
+        text.setReadOnly(True)
+        text.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        copy = bb.addButton("Copy", QDialogButtonBox.ButtonRole.ActionRole)
+        copy.clicked.connect(self.copy_selection)
+        bb.rejected.connect(dlg.reject)
+        lay = QVBoxLayout(dlg)
+        lay.addWidget(QLabel(self._selection_summary()))
+        lay.addWidget(text)
+        lay.addWidget(bb)
+        dlg.open()
+
     # ------------------------------------------------------------------ style & view
     def set_style(self, **changes) -> None:
         fields = {**self.style_.__dict__, **changes}
@@ -263,6 +504,17 @@ class MainWindow(QMainWindow):
         )
         for i, name in enumerate("abc"):
             r.bind(f"view.along_{name}", lambda i=i: self.view_along(i))
+        r.bind("edit.undo", self.undo)
+        r.bind("edit.redo", self.redo)
+        r.bind("edit.delete", self.delete_selected)
+        r.bind("select.all", self.select_all)
+        r.bind("select.invert", self.invert_selection)
+        r.bind("select.clear", self.clear_selection)
+        r.bind("select.same_element", self.select_same_element)
+        r.bind("build.supercell", self.supercell_dialog)
+        r.bind("build.replace", self.replace_selected)
+        r.bind("build.wrap", lambda: self.apply_step(Wrap()))
+        r.bind("analyze.info", self.atom_info)
 
     def _build_command_actions(self) -> None:
         self.actions: dict[str, QAction] = {}
@@ -298,8 +550,14 @@ class MainWindow(QMainWindow):
 
     def update_commands(self) -> None:
         """Enable or disable every tool for the current context, with reasons."""
-        ctx = context_for(self.data)
-        for cid, (ok, reason) in self.registry.availability(ctx).items():
+        ctx = context_for(self.data, n_selected=len(self.selection))
+        availability = self.registry.availability(ctx)
+        doc = self.document
+        if availability["edit.undo"][0] and not (doc and doc.can_undo):
+            availability["edit.undo"] = (False, "Nothing to undo.")
+        if availability["edit.redo"][0] and not (doc and doc.can_redo):
+            availability["edit.redo"] = (False, "Nothing to redo.")
+        for cid, (ok, reason) in availability.items():
             cmd = self.registry[cid]
             a = self.actions[cid]
             a.setEnabled(ok)
@@ -309,6 +567,10 @@ class MainWindow(QMainWindow):
                 tip += f"<br><i style='color:#b35c00'>{reason}</i>"
             elif cmd.planned:
                 tip += f"<br><i style='color:#7a8190'>Coming soon (feature {cmd.planned})</i>"
+            if cid == "edit.undo" and ok:
+                tip += f"<br>{doc.undo_label}"
+            if cid == "edit.redo" and ok:
+                tip += f"<br>{doc.redo_label}"
             a.setToolTip(tip)
             a.setStatusTip(reason or cmd.tooltip)
         self._sync_checks()
@@ -383,6 +645,40 @@ class MainWindow(QMainWindow):
                 for c in cmds:
                     ribbon.add_action(tab, group, self.actions[c.id], c.size)
         return ribbon
+
+
+class SupercellDialog(QDialog):
+    """Builder dialog for B03: choose repeats, see the resulting atom count."""
+
+    def __init__(self, n_atoms: int, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Supercell")
+        self.n_atoms = n_atoms
+        self.spins = []
+        form = QFormLayout(self)
+        for axis in "abc":
+            sp = QSpinBox()
+            sp.setRange(1, 50)
+            sp.setValue(2 if axis != "c" else 1)
+            sp.valueChanged.connect(self._update)
+            form.addRow(f"Repeat along {axis}", sp)
+            self.spins.append(sp)
+        self.preview = QLabel()
+        form.addRow("", self.preview)
+        bb = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        form.addRow(bb)
+        self._update()
+
+    def repeat(self) -> tuple[int, int, int]:
+        return tuple(sp.value() for sp in self.spins)
+
+    def _update(self) -> None:
+        a, b, c = self.repeat()
+        self.preview.setText(f"{self.n_atoms} atoms → {self.n_atoms * a * b * c} atoms")
 
 
 def snapshot_widget(window: MainWindow) -> np.ndarray:

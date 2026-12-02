@@ -276,6 +276,8 @@ Path tracing (tier 2) starts in Phase 1 using the prototype as its seed.
 
 | Date | Decision |
 |---|---|
+| 2 Dec 2026 | **Pipeline implemented (first version):** a `Document` holds an immutable `PipelineState` (source + tuple of frozen, JSON-serializable steps); undo/redo swaps states; an LRU cache keyed by (source, steps prefix) makes undo/redo instant. First steps: DeleteAtoms, SetElement, Supercell, Wrap. Step indices refer to the step's input, so the selection is cleared after every edit. Selection itself is view state, not undoable. Clicks pick the *visible* atom via the GPU ID buffer; a click is a press/release within 4 px (larger movements rotate or pan). |
+| 2 Dec 2026 | **Placeholders:** tools not built yet look and behave like normal buttons (same context rules) and report "coming in a future version (feature …)" when clicked. |
 | 2 Dec 2026 | **UI model:** ribbon toolbar with category tabs generated from the command registry; context-aware tools greyed out with reasons; dialog-driven builders; click-to-select atoms with a context menu of all applicable actions. |
 | 2 Dec 2026 | **Next steps order:** (1) command system + ribbon, (2) pipeline with undo/redo + selection, (3) adsorption-site tool (D04–D07) pulled forward from Phase 2 as the first builder. |
 | 2 Dec 2026 | **ACAT + NumPy ≥ 2.4:** ACAT 2.0.3 calls `np.in1d`, removed in recent NumPy. LumaCryst's ACAT wrapper installs an `np.isin`-based shim before importing ACAT; with it, site identification works without asap3 (also on Windows): Pt(111) 96 sites (16 top, 48 bridge, 16 fcc, 16 hcp), Pt(100) top/bridge/4-fold, Pt(211) step/terrace/corner sites, ~0.1–0.2 s each. Report upstream to ACAT. |
