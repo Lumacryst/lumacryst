@@ -37,6 +37,8 @@ jobs:
         run: python validation/adsorption_sites.py
       - name: Volumetric data and isosurfaces vs analytic references
         run: python validation/volumetric.py
+      - name: Electronic structure vs VASP and pymatgen
+        run: python validation/electronic.py
 
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})

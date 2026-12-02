@@ -72,10 +72,15 @@ def _structure(data: DataCollection) -> Structure:
 
 def _rebuild(data: DataCollection, atoms) -> DataCollection:
     s = Structure.from_ase(atoms)
-    vol = data.volumetric
+    vol, elec = data.volumetric, data.electronic
+    old_cell = data.structure.cell if data.structure is not None else None
     if vol is not None and not (s.has_cell and vol.matches_cell(s.cell)):
         vol = None  # the grid no longer fits the cell (cleave, vacuum, ...)
-    return data.replace(structure=s, bonds=detect_bonds(s) if len(s) else None, volumetric=vol)
+    if old_cell is None or not np.allclose(old_cell, s.cell, atol=1e-4):
+        elec = None  # bands and DOS belong to the computed cell
+    return data.replace(
+        structure=s, bonds=detect_bonds(s) if len(s) else None, volumetric=vol, electronic=elec
+    )
 
 
 def _check_indices(indices: tuple[int, ...], n: int) -> np.ndarray:

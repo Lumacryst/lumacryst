@@ -225,6 +225,8 @@ class DataCollection:
     source: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
     volumetric: VolumetricGrid | None = None
+    #: Bands, DOS and gap from DFT output (lumacryst.core.electronic.ElectronicStructure).
+    electronic: Any = None
 
     def replace(self, **changes: Any) -> DataCollection:
         return replace(self, **changes)

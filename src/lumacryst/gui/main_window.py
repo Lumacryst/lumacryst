@@ -88,6 +88,7 @@ class MainWindow(QMainWindow):
         self._press: tuple[float, float, int] | None = None
         self.adsorption: AdsorptionPanel | None = None
         self.iso_panel: IsosurfacePanel | None = None
+        self.electronic_window = None
         self._pathtrace = None
 
         # --- commands -------------------------------------------------------------
@@ -159,6 +160,7 @@ class MainWindow(QMainWindow):
         self.status_label.setText(self._describe(self.data))
         self.statusBar().showMessage(message, 4000)
         self.update_commands()
+        self._sync_electronic()
 
     # ------------------------------------------------------------------ rendering
     def _draw(self) -> None:
@@ -200,6 +202,10 @@ class MainWindow(QMainWindow):
         self._update_adsorption_sites()
         self.refresh(reset_camera=True)
         self.update_commands()
+        if data.electronic is not None:
+            self.show_electronic()  # opening DFT output shows its bands and DOS
+        else:
+            self._sync_electronic()
         name = Path(path).name
         self.setWindowTitle(f"{name} — LumaCryst")
         self.status_label.setText(self._describe(data))
@@ -220,6 +226,11 @@ class MainWindow(QMainWindow):
         if data.volumetric is not None:
             g = data.volumetric
             parts.append(f"{g.kind} grid {'×'.join(map(str, g.shape))}")
+        if data.electronic is not None:
+            from lumacryst.analysis.electronic import describe_gap
+
+            gap = describe_gap(data.electronic.gap, data.electronic.bands)
+            parts.append("Metal" if gap.startswith("Metal") else gap.split(";")[0])
         return "   ·   ".join(p for p in parts if p)
 
     @staticmethod
@@ -546,6 +557,36 @@ class MainWindow(QMainWindow):
         self.refresh()
         return self.iso_panel
 
+    # ------------------------------------------------------------------ electronic
+    def show_electronic(self, kind: str | None = None):
+        """Open the Electronic Structure window (J01–J03) for the current data."""
+        from lumacryst.gui.electronic_window import ElectronicWindow
+
+        es = self.data.electronic if self.data is not None else None
+        if es is None:
+            QMessageBox.information(self, "Electronic Structure",
+                                    "Open a vasprun.xml (VASP output) first.")  # fmt: skip
+            return None
+        if self.electronic_window is None:
+            self.electronic_window = ElectronicWindow(self)
+        title = f"{self.data.structure.formula} — {Path(self.data.source or '').name}"
+        self.electronic_window.set_data(es, title, kind)
+        self.electronic_window.show()
+        self.electronic_window.raise_()
+        return self.electronic_window
+
+    def _sync_electronic(self) -> None:
+        """After edits or a new document: follow the data, keep an added DOS."""
+        w = self.electronic_window
+        if w is None:
+            return
+        es = self.data.electronic if self.data is not None else None
+        if es is None:
+            w.set_data(None)
+            w.hide()
+        elif w.base is not es:
+            self.show_electronic()
+
     def _sync_volumetric(self) -> None:
         """Keep the panel and the style in step with the current grid. New data resets
         the isosurface to the defaults for that data."""
@@ -608,6 +649,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"{title} — LumaCryst")
         self.status_label.setText(self._describe(document.data))
         self.update_commands()
+        self._sync_electronic()
 
     def build_new(self, builder: str, **params) -> bool:
         try:
@@ -778,6 +820,9 @@ class MainWindow(QMainWindow):
         r.bind("surface.place", self.show_adsorption_panel)
         r.bind("render.pathtrace", self.pathtrace_dialog)
         r.bind("elec.charge", self.show_iso_panel)
+        r.bind("elec.bands", lambda: self.show_electronic("bands"))
+        r.bind("elec.dos", lambda: self.show_electronic("dos"))
+        r.bind("elec.gap", lambda: self.show_electronic())
         r.bind("render.materials", lambda: self.pathtrace_dialog("material"))
         r.bind("render.lighting", lambda: self.pathtrace_dialog("lighting"))
 

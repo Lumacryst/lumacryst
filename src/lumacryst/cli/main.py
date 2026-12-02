@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 import webbrowser
+from pathlib import Path
 
 import lumacryst
 from lumacryst.core import diagnostics
@@ -137,6 +138,70 @@ def _pathtrace(data, style, args, Image) -> int:
     return 0
 
 
+def _cmd_electronic(args: argparse.Namespace) -> int:
+    """Band gap summary, and band/DOS figures or data (J01-J03)."""
+    from lumacryst.analysis.electronic import describe_gap
+    from lumacryst.io.electronic import ElectronicReadError, read_vasprun
+    from lumacryst.visual import plots
+
+    try:
+        structure, es = read_vasprun(args.input, kpoints=args.kpoints)
+        if args.dos_file:
+            _s, scf = read_vasprun(args.dos_file, projections=False)
+            es = es.with_dos(scf, args.dos_file)
+    except (ElectronicReadError, ValueError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    summary = {
+        "formula": structure.formula,
+        "efermi_eV": es.efermi,
+        "nelect": es.nelect,
+        "spin_polarised": es.nspin == 2,
+        "metal": None if es.gap is None else es.gap.is_metal,
+        "gap_eV": None if es.gap is None else es.gap.gap,
+        "direct": None if es.gap is None else es.gap.direct,
+        "vbm_eV": None if es.gap is None else es.gap.vbm,
+        "cbm_eV": None if es.gap is None else es.gap.cbm,
+        "description": describe_gap(es.gap, es.bands),
+        "plots": plots.available_kinds(es),
+    }
+    if args.json:
+        print(json.dumps(summary, indent=2, ensure_ascii=False))
+    else:
+        print(f"{structure.formula}: {summary['description']}")
+        print(f"E_F = {es.efermi:.4f} eV" + (f", {es.nelect:g} electrons" if es.nelect else ""))
+    if not args.output:
+        return 0
+    projections = tuple(p.strip() for p in (args.project or "").split(",") if p.strip())
+    unknown = [p for p in projections if p not in es.projection_keys]
+    if unknown:
+        keys = ", ".join(es.projection_keys) or "none in this file"
+        print(f"error: unknown projection(s) {unknown}; available: {keys}", file=sys.stderr)
+        return 1
+    settings = plots.PlotSettings(
+        reference=args.reference, emin=args.emin, emax=args.emax, projections=projections,
+        dos_smearing=args.broadening,
+    )  # fmt: skip
+    kind = args.plot
+    if kind != "auto" and kind not in plots.available_kinds(es):
+        print(f"error: cannot plot {kind!r} from this file; available: "
+              f"{', '.join(plots.available_kinds(es)) or 'nothing'}", file=sys.stderr)  # fmt: skip
+        return 1
+    out = Path(args.output)
+    try:
+        if out.suffix.lower() == ".csv":
+            kind = plots.default_kind(es) if kind == "auto" else kind
+            plots.export_csv(es, settings, out, "bands" if kind in ("bands", "both") else "dos")
+        else:
+            fig = plots.figure(es, settings, kind, size=tuple(args.figsize))
+            fig.savefig(out, dpi=args.dpi, bbox_inches="tight")
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    print(f"Saved {out}", file=sys.stderr if args.json else sys.stdout)
+    return 0
+
+
 def _cmd_gui(args: argparse.Namespace) -> int:
     try:
         from lumacryst.gui.app import run
@@ -198,6 +263,29 @@ def build_parser() -> argparse.ArgumentParser:
     pt.add_argument("--no-denoise", action="store_true", help="skip Open Image Denoise")
     p_render.set_defaults(func=_cmd_render)
 
+    p_el = sub.add_parser(
+        "electronic",
+        help="band gap, band structure and DOS from vasprun.xml",
+        description="Print the band gap; with -o, save a band/DOS figure (PNG, PDF, SVG) "
+        "or the plotted data (.csv).",
+    )
+    p_el.add_argument("input", help="vasprun.xml(.gz)")
+    p_el.add_argument("-o", "--output", help="figure (.png .pdf .svg) or data (.csv)")
+    p_el.add_argument("--plot", choices=("auto", "bands", "dos", "both"), default="auto")
+    p_el.add_argument("--dos-file", help="vasprun.xml of the SCF run, for bands + DOS")
+    p_el.add_argument("--kpoints", help="KPOINTS file with path labels (default: next to input)")
+    p_el.add_argument("--reference", choices=("auto", "fermi", "vbm"), default="auto",
+                      help="energy zero (auto: VBM, or E_F for metals)")  # fmt: skip
+    p_el.add_argument("--emin", type=float, default=-4.0, help="eV (default -4)")
+    p_el.add_argument("--emax", type=float, default=4.0, help="eV (default 4)")
+    p_el.add_argument("--project", help='fat bands / PDOS, e.g. "Fe d,O p"')
+    p_el.add_argument("--broadening", type=float, default=0.0, help="extra DOS smearing (eV)")
+    p_el.add_argument("--figsize", type=float, nargs=2, default=(6.4, 4.2),
+                      metavar=("W", "H"), help="inches (default 6.4 4.2)")  # fmt: skip
+    p_el.add_argument("--dpi", type=int, default=300)
+    p_el.add_argument("--json", action="store_true", help="print the summary as JSON")
+    p_el.set_defaults(func=_cmd_electronic)
+
     p_gui = sub.add_parser("gui", help="open the graphical interface (default)")
     p_gui.add_argument("files", nargs="*", help="structure files to open")
     p_gui.add_argument("--safe-mode", action="store_true", help="software-safe GPU settings")
@@ -205,7 +293,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-SUBCOMMANDS = ("info", "report-bug", "render", "gui")
+SUBCOMMANDS = ("info", "report-bug", "render", "electronic", "gui")
 
 
 def main(argv: list[str] | None = None) -> int:

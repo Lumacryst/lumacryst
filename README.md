@@ -48,6 +48,8 @@ lumacryst render in.cif -o fig.png --size 3200x2400 --style space-filling --tran
 lumacryst render in.cif -o fig.png --pathtrace --quality publication --lighting studio
 lumacryst CHGCAR                  # charge density with isosurfaces (also LOCPOT, ELFCAR, PARCHG, cube)
 lumacryst render CHGCAR -o spin.png --iso-channel magnetization --iso-level 0.02
+lumacryst vasprun.xml              # structure + Electronic Structure window (bands, DOS, gap)
+lumacryst electronic bands/vasprun.xml --dos-file scf/vasprun.xml -o bands.pdf --project "Fe d,O p"
 lumacryst info                    # system diagnostics
 lumacryst --safe-mode             # software-safe GPU settings, if the viewer fails to start
 ```

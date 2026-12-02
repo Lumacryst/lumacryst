@@ -602,6 +602,41 @@ def test_isosurface_panel(window, chgcar_file, h2o_file):
     assert not window.actions["elec.charge"].isEnabled()
 
 
+def test_electronic_window(window, tmp_path, h2o_file):
+    from pathlib import Path
+
+    data = Path(__file__).parent / "data" / "vasp"
+    assert window.open_file(data / "si_bands" / "vasprun.xml.gz")
+    w = window.electronic_window
+    assert w is not None and w.isVisible()
+    assert "Indirect gap 0.614 eV" in window.status_label.text()
+    assert "Indirect gap 0.614 eV" in w.summary.text() and "non-magnetic" in w.summary.text()
+    assert [w.kind.itemData(i) for i in range(w.kind.count())] == ["bands"]
+    assert not w.spin.isEnabled()  # non-magnetic: one set of bands
+    assert window.actions["elec.bands"].isEnabled() and window.actions["elec.gap"].isEnabled()
+
+    assert w.load_dos(data / "si_indirect" / "vasprun.xml.gz")
+    assert w.kind.currentData() == "both" and len(w.figure.axes) == 2
+    w.set_projections(["Si p"])
+    assert w.settings().projections == ("Si p",)
+    w.emin.setValue(-2)
+    assert w.figure.axes[0].get_ylim()[0] == pytest.approx(-2)
+    png = w.export_figure(tmp_path / "si.png", dpi=72)
+    assert png.stat().st_size > 5000
+    assert w.export_data(tmp_path / "si.csv", "bands").exists()
+
+    # An edit that keeps the cell keeps the window (and the added DOS).
+    window.apply_step(__import__("lumacryst.pipeline.steps", fromlist=["Wrap"]).Wrap())
+    assert w.isVisible() and w.kind.currentData() == "both"
+
+    assert window.open_file(data / "lifepo4_spin" / "vasprun.xml.gz")
+    assert w.spin.isEnabled() and "magnetic" in w.summary.text()
+    assert [w.kind.itemData(i) for i in range(w.kind.count())] == ["dos"]
+
+    window.open_file(h2o_file)
+    assert not w.isVisible() and not window.actions["elec.bands"].isEnabled()
+
+
 def _mitsuba_installed() -> bool:
     """Checked without importing it: tests must not load Dr.Jit in-process."""
     import importlib.util
