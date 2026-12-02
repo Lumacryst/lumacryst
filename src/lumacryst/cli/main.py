@@ -189,12 +189,29 @@ SUBCOMMANDS = ("info", "report-bug", "render", "gui")
 
 def main(argv: list[str] | None = None) -> int:
     setup_logging()
+    as_program = argv is None
     argv = list(sys.argv[1:] if argv is None else argv)
     # `lumacryst` and `lumacryst file.cif` open the GUI.
     if not argv or (argv[0] not in SUBCOMMANDS and argv[0] not in ("-h", "--help", "--version")):
         argv = ["gui", *argv]
     args = build_parser().parse_args(argv)
-    return args.func(args)
+    code = args.func(args)
+    if as_program and "drjit" in sys.modules:
+        hard_exit(code)
+    return code
+
+
+def hard_exit(code: int) -> None:
+    """Exit without interpreter teardown. Dr.Jit 1.5 (Mitsuba 3.9) crashes the
+    interpreter on exit on Windows (access violation) once imported, which would turn a
+    successful render into a failing exit code."""
+    import logging
+    import os
+
+    sys.stdout.flush()
+    sys.stderr.flush()
+    logging.shutdown()
+    os._exit(code)
 
 
 if __name__ == "__main__":

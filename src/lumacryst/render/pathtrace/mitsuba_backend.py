@@ -64,11 +64,11 @@ _variant: dict[str, str | None] = {"name": None}
 
 
 def available() -> bool:
-    try:
-        import mitsuba  # noqa: F401
-    except ImportError:
-        return False
-    return True
+    """Whether Mitsuba is installed. Does not import it, so the GUI process never loads
+    the renderer (GUI renders run in a child process)."""
+    import importlib.util
+
+    return importlib.util.find_spec("mitsuba") is not None
 
 
 def select_variant() -> str:
