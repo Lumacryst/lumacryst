@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from lumacryst.render.pathtrace import mitsuba_backend as mb
+from lumacryst.render.pathtrace.process import render_in_process
 
 log = logging.getLogger(__name__)
 
@@ -51,7 +52,8 @@ BACKGROUNDS = {
 
 
 class RenderWorker(QThread):
-    """Runs one path-traced render off the GUI thread."""
+    """Waits for one path-traced render, which runs in a child process (see
+    ``render.pathtrace.process`` for why), without blocking the GUI."""
 
     progressed = Signal(float)
     rendered = Signal(object)
@@ -68,7 +70,7 @@ class RenderWorker(QThread):
 
     def run(self) -> None:
         try:
-            img = mb.render(
+            img = render_in_process(
                 *self._args, progress=self.progressed.emit, cancelled=lambda: self._cancel
             )
         except mb.RenderCancelled:
@@ -115,7 +117,7 @@ class PathTraceDialog(QDialog):
         form.addRow("", self.denoise)
         hint = QLabel(
             "<span style='color:#5a6170'>Uses the current view and style. "
-            f"Engine: Mitsuba 3 ({mb.select_variant()}).</span>"
+            "Engine: Mitsuba 3 with Intel Open Image Denoise.</span>"
         )
         hint.setWordWrap(True)
         form.addRow(hint)
@@ -205,7 +207,7 @@ class PathTraceDialog(QDialog):
         self._set_busy(True)
         self.progress.setValue(0)
         w, h = settings.size
-        self.status.setText(f"Rendering {w} × {h} at {settings.spp} samples per pixel…")
+        self.status.setText(f"Starting the renderer for {w} × {h} at {settings.spp} samples…")
         self._started = time.monotonic()
         self.worker.start()
         return self.worker

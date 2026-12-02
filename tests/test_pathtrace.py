@@ -139,3 +139,26 @@ def test_denoiser_smooths_noise():
     normal[..., 2] = 1
     out = mb._denoise(noisy, albedo, normal)
     assert np.abs(out - flat).mean() < 0.5 * np.abs(noisy - flat).mean()
+
+
+def test_render_in_process_matches_and_reports():
+    import time
+
+    from lumacryst.render.pathtrace.process import RenderProcessError, render_in_process
+
+    _s, rs = _scene(molecule("H2O"), show_cell=False)
+    _cam, vc = _camera(rs, (48, 36))
+    seen = []
+    img = render_in_process(
+        rs, vc, mb.PathTraceSettings(size=(48, 36), spp=16), progress=seen.append
+    )
+    assert img.shape == (36, 48, 4) and seen[-1] == 1.0
+
+    with pytest.raises(RenderProcessError, match="disco"):
+        render_in_process(rs, vc, mb.PathTraceSettings(size=(48, 36), spp=4, lighting="disco"))
+
+    t0 = time.monotonic()
+    with pytest.raises(mb.RenderCancelled):
+        render_in_process(rs, vc, mb.PathTraceSettings(size=(800, 600), spp=100000),
+                          cancelled=lambda: time.monotonic() - t0 > 3)  # fmt: skip
+    assert time.monotonic() - t0 < 20  # stopped mid-pass, not after 100k samples
