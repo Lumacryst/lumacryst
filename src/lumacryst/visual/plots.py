@@ -14,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
+from lumacryst.analysis.electronic import spins_identical
 from lumacryst.core.electronic import ElectronicStructure
 
 #: Okabe & Ito (2008), safe for the common forms of colour blindness.
@@ -39,21 +40,6 @@ def _spin_indices(nspin: int, which: str, identical: bool = False) -> list[int]:
     if nspin == 1 or (identical and which == "both"):
         return [0]
     return {"up": [0], "down": [1]}.get(which, [0, 1])
-
-
-def spins_identical(es: ElectronicStructure, tol: float = 5e-3) -> bool:
-    """Spin-polarised run that came out non-magnetic: the same occupations in both
-    channels and eigenvalues that agree on average to ``tol`` eV (high, unconverged
-    empty bands of non-self-consistent runs can differ by more)."""
-    b = es.bands
-    if b is not None and b.nspin == 2:
-        if b.occupations is not None and np.max(np.abs(b.occupations[0] - b.occupations[1])) > 1e-3:
-            return False
-        return bool(np.mean(np.abs(b.eigenvalues[0] - b.eigenvalues[1])) < tol)
-    d = es.dos
-    if d is not None and d.nspin == 2:
-        return bool(np.max(np.abs(d.total[0] - d.total[1])) < 1e-3 * max(d.total.max(), 1))
-    return False
 
 
 def energy_label(es: ElectronicStructure, s: PlotSettings) -> str:

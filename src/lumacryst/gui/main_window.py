@@ -89,6 +89,7 @@ class MainWindow(QMainWindow):
         self.adsorption: AdsorptionPanel | None = None
         self.iso_panel: IsosurfacePanel | None = None
         self.electronic_window = None
+        self.brillouin_window = None
         self._pathtrace = None
 
         # --- commands -------------------------------------------------------------
@@ -235,18 +236,10 @@ class MainWindow(QMainWindow):
 
     @staticmethod
     def _space_group(s) -> str:
-        try:
-            import warnings
+        from lumacryst.analysis.symmetry import spacegroup_label
 
-            import spglib
-
-            cell = (s.cell, s.to_ase().get_scaled_positions(), s.numbers)
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", DeprecationWarning)
-                sg = spglib.get_spacegroup(cell, symprec=1e-3)
-            return f"Space group {sg}" if sg else ""
-        except Exception:
-            return ""
+        sg = spacegroup_label(s)
+        return f"Space group {sg}" if sg else ""
 
     def dragEnterEvent(self, event) -> None:
         if event.mimeData().hasUrls():
@@ -575,6 +568,26 @@ class MainWindow(QMainWindow):
         self.electronic_window.raise_()
         return self.electronic_window
 
+    def show_brillouin(self):
+        """Brillouin zone and k-path (C08) for the current structure."""
+        from lumacryst.gui.brillouin_window import BrillouinWindow
+
+        if self.data is None or self.data.structure is None or not self.data.structure.has_cell:
+            QMessageBox.information(
+                self, "Brillouin Zone", "Open a crystal with a unit cell first."
+            )
+            return None
+        if self.brillouin_window is None:
+            self.brillouin_window = BrillouinWindow(self)
+        self.brillouin_window.set_data(self.data)
+        self.brillouin_window.show()
+        self.brillouin_window.raise_()
+        return self.brillouin_window
+
+    def show_masses(self):
+        w = self.show_electronic()
+        return w.show_masses() if w is not None else None
+
     def _sync_electronic(self) -> None:
         """After edits or a new document: follow the data, keep an added DOS."""
         w = self.electronic_window
@@ -823,6 +836,8 @@ class MainWindow(QMainWindow):
         r.bind("elec.bands", lambda: self.show_electronic("bands"))
         r.bind("elec.dos", lambda: self.show_electronic("dos"))
         r.bind("elec.gap", lambda: self.show_electronic())
+        r.bind("elec.bz", self.show_brillouin)
+        r.bind("elec.effective_mass", self.show_masses)
         r.bind("render.materials", lambda: self.pathtrace_dialog("material"))
         r.bind("render.lighting", lambda: self.pathtrace_dialog("lighting"))
 

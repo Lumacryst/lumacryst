@@ -127,3 +127,18 @@ def describe_gap(info: GapInfo | None, bands=None) -> str:
         where = k_location(bands, info.direct_gap_k)
         text += f"; direct gap {info.direct_gap:.3f} eV" + (f" at {where}" if where else "")
     return text
+
+
+def spins_identical(es, tol: float = 5e-3) -> bool:
+    """Spin-polarised run that came out non-magnetic: the same occupations in both
+    channels and eigenvalues that agree on average to ``tol`` eV (high, unconverged
+    empty bands of non-self-consistent runs can differ by more)."""
+    b = es.bands
+    if b is not None and b.nspin == 2:
+        if b.occupations is not None and np.max(np.abs(b.occupations[0] - b.occupations[1])) > 1e-3:
+            return False
+        return bool(np.mean(np.abs(b.eigenvalues[0] - b.eigenvalues[1])) < tol)
+    d = es.dos
+    if d is not None and d.nspin == 2:
+        return bool(np.max(np.abs(d.total[0] - d.total[1])) < 1e-3 * max(d.total.max(), 1))
+    return False
