@@ -165,11 +165,36 @@ def _cmd_electronic(args: argparse.Namespace) -> int:
         "description": describe_gap(es.gap, es.bands),
         "plots": plots.available_kinds(es),
     }
+    masses = []
+    if args.masses:
+        from lumacryst.analysis.effective_mass import effective_masses
+
+        try:
+            masses = effective_masses(es, n_points=args.mass_points)
+        except ValueError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 1
+        summary["effective_masses"] = [
+            {"carrier": m.carrier, "band": m.band + 1, "spin": m.spin, "direction": m.direction,
+             "mass_me": round(m.mass, 4), "points": m.n_points, "span_inv_A": round(m.span, 4),
+             "rms_meV": round(m.residual * 1000, 2)}
+            for m in masses
+        ]  # fmt: skip
     if args.json:
         print(json.dumps(summary, indent=2, ensure_ascii=False))
     else:
         print(f"{structure.formula}: {summary['description']}")
         print(f"E_F = {es.efermi:.4f} eV" + (f", {es.nelect:g} electrons" if es.nelect else ""))
+        if masses:
+            from lumacryst.analysis.electronic import spins_identical
+
+            magnetic = es.nspin == 2 and not spins_identical(es)
+            print("\nEffective masses (parabolic fits along the path, in mₑ):")
+            for m in masses:
+                spin = f" spin {'↑↓'[m.spin]}" if magnetic else ""
+                fit = f"({m.n_points} points, rms {m.residual * 1000:.1f} meV)"
+                print(f"  {m.carrier:8s} band {m.band + 1:3d}{spin}  {m.direction:16s} "
+                      f"{m.mass:8.3f}   {fit}")  # fmt: skip
     if not args.output:
         return 0
     projections = tuple(p.strip() for p in (args.project or "").split(",") if p.strip())
@@ -284,6 +309,8 @@ def build_parser() -> argparse.ArgumentParser:
                       metavar=("W", "H"), help="inches (default 6.4 4.2)")  # fmt: skip
     p_el.add_argument("--dpi", type=int, default=300)
     p_el.add_argument("--json", action="store_true", help="print the summary as JSON")
+    p_el.add_argument("--masses", action="store_true", help="effective masses at the band edges")
+    p_el.add_argument("--mass-points", type=int, default=3, help="points per mass fit (≥ 3)")
     p_el.set_defaults(func=_cmd_electronic)
 
     p_gui = sub.add_parser("gui", help="open the graphical interface (default)")

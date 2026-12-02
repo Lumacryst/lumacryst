@@ -637,6 +637,52 @@ def test_electronic_window(window, tmp_path, h2o_file):
     assert not w.isVisible() and not window.actions["elec.bands"].isEnabled()
 
 
+def test_brillouin_zone_and_masses(window, tmp_path, h2o_file):
+    from pathlib import Path
+
+    from ase.build import bulk
+
+    data = Path(__file__).parent / "data" / "vasp"
+    assert window.open_file(data / "si_bands" / "vasprun.xml.gz")
+    assert window.actions["elec.bz"].isEnabled()
+    assert window.actions["elec.effective_mass"].isEnabled()
+    window.actions["elec.bz"].trigger()
+    bz = window.brillouin_window
+    assert bz.isVisible() and bz.source.currentData() == "calculation"
+    assert bz.kpath.text == "Γ–X–W–K–Γ–L–U–W–L–K|U–X"
+    assert not bz.save_cell_button.isEnabled() and bz.warning.text() == ""
+    bz.divisions.setValue(20)
+    kpoints = bz.save_kpoints(tmp_path / "KPOINTS")
+    assert kpoints.read_text().splitlines()[1].strip() == "20"
+    assert bz.export_figure(tmp_path / "bz.png", dpi=60).stat().st_size > 3000
+
+    window.actions["elec.effective_mass"].trigger()
+    masses = window.electronic_window._masses_dialog
+    assert masses.isVisible() and masses.table.rowCount() == 10
+    assert masses.table.isColumnHidden(2)  # non-magnetic: no spin column
+    assert "along Γ–X" in masses.as_text()
+
+    # A conventional cell: the standard path belongs to the primitive cell.
+    path = tmp_path / "Si.cif"
+    from ase.io import write
+
+    write(path, bulk("Si", "diamond", a=5.43, cubic=True))
+    window.open_file(path)
+    window.actions["elec.bz"].trigger()
+    assert bz.source.currentData() == "setyawan_curtarolo" and bz.source.count() == 2
+    assert "standard primitive cell" in bz.warning.text()
+    assert bz.save_cell_button.isEnabled()
+    poscar = bz.save_cell(tmp_path / "POSCAR")
+    from ase.io import read
+
+    assert len(read(poscar, format="vasp")) == 2
+    bz.source.setCurrentIndex(bz.source.findData("hinuma"))
+    assert bz.kpath.convention == "hinuma" and "Γ" in bz.kpath.text
+
+    window.open_file(h2o_file)
+    assert not window.actions["elec.bz"].isEnabled()
+
+
 def _mitsuba_installed() -> bool:
     """Checked without importing it: tests must not load Dr.Jit in-process."""
     import importlib.util

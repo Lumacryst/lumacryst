@@ -12,6 +12,15 @@ Data: tests/data/vasp (from pymatgen's test suite, MIT). Checks:
    differ we say why.
 4. Physics. Silicon's conduction-band minimum lies on Γ–X at about 85 % of the way to X
    (a textbook feature of Si); the direct gap is at Γ.
+6. Effective masses (J04). Exact parabolas give back their mass, at a high-symmetry
+   extremum and at one that falls between k-points; a strongly non-parabolic
+   (GaAs-like Kane) band converges to its band-edge mass as step² - and is ~20 % too
+   heavy at a typical 0.04 Å⁻¹ path spacing; silicon's longitudinal
+   electron mass comes out near experiment (0.916 mₑ, Hensel et al., Phys. Rev. 138,
+   A225 (1965)).
+7. Brillouin zones (C08). For all seven lattice systems the zone volume equals the
+   reciprocal-cell volume, Γ is inside, and no high-symmetry point of either standard
+   path lies outside the first zone. A written line-mode KPOINTS reads back unchanged.
 5. Projections. Element-resolved PDOS never exceeds the total DOS; fat-band weights
    equal VASP's raw projections summed over ions and orbitals, and are at most 1 for
    filled states (PAW projections can exceed 1 for high empty states).
@@ -23,6 +32,7 @@ from __future__ import annotations
 
 import sys
 import warnings
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -164,8 +174,120 @@ def projections() -> bool:
     return ok
 
 
+def _parabolic_es(mass_e: float, mass_h: float, step: float, offset: float = 0.0,
+                  kane_alpha: float = 0.0):  # fmt: skip
+    """Two-band model along Γ→X: conduction minimum at ``offset`` (Å⁻¹ from Γ), valence
+    maximum at Γ. Kane: E(1 + alpha E) = hbar^2 k^2 / 2m for the conduction band."""
+    from lumacryst.analysis.effective_mass import HBAR2_OVER_ME
+    from lumacryst.analysis.electronic import band_gap
+    from lumacryst.core.electronic import Bands, ElectronicStructure
+
+    k = np.arange(0, 1.0 + 1e-9, step)
+    nk = len(k)
+    t = HBAR2_OVER_ME / 2 * (k - offset) ** 2 / mass_e
+    if kane_alpha:
+        t = (-1 + np.sqrt(1 + 4 * kane_alpha * t)) / (2 * kane_alpha)
+    conduction = 1.0 + t
+    valence = -HBAR2_OVER_ME / 2 * k**2 / mass_h
+    eig = np.stack([valence, conduction], axis=1)[None]
+    occ = np.zeros_like(eig)
+    occ[..., 0] = 1
+    kpts = np.stack([k / k[-1] * 0.5, np.zeros(nk), np.zeros(nk)], axis=1)
+    bands = Bands(kpoints=kpts, eigenvalues=eig, occupations=occ, path=True, distances=k,
+                  labels=((0, "Γ"), (nk - 1, "X")))  # fmt: skip
+    return ElectronicStructure(efermi=0.5, bands=bands, gap=band_gap(eig, occ))
+
+
+def masses() -> bool:
+    from lumacryst.analysis.effective_mass import effective_masses
+
+    ok = True
+    for offset, what in ((0.0, "at Γ"), (0.4137, "between k-points")):
+        es = _parabolic_es(0.26, 0.49, step=0.05, offset=offset)
+        got = {m.carrier: m.mass for m in effective_masses(es)}
+        exact = abs(got["electron"] - 0.26) < 1e-6 and abs(got["hole"] - 0.49) < 1e-6
+        ok &= check(f"parabola, electron minimum {what}", "m_e 0.2600, m_h 0.4900",
+                    f"m_e {got['electron']:.4f}, m_h {got['hole']:.4f}", exact)  # fmt: skip
+    errors = []
+    for step in (0.08, 0.04, 0.02, 0.01):
+        es = _parabolic_es(0.067, 0.5, step=step, kane_alpha=0.64)  # GaAs-like
+        m = next(m.mass for m in effective_masses(es) if m.carrier == "electron")
+        errors.append(abs(m - 0.067) / 0.067)
+    # Fit error of a non-parabolic band scales as step²: ~4× smaller per halving.
+    converges = all(a / b > 2.5 for a, b in pairwise(errors)) and errors[-1] < 0.02
+    ok &= check("Kane band: error vs k-step 0.08→0.01 Å⁻¹", "≈ step², < 2 % at 0.01",
+                " → ".join(f"{e:.1%}" for e in errors), converges)  # fmt: skip
+
+    _s, es = read_vasprun(DATA / "si_bands" / "vasprun.xml.gz", projections=False)
+    ml = next(m.mass for m in effective_masses(es) if m.carrier == "electron")
+    ok &= check("Si longitudinal electron mass (PBE)", "exp. 0.916; PBE ≈ 0.92–0.96",
+                f"{ml:.3f}", 0.85 <= ml <= 1.0)  # fmt: skip
+    return ok
+
+
+def zones() -> bool:
+    from ase import Atoms
+    from ase.build import bulk
+    from scipy.spatial import ConvexHull
+
+    from lumacryst.analysis.kpath import (
+        brillouin_zone,
+        in_first_zone,
+        standard_kpath,
+        write_kpoints,
+    )
+    from lumacryst.core.data import Structure
+
+    def lattice_atoms(*cellpar):
+        return Atoms("Si", cell=list(cellpar), pbc=True)
+
+    systems = {
+        "cubic F (Si)": bulk("Si", "diamond", a=5.43),
+        "cubic I (Fe)": bulk("Fe", "bcc", a=2.87),
+        "hexagonal (Mg)": bulk("Mg", "hcp", a=3.21, c=5.21),
+        "tetragonal": lattice_atoms(3.0, 3.0, 4.6, 90, 90, 90),
+        "orthorhombic": lattice_atoms(3.0, 4.0, 5.0, 90, 90, 90),
+        "monoclinic": lattice_atoms(3.0, 4.0, 5.0, 90, 105, 90),
+        "triclinic": lattice_atoms(3.0, 4.0, 5.0, 80, 85, 75),
+    }
+    ok = True
+    for name, atoms in systems.items():
+        s = Structure.from_ase(atoms)
+        for conv in ("setyawan_curtarolo", "hinuma"):
+            kp = standard_kpath(s, conv)
+            faces = brillouin_zone(kp.reciprocal)
+            verts = np.unique(np.round(np.concatenate(faces), 9), axis=0)
+            vol = ConvexHull(verts).volume
+            det = abs(np.linalg.det(kp.reciprocal))
+            where = {lab: in_first_zone(kp.cartesian(f), kp.reciprocal, tol=1e-5)
+                     for lab, f in kp.points.items()}  # fmt: skip
+            outside = [lab for lab, w in where.items() if w < 0]
+            surface = sum(w == 0 for w in where.values())
+            good = abs(vol - det) < 1e-6 * det and where.get("Γ") == 1 and not outside
+            ok &= check(f"zone {name}, {conv}", f"volume {det:.4f} Å⁻³",
+                        f"{vol:.4f}; {len(where)} points, {surface} on surface"
+                        + (f", OUTSIDE {outside}" if outside else ""), good)  # fmt: skip
+
+    import tempfile
+
+    from pymatgen.io.vasp.inputs import Kpoints
+
+    kp = standard_kpath(Structure.from_ase(systems["cubic F (Si)"]), "setyawan_curtarolo")
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "KPOINTS"
+        write_kpoints(kp, path, 30)
+        back = Kpoints.from_file(str(path))
+    pairs = [(la, fa) for seg in kp.segments for (la, fa), _ in pairwise(seg)]
+    same = back.num_kpts == 30 and np.allclose(np.asarray(back.kpts)[::2],
+                                               [f for _l, f in pairs])  # fmt: skip
+    ok &= check("KPOINTS round trip (Si, line mode)", "30 per segment, same points",
+                f"{back.num_kpts} per segment, {len(back.kpts) // 2} segments", same)  # fmt: skip
+    return ok
+
+
 def main() -> int:
     ok = electron_counts() & dos_array() & gaps() & silicon_physics() & projections()
+    ok &= masses() & zones()
     w = max(len(r[0]) for r in rows)
     v = max(len(r[1]) for r in rows)
     print(f"{'check':<{w}}  {'reference':<{v}}  LumaCryst")

@@ -97,10 +97,13 @@ class ElectronicWindow(QWidget):
         self.load_dos_button.setToolTip(
             "Add the DOS of the self-consistent run this band path was computed from"
         )
+        self.masses_button = QPushButton("Effective Masses…")
+        self.masses_button.setToolTip("Parabolic fits at the band edges along the path (J04)")
         self.export_figure_button = QPushButton("Export Figure…")
         self.export_data_button = QPushButton("Export Data…")
         buttons = QVBoxLayout()
-        for b in (self.load_dos_button, self.export_figure_button, self.export_data_button):
+        for b in (self.load_dos_button, self.masses_button, self.export_figure_button,
+                  self.export_data_button):  # fmt: skip
             buttons.addWidget(b)
 
         left = QVBoxLayout()
@@ -134,6 +137,7 @@ class ElectronicWindow(QWidget):
             w.valueChanged.connect(self.redraw)
         self.projections.itemChanged.connect(self.redraw)
         self.load_dos_button.clicked.connect(self.load_dos_dialog)
+        self.masses_button.clicked.connect(self.show_masses)
         self.export_figure_button.clicked.connect(self.export_figure_dialog)
         self.export_data_button.clicked.connect(self.export_data_dialog)
 
@@ -176,7 +180,14 @@ class ElectronicWindow(QWidget):
                 item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                 item.setCheckState(Qt.CheckState.Unchecked)
                 self.projections.addItem(item)
-            self.load_dos_button.setEnabled(es.bands is not None and es.bands.path)
+            has_path = es.bands is not None and es.bands.path
+            self.load_dos_button.setEnabled(has_path)
+            gapped = es.gap is not None and not es.gap.is_metal
+            self.masses_button.setEnabled(has_path and gapped)
+            self.masses_button.setToolTip(
+                "Parabolic fits at the band edges along the path (J04)" if has_path and gapped
+                else "Needs a band-structure path of a semiconductor or insulator"
+            )  # fmt: skip
         finally:
             self._syncing = False
         self._update_summary()
@@ -242,6 +253,21 @@ class ElectronicWindow(QWidget):
         self.canvas.draw_idle()
 
     # ------------------------------------------------------------------ actions
+    def show_masses(self):
+        """Table of effective masses (J04)."""
+        from lumacryst.analysis.effective_mass import effective_masses
+
+        try:
+            masses = effective_masses(self.es)
+        except ValueError as e:
+            QMessageBox.information(self, "Effective Masses", str(e))
+            return None
+        magnetic = self.es.nspin == 2 and not plots.spins_identical(self.es)
+        dlg = MassesDialog(masses, 2 if magnetic else 1, self)
+        dlg.show()
+        self._masses_dialog = dlg
+        return dlg
+
     def load_dos_dialog(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
             self, "DOS from the self-consistent run", "", "VASP output (vasprun*.xml*)"
@@ -298,3 +324,58 @@ class ElectronicWindow(QWidget):
                                else Qt.CheckState.Unchecked)  # fmt: skip
         self._syncing = False
         self.redraw()
+
+
+class MassesDialog(QWidget):
+    COLUMNS = ("Carrier", "Band", "Spin", "Direction", "m*/mₑ", "Points", "Span (Å⁻¹)",
+               "Fit RMS (meV)")  # fmt: skip
+
+    def __init__(self, masses, nspin: int, parent=None):
+        from PySide6.QtWidgets import QTableWidget, QTableWidgetItem
+
+        super().__init__(parent, Qt.WindowType.Window)
+        self.setWindowTitle("Effective Masses")
+        self.resize(720, 360)
+        self.masses = masses
+        table = QTableWidget(len(masses), len(self.COLUMNS))
+        table.setHorizontalHeaderLabels(self.COLUMNS)
+        for r, m in enumerate(masses):
+            cells = (m.carrier, str(m.band + 1), ("↑", "↓")[m.spin] if nspin == 2 else "",
+                     m.direction, f"{m.mass:.3f}", str(m.n_points), f"{m.span:.3f}",
+                     f"{m.residual * 1000:.1f}")  # fmt: skip
+            for c, text in enumerate(cells):
+                item = QTableWidgetItem(text)
+                if c >= 4:
+                    item.setTextAlignment(
+                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+                    )
+                table.setItem(r, c, item)
+        table.resizeColumnsToContents()
+        table.setColumnHidden(2, nspin != 2)  # spin only matters for magnetic runs
+        table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table = table
+        note = QLabel(
+            "Parabolic fits E = E₀ + ħ²k²/2m* at the VBM (holes) and CBM (electrons) along "
+            "the band path; m* is along that direction only, holes reported positive. "
+            "Check the span: for strongly non-parabolic bands (e.g. GaAs-like) a k-spacing "
+            "of 0.04 Å⁻¹ already overestimates m* by ~20 %; use a denser path near the "
+            "band edges for publication values."
+        )
+        note.setWordWrap(True)
+        copy = QPushButton("Copy Table")
+        copy.clicked.connect(self.copy)
+        col = QVBoxLayout(self)
+        col.addWidget(table, 1)
+        col.addWidget(note)
+        col.addWidget(copy, 0, Qt.AlignmentFlag.AlignRight)
+
+    def as_text(self) -> str:
+        lines = ["\t".join(self.COLUMNS)]
+        for r in range(self.table.rowCount()):
+            lines.append("\t".join(self.table.item(r, c).text() for c in range(len(self.COLUMNS))))
+        return "\n".join(lines)
+
+    def copy(self) -> None:
+        from PySide6.QtGui import QGuiApplication
+
+        QGuiApplication.clipboard().setText(self.as_text())

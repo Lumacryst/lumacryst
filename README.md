@@ -50,6 +50,7 @@ lumacryst CHGCAR                  # charge density with isosurfaces (also LOCPOT
 lumacryst render CHGCAR -o spin.png --iso-channel magnetization --iso-level 0.02
 lumacryst vasprun.xml              # structure + Electronic Structure window (bands, DOS, gap)
 lumacryst electronic bands/vasprun.xml --dos-file scf/vasprun.xml -o bands.pdf --project "Fe d,O p"
+lumacryst electronic bands/vasprun.xml --masses   # band gap and effective masses
 lumacryst info                    # system diagnostics
 lumacryst --safe-mode             # software-safe GPU settings, if the viewer fails to start
 ```
