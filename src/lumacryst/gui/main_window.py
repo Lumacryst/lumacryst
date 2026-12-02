@@ -90,6 +90,7 @@ class MainWindow(QMainWindow):
         self.iso_panel: IsosurfacePanel | None = None
         self.electronic_window = None
         self.brillouin_window = None
+        self.vasp_window = None
         self._pathtrace = None
 
         # --- commands -------------------------------------------------------------
@@ -584,6 +585,22 @@ class MainWindow(QMainWindow):
         self.brillouin_window.raise_()
         return self.brillouin_window
 
+    def show_vasp_inputs(self, focus: str | None = None):
+        """VASP input files for the current structure (I01-I04)."""
+        from lumacryst.gui.vasp_dialog import VaspInputsWindow
+
+        if self.data is None or self.data.structure is None:
+            QMessageBox.information(self, "VASP Inputs", "Open or build a structure first.")
+            return None
+        if self.vasp_window is None:
+            self.vasp_window = VaspInputsWindow(self)
+        self.vasp_window.set_data(self.data)
+        if focus:
+            self.vasp_window.focus(focus)
+        self.vasp_window.show()
+        self.vasp_window.raise_()
+        return self.vasp_window
+
     def show_masses(self):
         w = self.show_electronic()
         return w.show_masses() if w is not None else None
@@ -838,6 +855,9 @@ class MainWindow(QMainWindow):
         r.bind("elec.gap", lambda: self.show_electronic())
         r.bind("elec.bz", self.show_brillouin)
         r.bind("elec.effective_mass", self.show_masses)
+        r.bind("elec.vasp_inputs", self.show_vasp_inputs)
+        r.bind("elec.kpoints", lambda: self.show_vasp_inputs("kpoints"))
+        r.bind("elec.magmom", lambda: self.show_vasp_inputs("magnetism"))
         r.bind("render.materials", lambda: self.pathtrace_dialog("material"))
         r.bind("render.lighting", lambda: self.pathtrace_dialog("lighting"))
 

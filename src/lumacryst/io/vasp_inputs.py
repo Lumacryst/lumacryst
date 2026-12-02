@@ -1,0 +1,477 @@
+"""VASP input files (I01, I02, I04): annotated INCAR templates by task, k-point meshes
+from a spacing, POSCAR and POTCAR. Settings follow the VASP manual; defaults that come
+from the Materials Project (U values, initial moments, POTCAR choices) are read from
+pymatgen's input-set configuration, not copied.
+
+Every INCAR line carries a short comment saying why it is there, so the file doubles
+as a record of the choices made.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+import numpy as np
+
+from lumacryst.analysis.dimensionality import classify, vacuum_gaps
+from lumacryst.core.data import DataCollection, Structure
+from lumacryst.io.potcar import (
+    PotcarError,
+    PotcarInfo,
+    PotcarLibrary,
+    default_symbol,
+    element_order,
+    write_potcar,
+    write_spec,
+)
+
+TASKS = {
+    "relax": "Relaxation: atoms and cell",
+    "relax_ions": "Relaxation: atoms only (fixed cell)",
+    "static": "Static (self-consistent) run",
+    "bands": "Band structure (SCF + non-SCF on a k-path)",
+    "dos": "Density of states (non-SCF, dense mesh)",
+}
+FUNCTIONALS = {
+    "PBE": "PBE (GGA)",
+    "PBEsol": "PBEsol (GGA for solids)",
+    "r2SCAN": "r²SCAN (meta-GGA)",
+    "HSE06": "HSE06 (hybrid)",
+}
+VDW = {"none": "None", "D3": "DFT-D3 (zero damping)", "D3BJ": "DFT-D3(BJ)"}
+#: Elements that usually carry a moment: "auto" spin polarisation switches on for them.
+MAGNETIC = frozenset(
+    [
+        "V",
+        "Cr",
+        "Mn",
+        "Fe",
+        "Co",
+        "Ni",
+        "Ce",
+        "Pr",
+        "Nd",
+        "Pm",
+        "Sm",
+        "Eu",
+        "Gd",
+        "Tb",
+        "Dy",
+        "Ho",
+        "Er",
+        "Tm",
+        "Yb",
+        "U",
+        "Np",
+        "Pu",
+    ]
+)
+VACUUM_GAP = 5.0  # Å: axes with more vacuum than this get one k-point
+
+
+@dataclass(frozen=True)
+class VaspSettings:
+    task: str = "relax"
+    functional: str = "PBE"
+    spin: str = "auto"  # "auto", "on", "off"
+    hubbard_u: str = "auto"  # "auto" (Materials Project rule) or "off"
+    vdw: str = "none"
+    dipole: str = "auto"  # "auto" (on for slabs), "on", "off"
+    kspacing: float = 0.25  # Å⁻¹ including 2π (VASP's KSPACING definition)
+    dos_kspacing_factor: float = 0.5  # denser mesh for DOS runs
+    encut: float | None = None  # None: 1.3 × the largest ENMAX (520 eV without POTCARs)
+    preset: str = "materials_project"
+    potcars: dict[str, str] = field(default_factory=dict)  # element -> symbol overrides
+    potcar_set: str | None = None  # library set; None: newest PBE set
+    line_divisions: int = 40
+
+    def symbol(self, element: str) -> str:
+        return self.potcars.get(element) or default_symbol(element, self.preset)
+
+
+@dataclass
+class InputFiles:
+    """What :func:`prepare` produces for one calculation folder."""
+
+    name: str
+    structure: Structure
+    incar: str
+    kpoints: str
+    potcar_symbols: list[str]
+    potcars: list[PotcarInfo]
+    notes: list[str]
+
+
+# --------------------------------------------------------------------------- k-points
+def kpoint_mesh(structure: Structure, kspacing: float) -> tuple[int, int, int]:
+    """N_i = max(1, ceil(|b_i| / kspacing)), |b_i| with 2π (VASP's KSPACING rule); one
+    k-point along vacuum directions; Γ only for molecules and clusters."""
+    kind, _dims = classify(structure)
+    if kind in ("molecule", "cluster") or not structure.has_cell:
+        return (1, 1, 1)
+    rec = 2 * np.pi * np.linalg.inv(structure.cell).T
+    n = [max(1, math.ceil(float(np.linalg.norm(b)) / kspacing - 1e-9)) for b in rec]
+    gaps = vacuum_gaps(structure)
+    return tuple(1 if gaps[i] >= VACUUM_GAP else n[i] for i in range(3))
+
+
+def kpoints_text(mesh, kspacing: float, note: str = "") -> str:
+    comment = f"Gamma-centred mesh, spacing {kspacing:g} 1/A (incl. 2pi){note} - LumaCryst"
+    return f"{comment}\n0\nGamma\n{mesh[0]} {mesh[1]} {mesh[2]}\n0 0 0\n"
+
+
+# --------------------------------------------------------------------------- INCAR
+class Incar:
+    """Ordered INCAR entries with comments."""
+
+    def __init__(self):
+        self.entries: list[tuple[str, str, str]] = []
+
+    def set(self, tag: str, value, comment: str = "") -> None:
+        text = _fmt(value)
+        for i, (t, _v, c) in enumerate(self.entries):
+            if t == tag:
+                self.entries[i] = (tag, text, comment or c)
+                return
+        self.entries.append((tag, text, comment))
+
+    def section(self, title: str) -> None:
+        self.entries.append(("#", title, ""))
+
+    def get(self, tag: str) -> str | None:
+        return next((v for t, v, _c in self.entries if t == tag), None)
+
+    def text(self) -> str:
+        """The INCAR, ASCII only (older VASP builds reject other bytes)."""
+        out = self._text()
+        for a, b in (("Å", "A"), ("μ", "mu"), ("²", "^2"), ("–", "-"), ("Γ", "G"), ("Ö", "oe")):
+            out = out.replace(a, b)
+        return out.encode("ascii", "replace").decode("ascii")
+
+    def _text(self) -> str:
+        width = max((len(t) + len(v) + 3 for t, v, _ in self.entries if t != "#"), default=20)
+        lines = []
+        for tag, value, comment in self.entries:
+            if tag == "#":
+                lines.append(("\n" if lines else "") + f"# {value}")
+                continue
+            line = f"{tag} = {value}"
+            if comment:
+                line = f"{line:<{width}}  ! {comment}"
+            lines.append(line)
+        return "\n".join(lines) + "\n"
+
+
+def _fmt(value) -> str:
+    if isinstance(value, bool):
+        return ".TRUE." if value else ".FALSE."
+    if isinstance(value, float):
+        return f"{value:g}" if abs(value) >= 1e-3 or value == 0 else f"{value:.0E}"
+    return str(value)
+
+
+def compress(values: list[float]) -> str:
+    """VASP's run-length form: 4*5.0 8*0.6."""
+    out, run = [], []
+    for v in values:
+        if run and abs(v - run[0]) < 1e-9:
+            run.append(v)
+            continue
+        if run:
+            out.append(f"{len(run)}*{run[0]:g}" if len(run) > 1 else f"{run[0]:g}")
+        run = [v]
+    if run:
+        out.append(f"{len(run)}*{run[0]:g}" if len(run) > 1 else f"{run[0]:g}")
+    return " ".join(out)
+
+
+def _mp_incar() -> dict:
+    from pymatgen.io.vasp.sets import MPRelaxSet
+
+    return MPRelaxSet.CONFIG["INCAR"]
+
+
+def spin_polarised(structure: Structure, s: VaspSettings) -> bool:
+    if s.spin in ("on", "off"):
+        return s.spin == "on"
+    return any(el in MAGNETIC for el in structure.symbols)
+
+
+def initial_moments(symbols: list[str]) -> list[float]:
+    """Materials Project's initial moments (pymatgen), 0.6 μB otherwise."""
+    defaults = _mp_incar()["MAGMOM"]
+    return [float(defaults.get(el, 0.6)) for el in symbols]
+
+
+def hubbard_values(elements: list[str], s: VaspSettings) -> dict[str, float] | None:
+    """Materials Project rule: U on the d metals they list when the most
+    electronegative element is O or F (values from pymatgen's MPRelaxSet)."""
+    if s.hubbard_u == "off":
+        return None
+    from pymatgen.core import Element
+
+    anion = max(elements, key=lambda e: Element(e).X if Element(e).X == Element(e).X else 0)
+    table = _mp_incar()["LDAUU"].get(anion)
+    if not table or not any(el in table for el in elements):
+        return None
+    return {el: float(table.get(el, 0.0)) for el in elements}
+
+
+def build_incar(structure: Structure, s: VaspSettings, potcars: list[PotcarInfo],
+                stage: str | None = None) -> tuple[Incar, list[str]]:  # fmt: skip
+    """INCAR for ``s.task`` (``stage`` picks "scf" or "bands" of a band-structure run)."""
+    task = stage or s.task
+    notes: list[str] = []
+    symbols = structure.symbols
+    elements = element_order(symbols)
+    kind, _dims = classify(structure)
+    slab = kind in ("slab", "wire")
+    natoms = len(structure)
+
+    inc = Incar()
+    inc.section(f"{TASKS.get(s.task, task)} - {structure.formula} - written by LumaCryst")
+    inc.set("SYSTEM", structure.formula)
+
+    inc.section("Electronic minimisation")
+    enmax = [p.enmax for p in potcars if p.enmax]
+    if s.encut:
+        inc.set("ENCUT", float(s.encut), "plane-wave cutoff (eV), chosen by the user")
+    elif enmax:
+        encut = math.ceil(1.3 * max(enmax) / 10) * 10
+        inc.set("ENCUT", float(encut), f"1.3 x largest ENMAX ({max(enmax):g} eV), "
+                                       "safe for stresses")  # fmt: skip
+    else:
+        inc.set("ENCUT", 520.0, "no POTCARs read: Materials Project default; check ENMAX")
+        notes.append(
+            "ENCUT is 520 eV because no POTCAR library is set; check the ENMAX "
+            "of your POTCARs (1.3 x the largest is safe for cell relaxations)."
+        )
+    inc.set("PREC", "Accurate", "accurate forces and stresses")
+    static_like = task in ("static", "scf", "bands", "dos")
+    inc.set("EDIFF", 1e-6 if static_like else 1e-5, "electronic convergence (eV)")
+    inc.set("NELM", 120, "maximum electronic steps")
+    inc.set("ALGO", "Normal" if s.functional != "HSE06" else "Damped",
+            "Davidson" if s.functional != "HSE06" else "damped, robust for hybrids")  # fmt: skip
+    big = natoms > 20
+    inc.set("LREAL", "Auto" if big else False,
+            "real-space projection" if big else "reciprocal space (small cell)")  # fmt: skip
+    inc.set("LASPH", True, "non-spherical PAW terms (d/f elements, meta-GGA)")
+
+    inc.section("Exchange-correlation")
+    if s.functional == "PBE":
+        inc.set("GGA", "PE", "PBE")
+    elif s.functional == "PBEsol":
+        inc.set("GGA", "PS", "PBEsol")
+    elif s.functional == "r2SCAN":
+        inc.set("METAGGA", "R2SCAN", "needs PBE.52/54/64 POTCARs (kinetic-energy density)")
+        inc.set("ALGO", "All", "conjugate gradient, stable for meta-GGA")
+    elif s.functional == "HSE06":
+        inc.set("LHFCALC", True, "hybrid functional")
+        inc.set("HFSCREEN", 0.2, "HSE06 screening (1/A)")
+        inc.set("PRECFOCK", "Normal", "FFT grid for exact exchange")
+        inc.set("TIME", 0.4, "damping step for ALGO = Damped")
+        if task == "bands":
+            notes.append("HSE band structures need the zero-weight k-point scheme (the "
+                         "path appended to the SCF mesh, planned as I06); the line-mode "
+                         "KPOINTS written here is for (semi)local functionals.")  # fmt: skip
+    if s.vdw != "none":
+        inc.set("IVDW", 11 if s.vdw == "D3" else 12, VDW[s.vdw])
+
+    inc.section("Smearing")
+    if task == "dos":
+        inc.set("ISMEAR", -5, "tetrahedron method with Bloechl corrections (DOS)")
+    else:
+        inc.set("ISMEAR", 0, "Gaussian: safe for metals and insulators")
+        inc.set("SIGMA", 0.05, "smearing width (eV)")
+
+    if spin_polarised(structure, s):
+        inc.section("Magnetism")
+        inc.set("ISPIN", 2, "spin polarised")
+        moments = initial_moments(symbols)
+        inc.set("MAGMOM", compress(moments), "initial moments (muB), Materials Project defaults")
+        notes.append("Initial magnetic moments are ferromagnetic; set MAGMOM by hand for "
+                     "antiferromagnetic orders.")  # fmt: skip
+    else:
+        inc.set("ISPIN", 1, "not spin polarised")
+
+    u = hubbard_values(elements, s)
+    if u:
+        inc.section("DFT+U (Dudarev)")
+        inc.set("LDAU", True, "Materials Project U values (via pymatgen)")
+        inc.set("LDAUTYPE", 2, "Dudarev: only U - J matters")
+        inc.set("LDAUL", " ".join("2" if u[e] > 0 else "-1" for e in elements),
+                "d states; -1 = no U")  # fmt: skip
+        inc.set("LDAUU", " ".join(f"{u[e]:g}" for e in elements), "U (eV), POSCAR order")
+        inc.set("LDAUJ", " ".join("0" for _ in elements))
+        inc.set("LMAXMIX", 4, "d electrons: mix up to l = 2 (6 for f)")
+
+    inc.section("Task")
+    if task in ("relax", "relax_ions"):
+        cell_fixed = task == "relax_ions" or slab or kind in ("molecule", "cluster")
+        inc.set("IBRION", 2, "conjugate-gradient relaxation")
+        inc.set("ISIF", 2 if cell_fixed else 3,
+                "atoms only" if cell_fixed else "atoms, cell shape and volume")  # fmt: skip
+        if slab and task == "relax":
+            notes.append("A slab keeps its cell (ISIF = 2): relaxing the vacuum makes no sense.")
+        inc.set("NSW", 200, "maximum ionic steps")
+        inc.set("EDIFFG", -0.02, "stop when forces are below 0.02 eV/A")
+        inc.set("LCHARG", False)
+        inc.set("LWAVE", False)
+    else:
+        inc.set("NSW", 0, "no ionic steps")
+        inc.set("IBRION", -1)
+        if task in ("bands", "dos"):
+            inc.set("ICHARG", 11, "non-SCF: read CHGCAR of the SCF run, keep it fixed")
+            inc.set("LCHARG", False)
+        else:
+            inc.set("LCHARG", True, "keep CHGCAR for band/DOS runs and plots")
+        inc.set("LWAVE", False)
+        inc.set("LORBIT", 11, "site- and orbital-projected DOS and bands (PROCAR)")
+        if task == "dos":
+            inc.set("NEDOS", 3001, "fine DOS energy grid")
+
+    dipole = s.dipole == "on" or (s.dipole == "auto" and kind == "slab")
+    if dipole and kind == "slab":
+        axis = int(np.argmax(vacuum_gaps(structure)))
+        centre = np.full(3, 0.5)
+        centre[axis] = slab_centre(structure, axis)
+        inc.section("Dipole correction (slab)")
+        inc.set("LDIPOL", True, "dipole correction for the slab")
+        inc.set("IDIPOL", axis + 1, "along the vacuum direction")
+        inc.set("DIPOL", " ".join(f"{c:.4f}" for c in centre), "centre of the slab (fractional)")
+    return inc, notes
+
+
+def slab_centre(structure: Structure, axis: int) -> float:
+    """Fractional centre of a slab along ``axis``: opposite the middle of the largest
+    gap between atoms, so slabs that wrap across the cell boundary are handled."""
+    z = np.sort(structure.to_ase().get_scaled_positions(wrap=True)[:, axis])
+    gaps = np.diff(np.concatenate([z, [z[0] + 1.0]]))
+    i = int(np.argmax(gaps))
+    vacuum_middle = z[i] + gaps[i] / 2
+    return float((vacuum_middle + 0.5) % 1.0)
+
+
+def grouped(structure: Structure) -> Structure:
+    """Atoms grouped by element (first-appearance order), as POSCAR and POTCAR need.
+    MAGMOM, LDAU lists and POTCARs are built from this order."""
+    from lumacryst.io.writers import _grouped_by_element
+
+    return Structure.from_ase(_grouped_by_element(structure.to_ase()))
+
+
+# --------------------------------------------------------------------------- whole folders
+def _potcar_infos(elements: list[str], s: VaspSettings, library: PotcarLibrary | None):
+    symbols = [s.symbol(el) for el in elements]
+    if library is None:
+        return symbols, [PotcarInfo(sym, None) for sym in symbols]
+    infos = []
+    for sym in symbols:
+        try:
+            infos.append(library.info(sym, s.potcar_set))
+        except PotcarError:  # not in this set: fall back to POTCAR.spec, say so in the notes
+            infos.append(PotcarInfo(sym, None, titel="missing"))
+    return symbols, infos
+
+
+def prepare(data: DataCollection | Structure, s: VaspSettings,
+            library: PotcarLibrary | None = None) -> list[InputFiles]:  # fmt: skip
+    """The calculation folders for the settings: one, or "scf" + "bands" for a band
+    structure (both on the standard primitive cell its k-path is defined for)."""
+    structure = data.structure if isinstance(data, DataCollection) else data
+    if structure is None or len(structure) == 0:
+        raise ValueError("there is no structure")
+    if s.task not in TASKS:
+        raise ValueError(f"unknown task {s.task!r}")
+    if s.task == "bands":
+        return _band_workflow(structure, s, library)
+    structure = grouped(structure)
+    elements = element_order(structure.symbols)
+    symbols, infos = _potcar_infos(elements, s, library)
+    incar, notes = build_incar(structure, s, infos)
+    spacing = s.kspacing * (s.dos_kspacing_factor if s.task == "dos" else 1.0)
+    mesh = kpoint_mesh(structure, spacing)
+    if s.task == "dos":
+        notes.append("Copy CHGCAR from the static (SCF) run into this folder before running.")
+    return [InputFiles(s.task, structure, incar.text(), kpoints_text(mesh, spacing), symbols,
+                       infos, notes + _potcar_notes(infos, structure))]  # fmt: skip
+
+
+def _band_workflow(structure: Structure, s: VaspSettings, library) -> list[InputFiles]:
+    from lumacryst.analysis.kpath import standard_kpath, write_kpoints
+
+    kind, _ = classify(structure)
+    if kind != "bulk":
+        raise ValueError("band paths are generated for bulk crystals (slab paths are planned)")
+    kpath = standard_kpath(structure, "setyawan_curtarolo")
+    prim = grouped(kpath.structure)
+    notes = [f"k-path {kpath.text} (Setyawan-Curtarolo), on the standard primitive cell "
+             f"({len(prim)} atoms)."]  # fmt: skip
+    if not kpath.matches_cell(structure.cell):
+        notes.append("The structure was converted to the standard primitive cell, which the "
+                     "path is defined for; both runs use it.")  # fmt: skip
+    elements = element_order(prim.symbols)
+    symbols, infos = _potcar_infos(elements, s, library)
+    scf_incar, scf_notes = build_incar(prim, replace(s, task="static"), infos)
+    band_incar, band_notes = build_incar(prim, s, infos, stage="bands")
+    mesh = kpoint_mesh(prim, s.kspacing)
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp) / "KPOINTS"
+        write_kpoints(kpath, p, s.line_divisions)
+        line_kpoints = p.read_text()
+    pot_notes = _potcar_notes(infos, prim)
+    return [
+        InputFiles("1-scf", prim, scf_incar.text(), kpoints_text(mesh, s.kspacing), symbols,
+                   infos, notes + scf_notes + pot_notes),
+        InputFiles("2-bands", prim, band_incar.text(), line_kpoints, symbols, infos,
+                   ["Copy CHGCAR from 1-scf into this folder before running.", *band_notes]),
+    ]  # fmt: skip
+
+
+def _potcar_notes(infos: list[PotcarInfo], structure: Structure) -> list[str]:
+    missing = [p.symbol for p in infos if p.titel == "missing"]
+    if missing:
+        return [f"{', '.join(missing)} not found in the POTCAR folder: POTCAR.spec written "
+                "instead. Pick another variant or set."]  # fmt: skip
+    if any(p.path is None for p in infos):
+        return [
+            "No POTCAR written: POTCAR.spec lists the symbols in POSCAR order. Set "
+            "your POTCAR folder in the VASP Inputs dialog to assemble it here."
+        ]
+    counts = {el: structure.symbols.count(el) for el in element_order(structure.symbols)}
+    nelect = sum(p.zval * counts[el] for p, el in zip(infos, counts, strict=True))
+    return [f"NELECT = {nelect:g} (from the POTCAR ZVALs)."]
+
+
+def write_inputs(files: list[InputFiles], folder: str | Path,
+                 library: PotcarLibrary | None = None, potcar_set: str | None = None,
+                 incar_override: str | None = None) -> list[Path]:  # fmt: skip
+    """Write each InputFiles into ``folder`` (or ``folder/<name>`` for several).
+    ``incar_override`` replaces the INCAR of a single-folder run (edited in the GUI)."""
+    from lumacryst.io.writers import write_structure
+
+    folder = Path(folder)
+    written = []
+    for f in files:
+        target = folder / f.name if len(files) > 1 else folder
+        target.mkdir(parents=True, exist_ok=True)
+        incar = incar_override if (incar_override and len(files) == 1) else f.incar
+        (target / "INCAR").write_text(incar, encoding="utf-8")
+        (target / "KPOINTS").write_text(f.kpoints, encoding="ascii")
+        write_structure(DataCollection(structure=f.structure), target / "POSCAR", format="vasp")
+        if library is not None and all(p.path is not None for p in f.potcars):
+            write_potcar(f.potcar_symbols, library, potcar_set, target / "POTCAR")
+        else:
+            write_spec(f.potcar_symbols, target / "POTCAR.spec")
+        readme = [f"{f.name}: {f.structure.formula}, {len(f.structure)} atoms",
+                  "POTCARs: " + ", ".join(
+                      f"{p.symbol}" + (f" (ENMAX {p.enmax:g} eV, ZVAL {p.zval:g})"
+                                       if p.enmax else "") for p in f.potcars),
+                  *f.notes]  # fmt: skip
+        (target / "README.txt").write_text("\n".join(readme) + "\n", encoding="utf-8")
+        written.append(target)
+    return written
