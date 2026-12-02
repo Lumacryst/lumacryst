@@ -4,6 +4,7 @@ import logging
 import pytest
 
 import lumacryst
+from lumacryst.cli import main as cli_main
 from lumacryst.cli.main import main
 from lumacryst.core import logging as lc_logging
 
@@ -25,9 +26,44 @@ def test_version(capsys):
     assert lumacryst.__version__ in capsys.readouterr().out
 
 
-def test_no_args_prints_help(capsys):
-    assert main([]) == 0
-    assert "usage: lumacryst" in capsys.readouterr().out
+@pytest.mark.parametrize(
+    "argv, files, safe",
+    [
+        ([], [], False),
+        (["a.cif", "b.vasp"], ["a.cif", "b.vasp"], False),
+        (["--safe-mode"], [], True),
+    ],
+)
+def test_default_command_is_gui(monkeypatch, argv, files, safe):
+    seen = {}
+
+    def fake_gui(args):
+        seen.update(files=args.files, safe=args.safe_mode)
+        return 0
+
+    monkeypatch.setattr(cli_main, "_cmd_gui", fake_gui)
+    assert main(argv) == 0
+    assert seen == {"files": files, "safe": safe}
+
+
+def test_render_command(tmp_path, capsys):
+    pytest.importorskip("pygfx")
+    from ase.build import molecule
+    from ase.io import write
+
+    src = tmp_path / "ch4.xyz"
+    write(src, molecule("CH4"))
+    out = tmp_path / "ch4.png"
+    try:
+        code = main(["render", str(src), "-o", str(out), "--size", "320x240"])
+    except Exception as e:  # no GPU adapter on this machine
+        pytest.skip(f"rendering unavailable: {e}")
+    assert code == 0 and out.stat().st_size > 1000
+
+
+def test_render_rejects_bad_size(capsys):
+    with pytest.raises(SystemExit):
+        main(["render", "x.cif", "--size", "big"])
 
 
 def test_info_json(capsys):

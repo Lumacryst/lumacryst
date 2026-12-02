@@ -28,7 +28,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macOS is covered by the gui job below: this account gets one macOS
+        # runner at a time, and a second queued macOS job is cancelled.
+        os: [ubuntu-latest, windows-latest]
         python: ["3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v4
@@ -44,3 +46,32 @@ jobs:
         run: pytest
       - name: Diagnostics
         run: lumacryst info
+
+  gui:
+    name: full suite incl. gui + render (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install system libraries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-vulkan-drivers libegl1 libgl1 libxkbcommon0 \
+            libfontconfig1 libdbus-1-3
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[gui,dev]"
+      - name: GPU adapters
+        run: lumacryst info
+      - name: Test (render and GUI tests skip if no GPU adapter is available)
+        run: pytest -rs
