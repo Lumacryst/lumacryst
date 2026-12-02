@@ -62,8 +62,14 @@ def cell_edges(cell: np.ndarray) -> np.ndarray:
     return np.array(segs, dtype=np.float32)
 
 
-def build_scene(data: DataCollection, style: Style | None = None, selection=None) -> RenderScene:
-    """Build the scene. ``selection`` is an iterable of atom indices to highlight."""
+def build_scene(
+    data: DataCollection, style: Style | None = None, selection=None, markers=None
+) -> RenderScene:
+    """Build the scene.
+
+    ``selection``: atom indices to highlight. ``markers``: an extra SphereBatch
+    (role "site") such as adsorption-site markers, drawn with the atoms.
+    """
     style = style or Style()
     scene = RenderScene(background=style.background)
     s = data.structure
@@ -82,6 +88,8 @@ def build_scene(data: DataCollection, style: Style | None = None, selection=None
         radii = radii.copy()
         radii[sel] *= SELECTION_SCALE
     scene.spheres.append(SphereBatch(pos, radii, colors, np.arange(len(s))))
+    if markers is not None and len(markers):
+        scene.spheres.append(markers)
 
     if style.show_bonds and style.mode != "space-filling" and data.bonds and len(data.bonds):
         scene.cylinders.append(_bond_cylinders(data, pos, bond_colors, style))

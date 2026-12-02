@@ -172,3 +172,47 @@ class Wrap(Step):
 
     def describe(self):
         return "Wrap atoms into cell"
+
+
+@register_step
+@dataclass(frozen=True)
+class AddAdsorbate(Step):
+    """Place an adsorbate above an adsorption site (D07).
+
+    ``position`` is the site, ``normal`` the direction away from the surface;
+    the binding atom ends up at ``position + height * normal``.
+    """
+
+    type_name: ClassVar[str] = "add_adsorbate"
+    species: str = "CO"
+    position: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    normal: tuple[float, float, float] = (0.0, 0.0, 1.0)
+    height: float = 1.8
+    rotation: float = 0.0
+    site: str = ""
+
+    def __post_init__(self):
+        object.__setattr__(self, "position", tuple(float(x) for x in self.position))
+        object.__setattr__(self, "normal", tuple(float(x) for x in self.normal))
+        object.__setattr__(self, "height", float(self.height))
+        object.__setattr__(self, "rotation", float(self.rotation))
+
+    def apply(self, data):
+        from lumacryst.builders.adsorption import SiteError, place_adsorbate
+
+        s = _structure(data)
+        if not 0.3 <= self.height <= 6.0:
+            raise StepError("adsorbate height must be between 0.3 and 6 Å")
+        if np.linalg.norm(self.normal) < 1e-6:
+            raise StepError("the site normal is zero")
+        try:
+            atoms = place_adsorbate(
+                s.to_ase(), self.species, self.position, self.normal, self.height, self.rotation
+            )
+        except SiteError as e:
+            raise StepError(str(e)) from e
+        return _rebuild(data, atoms)
+
+    def describe(self):
+        where = f" at {self.site} site" if self.site else ""
+        return f"Add {self.species}{where}"

@@ -31,6 +31,7 @@ dependencies = [
     "ase>=3.24",
     "pymatgen>=2025.1.9",
     "spglib>=2.5",
+    "scipy>=1.11",
     "platformdirs>=4.2",
 ]
 

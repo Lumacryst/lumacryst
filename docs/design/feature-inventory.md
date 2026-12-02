@@ -374,6 +374,14 @@ The heaviest original work is in **E/F/G (rendering)**, **O (pipeline + console)
 - **M**: remaining P2–P3 features, plus a few P4 differentiators worth pulling forward (symmetry-element display, phonon modes, Fermi surfaces, volume rendering, remote files, GA, dislocation builder, defect thermodynamics).
 - **L**: remaining P4 and *Later* items; also BoltzTraP2 (GPL) and DXA/grain segmentation (very large effort, and OVITO already does them well).
 
+## Implementation status
+
+| Date | Built and tested |
+|---|---|
+| 2 Dec 2026 | A01, A08 (file reading, drag-and-drop) · E01, E02, E03 (styles, impostor renderer, unit cell) · E09 (Jmol/CPK colours) · G02 (high-resolution export) · G08 (part: perspective/orthographic, view along a/b/c) · Q01–Q04 (bug report, crash handler, diagnostics, safe mode) · ribbon with all tools (placeholders for the rest) |
+| 2 Dec 2026 | O02 (part: pipeline), H05 (undo/redo), E11 (part: click/shift-click selection, select all/invert/same element), H02 (atom info), B03 (supercell), B05 (part: delete, replace element), B14 (part: wrap) |
+| 2 Dec 2026 | **D04, D06, D07**: adsorption sites (on-top, bridge, fcc, hcp, 3-fold, 4-fold; step/terrace) on any slab, validated against ACAT; coloured markers with filters; click-to-place 19 adsorbates with undo |
+
 ## Decision log
 
 | Date | Decision |

@@ -24,7 +24,8 @@ class SphereBatch:
     centers: np.ndarray  # (N, 3)
     radii: np.ndarray  # (N,)
     colors: np.ndarray  # (N, 4) sRGBA
-    ids: np.ndarray  # (N,) atom index, for picking
+    ids: np.ndarray  # (N,) index reported when picked (atom index, site index, ...)
+    role: str = "atom"  # what the spheres represent: "atom" or "site"
 
     def __post_init__(self):
         self.centers = _f32(self.centers, (3,))
