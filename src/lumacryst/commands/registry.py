@@ -35,13 +35,18 @@ class Command:
     exclusive: str | None = None
     #: Feature ID from the inventory when the command is not implemented yet.
     planned: str | None = None
+    #: "large" (big icon) or "small" (stacked three per column in the ribbon).
+    size: str = "large"
     handler: Callable[..., object] | None = field(default=None, repr=False)
 
     def availability(self, ctx: Context) -> tuple[bool, str]:
-        """(enabled, reason). The reason explains a disabled command."""
-        if self.planned:
-            return False, f"Coming in a future version (feature {self.planned})."
-        if self.handler is None:
+        """(enabled, reason). The reason explains a disabled command.
+
+        Planned commands follow the same context rules as built ones, so the ribbon
+        already behaves like the finished application; running one only reports
+        that it is coming.
+        """
+        if self.handler is None and not self.planned:
             return False, "Not available."
         for req in self.requires:
             reason = req(ctx)

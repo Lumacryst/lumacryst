@@ -281,6 +281,13 @@ class MainWindow(QMainWindow):
     def _run(self, command_id: str, checked: bool = False) -> None:
         cmd = self.registry[command_id]
         if cmd.handler is None:
+            if cmd.planned:
+                title = cmd.title.replace("&&", "&")
+                self.statusBar().showMessage(
+                    f"{title} is coming in a future version (feature {cmd.planned}).", 6000
+                )
+                if cmd.checkable:
+                    self.actions[command_id].setChecked(False)
             return
         log.debug("command %s", command_id)
         if cmd.checkable:
@@ -300,6 +307,8 @@ class MainWindow(QMainWindow):
             tip = f"<b>{cmd.title.replace('&&', '&amp;')}</b>{shortcut}<br>{cmd.tooltip}"
             if not ok:
                 tip += f"<br><i style='color:#b35c00'>{reason}</i>"
+            elif cmd.planned:
+                tip += f"<br><i style='color:#7a8190'>Coming soon (feature {cmd.planned})</i>"
             a.setToolTip(tip)
             a.setStatusTip(reason or cmd.tooltip)
         self._sync_checks()
@@ -372,7 +381,7 @@ class MainWindow(QMainWindow):
             ribbon.add_tab(tab)
             for group, cmds in groups.items():
                 for c in cmds:
-                    ribbon.add_action(tab, group, self.actions[c.id])
+                    ribbon.add_action(tab, group, self.actions[c.id], c.size)
         return ribbon
 
 

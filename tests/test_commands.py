@@ -57,10 +57,17 @@ def test_catalog_is_valid_and_covers_all_tabs():
     assert len(shortcuts) == len(set(shortcuts)), "duplicate shortcuts"
 
 
-def test_planned_commands_explain_themselves():
+def test_planned_commands_follow_context_rules():
     reg = build_registry()
-    ok, reason = reg["surface.sites"].availability(Context(kind="slab", n_atoms=10))
-    assert not ok and "D04" in reason
+    sites = reg["surface.sites"]
+    assert sites.planned == "D04" and sites.handler is None
+    assert sites.availability(Context(kind="slab", n_atoms=10)) == (True, "")
+    ok, reason = sites.availability(Context(kind="bulk", n_atoms=8, has_cell=True))
+    assert not ok and "slab or cluster" in reason
+
+
+def test_ribbon_sizes_valid():
+    assert {c.size for c in build_registry()} <= {"large", "small"}
 
 
 def test_requirements_give_reasons():

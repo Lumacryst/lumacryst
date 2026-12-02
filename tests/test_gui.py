@@ -131,9 +131,14 @@ def test_tools_enable_with_context(window, h2o_file, tmp_path):
     assert "slab" in window.status_label.text()
     assert window.actions["view.along_c"].isEnabled()
     window.actions["view.along_c"].trigger()  # top view, must not raise
-    # Planned tools stay disabled and say why.
-    assert not window.actions["surface.sites"].isEnabled()
-    assert "D04" in window.actions["surface.sites"].toolTip()
+    # Placeholders follow the context rules and say they are coming.
+    sites = window.actions["surface.sites"]
+    assert sites.isEnabled() and "D04" in sites.toolTip()
+    sites.trigger()
+    assert "coming in a future version" in window.statusBar().currentMessage()
+
+    window.open_file(h2o_file)  # a molecule: surface tools don't apply
+    assert not sites.isEnabled() and "slab or cluster" in sites.toolTip()
 
 
 def test_checkable_tools_follow_style(window, h2o_file):
