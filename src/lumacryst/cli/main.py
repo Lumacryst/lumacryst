@@ -203,21 +203,10 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     code = args.func(args)
     if as_program and "drjit" in sys.modules:
+        from lumacryst.core.exit import hard_exit
+
         hard_exit(code)
     return code
-
-
-def hard_exit(code: int) -> None:
-    """Exit without interpreter teardown. Dr.Jit 1.5 (Mitsuba 3.9) crashes the
-    interpreter on exit on Windows (access violation) once imported, which would turn a
-    successful render into a failing exit code."""
-    import logging
-    import os
-
-    sys.stdout.flush()
-    sys.stderr.flush()
-    logging.shutdown()
-    os._exit(code)
 
 
 if __name__ == "__main__":

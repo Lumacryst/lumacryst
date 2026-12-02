@@ -138,8 +138,8 @@ for mode in (True, False):
     kinds = [v.get("type") for v in d.values() if isinstance(v, dict)]
     r[str(mode)] = {k: kinds.count(k) for k in ("shapegroup", "instance", "sphere")}
 print(json.dumps(r), flush=True)
-import os
-os._exit(0)  # Dr.Jit crashes the interpreter on exit on Windows
+from lumacryst.core.exit import hard_exit
+hard_exit(0)  # Dr.Jit crashes during process teardown on Windows
 """
 
 
@@ -150,9 +150,10 @@ def test_scene_instancing_modes_and_marker_skipping():
     import sys
 
     env = {**os.environ, mb.VARIANT_ENV: "scalar_rgb"}  # builds a dict; no JIT needed
-    out = subprocess.run([sys.executable, "-c", INSTANCING_CHECK], capture_output=True,
-                         text=True, timeout=300, check=True, env=env).stdout  # fmt: skip
-    r = json.loads(out.strip().splitlines()[-1])
+    p = subprocess.run([sys.executable, "-c", INSTANCING_CHECK], capture_output=True,
+                       text=True, timeout=300, env=env)  # fmt: skip
+    assert p.returncode == 0, f"exit {p.returncode}\n{p.stderr[-3000:]}"
+    r = json.loads(p.stdout.strip().splitlines()[-1])
     n = r["atoms"] - 5  # markers are left out
     assert r["True"] == {"shapegroup": 1, "instance": n, "sphere": 0}  # one group for Cu
     # Plain shapes for the scalar variant, whose instancing crashes in Mitsuba 3.9.

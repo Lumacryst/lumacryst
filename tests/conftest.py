@@ -18,6 +18,6 @@ def pytest_unconfigure(config):
     After pytest has reported everything, leave without teardown so CI sees pytest's real
     exit status instead of the access violation."""
     if os.name == "nt" and "drjit" in sys.modules:
-        sys.stdout.flush()
-        sys.stderr.flush()
-        os._exit(_status["code"])
+        from lumacryst.core.exit import hard_exit
+
+        hard_exit(_status["code"])

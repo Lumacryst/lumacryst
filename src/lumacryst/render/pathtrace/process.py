@@ -182,6 +182,6 @@ def _child() -> int:
 if __name__ == "__main__":
     # Leave without running interpreter shutdown: the result is already delivered, and
     # renderer libraries have been seen to fail during teardown on Windows.
-    code = _child()
-    sys.stderr.flush()
-    os._exit(code)
+    from lumacryst.core.exit import hard_exit
+
+    hard_exit(_child())
