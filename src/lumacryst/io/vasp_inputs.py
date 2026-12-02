@@ -86,6 +86,7 @@ class VaspSettings:
     potcars: dict[str, str] = field(default_factory=dict)  # element -> symbol overrides
     potcar_set: str | None = None  # library set; None: newest PBE set
     line_divisions: int = 40
+    hybrid_divisions: int = 12  # path points per segment for hybrids (each one costs)
 
     def symbol(self, element: str) -> str:
         return self.potcars.get(element) or default_symbol(element, self.preset)
@@ -272,10 +273,6 @@ def build_incar(structure: Structure, s: VaspSettings, potcars: list[PotcarInfo]
         inc.set("HFSCREEN", 0.2, "HSE06 screening (1/A)")
         inc.set("PRECFOCK", "Normal", "FFT grid for exact exchange")
         inc.set("TIME", 0.4, "damping step for ALGO = Damped")
-        if task == "bands":
-            notes.append("HSE band structures need the zero-weight k-point scheme (the "
-                         "path appended to the SCF mesh, planned as I06); the line-mode "
-                         "KPOINTS written here is for (semi)local functionals.")  # fmt: skip
     if s.vdw != "none":
         inc.set("IVDW", 11 if s.vdw == "D3" else 12, VDW[s.vdw])
 
@@ -322,12 +319,21 @@ def build_incar(structure: Structure, s: VaspSettings, potcars: list[PotcarInfo]
     else:
         inc.set("NSW", 0, "no ionic steps")
         inc.set("IBRION", -1)
-        if task in ("bands", "dos"):
+        hybrid = s.functional == "HSE06"
+        if task in ("bands", "dos") and hybrid:
+            # ICHARG = 11 is not available for hybrids: this run is self-consistent, and
+            # zero-weight k-points (bands) do not change the density.
+            inc.set("ISTART", 1, "start from the WAVECAR of 1-scf (copy it here)")
+            inc.set("LCHARG", False)
+            inc.set("LWAVE", False)
+        elif task in ("bands", "dos"):
             inc.set("ICHARG", 11, "non-SCF: read CHGCAR of the SCF run, keep it fixed")
             inc.set("LCHARG", False)
+            inc.set("LWAVE", False)
         else:
             inc.set("LCHARG", True, "keep CHGCAR for band/DOS runs and plots")
-        inc.set("LWAVE", False)
+            inc.set("LWAVE", hybrid, "WAVECAR: starting point of hybrid band/DOS runs"
+                    if hybrid else "")  # fmt: skip
         inc.set("LORBIT", 11, "site- and orbital-projected DOS and bands (PROCAR)")
         if task == "dos":
             inc.set("NEDOS", 3001, "fine DOS energy grid")
@@ -393,7 +399,10 @@ def prepare(data: DataCollection | Structure, s: VaspSettings,
     incar, notes = build_incar(structure, s, infos)
     spacing = s.kspacing * (s.dos_kspacing_factor if s.task == "dos" else 1.0)
     mesh = kpoint_mesh(structure, spacing)
-    if s.task == "dos":
+    if s.task == "dos" and s.functional == "HSE06":
+        notes.append("Hybrid DOS: self-consistent on the dense mesh (ICHARG = 11 is not "
+                     "available for hybrids); copy the WAVECAR of a static run here.")  # fmt: skip
+    elif s.task == "dos":
         notes.append("Copy CHGCAR from the static (SCF) run into this folder before running.")
     return [InputFiles(s.task, structure, incar.text(), kpoints_text(mesh, spacing), symbols,
                        infos, notes + _potcar_notes(infos, structure))]  # fmt: skip
@@ -419,15 +428,39 @@ def _band_workflow(structure: Structure, s: VaspSettings, library) -> list[Input
     mesh = kpoint_mesh(prim, s.kspacing)
     import tempfile
 
+    hybrid = s.functional == "HSE06"
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp) / "KPOINTS"
-        write_kpoints(kpath, p, s.line_divisions)
+        if hybrid:
+            from lumacryst.analysis.kpath import (
+                irreducible_kpoints,
+                path_points,
+                write_hybrid_kpoints,
+            )
+
+            moments = initial_moments(prim.symbols) if spin_polarised(prim, s) else None
+            frac, weights = irreducible_kpoints(prim, mesh, moments)
+            points = path_points(kpath, s.hybrid_divisions)
+            grid = f"{mesh[0]}x{mesh[1]}x{mesh[2]}"
+            comment = (f"{len(frac)} weighted k-points ({grid} mesh) + {len(points)} "
+                       "zero-weight path points - LumaCryst")  # fmt: skip
+            write_hybrid_kpoints(p, frac, weights, points, comment)
+            band_notes = [
+                f"Hybrid band structure (zero-weight scheme): {len(frac)} irreducible k-points of "
+                f"the {mesh[0]}x{mesh[1]}x{mesh[2]} mesh with their weights, then the path with "
+                "weight 0. The run is self-consistent; copy 1-scf/WAVECAR here to start from "
+                "it. For identical weights you may paste 1-scf/IBZKPT over the weighted part.",
+                *band_notes,
+            ]  # fmt: skip
+        else:
+            write_kpoints(kpath, p, s.line_divisions)
         line_kpoints = p.read_text()
     pot_notes = _potcar_notes(infos, prim)
     return [
         InputFiles("1-scf", prim, scf_incar.text(), kpoints_text(mesh, s.kspacing), symbols,
                    infos, notes + scf_notes + pot_notes),
         InputFiles("2-bands", prim, band_incar.text(), line_kpoints, symbols, infos,
+                   band_notes if hybrid else
                    ["Copy CHGCAR from 1-scf into this folder before running.", *band_notes]),
     ]  # fmt: skip
 

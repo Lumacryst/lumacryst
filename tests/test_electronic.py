@@ -199,3 +199,40 @@ def test_cli(tmp_path, capsys):
     assert main(["electronic", lif, "-o", str(tmp_path / "x.png"), "--plot", "bands"]) == 1
     assert main(["electronic", lif, "-o", str(tmp_path / "lif.csv")]) == 0
     assert (tmp_path / "lif.csv").read_text(encoding="utf-8").count("\n") > 300
+
+
+def test_hybrid_run_path_and_labels(tmp_path):
+    """A hybrid band run lists the weighted SCF mesh, then the path with weight 0: the
+    reader keeps only the path and labels it from the explicit KPOINTS."""
+    from types import SimpleNamespace
+
+    from ase.build import bulk
+    from pymatgen.electronic_structure.core import Spin
+
+    from lumacryst.analysis.kpath import (
+        irreducible_kpoints,
+        path_points,
+        standard_kpath,
+        write_hybrid_kpoints,
+    )
+    from lumacryst.core.data import Structure
+    from lumacryst.io.electronic import _bands
+
+    s = Structure.from_ase(bulk("Si", "diamond", a=5.43))
+    frac, weights = irreducible_kpoints(s, (4, 4, 4))
+    pts = path_points(standard_kpath(s), 8)
+    write_hybrid_kpoints(tmp_path / "KPOINTS", frac, weights, pts)
+    kpts = np.vstack([frac, [k for k, _ in pts]])
+    w = np.concatenate([weights / weights.sum(), np.zeros(len(pts))])
+    eig = np.zeros((len(kpts), 4, 2))
+    eig[..., 0] = np.linspace(-5, 5, 4)
+    eig[:, :2, 1] = 1.0
+    run = SimpleNamespace(eigenvalues={Spin.up: eig}, actual_kpoints=kpts.tolist(),
+                          actual_kpoints_weights=w.tolist(),
+                          kpoints=SimpleNamespace(style=SimpleNamespace(name="Reciprocal")),
+                          projected_eigenvalues=None)  # fmt: skip
+    b = _bands(run, s.to_pymatgen(), tmp_path / "vasprun.xml", None)
+    assert b.path and b.nk == len(pts)
+    labels = [lab for _k, lab in b.labels]
+    assert labels[0] == "Γ" and "X" in labels and "K" in labels and "U" in labels
+    assert len(b.breaks) == 1  # K|U

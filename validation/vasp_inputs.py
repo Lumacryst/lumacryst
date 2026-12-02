@@ -9,6 +9,13 @@
 3. Files are valid VASP input: INCAR, KPOINTS and POSCAR written by LumaCryst are read
    back by pymatgen's parsers with the intended values (comments and all).
 4. POTCAR assembly from a (fake) library: right order, NELECT from ZVAL.
+5. Hybrid band structures (I06). The irreducible k-points from spglib equal an
+   independent reduction (orbits of the Γ-centred mesh under the crystal's rotations
+   and time reversal): same number of points and same weights, for fcc Si (29 points
+   for 8x8x8, the textbook count), hcp, a conventional cubic cell, a triclinic cell,
+   and an antiferromagnet whose opposite moments lower the symmetry. The written
+   KPOINTS has the weighted mesh (weights summing to the mesh size) and the path
+   with weight 0, labels at the path's corners.
 
 Run: python validation/vasp_inputs.py   (exit status 1 on failure)
 """
@@ -19,6 +26,7 @@ import math
 import sys
 import tempfile
 import warnings
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -169,8 +177,104 @@ def file_formats() -> bool:
     return ok
 
 
+def _orbit_weights(structure, mesh, magmoms=None) -> list[int]:
+    """Independent reduction: orbits of the integer mesh under k -> W^T k and -k."""
+    import spglib
+
+    types = list(structure.numbers)
+    if magmoms is not None:
+        keyed = {}
+        types = [keyed.setdefault((int(z), m), len(keyed)) for z, m in
+                 zip(structure.numbers, magmoms, strict=True)]  # fmt: skip
+    cell = (structure.cell, structure.to_ase().get_scaled_positions(), types)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        rotations = spglib.get_symmetry(cell, symprec=1e-5)["rotations"]
+    n = np.asarray(mesh)
+    seen: set = set()
+    sizes = []
+    from itertools import product as iproduct
+
+    for k in iproduct(*[range(m) for m in mesh]):
+        if k in seen:
+            continue
+        orbit = set()
+        for w in rotations:
+            for sign in (1, -1):
+                kk = tuple(int(x) for x in (sign * (w.T @ np.asarray(k))) % n)
+                orbit.add(kk)
+        seen |= orbit
+        sizes.append(len(orbit))
+    return sorted(sizes)
+
+
+def hybrid() -> bool:
+    from ase import Atoms
+    from ase.build import bulk
+    from pymatgen.io.vasp.inputs import Kpoints
+
+    from lumacryst.analysis.kpath import (
+        irreducible_kpoints,
+        path_points,
+        standard_kpath,
+        write_hybrid_kpoints,
+    )
+
+    ok = True
+    # fcc Ni in its 4-atom cubic cell; AFM-I alternates (001) planes: cubic -> tetragonal.
+    # (CsCl-type AFM of bcc would keep the cubic point group and not lower the count.)
+    ni = bulk("Ni", "fcc", a=3.52, cubic=True)
+    up_down = [2.0 if z < 0.25 else -2.0 for z in ni.get_scaled_positions()[:, 2]]
+    cases = {
+        "fcc Si (primitive)": (bulk("Si", "diamond", a=5.43), (8, 8, 8), None, 29),
+        "hcp Mg": (bulk("Mg", "hcp", a=3.21, c=5.21), (9, 9, 6), None, None),
+        "NaCl conventional": (bulk("NaCl", "rocksalt", a=5.64, cubic=True), (6, 6, 6), None, None),
+        "triclinic": (Atoms("Si", cell=[3.1, 4.2, 5.3, 81, 94, 102], pbc=True), (4, 5, 6),
+                      None, None),
+        "fcc Ni, ferromagnetic (cubic cell)": (ni, (6, 6, 6), [2.0] * 4, None),
+        "fcc Ni, AFM-I (cubic cell)": (ni, (6, 6, 6), up_down, None),
+    }  # fmt: skip
+    counts = {}
+    for name, (atoms, mesh, moments, expected) in cases.items():
+        s = Structure.from_ase(atoms)
+        frac, weights = irreducible_kpoints(s, mesh, moments)
+        ref = _orbit_weights(s, mesh, moments)
+        counts[name] = len(weights)
+        good = sorted(weights.tolist()) == ref and weights.sum() == np.prod(mesh)
+        if expected is not None:
+            good &= len(weights) == expected
+        ok &= check(f"irreducible k-points: {name} {mesh}",
+                    f"{len(ref)} orbits" + (f" (textbook {expected})" if expected else ""),
+                    f"{len(weights)} points, weights sum {weights.sum()}", good)  # fmt: skip
+    fm, af = counts["fcc Ni, ferromagnetic (cubic cell)"], counts["fcc Ni, AFM-I (cubic cell)"]
+    ok &= check("AFM-I order lowers the symmetry", "more irreducible points",
+                f"{af} (AFM) vs {fm} (FM)", af > fm)  # fmt: skip
+
+    s = Structure.from_ase(bulk("Si", "diamond", a=5.43))
+    kp = standard_kpath(s)
+    pts = path_points(kp, 12)
+    frac, weights = irreducible_kpoints(s, (8, 8, 8))
+    n_seg = sum(len(seg) - 1 for seg in kp.segments)
+    pairs = [p for seg in kp.segments for p in pairwise(seg)]
+    ends = all(np.allclose(pts[i * 12][0], a) and np.allclose(pts[i * 12 + 11][0], b)
+               for i, ((_la, a), (_lb, b)) in enumerate(pairs))  # fmt: skip
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "KPOINTS"
+        write_hybrid_kpoints(path, frac, weights, pts)
+        back = Kpoints.from_file(str(path))
+    w = np.asarray(back.kpts_weights)
+    labelled = [lab for lab in back.labels if lab]
+    good = (len(pts) == 12 * n_seg and ends and back.num_kpts == len(frac) + len(pts)
+            and w[: len(frac)].sum() == 512 and not w[len(frac):].any()
+            and len(labelled) == 2 * n_seg)  # fmt: skip
+    got = f"{back.num_kpts} points, weights {w.sum():g}, {len(labelled)} labels"
+    ok &= check("hybrid KPOINTS (Si, 12 per segment)",
+                f"{len(frac)} weighted + {12 * n_seg} zero-weight", got, good)  # fmt: skip
+    return ok
+
+
 def main() -> int:
-    ok = mp_defaults() & meshes() & file_formats()
+    ok = mp_defaults() & meshes() & file_formats() & hybrid()
     w = max(len(r[0]) for r in rows)
     for name, ref, ours, good in rows:
         print(f"{name:<{w}}  {'ok' if good else 'FAIL'}  reference {ref}  |  LumaCryst {ours}")

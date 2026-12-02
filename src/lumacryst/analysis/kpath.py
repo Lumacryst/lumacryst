@@ -205,3 +205,60 @@ def write_kpoints(kpath: KPath, path, divisions: int = 40) -> None:
         kpts=kpts,
         labels=labels,
     ).write_file(str(path))
+
+
+# --------------------------------------------------------------------------- hybrid bands
+def irreducible_kpoints(structure: Structure, mesh, magmoms=None):
+    """Irreducible k-points of a Γ-centred ``mesh`` (spglib, with time reversal):
+    (fractional coordinates in (-1/2, 1/2], integer weights summing to the mesh size).
+
+    ``magmoms``: initial moments per atom. Atoms of one element with different moments
+    count as different species, so magnetic order lowers the symmetry as in VASP."""
+    import spglib
+
+    types = list(structure.numbers)
+    if magmoms is not None:
+        keyed = {}
+        types = [keyed.setdefault((int(z), round(float(m), 3)), len(keyed) + 1)
+                 for z, m in zip(structure.numbers, magmoms, strict=True)]  # fmt: skip
+    cell = (structure.cell, structure.to_ase().get_scaled_positions(), types)
+    mesh = [int(n) for n in mesh]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        mapping, grid = spglib.get_ir_reciprocal_mesh(mesh, cell, is_shift=[0, 0, 0])
+    ir, counts = np.unique(mapping, return_counts=True)
+    frac = grid[ir] / np.asarray(mesh, float)
+    frac = frac - np.round(frac)  # into (-1/2, 1/2]
+    frac[np.isclose(frac, -0.5)] = 0.5
+    return frac, counts.astype(int)
+
+
+def path_points(kpath: KPath, divisions: int = 40):
+    """The path as explicit points [(fractional, label)], ``divisions`` points per
+    segment including both ends (VASP line-mode semantics)."""
+    from itertools import pairwise
+
+    out = []
+    for seg in kpath.segments:
+        for (la, fa), (lb, fb) in pairwise(seg):
+            for i in range(divisions):
+                t = i / (divisions - 1)
+                label = la if i == 0 else (lb if i == divisions - 1 else "")
+                out.append(((1 - t) * fa + t * fb, label))
+    return out
+
+
+def write_hybrid_kpoints(path, scf_frac, scf_weights, band_points, comment: str = "") -> None:
+    """Explicit KPOINTS: the weighted SCF k-points, then the band path with weight 0
+    (VASP's scheme for band structures with hybrid functionals). Each line holds
+    k1 k2 k3 weight, then the label for labelled path points (VASP ignores it;
+    LumaCryst and pymatgen read it back)."""
+    lines = [comment or "Weighted SCF mesh + zero-weight band path (hybrid) from LumaCryst",
+             str(len(scf_frac) + len(band_points)), "Reciprocal"]  # fmt: skip
+    for k, w in zip(scf_frac, scf_weights, strict=True):
+        lines.append(f"{k[0]:14.10f} {k[1]:14.10f} {k[2]:14.10f} {int(w):4d}")
+    for k, label in band_points:
+        tail = f" {vasp_label(label)}" if label else ""
+        lines.append(f"{k[0]:14.10f} {k[1]:14.10f} {k[2]:14.10f}    0{tail}")
+    with open(path, "w", encoding="ascii", newline="\n") as fh:
+        fh.write("\n".join(lines) + "\n")

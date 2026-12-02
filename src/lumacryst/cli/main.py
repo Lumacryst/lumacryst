@@ -250,7 +250,7 @@ def _cmd_vasp_inputs(args: argparse.Namespace) -> int:
         task=args.task, functional=args.functional, spin=args.spin,
         hubbard_u="off" if args.no_u else "auto", vdw=args.vdw, dipole=args.dipole,
         kspacing=args.kspacing, encut=args.encut, preset=args.preset, potcars=potcars,
-        potcar_set=args.potcar_set,
+        potcar_set=args.potcar_set, hybrid_divisions=args.hybrid_divisions,
     )  # fmt: skip
     try:
         files = prepare(data, s, library)
@@ -368,6 +368,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_v.add_argument("--dipole", choices=("auto", "on", "off"), default="auto")
     p_v.add_argument("--kspacing", type=float, default=0.25, help="1/A incl. 2pi (0.25)")
     p_v.add_argument("--encut", type=float, help="eV (default: 1.3 x largest ENMAX)")
+    p_v.add_argument("--hybrid-divisions", type=int, default=12, metavar="N",
+                     help="HSE bands: zero-weight points per path segment (12)")  # fmt: skip
     p_v.add_argument("--potcar-dir", help="your POTCAR folder (default: the saved one)")
     p_v.add_argument("--potcar-set", help="set inside the folder, e.g. potpaw_PBE.54")
     p_v.add_argument("--preset", choices=list(PRESETS), default="materials_project")
