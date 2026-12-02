@@ -1,0 +1,177 @@
+"""Read volumetric data (A04): VASP CHGCAR family, LOCPOT, ELFCAR, Gaussian cube, XSF.
+
+Units after reading:
+
+* VASP charge files (CHGCAR, CHG, PARCHG, AECCAR*) store rho*V; we divide by the cell
+  volume, so densities are in e/Å³ and integrate to the electron count. Spin
+  polarized files also carry the magnetization density rho_up - rho_down (μB/Å³).
+* LOCPOT: electrostatic potential in eV.
+* ELFCAR: ELF, dimensionless in [0, 1], per spin channel when spin polarized.
+* Cube and XSF: values as stored (cube files are usually in atomic units, e/bohr³).
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from pathlib import Path
+
+import numpy as np
+
+from lumacryst.core.data import Structure, VolumetricGrid
+
+log = logging.getLogger(__name__)
+
+#: File-name patterns for VASP volumetric outputs, checked case-insensitively.
+_VASP_KINDS = (
+    (re.compile(r"^(chgcar|chg|parchg|aeccar[012]?)", re.I), "charge"),
+    (re.compile(r"(^|[._-])(chgcar|parchg|aeccar[012]?)([._-]|$)", re.I), "charge"),
+    (re.compile(r"(^|[._-])locpot([._-]|$)", re.I), "potential"),
+    (re.compile(r"(^|[._-])elfcar([._-]|$)", re.I), "elf"),
+)
+
+#: Format names accepted by :func:`read_volumetric` (``format=``).
+FORMATS = ("vasp-charge", "vasp-potential", "vasp-elf", "cube", "xsf")
+
+
+class VolumetricReadError(Exception):
+    """Raised when a file cannot be read as volumetric data."""
+
+
+def guess_volumetric_format(path: str | Path) -> str | None:
+    """Volumetric format from the file name, or None if it does not look volumetric."""
+    path = Path(path)
+    name = path.name
+    for pattern, kind in _VASP_KINDS:
+        if pattern.search(name):
+            return f"vasp-{kind}"
+    suffix = path.suffix.lower()
+    if suffix == ".cube":
+        return "cube"
+    if suffix == ".xsf" and _xsf_has_grid(path):
+        return "xsf"
+    return None
+
+
+def _xsf_has_grid(path: Path) -> bool:
+    try:
+        with open(path, errors="replace") as fh:
+            return any("BEGIN_BLOCK_DATAGRID_3D" in line for line in fh)
+    except OSError:
+        return False
+
+
+def read_volumetric(path: str | Path, format: str | None = None):
+    """Read a volumetric file. Returns ``(Structure, VolumetricGrid)``."""
+    path = Path(path)
+    if not path.is_file():
+        raise VolumetricReadError(f"File not found: {path}")
+    fmt = format or guess_volumetric_format(path)
+    if fmt not in FORMATS:
+        raise VolumetricReadError(f"{path.name} is not a recognised volumetric file")
+    try:
+        if fmt.startswith("vasp-"):
+            return _read_vasp(path, fmt.removeprefix("vasp-"))
+        if fmt == "cube":
+            return _read_cube(path)
+        return _read_xsf(path)
+    except VolumetricReadError:
+        raise
+    except Exception as e:
+        raise VolumetricReadError(f"Could not read {path.name}: {e}") from e
+
+
+# --------------------------------------------------------------------------- VASP
+def _read_vasp(path: Path, kind: str):
+    from pymatgen.io.vasp.outputs import VolumetricData
+
+    poscar, data, _aug = VolumetricData.parse_file(str(path))
+    pmg = poscar.structure
+    structure = Structure.from_pymatgen(pmg)
+    cell = pmg.lattice.matrix
+    volume = float(pmg.lattice.volume)
+    channels: dict[str, np.ndarray] = {}
+    units: dict[str, str] = {}
+
+    def add(name: str, arr, unit: str, scale: float = 1.0) -> None:
+        channels[name] = np.ascontiguousarray(np.asarray(arr, np.float64) * scale, np.float32)
+        units[name] = unit
+
+    if kind == "charge":
+        add("density", data["total"], "e/Å³", 1 / volume)
+        if "diff" in data:
+            add("magnetization", data["diff"], "μB/Å³", 1 / volume)
+        for axis in "xyz":
+            if f"diff_{axis}" in data:
+                add(f"magnetization {axis}", data[f"diff_{axis}"], "μB/Å³", 1 / volume)
+    elif kind == "potential":
+        add("potential", data["total"], "eV")
+        if "diff" in data:
+            add("potential difference", data["diff"], "eV")
+    elif kind == "elf":
+        if "diff" in data:  # spin polarized: one ELF per spin
+            add("ELF up", data["total"], "")
+            add("ELF down", data["diff"], "")
+        else:
+            add("ELF", data["total"], "")
+    else:  # pragma: no cover - guarded by FORMATS
+        raise VolumetricReadError(f"unknown VASP volumetric kind {kind}")
+
+    grid = VolumetricGrid(channels, cell, np.zeros(3), kind=kind, units=units, periodic=True)
+    log.info("Read %s: %s grid %s, channels %s", path.name, kind, grid.shape, grid.names)
+    return structure, grid
+
+
+# --------------------------------------------------------------------------- cube
+BOHR = 0.529177210903
+
+
+def _read_cube(path: Path):
+    from ase.io.cube import read_cube
+
+    with open(path) as fh:
+        d = read_cube(fh, read_data=True)
+    data = np.asarray(d["data"], np.float32)
+    atoms = d["atoms"]
+    origin = np.asarray(d["origin"], float)  # Å (ASE converts the header)
+    spacing = np.asarray(d["spacing"], float)  # (3, 3) voxel vectors in Å
+    span = spacing * np.asarray(data.shape, float)[:, None]
+    has_cell = atoms.cell.rank == 3
+    periodic = bool(has_cell and np.allclose(span, atoms.cell.array, atol=1e-3))
+    if not has_cell:
+        atoms.cell = span
+    kind = "charge" if "dens" in _cube_comment(path).lower() else "generic"
+    grid = VolumetricGrid(
+        {"value": data},
+        span if periodic else spacing * np.maximum(np.asarray(data.shape) - 1, 1)[:, None],
+        origin,
+        kind=kind,
+        units={"value": "a.u."},
+        periodic=periodic,
+    )
+    return Structure.from_ase(atoms), grid
+
+
+def _cube_comment(path: Path) -> str:
+    with open(path, errors="replace") as fh:
+        return fh.readline() + fh.readline()
+
+
+# --------------------------------------------------------------------------- XSF
+def _read_xsf(path: Path):
+    from ase.io.xsf import read_xsf
+
+    with open(path) as fh:
+        data, origin, span, atoms = read_xsf(fh, read_data=True)
+    data = np.asarray(data, np.float32)
+    span = np.asarray(span, float)
+    origin = np.asarray(origin, float)
+    # XSF "general grids" include both faces. When the grid spans the cell, the last
+    # plane repeats the first: drop it and treat the grid as periodic.
+    periodic = bool(atoms.cell.rank == 3 and np.allclose(span, atoms.cell.array, atol=1e-3))
+    if periodic:
+        data = np.ascontiguousarray(data[:-1, :-1, :-1])
+    grid = VolumetricGrid(
+        {"value": data}, span, origin, kind="generic", units={"value": ""}, periodic=periodic
+    )
+    return Structure.from_ase(atoms), grid

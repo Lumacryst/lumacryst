@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -121,6 +122,19 @@ class PathTraceDialog(QDialog):
         )
         hint.setWordWrap(True)
         form.addRow(hint)
+        self.iso_hint = QLabel(
+            "<span style='color:#8a5a00'>Translucent isosurfaces converge slowly: "
+            "use Publication quality for the final image.</span>"
+        )
+        self.iso_hint.setWordWrap(True)
+        style = window.style_
+        self.iso_hint.setVisible(
+            window.data is not None
+            and window.data.volumetric is not None
+            and style.show_iso
+            and style.iso.opacity < 0.999
+        )
+        form.addRow(self.iso_hint)
 
         self.preview = QLabel("Press Render to start.")
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -196,7 +210,8 @@ class PathTraceDialog(QDialog):
             return None
         settings = settings or self.settings()
         data = self.window_.data
-        scene = build_scene(data, self.window_.style_)
+        # Isosurfaces from the full grid, not the viewport's sampled one.
+        scene = build_scene(data, replace(self.window_.style_, iso_full_resolution=True))
         camera = view_camera(self.window_.camera, settings.size)
         self.worker = RenderWorker(
             scene, camera, settings, mb.metal_mask_for(data.structure.numbers), self

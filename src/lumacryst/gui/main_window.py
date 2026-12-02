@@ -47,6 +47,7 @@ from lumacryst.gui import iconset
 from lumacryst.gui.adsorption_panel import AdsorptionPanel
 from lumacryst.gui.bug_dialog import BugReportDialog
 from lumacryst.gui.builder_dialogs import BulkDialog, CleaveDialog, SurfaceDialog
+from lumacryst.gui.isosurface_panel import IsosurfacePanel
 from lumacryst.gui.ribbon import Ribbon
 from lumacryst.io.readers import FILE_FILTER, ReadError
 from lumacryst.io.writers import SAVE_FILTER, WriteError, guess_write_format, write_structure
@@ -86,6 +87,7 @@ class MainWindow(QMainWindow):
         self.style_ = Style()
         self._press: tuple[float, float, int] | None = None
         self.adsorption: AdsorptionPanel | None = None
+        self.iso_panel: IsosurfacePanel | None = None
         self._pathtrace = None
 
         # --- commands -------------------------------------------------------------
@@ -106,6 +108,7 @@ class MainWindow(QMainWindow):
         self.renderer = gfx.renderers.WgpuRenderer(self.canvas)
         self.graph = SceneGraph()
         self.camera = gfx.PerspectiveCamera(30, depth_range=None)
+        self.graph.attach_camera(self.camera)
         self.controller = gfx.OrbitController(self.camera, register_events=self.renderer)
         self.renderer.add_event_handler(self._on_pointer, "pointer_down", "pointer_up")
         self.canvas.request_draw(self._draw)
@@ -164,6 +167,7 @@ class MainWindow(QMainWindow):
     def refresh(self, reset_camera: bool = False) -> None:
         if self.data is None:
             return
+        self._sync_volumetric()
         markers = None
         if self.adsorption is not None and self.adsorption.isVisible():
             markers = self.adsorption.markers(self.style_)
@@ -213,6 +217,9 @@ class MainWindow(QMainWindow):
             parts.append(f"{n_fixed} fixed")
         if s.has_cell and len(s) <= MAX_ATOMS_FOR_SYMMETRY:
             parts.append(self._space_group(s))
+        if data.volumetric is not None:
+            g = data.volumetric
+            parts.append(f"{g.kind} grid {'×'.join(map(str, g.shape))}")
         return "   ·   ".join(p for p in parts if p)
 
     @staticmethod
@@ -528,6 +535,33 @@ class MainWindow(QMainWindow):
         dlg.open()
 
     # ------------------------------------------------------------------ adsorption
+    # ------------------------------------------------------------------ isosurfaces
+    def show_iso_panel(self) -> IsosurfacePanel:
+        if self.iso_panel is None:
+            self.iso_panel = IsosurfacePanel(self)
+            self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.iso_panel)
+            self.iso_panel.changed.connect(self._iso_changed)
+        self.iso_panel.show()
+        self.iso_panel.raise_()
+        self.refresh()
+        return self.iso_panel
+
+    def _sync_volumetric(self) -> None:
+        """Keep the panel and the style in step with the current grid. New data resets
+        the isosurface to the defaults for that data."""
+        grid = self.data.volumetric if self.data is not None else None
+        if grid is not None and self.iso_panel is None:
+            self.show_iso_panel()  # opening volumetric data shows its controls
+            return
+        if self.iso_panel is not None and self.iso_panel.grid is not grid:
+            self.iso_panel.set_grid(grid)
+            self.style_ = replace(
+                self.style_, iso=self.iso_panel.settings(), show_iso=self.iso_panel.shown()
+            )
+
+    def _iso_changed(self) -> None:
+        self.set_style(iso=self.iso_panel.settings(), show_iso=self.iso_panel.shown())
+
     def show_adsorption_panel(self) -> AdsorptionPanel:
         if self.adsorption is None:
             self.adsorption = AdsorptionPanel(self)
@@ -743,6 +777,7 @@ class MainWindow(QMainWindow):
         r.bind("file.export_structure", self.export_structure_dialog)
         r.bind("surface.place", self.show_adsorption_panel)
         r.bind("render.pathtrace", self.pathtrace_dialog)
+        r.bind("elec.charge", self.show_iso_panel)
         r.bind("render.materials", lambda: self.pathtrace_dialog("material"))
         r.bind("render.lighting", lambda: self.pathtrace_dialog("lighting"))
 

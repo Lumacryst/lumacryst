@@ -24,6 +24,9 @@ class SceneGraph:
         self.background = gfx.Background.from_color("#ffffff")
         self.root.add(self.background, self.content)
         self.material = ImpostorMaterial(pick_write=True)
+        # Lights for meshes (isosurfaces); impostor atoms shade themselves.
+        self.root.add(gfx.AmbientLight(intensity=0.9))
+        self.headlight = gfx.DirectionalLight(intensity=2.2)
         self.render_scene: RenderScene | None = None
         self._pick_map: dict[int, tuple[str, np.ndarray]] = {}  # id(object) -> (role, ids)
 
@@ -41,6 +44,9 @@ class SceneGraph:
                 self.content.add(
                     BondCylinders(c.p0, c.p1, c.radii, c.colors0, c.colors1, self.material)
                 )
+        for m in rs.meshes:
+            if len(m):
+                self.content.add(_mesh(m))
         for ls in rs.lines:
             if len(ls.points):
                 line = gfx.Line(
@@ -49,6 +55,15 @@ class SceneGraph:
                 )
                 self.content.add(line)
         self.set_background(rs.background)
+
+    def attach_camera(self, camera: gfx.Camera) -> None:
+        """Put the camera in the scene with a headlight, so meshes are lit from the
+        viewer the way the impostor atoms are."""
+        if camera.parent is not self.root:
+            self.root.add(camera)
+        if self.headlight.parent is not camera:
+            camera.add(self.headlight)
+            self.headlight.local.position = (0, 0, 0)
 
     def pick(self, info: dict) -> tuple[str, int] | None:
         """(role, index) from ``renderer.get_pick_info`` output, e.g. ("atom", 12)."""
@@ -67,6 +82,24 @@ class SceneGraph:
     def set_background(self, rgba) -> None:
         # Background colours are given in sRGB; pygfx takes them as such.
         self.background.material.set_colors(tuple(float(x) for x in rgba))
+
+
+def _mesh(m) -> gfx.Mesh:
+    """Translucent, two-sided, unpickable mesh drawn after the opaque atoms."""
+    r, g, b, a = (float(x) for x in m.color)
+    opaque = a >= 0.999
+    material = gfx.MeshPhongMaterial(
+        color=(r, g, b, 1.0),
+        opacity=a,
+        shininess=40,
+        specular="#3a3a3a",
+        side="both",
+        pick_write=False,
+        alpha_mode="solid" if opaque else "blend",
+        depth_write=opaque,
+    )
+    geometry = gfx.Geometry(positions=m.vertices, indices=m.faces, normals=m.normals)
+    return gfx.Mesh(geometry, material)
 
 
 def make_camera(spec: CameraSpec | None, aspect: float = 4 / 3) -> gfx.Camera:
@@ -140,6 +173,7 @@ def render_image(
     camera = make_camera(rs.camera, aspect=w / h)
     if camera_state:
         camera.set_state(camera_state)
+    graph.attach_camera(camera)
     canvas.request_draw(lambda: renderer.render(graph.root, camera))
     img = np.asarray(canvas.draw()).copy()
     if transparent:

@@ -67,11 +67,21 @@ def _cmd_render(args: argparse.Namespace) -> int:
             "error: rendering needs the GUI extras: pip install 'lumacryst[gui]'", file=sys.stderr
         )
         return 1
+    from lumacryst.visual.isosurface import IsoSettings
+
+    vol = data.volumetric
+    if vol is not None and args.iso_channel and args.iso_channel not in vol.channels:
+        names = ", ".join(vol.names)
+        print(f"error: no channel {args.iso_channel!r}; choose from {names}", file=sys.stderr)
+        return 1
     style = Style(
         mode=args.style,
         color_scheme=args.colors,
         show_cell=not args.no_cell,
         projection=args.projection,
+        show_iso=not args.no_iso,
+        iso=IsoSettings(channel=args.iso_channel, level=args.iso_level, opacity=args.iso_opacity),
+        iso_full_resolution=args.pathtrace,
     )
     if args.pathtrace:
         return _pathtrace(data, style, args, Image)
@@ -171,6 +181,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_render.add_argument("--no-cell", action="store_true", help="hide the unit cell")
     p_render.add_argument("--transparent", action="store_true", help="transparent background")
     p_render.add_argument("--safe-mode", action="store_true", help="software-safe GPU settings")
+    iso = p_render.add_argument_group("isosurfaces (CHGCAR, LOCPOT, ELFCAR, cube, ...)")
+    iso.add_argument("--iso-level", type=float, help="isosurface level (default: automatic)")
+    iso.add_argument("--iso-channel", help="data channel, e.g. density or magnetization")
+    iso.add_argument("--iso-opacity", type=float, default=0.6, help="0 to 1 (default 0.6)")
+    iso.add_argument("--no-iso", action="store_true", help="do not draw isosurfaces")
     pt = p_render.add_argument_group("publication path tracing (needs lumacryst[pathtrace])")
     pt.add_argument("--pathtrace", action="store_true", help="path trace instead of rasterize")
     pt.add_argument(

@@ -75,6 +75,27 @@ class LineSegments:
 
 
 @dataclass
+class MeshBatch:
+    """A triangle mesh (isosurfaces, later polyhedra and Wulff shapes)."""
+
+    vertices: np.ndarray  # (N, 3)
+    faces: np.ndarray  # (M, 3) int
+    normals: np.ndarray  # (N, 3) unit
+    color: tuple[float, float, float, float]  # sRGB + opacity
+    role: str = "isosurface"
+
+    def __post_init__(self):
+        self.vertices = _f32(self.vertices, (3,))
+        self.normals = _f32(self.normals, (3,))
+        self.faces = np.ascontiguousarray(self.faces, dtype=np.int32).reshape(-1, 3)
+        if len(self.normals) != len(self.vertices):
+            raise ValueError("MeshBatch needs one normal per vertex")
+
+    def __len__(self) -> int:
+        return len(self.faces)
+
+
+@dataclass
 class CameraSpec:
     """Where to look from. ``view_dir`` points from the camera towards the scene."""
 
@@ -110,6 +131,7 @@ class RenderScene:
     spheres: list[SphereBatch] = field(default_factory=list)
     cylinders: list[CylinderBatch] = field(default_factory=list)
     lines: list[LineSegments] = field(default_factory=list)
+    meshes: list[MeshBatch] = field(default_factory=list)
     background: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0)
     camera: CameraSpec | None = None
 
@@ -126,6 +148,7 @@ class RenderScene:
         pts += [b.centers + b.radii[:, None] for b in self.spheres]
         pts += [ls.points for ls in self.lines]
         pts += [b.p0 for b in self.cylinders] + [b.p1 for b in self.cylinders]
+        pts += [m.vertices for m in self.meshes]
         pts = [p for p in pts if len(p)]
         if not pts:
             return None

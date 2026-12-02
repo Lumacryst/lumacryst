@@ -72,7 +72,10 @@ def _structure(data: DataCollection) -> Structure:
 
 def _rebuild(data: DataCollection, atoms) -> DataCollection:
     s = Structure.from_ase(atoms)
-    return data.replace(structure=s, bonds=detect_bonds(s) if len(s) else None)
+    vol = data.volumetric
+    if vol is not None and not (s.has_cell and vol.matches_cell(s.cell)):
+        vol = None  # the grid no longer fits the cell (cleave, vacuum, ...)
+    return data.replace(structure=s, bonds=detect_bonds(s) if len(s) else None, volumetric=vol)
 
 
 def _check_indices(indices: tuple[int, ...], n: int) -> np.ndarray:
@@ -148,7 +151,10 @@ class Supercell(Step):
             raise StepError("a supercell needs a unit cell")
         if len(self.repeat) != 3 or min(self.repeat) < 1:
             raise StepError("repeats must be three positive integers")
-        return _rebuild(data, s.to_ase().repeat(tuple(int(r) for r in self.repeat)))
+        repeat = tuple(int(r) for r in self.repeat)
+        if data.volumetric is not None and data.volumetric.periodic:
+            data = data.replace(volumetric=data.volumetric.tile(repeat))
+        return _rebuild(data, s.to_ase().repeat(repeat))
 
     def describe(self):
         a, b, c = self.repeat

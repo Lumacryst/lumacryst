@@ -131,6 +131,91 @@ class Bonds:
         return np.any(self.offsets != 0, axis=1)
 
 
+@dataclass(frozen=True, eq=False)
+class VolumetricGrid:
+    """Scalar fields sampled on a regular grid (charge density, potential, ELF, ...).
+
+    ``cell`` rows span the whole grid and ``origin`` is the position of point
+    ``(0, 0, 0)``. On a *periodic* grid (VASP, most cube files from periodic codes)
+    point ``(i, j, k)`` sits at fractional coordinate ``(i/nx, j/ny, k/nz)`` and the
+    field repeats with the cell. On a non-periodic grid it sits at ``i/(nx-1)``, so the
+    grid includes both faces of the box.
+
+    Channels share one grid; ``units`` names the unit of each channel.
+    """
+
+    channels: dict[str, np.ndarray]
+    cell: np.ndarray
+    origin: np.ndarray = field(default_factory=lambda: np.zeros(3))
+    kind: str = "generic"  # "charge", "potential", "elf", "generic"
+    units: dict[str, str] = field(default_factory=dict)
+    periodic: bool = True
+
+    def __post_init__(self):
+        if not self.channels:
+            raise ValueError("a volumetric grid needs at least one channel")
+        shapes = {np.shape(v) for v in self.channels.values()}
+        if len(shapes) != 1 or len(next(iter(shapes))) != 3:
+            raise ValueError(f"channels must be 3D arrays of one shape, got {shapes}")
+        object.__setattr__(self, "cell", np.asarray(self.cell, float).reshape(3, 3))
+        object.__setattr__(self, "origin", np.asarray(self.origin, float).reshape(3))
+        for v in self.channels.values():
+            if isinstance(v, np.ndarray):
+                v.flags.writeable = False
+
+    @property
+    def shape(self) -> tuple[int, int, int]:
+        return tuple(np.shape(next(iter(self.channels.values()))))
+
+    @property
+    def names(self) -> list[str]:
+        return list(self.channels)
+
+    def __getitem__(self, name: str) -> np.ndarray:
+        return self.channels[name]
+
+    @property
+    def step_matrix(self) -> np.ndarray:
+        """Rows are the vectors between neighbouring grid points along a, b and c."""
+        n = np.asarray(self.shape, float)
+        div = n if self.periodic else np.maximum(n - 1, 1)
+        return self.cell / div[:, None]
+
+    @property
+    def voxel_volume(self) -> float:
+        return float(abs(np.linalg.det(self.step_matrix)))
+
+    def to_cartesian(self, index_coords: np.ndarray) -> np.ndarray:
+        """Cartesian positions (Å) of fractional grid-index coordinates, shape (..., 3)."""
+        return self.origin + np.asarray(index_coords, float) @ self.step_matrix
+
+    def integrate(self, name: str) -> float:
+        """Integral of a channel over the grid (e.g. electrons for a density in e/Å³)."""
+        if not self.periodic:
+            raise ValueError("integration needs a periodic grid")
+        return float(np.sum(self.channels[name], dtype=np.float64) * self.voxel_volume)
+
+    def tile(self, repeat: tuple[int, int, int]) -> VolumetricGrid:
+        """The grid repeated along a, b and c (for supercells of periodic data)."""
+        if not self.periodic:
+            raise ValueError("only periodic grids can be tiled")
+        r = tuple(int(x) for x in repeat)
+        return VolumetricGrid(
+            channels={k: np.tile(v, r) for k, v in self.channels.items()},
+            cell=self.cell * np.asarray(r, float)[:, None],
+            origin=self.origin,
+            kind=self.kind,
+            units=dict(self.units),
+            periodic=True,
+        )
+
+    def matches_cell(self, cell: np.ndarray, tol: float = 1e-4) -> bool:
+        return bool(np.allclose(self.cell, cell, atol=tol))
+
+    def __repr__(self) -> str:
+        return f"VolumetricGrid({self.kind}, {self.shape}, channels={self.names})"
+
+
 @dataclass(frozen=True)
 class DataCollection:
     """One frame of everything the scene knows about."""
@@ -139,6 +224,7 @@ class DataCollection:
     bonds: Bonds | None = None
     source: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
+    volumetric: VolumetricGrid | None = None
 
     def replace(self, **changes: Any) -> DataCollection:
         return replace(self, **changes)

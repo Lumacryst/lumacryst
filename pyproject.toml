@@ -32,6 +32,7 @@ dependencies = [
     "pymatgen>=2025.1.9",
     "spglib>=2.5",
     "scipy>=1.11",
+    "scikit-image>=0.22",
     "platformdirs>=4.2",
 ]
 

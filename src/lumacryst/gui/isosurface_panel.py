@@ -1,0 +1,239 @@
+"""Isosurfaces panel (F01, F04, F09): channel, level, ± lobes, opacity and colours for
+volumetric data. Emits new :class:`IsoSettings`; the main window redraws."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import replace
+
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QIcon, QPixmap
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QColorDialog,
+    QComboBox,
+    QDockWidget,
+    QDoubleSpinBox,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QSlider,
+    QVBoxLayout,
+    QWidget,
+)
+
+from lumacryst.core.data import VolumetricGrid
+from lumacryst.visual.isosurface import IsoSettings, is_signed, level_range, resolve
+
+SLIDER_STEPS = 1000
+DEBOUNCE_MS = 120
+
+
+def _swatch(rgb) -> QIcon:
+    pm = QPixmap(16, 16)
+    pm.fill(QColor.fromRgbF(*rgb))
+    return QIcon(pm)
+
+
+class IsosurfacePanel(QDockWidget):
+    changed = Signal()  # settings() or shown() changed
+
+    def __init__(self, parent=None):
+        super().__init__("Isosurfaces", parent)
+        self.setObjectName("IsosurfacePanel")
+        self.grid: VolumetricGrid | None = None
+        self._settings = IsoSettings()
+        self._lo, self._hi, self._log = 0.0, 1.0, False
+        self._syncing = False
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(DEBOUNCE_MS)
+        self._timer.timeout.connect(self.changed.emit)
+
+        self.show_box = QCheckBox("Show isosurfaces")
+        self.show_box.setChecked(True)
+        self.channel = QComboBox()
+        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider.setRange(0, SLIDER_STEPS)
+        self.value = QDoubleSpinBox()
+        self.value.setDecimals(6)
+        self.value.setKeyboardTracking(False)
+        self.signed = QCheckBox("Also draw the −level surface")
+        self.opacity = QSlider(Qt.Orientation.Horizontal)
+        self.opacity.setRange(5, 100)
+        self.pos_button = QPushButton("Positive")
+        self.neg_button = QPushButton("Negative")
+        self.info = QLabel("")
+        self.info.setWordWrap(True)
+        self.info.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+
+        colours = QHBoxLayout()
+        colours.addWidget(self.pos_button)
+        colours.addWidget(self.neg_button)
+        level_row = QVBoxLayout()
+        level_row.addWidget(self.slider)
+        level_row.addWidget(self.value)
+        form = QFormLayout()
+        form.addRow(self.show_box)
+        form.addRow("Data", self.channel)
+        form.addRow("Level", level_row)
+        form.addRow("", self.signed)
+        form.addRow("Opacity", self.opacity)
+        form.addRow("Colours", colours)
+        body = QWidget()
+        col = QVBoxLayout(body)
+        col.addLayout(form)
+        col.addWidget(self.info)
+        col.addStretch(1)
+        self.setWidget(body)
+
+        self.show_box.toggled.connect(lambda _on: self.changed.emit())
+        self.channel.currentIndexChanged.connect(self._on_channel)
+        self.slider.valueChanged.connect(self._on_slider)
+        self.value.valueChanged.connect(self._on_value)
+        self.signed.toggled.connect(self._on_signed)
+        self.opacity.valueChanged.connect(self._on_opacity)
+        self.pos_button.clicked.connect(lambda: self._pick_colour("positive_color"))
+        self.neg_button.clicked.connect(lambda: self._pick_colour("negative_color"))
+        self.setEnabled(False)
+
+    # ------------------------------------------------------------------ state
+    def settings(self) -> IsoSettings:
+        return self._settings
+
+    def shown(self) -> bool:
+        return self.show_box.isChecked()
+
+    def set_grid(self, grid: VolumetricGrid | None) -> None:
+        """New data: reset to the defaults for its first channel."""
+        if grid is self.grid:
+            return
+        self.grid = grid
+        self.setEnabled(grid is not None)
+        self._syncing = True
+        try:
+            self.channel.clear()
+            if grid is None:
+                self.info.setText("Open a CHGCAR, LOCPOT, ELFCAR, PARCHG or cube file.")
+                return
+            for name in grid.names:
+                unit = grid.units.get(name, "")
+                self.channel.addItem(f"{name} ({unit})" if unit else name, name)
+        finally:
+            self._syncing = False
+        self._settings = replace(IsoSettings(), max_points=self._settings.max_points)
+        self._load_channel(grid.names[0])
+
+    def _load_channel(self, name: str) -> None:
+        grid = self.grid
+        channel, level, signed = resolve(grid, replace(self._settings, channel=name,
+                                                        level=None, signed=None))  # fmt: skip
+        self._settings = replace(self._settings, channel=channel, level=level, signed=signed)
+        self._lo, self._hi = level_range(grid, channel)
+        self._log = self._lo > 0 and self._hi / self._lo > 50
+        self._syncing = True
+        try:
+            self.channel.setCurrentIndex(max(0, self.channel.findData(channel)))
+            span = max(abs(self._hi), abs(self._lo), 1e-12)
+            self.value.setRange(-span * 10, span * 10)
+            self.value.setSingleStep(span / 200)
+            self.value.setValue(level)
+            self.slider.setValue(self._to_slider(level))
+            self.signed.setChecked(signed)
+            self.signed.setEnabled(is_signed(grid[channel]))
+            self.opacity.setValue(round(self._settings.opacity * 100))
+            self._paint_buttons()
+        finally:
+            self._syncing = False
+        self._update_info()
+
+    def _update_info(self) -> None:
+        grid, s = self.grid, self._settings
+        values = grid[s.channel]
+        unit = grid.units.get(s.channel, "")
+        lines = [
+            f"Grid {' × '.join(map(str, grid.shape))}, range {values.min():.4g} … "
+            f"{values.max():.4g} {unit}".rstrip()
+        ]
+        if grid.periodic and grid.kind == "charge":
+            total = grid.integrate(s.channel)
+            what = "Total moment" if s.channel.startswith("magnetization") else "Electrons"
+            lines.append(f"{what}: {total:.4f}{' μB' if what == 'Total moment' else ''}")
+        self.info.setText("\n".join(lines))
+
+    # ------------------------------------------------------------------ slider mapping
+    def _to_slider(self, level: float) -> int:
+        lo, hi = self._lo, self._hi
+        if hi <= lo:
+            return 0
+        if self._log:
+            t = (math.log(max(level, lo)) - math.log(lo)) / (math.log(hi) - math.log(lo))
+        else:
+            t = (abs(level) if is_signed(self.grid[self._settings.channel]) else level) - lo
+            t /= hi - lo
+        return round(min(max(t, 0.0), 1.0) * SLIDER_STEPS)
+
+    def _from_slider(self, pos: int) -> float:
+        t = pos / SLIDER_STEPS
+        lo, hi = self._lo, self._hi
+        if self._log:
+            return math.exp(math.log(lo) + t * (math.log(hi) - math.log(lo)))
+        return lo + t * (hi - lo)
+
+    # ------------------------------------------------------------------ handlers
+    def _set(self, **changes) -> None:
+        self._settings = replace(self._settings, **changes)
+        self._timer.start()
+
+    def _on_channel(self, _index: int) -> None:
+        if self._syncing or self.grid is None:
+            return
+        self._load_channel(self.channel.currentData())
+        self._timer.start()
+
+    def _on_slider(self, pos: int) -> None:
+        if self._syncing:
+            return
+        level = self._from_slider(pos)
+        self._syncing = True
+        self.value.setValue(level)
+        self._syncing = False
+        self._set(level=level)
+
+    def _on_value(self, level: float) -> None:
+        if self._syncing:
+            return
+        self._syncing = True
+        self.slider.setValue(self._to_slider(level))
+        self._syncing = False
+        self._set(level=float(level))
+
+    def _on_signed(self, on: bool) -> None:
+        if not self._syncing:
+            self._set(signed=on)
+
+    def _on_opacity(self, pct: int) -> None:
+        if not self._syncing:
+            self._set(opacity=pct / 100)
+
+    def _pick_colour(self, field: str) -> None:
+        current = QColor.fromRgbF(*getattr(self._settings, field))
+        colour = QColorDialog.getColor(current, self, "Isosurface colour")
+        if colour.isValid():
+            self.set_colour(field, (colour.redF(), colour.greenF(), colour.blueF()))
+
+    def set_colour(self, field: str, rgb) -> None:
+        self._settings = replace(self._settings, **{field: tuple(float(x) for x in rgb)})
+        self._paint_buttons()
+        self.changed.emit()
+
+    def _paint_buttons(self) -> None:
+        self.pos_button.setIcon(_swatch(self._settings.positive_color))
+        self.neg_button.setIcon(_swatch(self._settings.negative_color))
+
+    def flush(self) -> None:
+        """Apply a pending (debounced) change now."""
+        if self._timer.isActive():
+            self._timer.stop()
+            self.changed.emit()

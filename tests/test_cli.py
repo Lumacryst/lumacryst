@@ -85,6 +85,29 @@ def test_render_pathtrace_rejects_unknown_preset():
         main(["render", "x.cif", "--pathtrace", "--lighting", "disco"])
 
 
+def test_render_isosurfaces(tmp_path, capsys):
+    pytest.importorskip("pygfx")
+    from ase.build import bulk
+    from pymatgen.io.ase import AseAtomsAdaptor
+    from pymatgen.io.vasp.outputs import VolumetricData
+
+    atoms = bulk("Cu", "fcc", a=3.6, cubic=True)
+    f = np.arange(16) / 16
+    x, y, _z = np.meshgrid(f, f, f, indexing="ij")
+    rho = 1 + np.cos(2 * np.pi * x) * np.cos(2 * np.pi * y)
+    src = tmp_path / "CHGCAR"
+    s = AseAtomsAdaptor.get_structure(atoms)
+    VolumetricData(s, {"total": rho * atoms.get_volume()}).write_file(str(src))
+    assert main(["render", str(src), "-o", str(tmp_path / "x.png"), "--iso-channel", "spin"]) == 1
+    assert "choose from density" in capsys.readouterr().err
+    out = tmp_path / "iso.png"
+    try:
+        code = main(["render", str(src), "-o", str(out), "--size", "160x120", "--iso-level", "1.5"])
+    except Exception as e:  # no GPU adapter on this machine
+        pytest.skip(f"rendering unavailable: {e}")
+    assert code == 0 and out.stat().st_size > 1000
+
+
 def test_render_rejects_bad_size(capsys):
     with pytest.raises(SystemExit):
         main(["render", "x.cif", "--size", "big"])
