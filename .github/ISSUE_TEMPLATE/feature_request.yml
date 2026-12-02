@@ -1,0 +1,22 @@
+name: Feature request
+description: Suggest a new feature or improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: Describe the task or workflow, not only the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How you imagine it working in LumaCryst.
+  - type: textarea
+    id: references
+    attributes:
+      label: References
+      description: Papers, other software (VESTA, OVITO, VASPKIT, ...) or examples that do this.

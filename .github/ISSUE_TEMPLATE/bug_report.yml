@@ -1,0 +1,46 @@
+name: Bug report
+description: Something in LumaCryst doesn't work as expected
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug! If you opened this from **Help → Report a Bug**
+        or `lumacryst report-bug`, system information is already filled in. Please review it before submitting.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: What went wrong, and what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The shortest way to make the problem happen. Attach the structure file if you can.
+      placeholder: |
+        1. Open Pt111_CO.vasp
+        2. Click ...
+  - type: textarea
+    id: system-info
+    attributes:
+      label: System information
+      description: Filled in automatically by LumaCryst. Otherwise run `lumacryst info` and paste the output.
+      render: markdown
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log output
+      description: Recent lines from the LumaCryst log, if any.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and this has not been reported yet.
+          required: true

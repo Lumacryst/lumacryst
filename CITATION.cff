@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use LumaCryst, please cite it as below."
+title: "LumaCryst: crystal structure building, visualization and analysis"
+type: software
+authors:
+  - name: "The LumaCryst Developers"
+license: BSD-3-Clause
+repository-code: "https://github.com/Lumacryst/lumacryst"
+version: "0.0.1"
+date-released: "2026-12-02"
+keywords:
+  - crystallography
+  - materials science
+  - visualization
+  - density functional theory
+  - molecular dynamics

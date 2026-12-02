@@ -1,0 +1,280 @@
+# LumaCryst — Architecture
+
+*v0.2 · 2 Dec 2026 · license BSD-3-Clause · GitHub organization `lumacryst` (to be created)*
+
+Companion to `feature-inventory.md`. Feature IDs below (B03, G03, Q01, …) refer to that document.
+
+---
+
+## 1. Goals and non-goals
+
+**Goals**
+1. A free, cross-platform (Windows, Linux, macOS) desktop application for building, visualizing and analysing atomistic structures, from unit cells to million-atom MD.
+2. Publication-quality images by default; a one-click path tracer for cover-quality figures.
+3. Every capability of ASE, pymatgen and ACAT reachable: polished GUI for common workflows, a live Python console for everything else, and plugins for community additions.
+4. Reproducibility: every GUI action is a recorded, editable step that can be saved, replayed, exported as Python, or run headless.
+
+**Non-goals (for 1.0)**
+- Running DFT. We prepare inputs and analyse outputs; calculations run elsewhere. Quick ML-potential relaxations (I08) are the only exception.
+- Re-implementing ASE, pymatgen or ACAT. We wrap them.
+- A web app. Interactive HTML export (G18) covers sharing.
+
+---
+
+## 2. Technology stack
+
+| Layer | Choice | Version at time of writing | Why |
+|---|---|---|---|
+| Language | Python | supports 3.12–3.14 | NumPy 2.5 needs ≥ 3.12; ASE/pymatgen need ≥ 3.11 |
+| GUI | PySide6 (Qt 6) | 6.12 | LGPL, official Qt binding, mature docking/widgets |
+| Real-time rendering | pygfx on wgpu-py | pygfx 0.18, wgpu 0.33 | WebGPU → Vulkan / Metal / DX12; modern, BSD-2; avoids deprecated OpenGL on macOS |
+| Qt ↔ GPU bridge | rendercanvas | 3.0 | Qt widget canvas + offscreen canvas for headless rendering |
+| Path tracing | Mitsuba 3 | 3.9 | BSD; physically based, spectral; CPU (LLVM) everywhere, CUDA on NVIDIA; wheels for Win x64, Linux, macOS arm64 |
+| Denoising | Intel Open Image Denoise (`oidn`) | 0.2 | Apache-2.0; makes low-sample path traces clean |
+| Science backbone | ASE, pymatgen, ACAT, spglib | ASE 3.30, pymatgen 2026.10.24, spglib 2.8 | See inventory licensing table |
+| Plots | Matplotlib (static/export), pyqtgraph (interactive) | — | Both permissive |
+| Console | qtconsole + in-process IPython kernel | 5.7 | Proven embeddable console |
+| Paths/config | platformdirs | 4.14 | Correct per-OS config/log/cache locations |
+| Installers | Briefcase | 0.4 | Builds MSI, macOS .app/.dmg (signing + notarization), AppImage/Flatpak from one config |
+
+**Rule:** pygfx is pre-1.0, so all pygfx usage stays inside `lumacryst.render.realtime`. Nothing else imports it, which lets us patch, fork or swap it without touching the rest of the code.
+
+---
+
+## 3. Layered architecture
+
+```
+┌────────────────────────────────────────────────────────────────────┐
+│  GUI  (lumacryst.gui)  PySide6: main window, docks, panels, dialogs  │
+│        command palette · console · figure composer · bug reporter  │
+├────────────────────────────────────────────────────────────────────┤
+│  Commands  (lumacryst.commands)  every user action is a Command      │
+│        → undo/redo · palette · shortcuts · scripting · CLI         │
+├────────────────────────────────────────────────────────────────────┤
+│  Pipeline  (lumacryst.pipeline)  Source → Step → Step → … → Data     │
+│        non-destructive, cached, evaluated off the GUI thread       │
+├───────────────┬──────────────────────┬─────────────────────────────┤
+│  Builders     │  Analysis            │  IO                         │
+│  (B*, D*)     │  (C, H, J, K, L, M, N)│  (A*, I*) readers/writers  │
+│  wrap ASE /   │  wrap pymatgen /     │  wrap ASE / pymatgen +      │
+│  pymatgen /   │  ACAT + our own      │  our fast trajectory and    │
+│  ACAT + ours  │  algorithms          │  volumetric readers         │
+├───────────────┴──────────────────────┴─────────────────────────────┤
+│  Visual layer  (lumacryst.visual)  Data → RenderScene description     │
+│        styles, colour schemes, bonds, polyhedra, isosurfaces, …    │
+├────────────────────────────────────────────────────────────────────┤
+│  Render backends  (lumacryst.render)                                 │
+│     realtime (pygfx/wgpu) · pathtrace (Mitsuba+OIDN) · export      │
+│     (glTF/OBJ/STL/POV-Ray/Blender/HTML)                            │
+├────────────────────────────────────────────────────────────────────┤
+│  Core  (lumacryst.core)  data model · units · config · logging ·     │
+│        plugin registry · diagnostics                               │
+└────────────────────────────────────────────────────────────────────┘
+```
+
+Dependencies only point downward. `core`, `pipeline`, builders, analysis, IO and `visual` never import Qt, so all of them run headless in the CLI, in Jupyter and in tests.
+
+---
+
+## 4. Core data model (`lumacryst.core.data`)
+
+A **DataCollection** is what flows through the pipeline: one frame of everything the scene knows.
+
+| Object | Contents | Backed by |
+|---|---|---|
+| `Structure` | positions, numbers, cell, pbc + named per-atom properties (A12) | thin wrapper over `ase.Atoms`; `.to_pymatgen()` / `.from_pymatgen()` on demand |
+| `Bonds` | index pairs, periodic image offsets, per-bond properties | NumPy arrays |
+| `VolumetricGrid` | 3D scalar or vector field + its cell; can be lazy / memory-mapped | NumPy / memmap |
+| `Trajectory` | a frame source (index → `Structure`), with an LRU frame cache | our indexed reader (A05) |
+| `Tables` / `Plots` | analysis results (RDF, DOS, bands, …) | pandas-free plain arrays + metadata |
+| `Annotations` | labels, measurements, arrows, adsorption-site markers | small dataclasses |
+
+Rules:
+- Data objects are **immutable from the outside**. A step returns new objects and shares unchanged arrays (copy-on-write), which keeps undo cheap.
+- Units: Å, eV, fs, e internally. Converted only at IO boundaries.
+
+---
+
+## 5. Pipeline (`lumacryst.pipeline`)
+
+Modelled on OVITO's modifier pipeline because it solves undo, reproducibility, scripting and project files at once.
+
+- **Source**: a file, a builder (e.g. `BulkBuilder(element="Pt", lattice="fcc")`) or a database query.
+- **Step**: a pure function `DataCollection → DataCollection` with typed, serializable parameters (dataclasses + a small schema). Examples: `Supercell(2,2,1)`, `CleaveSlab(hkl=(1,1,1), layers=4, vacuum=15)`, `AddAdsorbate(site=…, species="CO")`, `ComputeRDF(rmax=8)`.
+- **Evaluation**: lazy, per-frame, cached per step. Parameter changes invalidate downstream caches only. Long steps run in a worker pool with progress and cancellation; the GUI never blocks.
+- **Serialization**: a pipeline is a JSON document. It is used in four places:
+  1. project files (A07) — JSON + NumPy archive in one `.lumacryst` zip,
+  2. undo/redo (H05) — the pipeline's history,
+  3. Python export (O03) — each step emits the equivalent ASE/pymatgen code,
+  4. CLI (O05) — `lumacryst run pipeline.json` or chained flags.
+- **Editing atoms by hand** is also a step (`ManualEdit` with a recorded diff), so even mouse edits replay exactly.
+
+---
+
+## 6. Rendering
+
+### 6.1 One scene description, many backends
+The visual layer converts data into a backend-neutral **RenderScene**:
+
+| Primitive | Fields |
+|---|---|
+| `SphereBatch` | centers, radii, colors, material id, pick ids |
+| `CylinderBatch` | p0, p1, radii, two-colour split, material id |
+| `Mesh` | vertices, normals, faces, per-vertex colour or colour-map + scalar (isosurfaces, polyhedra, Wulff shapes) |
+| `Lines` | unit cell, trajectories, k-paths |
+| `Volume` | grid + transfer function (F07) |
+| `Overlay` | text, legend, colour bar, axes triad, scale bar (screen space) |
+| `Camera`, `Lights`, `Materials`, `Environment` | everything needed to reproduce the image |
+
+Because every backend consumes the same RenderScene, a figure framed in the viewport comes out **identical** from the path tracer or an export. A **render recipe** (G16) is simply a serialized RenderScene minus the data.
+
+### 6.2 Tier 1: real-time (`render.realtime`, pygfx/wgpu)
+- Atoms and bonds drawn as **ray-cast impostors** (custom WGSL shaders): a quad or box per atom whose fragment shader computes the exact sphere/cylinder surface and depth. Pixel-perfect at any zoom, with one instance buffer per batch. Target: ≥ 1 M atoms interactive on a mid-range GPU.
+- Post-processing: SSAO/HBAO ambient occlusion, shadow mapping, outline/silhouette pass (G13), FXAA/TAA, optional depth cueing.
+- Picking via an ID buffer (atom/bond/site index per pixel), so H01 measurements and D06 site clicks are exact.
+- Offscreen canvas for high-resolution export (G02) and headless CI image tests.
+
+### 6.3 Tier 2: publication path tracing (`render.pathtrace`, Mitsuba 3 + OIDN)
+- RenderScene → Mitsuba scene dict (spheres, cylinders, meshes, principled materials, area/HDRI lights, ground plane).
+- Variant selection at run time: `cuda_ad_rgb` (NVIDIA) → `llvm_ad_rgb` (CPU, all platforms) → `scalar_rgb` fallback.
+- Low sample count + OIDN denoise for previews; high sample count for finals; progress and cancel in the GUI.
+- Large systems: when atom count exceeds a threshold, switch from one shape per atom to instanced shapes to keep scene load time reasonable.
+- Intel Macs: no Mitsuba/OIDN wheels, so tier 2 is hidden there and tier-1 offscreen export is used instead.
+
+### 6.4 Tier 3: export (`render.export`)
+glTF/GLB, OBJ/STL (trimesh, pygltflib), POV-Ray (ASE writer as a base), Blender scene script, and a self-contained interactive HTML page (G18).
+
+### 6.5 Prototype findings (2 Dec 2026)
+A test scene (CO on Pt(111), 108 atoms) was rendered with both tiers in a CPU-only container:
+- **pygfx/wgpu** ran on a software adapter (Mesa llvmpipe) once the `float32-filterable` feature was disabled via `pygfx.renderers.wgpu.enable_wgpu_features("!float32-filterable")`. That flag becomes our **safe mode** (Q04) for machines without a working GPU driver.
+- **Mitsuba 3** (`llvm_ad_rgb`, 1200×900, 32 spp) rendered in ~13 s on CPU; OIDN denoising worked once its TBB runtime library was present. The installer must bundle `libtbb`.
+
+---
+
+## 7. GUI (`lumacryst.gui`)
+
+- **Main window**: central viewport(s) (multi-viewport layouts, G09), left dock = pipeline editor, right dock = context panel for the selected step/object, bottom dock = console / plots / log.
+- **Command system**: every action is a `Command` (id, title, icon, shortcut, enabled-when, handler). Menus, toolbars, the command palette (O07), keyboard shortcuts, undo, scripting and the CLI all go through it, so there is one implementation per action.
+- **Panels are plugins too**: built-in panels register the same way third-party ones do (O04), which keeps the plugin API honest.
+- **Console** (O01): in-process IPython kernel with `lumacryst.app`, `scene`, `pipeline`, `atoms` (current frame as `ase.Atoms`) pre-imported. Assigning `atoms` or calling `scene.show(obj)` updates the viewport through the command system (undoable).
+- **Threading**: Qt owns the main thread; pipeline evaluation and path tracing run in workers and post results back through signals.
+- **Themes**: light/dark, HiDPI aware; colour-blind-safe palettes available everywhere (G14).
+
+---
+
+## 8. Plugin system (`lumacryst.core.plugins`)
+
+- Discovery through Python entry points (group `lumacryst.plugins`) plus a user plugin folder.
+- Extension points: `Reader`, `Writer`, `Builder`, `Step`, `Panel`, `Command`, `Exporter`, `RenderBackend`, `ColourScheme`.
+- Versioned API (`lumacryst.api` with semantic versioning). Plugins declare the API version they need, and incompatible plugins are disabled with a clear message.
+- GPL-licensed tools (BoltzTraP2, abTEM) are offered only as separately installed plugins and are never bundled.
+
+---
+
+## 9. Support and bug reporting (section Q)
+
+- **Report a Bug** (Q01): Help menu + toolbar icon. Opens a dialog showing exactly what will be shared: app version, OS, Python, GPU adapter and driver, library versions, the last 200 log lines and, optionally, the current structure. On submit, it opens `github.com/lumacryst/lumacryst/issues/new` with a pre-filled issue form. Logs too long for a URL are copied to the clipboard with a prompt to paste them. **No network call is made by LumaCryst itself.**
+- **Crash handler** (Q02): `sys.excepthook`, Qt message handler and wgpu device-lost callbacks write a report to the platformdirs log folder and offer the bug dialog on next start.
+- **Diagnostics** (Q03): "Copy system info" and a GPU self-test (renders a known scene, checks the pixels).
+- **Safe mode** (Q04): `--safe-mode` flag or automatic after a GPU crash; uses the software adapter path validated in the prototype.
+- **Logging**: rotating log files per session in the platformdirs log directory.
+
+---
+
+## 10. Repository layout (monorepo `lumacryst/lumacryst`)
+
+```
+lumacryst/
+├── src/lumacryst/
+│   ├── core/          data model, units, config, logging, plugins, diagnostics
+│   ├── pipeline/      sources, steps, evaluator, cache, serialization, codegen
+│   ├── io/            readers/writers, fast trajectory + volumetric readers
+│   ├── builders/      bulk, slab, adsorbates (ACAT), nanostructures, defects, moiré, …
+│   ├── analysis/      symmetry, bonding, electronic, mechanical, MD, structure ID
+│   ├── visual/        styles, colour schemes, RenderScene construction
+│   ├── render/
+│   │   ├── realtime/  pygfx/wgpu backend + WGSL shaders
+│   │   ├── pathtrace/ Mitsuba + OIDN backend
+│   │   └── export/    glTF, OBJ/STL, POV-Ray, Blender, HTML
+│   ├── commands/      command registry + built-in commands
+│   ├── gui/           main window, docks, panels, dialogs, console, bug reporter
+│   ├── cli/           `lumacryst` command-line entry point
+│   └── api/           stable public API for scripts and plugins
+├── tests/             unit, integration, GUI (pytest-qt), image-regression
+├── validation/        reference calculations + expected results for physics features
+├── docs/              user guide, gallery, API reference (Sphinx or MkDocs)
+├── examples/          example structures and scripts used by the gallery (O10)
+├── packaging/         Briefcase config, icons, signing scripts
+├── .github/           CI workflows, issue forms (bug, feature), PR template
+├── pyproject.toml
+├── LICENSE            BSD-3-Clause
+├── CITATION.cff
+├── CONTRIBUTING.md
+└── CODE_OF_CONDUCT.md
+```
+
+---
+
+## 11. Quality: testing, CI and validation
+
+- **CI matrix** (GitHub Actions): Windows x64, Ubuntu x64, macOS arm64 × Python 3.12 / 3.13 / 3.14.
+- **Unit tests** for every step and builder (pytest); **GUI tests** with pytest-qt; **image-regression tests** using the offscreen software adapter (the same path as safe mode), comparing against reference images with a tolerance.
+- **Physics validation** (`validation/`): each analysis feature (elastic constants, effective masses, work function, optical spectra, defect energies, …) ships with a reference dataset and an expected result from the literature or an established code. Features don't count as "done" until validated.
+- **Performance budget tests**: load + first frame for 1 M atoms; RDF on 100 k atoms; isosurface on a 300³ grid.
+- Style: ruff (lint + format), mypy on `core`, `pipeline` and `api`.
+
+---
+
+## 12. Packaging and distribution
+
+- `pip install lumacryst` (pure-Python wheel; dependencies from PyPI) for power users.
+- Standalone installers built by Briefcase in CI: Windows MSI, macOS .dmg (arm64; Intel build without tier 2), Linux AppImage + Flatpak.
+- **Code signing** is needed to avoid OS security warnings: Apple Developer Program (macOS notarization) and a Windows signing certificate or Azure Trusted Signing. These cost money; budget for them, or seek sponsorship (e.g. NumFOCUS affiliation later).
+- conda-forge recipe after 1.0.
+- Native libraries to verify inside installers: Mitsuba/Dr.Jit LLVM backend, OIDN + TBB, wgpu-native, spglib.
+
+---
+
+## 13. Phase 0 — scope and acceptance criteria
+
+**Deliverable:** a signed-or-unsigned test build on all three platforms that a colleague can install and try.
+
+| # | Criterion |
+|---|---|
+| 1 | Repo, license, CI matrix green on Windows / Linux / macOS |
+| 2 | Opens CIF, POSCAR/CONTCAR, XYZ/extXYZ, PDB and LAMMPS data via drag-and-drop or File → Open (A01, A08) |
+| 3 | Impostor sphere + cylinder renderer with ambient occlusion and outlines; 1 M atoms rotate smoothly on a mid-range GPU (E01, E02, G01) |
+| 4 | Unit cell, ball-and-stick and space-filling styles; CPK/Jmol/VESTA colours (E03, E09) |
+| 5 | Screenshot export at 4× screen resolution with transparent background (G02) |
+| 6 | Pipeline skeleton with two real steps (`Supercell`, `Wrap`) and undo/redo (O02, H05) |
+| 7 | Report a Bug dialog, crash handler, diagnostics, safe mode (Q01–Q04) |
+| 8 | Installers produced by CI for all three platforms |
+
+Path tracing (tier 2) starts in Phase 1 using the prototype as its seed.
+
+---
+
+## 14. Risks and mitigations
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| pygfx/wgpu API changes (pre-1.0) | Renderer breakage | Pin versions; isolate in `render.realtime`; contribute fixes upstream |
+| Older/odd GPU drivers (especially Windows laptops) | Crashes on startup | Safe mode, GPU self-test, crash handler that auto-suggests safe mode |
+| Packaging the scientific stack cross-platform | Installer failures | Build installers in CI from day one; smoke-test each artifact on clean VMs |
+| Mitsuba scene load time for 100k+ atoms | Slow path tracing | Instanced shapes; cap atom count with a warning; tier-1 high-res as fallback |
+| Scope (210 features) | Burnout, nothing ships | Strict phases; H features first; release early (0.x) to gather users |
+| Physics correctness of reimplemented VASPKIT features | Wrong published numbers | `validation/` suite; features gated on validation |
+| Single-maintainer bus factor | Project stalls | GitHub organization, contributor docs, plugin API so others can add features |
+
+---
+
+## 15. Decision log
+
+| Date | Decision |
+|---|---|
+| 2 Dec 2026 | **Name changed to LumaCryst** ("luma", light + crystal). PyPI name `lumacryst` free; no existing software or trademark with this name found. GitHub organization and repo: `lumacryst/lumacryst` (fallback `lumacryst-dev` if taken). Python package, CLI command and project-file extension all use `lumacryst`. |
+| 2 Dec 2026 | Python ≥ 3.12, PySide6, pygfx/wgpu for real-time, Mitsuba 3 + OIDN for path tracing, Briefcase for installers. |
+| 2 Dec 2026 | OVITO-style non-destructive pipeline as the core abstraction (undo, project files, code export and CLI all derive from it). |
+| 2 Dec 2026 | Single RenderScene description shared by all render backends. |
+| 2 Dec 2026 | GitHub organization `lumacryst`, repo `lumacryst`; Report a Bug uses pre-filled GitHub issue forms, with no network calls from the app. |
+| 2 Dec 2026 | Prototype confirmed both rendering tiers work, including on a CPU-only software adapter (basis for safe mode). |

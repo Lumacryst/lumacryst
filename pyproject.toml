@@ -1,0 +1,80 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "lumacryst"
+dynamic = ["version"]
+description = "Crystal structure building, visualization and analysis with publication-quality rendering"
+readme = "README.md"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+authors = [{ name = "The LumaCryst Developers" }]
+keywords = ["crystallography", "materials science", "visualization", "DFT", "molecular dynamics"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Science/Research",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Chemistry",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Topic :: Scientific/Engineering :: Visualization",
+]
+dependencies = [
+    "numpy>=2.0",
+    "ase>=3.24",
+    "pymatgen>=2025.1.9",
+    "spglib>=2.5",
+    "platformdirs>=4.2",
+]
+
+[project.optional-dependencies]
+gui = [
+    "PySide6>=6.8",
+    "pygfx>=0.18",
+    "wgpu>=0.33",
+    "rendercanvas>=3.0",
+    "qtconsole>=5.6",
+]
+pathtrace = [
+    "mitsuba>=3.6; (platform_system != 'Darwin' or platform_machine == 'arm64') and platform_machine != 'ARM64'",
+    "oidn>=0.2; (platform_system != 'Darwin' or platform_machine == 'arm64') and platform_machine != 'ARM64' and platform_machine != 'aarch64'",
+]
+catalysis = ["acat>=1.7"]
+dev = [
+    "pytest>=8",
+    "pyyaml>=6",
+    "ruff>=0.6",
+]
+all = ["lumacryst[gui,pathtrace,catalysis]"]
+
+[project.scripts]
+lumacryst = "lumacryst.cli.main:main"
+
+[project.urls]
+Homepage = "https://github.com/Lumacryst/lumacryst"
+Issues = "https://github.com/Lumacryst/lumacryst/issues"
+
+[tool.hatch.version]
+path = "src/lumacryst/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/lumacryst"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
