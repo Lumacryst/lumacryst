@@ -91,3 +91,28 @@ jobs:
         run: lumacryst info
       - name: Test (render and GUI tests skip if no GPU adapter is available)
         run: pytest -rs
+
+  diag-windows:  # TEMPORARY: exit codes after Mitsuba is loaded
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[pathtrace]" pillow pygfx wgpu rendercanvas
+      - name: probe
+        shell: pwsh
+        run: |
+          python -c "print('plain')"; "plain exit=$LASTEXITCODE"
+          python -c "import drjit; print('drjit')"; "drjit exit=$LASTEXITCODE"
+          python -c "import mitsuba; print('mitsuba')"; "mitsuba import exit=$LASTEXITCODE"
+          python -c "import mitsuba as mi; mi.set_variant('scalar_rgb'); print('scalar')"; "scalar exit=$LASTEXITCODE"
+          python -c "import mitsuba as mi; mi.set_variant('llvm_ad_rgb'); print('llvm')"; "llvm exit=$LASTEXITCODE"
+          python -c "from lumacryst.render.pathtrace import mitsuba_backend as mb; print(mb.select_variant())"; "select exit=$LASTEXITCODE"
+          python -c "from ase.build import molecule; molecule('H2O').write('w.xyz')"
+          lumacryst render w.xyz --pathtrace --spp 4 --size 64x48 -o w.png; "cli exit=$LASTEXITCODE"
+          lumacryst render w.xyz --pathtrace --spp 4 --size 64x48 --no-denoise -o w.png; "cli nodenoise exit=$LASTEXITCODE"
+          python -c "import oidn; print('oidn')"; "oidn exit=$LASTEXITCODE"
+          exit 0
