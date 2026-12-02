@@ -545,6 +545,63 @@ def test_path_trace_dialog_renders_and_saves(window, h2o_file, tmp_path):
     dlg.close()
 
 
+@pytest.fixture
+def chgcar_file(tmp_path):
+    from ase.build import bulk
+    from pymatgen.io.ase import AseAtomsAdaptor
+    from pymatgen.io.vasp.outputs import VolumetricData
+
+    atoms = bulk("NaCl", "rocksalt", a=5.64, cubic=True)
+    n = 32
+    f = np.arange(n) / n
+    x, y, z = np.meshgrid(f, f, f, indexing="ij")
+    wave = np.cos(2 * np.pi * x) * np.cos(2 * np.pi * y) * np.cos(2 * np.pi * z)
+    v = atoms.get_volume()
+    path = tmp_path / "CHGCAR"
+    data = {"total": (1.0 + 0.8 * wave) * v, "diff": 0.3 * wave * v}
+    VolumetricData(AseAtomsAdaptor.get_structure(atoms), data).write_file(str(path))
+    return path
+
+
+def test_isosurface_panel(window, chgcar_file, h2o_file):
+    assert window.open_file(chgcar_file)
+    panel = window.iso_panel
+    assert panel is not None and panel.isVisible() and panel.isEnabled()
+    assert window.actions["elec.charge"].isEnabled()
+    assert "charge grid 32×32×32" in window.status_label.text()
+    assert "Electrons: " in panel.info.text()
+    meshes = window.graph.render_scene.meshes
+    assert len(meshes) == 1  # density: one positive surface
+
+    # Moving the level changes the surface (after the debounce).
+    before = len(meshes[0])
+    panel.slider.setValue(900)
+    panel.flush()
+    assert window.style_.iso.level == pytest.approx(panel.value.value())
+    assert len(window.graph.render_scene.meshes[0]) != before
+
+    # Signed data: two lobes, and the moment is reported.
+    panel.channel.setCurrentIndex(panel.channel.findData("magnetization"))
+    panel.flush()
+    assert window.style_.iso.channel == "magnetization" and window.style_.iso.signed
+    assert len(window.graph.render_scene.meshes) == 2
+    assert "Total moment" in panel.info.text()
+    panel.opacity.setValue(100)
+    panel.flush()
+    assert window.graph.render_scene.meshes[0].color[3] == pytest.approx(1.0)
+    panel.set_colour("positive_color", (1.0, 0.0, 0.0))
+    assert window.graph.render_scene.meshes[0].color[:3] == (1.0, 0.0, 0.0)
+
+    panel.show_box.setChecked(False)
+    assert window.graph.render_scene.meshes == []
+    panel.show_box.setChecked(True)
+
+    # A structure without a grid disables the panel and the volumetric tools.
+    window.open_file(h2o_file)
+    assert not panel.isEnabled() and window.graph.render_scene.meshes == []
+    assert not window.actions["elec.charge"].isEnabled()
+
+
 def _mitsuba_installed() -> bool:
     """Checked without importing it: tests must not load Dr.Jit in-process."""
     import importlib.util

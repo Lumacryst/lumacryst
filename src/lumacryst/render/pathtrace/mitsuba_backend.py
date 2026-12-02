@@ -269,6 +269,11 @@ def build_mitsuba_scene(
             for p, q, rad, cc in zip(a, b, cb.radii, col, strict=True):
                 cylinder(f"c{k}_{half}", p, q, float(rad), cc)
                 k += 1
+    # ---- isosurfaces: in-memory triangle meshes; translucency as a stochastic mask,
+    # which matches the viewport's blended look
+    for j, m in enumerate(rs.meshes):
+        if len(m):
+            scene[f"m{j}"] = _mesh(mi, m)
     # ---- unit-cell lines as thin dark cylinders
     line_r = max(0.012 * radius / 4, 0.02)
     for ls in rs.lines:
@@ -277,6 +282,27 @@ def build_mitsuba_scene(
             k += 1
 
     return scene
+
+
+def _mesh(mi, m):
+    r, g, b, a = (float(x) for x in m.color)
+    surface = _bsdf((r, g, b, 1.0), "glossy", False)
+    surface["roughness"] = 0.35
+    surface = {"type": "twosided", "bsdf": surface}  # seen from inside through other lobes
+    bsdf = surface if a >= 0.999 else {"type": "mask", "opacity": a, "material": surface}
+    props = mi.Properties()
+    props["bsdf"] = mi.load_dict(bsdf)
+    mesh = mi.Mesh(f"mesh_{id(m)}", len(m.vertices), len(m.faces), props=props,
+                   has_vertex_normals=True)  # fmt: skip
+    params = mi.traverse(mesh)
+    for key, arr in (
+        ("vertex_positions", m.vertices),
+        ("faces", m.faces.astype(np.uint32)),
+        ("vertex_normals", m.normals),
+    ):
+        params[key] = type(params[key])(np.ascontiguousarray(arr).ravel())
+    params.update()
+    return mesh
 
 
 def _lights(preset: str, centre, radius, f, u, r) -> dict:

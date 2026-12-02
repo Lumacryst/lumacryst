@@ -222,3 +222,26 @@ def test_llvm_crash_falls_back_to_scalar(monkeypatch):
         render_in_process(rs, vc, mb.PathTraceSettings(size=(32, 24), spp=4))
     assert info.value.crashed and info.value.variant == "scalar_rgb"
     assert process._session["variant"] is None
+
+
+def test_isosurfaces_are_path_traced():
+    """An opaque yellow isosurface shows up in the path-traced image, at full grid
+    resolution, alongside the atoms."""
+    from lumacryst.core.data import DataCollection, Structure, VolumetricGrid
+    from lumacryst.visual.isosurface import IsoSettings
+
+    atoms = bulk("Cu", "fcc", a=3.6, cubic=True)
+    f = np.arange(24) / 24
+    x, y, z = np.meshgrid(f, f, f, indexing="ij")
+    r2 = ((x - 0.5) ** 2 + (y - 0.5) ** 2 + (z - 0.5) ** 2) * 3.6**2
+    grid = VolumetricGrid({"v": np.exp(-r2 / 0.5)}, atoms.cell.array)
+    s = Structure.from_ase(atoms)
+    data = DataCollection(structure=s, bonds=detect_bonds(s), volumetric=grid)
+    rs = build_scene(data, Style(show_cell=False, atom_scale=0.2, iso_full_resolution=True,
+                                 iso=IsoSettings(level=0.2, opacity=1.0)))  # fmt: skip
+    assert len(rs.meshes) == 1
+    _cam, vc = _camera(rs, (80, 60))
+    img = render_in_process(rs, vc, mb.PathTraceSettings(size=(80, 60), spp=8))
+    rgb = img[..., :3].astype(int)
+    yellow = (rgb[..., 0] > 150) & (rgb[..., 1] > 110) & (rgb[..., 2] < 90)
+    assert yellow.sum() > 50

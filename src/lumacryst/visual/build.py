@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
 from lumacryst.analysis.dimensionality import classify
 from lumacryst.core.data import DataCollection
 from lumacryst.visual.elements import DEFAULT_SCHEME, covalent_radius, element_colors, vdw_radius
+from lumacryst.visual.isosurface import IsoSettings, cached_isosurfaces
 from lumacryst.visual.periodic import periodic_display
 from lumacryst.visual.scene import (
     CameraSpec,
     CylinderBatch,
     LineSegments,
+    MeshBatch,
     RenderScene,
     SphereBatch,
 )
@@ -48,6 +50,11 @@ class Style:
     #: Draw images bonded across the boundary: True, False, or None = automatic
     #: (on for slabs, wires, clusters and molecules; off for bulk).
     complete_bonds: bool | None = None
+    #: Isosurfaces of volumetric data (F01), drawn when the data has a grid.
+    show_iso: bool = True
+    iso: IsoSettings = field(default_factory=IsoSettings)
+    #: Use the full grid for isosurfaces (path tracing) instead of a sampled one.
+    iso_full_resolution: bool = False
 
     def __post_init__(self):
         if self.mode not in STYLES:
@@ -125,6 +132,9 @@ def build_scene(
     if style.show_cell and s.has_cell:
         scene.lines.append(LineSegments(cell_edges(s.cell), color=style.cell_color))
 
+    if style.show_iso and data.volumetric is not None:
+        scene.meshes.extend(_iso_meshes(data, style))
+
     lo, hi = scene.bounds()
     center = (lo + hi) / 2
     radius = float(np.linalg.norm(hi - lo) / 2) or 1.0
@@ -150,3 +160,22 @@ def _bond_cylinders(disp, dbonds, colors, style) -> CylinderBatch:
     p0a, p1a = np.concatenate(p0), np.concatenate(p1)
     r = np.full(len(p0a), style.bond_radius, dtype=np.float32)
     return CylinderBatch(p0a, p1a, r, np.concatenate(c0), np.concatenate(c1))
+
+
+def _iso_meshes(data: DataCollection, style: Style) -> list[MeshBatch]:
+    """Isosurfaces in the home cell, copied to every repeated cell."""
+    grid = data.volumetric
+    surfaces = cached_isosurfaces(grid, style.iso, style.iso_full_resolution)
+    shifts = [np.zeros(3)]
+    if grid.periodic:
+        ra, rb, rc = (max(1, int(r)) for r in style.repeat)
+        shifts = [np.array([i, j, k], float) @ grid.cell
+                  for i in range(ra) for j in range(rb) for k in range(rc)]  # fmt: skip
+    out = []
+    for mesh, rgba in surfaces:
+        verts = np.concatenate([mesh.vertices + sh for sh in shifts])
+        n = len(mesh.vertices)
+        faces = np.concatenate([mesh.faces + n * i for i in range(len(shifts))])
+        normals = np.tile(mesh.normals, (len(shifts), 1))
+        out.append(MeshBatch(verts, faces, normals, rgba))
+    return out

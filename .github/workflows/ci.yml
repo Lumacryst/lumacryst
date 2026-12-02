@@ -35,6 +35,8 @@ jobs:
           pip install -e ".[catalysis,dev]"
       - name: Adsorption sites vs ACAT
         run: python validation/adsorption_sites.py
+      - name: Volumetric data and isosurfaces vs analytic references
+        run: python validation/volumetric.py
 
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})

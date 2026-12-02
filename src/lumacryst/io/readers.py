@@ -7,6 +7,12 @@ from pathlib import Path
 
 from lumacryst.analysis.bonding import detect_bonds
 from lumacryst.core.data import DataCollection, Structure
+from lumacryst.io.volumetric import FORMATS as VOLUMETRIC_FORMATS
+from lumacryst.io.volumetric import (
+    VolumetricReadError,
+    guess_volumetric_format,
+    read_volumetric,
+)
 
 log = logging.getLogger(__name__)
 
@@ -31,8 +37,11 @@ KNOWN_FORMATS: dict[str, str] = {
 VASP_NAMES = ("POSCAR", "CONTCAR")
 
 FILE_FILTER = (
-    "Structure files (*.cif *.vasp *.poscar POSCAR* CONTCAR* *.xyz *.extxyz *.pdb *.xsf "
-    "*.cube *.traj *.lmp *.data *.in *.pwi *.gen);;All files (*)"
+    "Structure and volumetric files (*.cif *.vasp *.poscar POSCAR* CONTCAR* *.xyz *.extxyz "
+    "*.pdb *.xsf *.cube *.traj *.lmp *.data *.in *.pwi *.gen CHGCAR* CHG PARCHG* AECCAR* "
+    "LOCPOT* ELFCAR*);;"
+    "Volumetric data (CHGCAR* CHG PARCHG* AECCAR* LOCPOT* ELFCAR* *.cube *.xsf);;"
+    "All files (*)"
 )
 
 
@@ -66,6 +75,11 @@ def read_structure(
     path = Path(path)
     if not path.is_file():
         raise ReadError(f"File not found: {path}")
+    vol_fmt = format if format in VOLUMETRIC_FORMATS else None
+    if format is None:
+        vol_fmt = guess_volumetric_format(path)
+    if vol_fmt is not None:
+        return _read_volumetric(path, vol_fmt, bonds)
     fmt = format or guess_format(path)
     kwargs = {}
     if fmt == "lammps-data":
@@ -98,4 +112,18 @@ def read_structure(
         bonds=detect_bonds(structure) if bonds else None,
         source=str(path),
         metadata=metadata,
+    )
+
+
+def _read_volumetric(path: Path, fmt: str, bonds: bool) -> DataCollection:
+    try:
+        structure, grid = read_volumetric(path, fmt)
+    except VolumetricReadError as e:
+        raise ReadError(str(e)) from e
+    return DataCollection(
+        structure=structure,
+        bonds=detect_bonds(structure) if bonds else None,
+        source=str(path),
+        metadata={"format": fmt},
+        volumetric=grid,
     )

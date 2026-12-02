@@ -46,6 +46,8 @@ lumacryst                         # open the viewer
 lumacryst POSCAR                  # open a file (CIF, POSCAR/CONTCAR, XYZ, PDB, XSF, LAMMPS data, ...)
 lumacryst render in.cif -o fig.png --size 3200x2400 --style space-filling --transparent
 lumacryst render in.cif -o fig.png --pathtrace --quality publication --lighting studio
+lumacryst CHGCAR                  # charge density with isosurfaces (also LOCPOT, ELFCAR, PARCHG, cube)
+lumacryst render CHGCAR -o spin.png --iso-channel magnetization --iso-level 0.02
 lumacryst info                    # system diagnostics
 lumacryst --safe-mode             # software-safe GPU settings, if the viewer fails to start
 ```
