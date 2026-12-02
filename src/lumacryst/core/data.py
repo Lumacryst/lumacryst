@@ -83,6 +83,17 @@ class Structure:
     def formula(self) -> str:
         return self._atoms.get_chemical_formula(mode="hill", empirical=False)
 
+    @property
+    def fixed(self) -> np.ndarray:
+        """Boolean mask of atoms held fixed (ASE FixAtoms constraints)."""
+        from ase.constraints import FixAtoms
+
+        mask = np.zeros(len(self._atoms), bool)
+        for c in self._atoms.constraints:
+            if isinstance(c, FixAtoms):
+                mask[c.get_indices()] = True
+        return mask
+
     def get_property(self, name: str) -> np.ndarray | None:
         """Per-atom auxiliary property (charges, forces, tags, ...) or None."""
         if name in self._atoms.arrays:

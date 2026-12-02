@@ -53,12 +53,73 @@ class MemorySource:
         raise TypeError("in-memory sources cannot be saved yet (needs project files, A07)")
 
 
-Source = FileSource | MemorySource
+def _freeze(v):
+    return tuple(_freeze(x) for x in v) if isinstance(v, list | tuple) else v
+
+
+def _thaw(v):
+    return [_thaw(x) for x in v] if isinstance(v, tuple) else v
+
+
+@dataclass(frozen=True)
+class BuildSource:
+    """A structure made by a builder (bulk crystal, standard surface, ...). Saveable,
+    because the builder and its parameters fully describe it."""
+
+    builder: str
+    params: tuple[tuple[str, Any], ...] = ()
+
+    @classmethod
+    def make(cls, builder: str, **params) -> BuildSource:
+        if builder not in BUILDERS:
+            raise ValueError(f"unknown builder {builder!r}")
+        return cls(builder, tuple(sorted((k, _freeze(v)) for k, v in params.items())))
+
+    def load(self) -> DataCollection:
+        from lumacryst.analysis.bonding import detect_bonds
+        from lumacryst.core.data import Structure
+
+        atoms = BUILDERS[self.builder](**dict(self.params))
+        s = Structure.from_ase(atoms)
+        return DataCollection(
+            structure=s, bonds=detect_bonds(s), metadata={"builder": self.builder}
+        )
+
+    def describe(self) -> str:
+        p = dict(self.params)
+        if self.builder == "bulk":
+            return f"{p.get('name')} ({p.get('crystalstructure') or 'reference'})"
+        if self.builder == "surface":
+            return f"{p.get('symbol')} {p.get('surface')}"
+        return self.builder
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"type": "build", "builder": self.builder,
+                "params": {k: _thaw(v) for k, v in self.params}}  # fmt: skip
+
+
+def _bulk(**p):
+    from lumacryst.builders.crystals import build_bulk
+
+    return build_bulk(**p)
+
+
+def _surface(**p):
+    from lumacryst.builders.crystals import build_standard_surface
+
+    return build_standard_surface(**p)
+
+
+BUILDERS = {"bulk": _bulk, "surface": _surface}
+
+Source = FileSource | MemorySource | BuildSource
 
 
 def source_from_dict(d: dict[str, Any]) -> Source:
     if d.get("type") == "file":
         return FileSource(d["path"], d.get("format"))
+    if d.get("type") == "build":
+        return BuildSource.make(d["builder"], **d.get("params", {}))
     raise ValueError(f"unknown source type {d.get('type')!r}")
 
 
@@ -145,6 +206,11 @@ class Document:
     @classmethod
     def open(cls, path: str | Path, format: str | None = None) -> Document:
         return cls(FileSource(str(path), format))
+
+    @classmethod
+    def build(cls, builder: str, **params) -> Document:
+        """New document from a builder; raises BuildError for bad parameters."""
+        return cls(BuildSource.make(builder, **params))
 
     @classmethod
     def from_data(cls, data: DataCollection, key: str = "untitled") -> Document:

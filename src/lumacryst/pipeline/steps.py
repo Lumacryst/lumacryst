@@ -216,3 +216,113 @@ class AddAdsorbate(Step):
     def describe(self):
         where = f" at {self.site} site" if self.site else ""
         return f"Add {self.species}{where}"
+
+
+def _with_fixed(atoms, mask) -> None:
+    from ase.constraints import FixAtoms
+
+    others = [c for c in atoms.constraints if not isinstance(c, FixAtoms)]
+    idx = np.flatnonzero(mask)
+    atoms.set_constraint([*others, FixAtoms(indices=idx)] if len(idx) else others)
+
+
+@register_step
+@dataclass(frozen=True)
+class CleaveSlab(Step):
+    """Cut a slab from the current bulk crystal (D01)."""
+
+    type_name: ClassVar[str] = "cleave_slab"
+    miller: tuple[int, int, int] = (1, 1, 1)
+    thickness: float = 10.0
+    vacuum: float = 15.0
+    termination: int = 0
+    repeat: tuple[int, int] = (1, 1)
+    conventional: bool = True
+
+    def apply(self, data):
+        from lumacryst.builders.crystals import BuildError, cleave
+
+        s = _structure(data)
+        if not s.has_cell:
+            raise StepError("cleaving needs a bulk crystal with a unit cell")
+        try:
+            atoms = cleave(s.to_ase(), self.miller, self.thickness, self.vacuum,
+                           self.termination, self.repeat, self.conventional)  # fmt: skip
+        except BuildError as e:
+            raise StepError(str(e)) from e
+        return _rebuild(data, atoms)
+
+    def describe(self):
+        h, k, l = self.miller  # noqa: E741
+        return f"Cleave ({h}{k}{l}) slab"
+
+
+@register_step
+@dataclass(frozen=True)
+class SetVacuum(Step):
+    """Set the vacuum gap along c (B14)."""
+
+    type_name: ClassVar[str] = "set_vacuum"
+    vacuum: float = 15.0
+
+    def apply(self, data):
+        s = _structure(data)
+        if not s.has_cell:
+            raise StepError("vacuum needs a unit cell")
+        if not 0 <= self.vacuum <= 200:
+            raise StepError("vacuum must be between 0 and 200 Å")
+        atoms = s.to_ase()
+        atoms.center(vacuum=self.vacuum / 2, axis=2)
+        return _rebuild(data, atoms)
+
+    def describe(self):
+        return f"Set vacuum to {self.vacuum:g} Å"
+
+
+@register_step
+@dataclass(frozen=True)
+class FixLayers(Step):
+    """Fix the bottom ``layers`` atomic layers; 0 releases all fixed atoms (B13)."""
+
+    type_name: ClassVar[str] = "fix_layers"
+    layers: int = 2
+    tolerance: float = 0.5
+
+    def apply(self, data):
+        from lumacryst.builders.crystals import layer_index
+
+        s = _structure(data)
+        if self.layers < 0:
+            raise StepError("number of layers cannot be negative")
+        atoms = s.to_ase()
+        layer = layer_index(atoms, self.tolerance)
+        if self.layers > layer.max() + 1:
+            raise StepError(f"the structure has only {layer.max() + 1} layers")
+        _with_fixed(atoms, layer < self.layers)
+        return _rebuild(data, atoms)
+
+    def describe(self):
+        return "Release fixed atoms" if self.layers == 0 else f"Fix bottom {self.layers} layers"
+
+
+@register_step
+@dataclass(frozen=True)
+class FixAtoms(Step):
+    """Fix (or release) specific atoms (B13)."""
+
+    type_name: ClassVar[str] = "fix_atoms"
+    indices: tuple[int, ...] = ()
+    fixed: bool = True
+
+    def apply(self, data):
+        s = _structure(data)
+        idx = _check_indices(self.indices, len(s))
+        atoms = s.to_ase()
+        mask = s.fixed.copy()
+        mask[idx] = self.fixed
+        _with_fixed(atoms, mask)
+        return _rebuild(data, atoms)
+
+    def describe(self):
+        verb = "Fix" if self.fixed else "Release"
+        return f"{verb} {_plural(len(set(self.indices)), 'atom')}"

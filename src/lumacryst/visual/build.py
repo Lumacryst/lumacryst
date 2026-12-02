@@ -22,6 +22,9 @@ STYLES = ("ball-and-stick", "space-filling", "stick")
 SELECTION_COLOR = np.array([1.0, 0.62, 0.05], dtype=np.float32)
 SELECTION_MIX = 0.55
 SELECTION_SCALE = 1.08
+#: Fixed atoms (selective dynamics) are drawn muted towards this grey.
+FIXED_COLOR = np.array([0.42, 0.44, 0.48], dtype=np.float32)
+FIXED_MIX = 0.45
 
 
 @dataclass(frozen=True)
@@ -32,6 +35,7 @@ class Style:
     bond_radius: float = 0.14  # Å
     show_bonds: bool = True
     show_cell: bool = True
+    show_fixed: bool = True  # draw fixed atoms muted
     cell_color: tuple[float, float, float, float] = (0.2, 0.2, 0.2, 1.0)
     background: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0)
     projection: str = "perspective"
@@ -80,6 +84,9 @@ def build_scene(
     numbers = np.asarray(s.numbers)
     colors = element_colors(numbers, style.color_scheme)
     radii = atom_radii(numbers, style)
+    fixed = s.fixed
+    if style.show_fixed and fixed.any():
+        colors[fixed, :3] = (1 - FIXED_MIX) * colors[fixed, :3] + FIXED_MIX * FIXED_COLOR
     bond_colors = colors
     if selection:
         sel = np.fromiter((i for i in selection if 0 <= i < len(s)), dtype=np.int64)

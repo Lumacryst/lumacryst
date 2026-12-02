@@ -1,0 +1,288 @@
+"""Bulk crystals (B01), standard surfaces (D02) and cleaving slabs (D01)."""
+
+from __future__ import annotations
+
+import contextlib
+import inspect
+from dataclasses import dataclass
+
+import numpy as np
+
+
+class BuildError(ValueError):
+    """The requested structure cannot be built."""
+
+
+# ------------------------------------------------------------------------- bulk (B01)
+CRYSTAL_STRUCTURES = (
+    "fcc", "bcc", "hcp", "sc", "diamond", "zincblende", "rocksalt", "cesiumchloride",
+    "fluorite", "wurtzite", "perovskite",
+)  # fmt: skip
+CRYSTAL_LABELS = {
+    "fcc": "fcc (face-centred cubic)",
+    "bcc": "bcc (body-centred cubic)",
+    "hcp": "hcp (hexagonal close-packed)",
+    "sc": "Simple cubic",
+    "diamond": "Diamond",
+    "zincblende": "Zinc blende (AB)",
+    "rocksalt": "Rock salt (AB)",
+    "cesiumchloride": "Caesium chloride (AB)",
+    "fluorite": "Fluorite (AB2)",
+    "wurtzite": "Wurtzite (AB)",
+    "perovskite": "Cubic perovskite (ABO3)",
+}
+
+
+def reference_lattice(symbol: str) -> tuple[str | None, float | None, float | None]:
+    """(structure, a, c) from ASE's reference data for an element, or Nones."""
+    from ase.data import atomic_numbers, reference_states
+
+    z = atomic_numbers.get(symbol)
+    ref = reference_states[z] if z is not None else None
+    if not ref or "a" not in ref:
+        return None, None, None
+    a = float(ref["a"])
+    c = float(ref["c/a"]) * a if "c/a" in ref else None
+    return ref.get("symmetry"), a, c
+
+
+def build_bulk(
+    name: str,
+    crystalstructure: str | None = None,
+    a: float | None = None,
+    c: float | None = None,
+    cubic: bool = False,
+):
+    """Bulk crystal. ``name`` is an element (``Pt``) or formula (``NaCl``, ``SrTiO3``)."""
+    from ase.build import bulk
+
+    name = name.strip()
+    if not name:
+        raise BuildError("enter an element or formula")
+    if crystalstructure == "perovskite":
+        return _perovskite(name, a or 3.9)
+    if crystalstructure and crystalstructure not in CRYSTAL_STRUCTURES:
+        raise BuildError(f"unknown crystal structure {crystalstructure!r}")
+    try:
+        atoms = bulk(name, crystalstructure, a=a, c=c, cubic=cubic and crystalstructure != "hcp")
+    except Exception as e:
+        raise BuildError(
+            f"cannot build {name} as {crystalstructure or 'its reference state'}: {e}"
+        ) from e
+    atoms.pbc = True
+    return atoms
+
+
+def _perovskite(name: str, a: float):
+    from ase import Atoms
+    from ase.formula import Formula
+
+    try:
+        counts = Formula(name).count()
+    except Exception as e:
+        raise BuildError(f"cannot read formula {name!r}") from e
+    elems = list(counts)
+    if counts.get("O") != 3 or len(elems) != 3 or any(counts[e] != 1 for e in elems if e != "O"):
+        raise BuildError("a cubic perovskite needs a formula like SrTiO3 (A, B, O3)")
+    a_site, b_site = [e for e in elems if e != "O"]
+    return Atoms(
+        f"{a_site}{b_site}O3",
+        scaled_positions=[(0, 0, 0), (0.5, 0.5, 0.5), (0.5, 0.5, 0), (0.5, 0, 0.5), (0, 0.5, 0.5)],
+        cell=[a, a, a],
+        pbc=True,
+    )
+
+
+# ------------------------------------------------------------------------- standard surfaces (D02)
+STANDARD_SURFACES = (
+    "fcc111", "fcc100", "fcc110", "fcc211", "bcc110", "bcc100", "bcc111",
+    "hcp0001", "hcp10m10", "diamond111", "diamond100",
+)  # fmt: skip
+SURFACE_LABELS = {
+    "fcc111": "fcc(111)", "fcc100": "fcc(100)", "fcc110": "fcc(110)", "fcc211": "fcc(211) step",
+    "bcc110": "bcc(110)", "bcc100": "bcc(100)", "bcc111": "bcc(111)",
+    "hcp0001": "hcp(0001)", "hcp10m10": "hcp(10-10)",
+    "diamond111": "diamond(111)", "diamond100": "diamond(100)",
+}  # fmt: skip
+
+
+def build_standard_surface(
+    surface: str,
+    symbol: str,
+    size: tuple[int, int, int] = (3, 3, 4),
+    vacuum: float = 15.0,
+    a: float | None = None,
+    c: float | None = None,
+    orthogonal: bool = False,
+):
+    """A standard metal surface. ``vacuum`` is the total gap between periodic images (Å)."""
+    import ase.build
+
+    if surface not in STANDARD_SURFACES:
+        raise BuildError(f"unknown surface {surface!r}")
+    if surface == "fcc211" and size[0] % 3:
+        raise BuildError("fcc(211) needs a multiple of 3 along a (the step period)")
+    if len(size) != 3 or min(size) < 1:
+        raise BuildError("size must be three positive integers")
+    if vacuum < 0:
+        raise BuildError("vacuum cannot be negative")
+    fn = getattr(ase.build, surface)
+    params = inspect.signature(fn).parameters
+    kwargs = {"a": a, "vacuum": vacuum / 2}
+    if "c" in params:
+        kwargs["c"] = c
+    # Builders whose default is orthogonal=True can only make orthogonal cells.
+    if "orthogonal" in params and params["orthogonal"].default is False:
+        kwargs["orthogonal"] = orthogonal
+    if "periodic" in params:
+        kwargs["periodic"] = False
+    try:
+        atoms = fn(symbol.strip(), tuple(int(x) for x in size), **kwargs)
+    except Exception as e:
+        raise BuildError(f"cannot build {SURFACE_LABELS[surface]} for {symbol}: {e}") from e
+    atoms.pbc = True  # periodic in z too, as plane-wave codes expect
+    return atoms
+
+
+# ------------------------------------------------------------------------- cleave (D01, D03)
+@dataclass(frozen=True)
+class Termination:
+    index: int
+    formula: str
+    n_atoms: int
+    polar: bool
+    symmetric: bool
+
+    @property
+    def label(self) -> str:
+        parts = [f"#{self.index}", self.formula, f"{self.n_atoms} atoms"]
+        parts.append("polar" if self.polar else "non-polar")
+        parts.append("symmetric" if self.symmetric else "asymmetric")
+        return " · ".join(parts)
+
+
+def _slab_generator(atoms, miller, thickness, vacuum, conventional):
+    from pymatgen.core.surface import SlabGenerator
+    from pymatgen.io.ase import AseAtomsAdaptor
+    from pymatgen.symmetry.analyzer import SpacegroupAnalyzer
+
+    miller = tuple(int(x) for x in miller)
+    if len(miller) != 3 or not any(miller):
+        raise BuildError("Miller indices must be three integers, not all zero")
+    if thickness <= 0 or vacuum < 0:
+        raise BuildError("thickness must be positive and vacuum non-negative")
+    structure = AseAtomsAdaptor.get_structure(atoms)
+    if conventional:
+        structure = SpacegroupAnalyzer(structure).get_conventional_standard_structure()
+    # Polarity is judged from ionic charges, so guess oxidation states (metals stay 0).
+    with contextlib.suppress(Exception):
+        structure.add_oxidation_state_by_guess()
+    return SlabGenerator(
+        structure,
+        miller,
+        min_slab_size=float(thickness),
+        min_vacuum_size=float(vacuum),
+        center_slab=True,
+        lll_reduce=True,
+        max_normal_search=max(abs(x) for x in miller),
+    )
+
+
+def slab_terminations(atoms, miller, thickness=10.0, vacuum=15.0, conventional=True):
+    """Distinct surface terminations for (hkl): list of (Termination, pymatgen Slab)."""
+    try:
+        slabs = _slab_generator(atoms, miller, thickness, vacuum, conventional).get_slabs()
+    except BuildError:
+        raise
+    except Exception as e:
+        raise BuildError(f"cannot cleave ({' '.join(map(str, miller))}): {e}") from e
+    if not slabs:
+        raise BuildError("no slab found for these Miller indices")
+    out = []
+    for k, slab in enumerate(slabs):
+        try:
+            polar = bool(slab.is_polar())
+        except Exception:
+            polar = False
+        out.append(
+            (Termination(k, slab.composition.reduced_formula, len(slab), polar,
+                         bool(slab.is_symmetric())), slab)
+        )  # fmt: skip
+    return out
+
+
+def cleave(
+    atoms,
+    miller,
+    thickness: float = 10.0,
+    vacuum: float = 15.0,
+    termination: int = 0,
+    repeat: tuple[int, int] = (1, 1),
+    conventional: bool = True,
+):
+    """Cut a slab (surface normal along c, vacuum on top) from bulk ``atoms``."""
+    from pymatgen.io.ase import AseAtomsAdaptor
+
+    terms = slab_terminations(atoms, miller, thickness, vacuum, conventional)
+    if not 0 <= termination < len(terms):
+        raise BuildError(f"termination must be between 0 and {len(terms) - 1}")
+    slab = terms[termination][1].copy()
+    slab.remove_oxidation_states()
+    out = AseAtomsAdaptor.get_atoms(slab)
+    out.pbc = True
+    out = reduce_in_plane(out)
+    nx, ny = (int(x) for x in repeat)
+    if nx < 1 or ny < 1:
+        raise BuildError("in-plane repeats must be positive")
+    out = out.repeat((nx, ny, 1))
+    out.calc = None
+    for key in list(out.arrays):  # drop pymatgen bookkeeping arrays
+        if key not in ("numbers", "positions", "tags", "momenta", "initial_magmoms"):
+            del out.arrays[key]
+    return out
+
+
+def reduce_in_plane(atoms):
+    """Gauss-reduce the surface lattice (a, b): shortest vectors, angle between 60° and
+    120°, normal still along +c. Atoms are unchanged apart from wrapping into the cell."""
+    cell = atoms.cell.array.copy()
+    a, b, c = cell
+    for _ in range(100):
+        if np.dot(a, a) > np.dot(b, b):
+            a, b = b, a
+        mu = round(float(np.dot(a, b) / np.dot(a, a)))
+        if mu == 0:
+            break
+        b = b - mu * a
+    if np.dot(a, b) > 0.5 * np.dot(a, a) + 1e-9:  # keep the angle at most 120°
+        b = b - a
+    if np.dot(np.cross(a, b), c) < 0:  # right-handed, normal towards +c
+        b = -b
+        if np.dot(a, b) > 0.5 * np.dot(a, a) + 1e-9:
+            b = b - a
+    out = atoms.copy()
+    out.set_cell([a, b, c], scale_atoms=False)
+    out.wrap()
+    return out
+
+
+# ------------------------------------------------------------------------- layers (B13)
+def layer_index(atoms, tol: float = 0.5) -> np.ndarray:
+    """Layer number of every atom along the surface normal, 0 = bottom layer.
+    Atoms within ``tol`` Å of each other in height share a layer."""
+    cell = atoms.cell.array
+    n = np.cross(cell[0], cell[1])
+    norm = np.linalg.norm(n)
+    n = n / norm if norm > 1e-9 else np.array([0.0, 0.0, 1.0])
+    if n @ cell[2] < 0:
+        n = -n
+    h = atoms.positions @ n
+    order = np.argsort(h)
+    layers = np.zeros(len(h), int)
+    current, last = 0, None
+    for i in order:
+        if last is not None and h[i] - last > tol:
+            current += 1
+        layers[i] = current
+        last = h[i]
+    return layers

@@ -24,6 +24,17 @@ def _has_adapter() -> bool:
 pytestmark = pytest.mark.skipif(not _has_adapter(), reason="no GPU adapter available")
 
 
+@pytest.fixture(autouse=True)
+def no_modal_message_boxes(monkeypatch):
+    """Modal boxes would wait forever for a click on the offscreen platform."""
+    from PySide6.QtWidgets import QMessageBox
+
+    shown = []
+    for name in ("warning", "information", "critical", "question", "about"):
+        monkeypatch.setattr(QMessageBox, name, lambda *a, _n=name, **k: shown.append((_n, a)))
+    return shown
+
+
 @pytest.fixture(scope="module")
 def window():
     from lumacryst.gui.app import create_window
@@ -369,3 +380,83 @@ def test_adsorption_panel_explains_non_slab(window, h2o_file):
     panel = window.show_adsorption_panel()  # e.g. still open from before
     assert panel.sites == [] and "slab" in panel.info.text().lower()
     panel.close()
+
+
+# --- builders, fixing, export ------------------------------------------------------
+def test_bulk_dialog_preview_and_params():
+    from PySide6.QtWidgets import QDialogButtonBox
+
+    from lumacryst.gui.builder_dialogs import BulkDialog
+
+    dlg = BulkDialog()
+    ok = dlg.buttons.button(QDialogButtonBox.StandardButton.Ok)
+    assert ok.isEnabled() and "Pt" in dlg.preview.text()
+    assert dlg.a.value() == pytest.approx(3.92)  # reference lattice constant
+    dlg.name.setText("NaCl")
+    dlg.structure.setCurrentIndex(dlg.structure.findData("perovskite"))
+    assert not ok.isEnabled()  # NaCl is not ABO3
+    dlg.structure.setCurrentIndex(dlg.structure.findData("rocksalt"))
+    dlg.auto.setChecked(False)
+    dlg.a.setValue(5.64)
+    assert ok.isEnabled()
+    assert dlg.params() == {
+        "name": "NaCl",
+        "crystalstructure": "rocksalt",
+        "cubic": False,
+        "a": 5.64,
+    }
+
+
+def test_surface_and_cleave_dialogs(window):
+    from lumacryst.gui.builder_dialogs import CleaveDialog, SurfaceDialog
+
+    s = SurfaceDialog()
+    s.surface.setCurrentIndex(s.surface.findData("fcc211"))
+    s.nx.setValue(2)  # fcc(211) needs a multiple of 3 along a
+    assert "multiple of 3" in s.preview.text()
+    s.nx.setValue(3)
+    assert "atoms" in s.preview.text()
+
+    from ase.build import bulk
+
+    c = CleaveDialog(bulk("NaCl", "rocksalt", a=5.64))
+    assert c.terminations.count() >= 1 and "polar" in c.terminations.item(0).text()
+    c.nx.setValue(2)
+    assert c.params()["repeat"] == (2, 1)
+
+
+def test_build_cleave_fix_export_workflow(window, tmp_path):
+    assert window.build_new("bulk", name="Pt", crystalstructure="fcc", a=3.92)
+    assert "bulk" in window.status_label.text()
+    assert window.actions["surface.cleave"].isEnabled()
+    from lumacryst.pipeline.steps import CleaveSlab
+
+    window.apply_step(CleaveSlab((1, 1, 1), 8.0, 15.0, 0, (2, 2), True))
+    assert "slab" in window.status_label.text()
+    from lumacryst.pipeline.steps import FixLayers
+
+    window.apply_step(FixLayers(2))
+    assert "8 fixed" in window.status_label.text()
+    # Fixed atoms drawn muted.
+    colors = window.graph.render_scene.spheres[0].colors
+    fixed = window.data.structure.fixed
+    assert colors[fixed, 0].mean() < colors[~fixed, 0].mean()
+
+    window.set_selection([len(window.data.structure) - 1])
+    window.actions["build.fix"].trigger()
+    assert window.data.structure.fixed.sum() == 9
+    window.set_selection([len(window.data.structure) - 1])
+    window.actions["build.fix"].trigger()  # toggles back
+    assert window.data.structure.fixed.sum() == 8
+
+    out = window.export_structure(tmp_path / "POSCAR")
+    assert out is not None and "Selective dynamics" in out.read_text()
+
+
+def test_build_bad_parameters_warn(window, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    shown = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: shown.append(a))
+    assert not window.build_new("surface", surface="fcc211", symbol="Pt", size=(2, 2, 3))
+    assert shown

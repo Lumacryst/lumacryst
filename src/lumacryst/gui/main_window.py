@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 from rendercanvas.qt import QRenderWidget
 
 import lumacryst
+from lumacryst.builders.crystals import BuildError
 from lumacryst.commands.catalog import build_registry
 from lumacryst.commands.context import context_for
 from lumacryst.core.data import DataCollection
@@ -45,13 +46,19 @@ from lumacryst.core.paths import log_dir, redact_home
 from lumacryst.gui import iconset
 from lumacryst.gui.adsorption_panel import AdsorptionPanel
 from lumacryst.gui.bug_dialog import BugReportDialog
+from lumacryst.gui.builder_dialogs import BulkDialog, CleaveDialog, SurfaceDialog
 from lumacryst.gui.ribbon import Ribbon
 from lumacryst.io.readers import FILE_FILTER, ReadError
+from lumacryst.io.writers import SAVE_FILTER, WriteError, guess_write_format, write_structure
 from lumacryst.pipeline.document import Document
 from lumacryst.pipeline.steps import (
     AddAdsorbate,
+    CleaveSlab,
     DeleteAtoms,
+    FixAtoms,
+    FixLayers,
     SetElement,
+    SetVacuum,
     Step,
     StepError,
     Supercell,
@@ -200,6 +207,9 @@ class MainWindow(QMainWindow):
         s = data.structure
         kind = context_for(data).kind
         parts = [s.formula, f"{len(s)} atoms", kind, f"{len(data.bonds or [])} bonds"]
+        n_fixed = int(s.fixed.sum())
+        if n_fixed:
+            parts.append(f"{n_fixed} fixed")
         if s.has_cell and len(s) <= MAX_ATOMS_FOR_SYMMETRY:
             parts.append(self._space_group(s))
         return "   ·   ".join(p for p in parts if p)
@@ -524,6 +534,99 @@ class MainWindow(QMainWindow):
         )
         return self.apply_step(step)
 
+    # ------------------------------------------------------------------ builders
+    def set_document(self, document: Document, title: str) -> None:
+        """Replace the current structure (e.g. after building a new one)."""
+        self.document = document
+        self.selection.clear()
+        self._update_adsorption_sites()
+        self.refresh(reset_camera=True)
+        self.setWindowTitle(f"{title} — LumaCryst")
+        self.status_label.setText(self._describe(document.data))
+        self.update_commands()
+
+    def build_new(self, builder: str, **params) -> bool:
+        try:
+            doc = Document.build(builder, **params)
+        except BuildError as e:
+            QMessageBox.warning(self, "Cannot build", str(e))
+            return False
+        self.set_document(doc, doc.state.source.describe())
+        return True
+
+    def bulk_dialog(self) -> None:
+        dlg = BulkDialog(self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.build_new("bulk", **dlg.params())
+
+    def surface_dialog(self) -> None:
+        dlg = SurfaceDialog(self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.build_new("surface", **dlg.params())
+
+    def cleave_dialog(self) -> None:
+        if not self.data:
+            return
+        dlg = CleaveDialog(self.data.structure.to_ase(), self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.apply_step(CleaveSlab(**dlg.params()))
+
+    def vacuum_dialog(self) -> None:
+        if not self.data:
+            return
+        from lumacryst.commands.context import vacuum_gaps
+
+        current = float(vacuum_gaps(self.data.structure)[2])
+        value, ok = QInputDialog.getDouble(
+            self, "Vacuum", "Vacuum gap between periodic images (Å):", round(current, 2), 0.0,
+            200.0, 2,
+        )  # fmt: skip
+        if ok:
+            self.apply_step(SetVacuum(value))
+
+    def fix_layers_dialog(self) -> None:
+        if not self.data:
+            return
+        from lumacryst.builders.crystals import layer_index
+
+        n_layers = int(layer_index(self.data.structure.to_ase()).max()) + 1
+        value, ok = QInputDialog.getInt(
+            self, "Fix Layers",
+            f"Fix the bottom N of {n_layers} layers (0 releases all fixed atoms):",
+            min(2, n_layers), 0, n_layers,
+        )  # fmt: skip
+        if ok:
+            self.apply_step(FixLayers(value))
+
+    def fix_selected(self) -> None:
+        if not self.selection:
+            return
+        idx = tuple(sorted(self.selection))
+        already = bool(self.data.structure.fixed[list(idx)].all())
+        self.apply_step(FixAtoms(idx, fixed=not already))
+
+    def export_structure_dialog(self) -> None:
+        if not self.data:
+            return
+        start = "POSCAR"
+        path, chosen = QFileDialog.getSaveFileName(self, "Export Structure", start, SAVE_FILTER)
+        if not path:
+            return
+        p = Path(path)
+        if guess_write_format(p) is None:  # no extension typed: take it from the filter
+            ext = chosen.split("(")[-1].split()[0].strip("*)")
+            p = p.with_name(p.name + ext) if ext.startswith(".") else p.with_name(ext)
+        self.export_structure(p)
+
+    def export_structure(self, path) -> Path | None:
+        try:
+            out = write_structure(self.data, path)
+        except WriteError as e:
+            QMessageBox.warning(self, "Export Structure", str(e))
+            return None
+        self.statusBar().showMessage(f"Saved {Path(out).name}", 6000)
+        return out
+
     # ------------------------------------------------------------------ style & view
     def set_style(self, **changes) -> None:
         fields = {**self.style_.__dict__, **changes}
@@ -573,6 +676,13 @@ class MainWindow(QMainWindow):
         r.bind("build.wrap", lambda: self.apply_step(Wrap()))
         r.bind("analyze.info", self.atom_info)
         r.bind("surface.sites", self.show_adsorption_panel)
+        r.bind("build.bulk", self.bulk_dialog)
+        r.bind("surface.standard", self.surface_dialog)
+        r.bind("surface.cleave", self.cleave_dialog)
+        r.bind("surface.vacuum", self.vacuum_dialog)
+        r.bind("surface.fix_layers", self.fix_layers_dialog)
+        r.bind("build.fix", self.fix_selected)
+        r.bind("file.export_structure", self.export_structure_dialog)
         r.bind("surface.place", self.show_adsorption_panel)
 
     def _build_command_actions(self) -> None:
