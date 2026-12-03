@@ -79,7 +79,9 @@ class AdsorptionPanel(QDockWidget):
             kind_lay.addWidget(cb)
             self.kind_checks[kind] = cb
         self.morph_checks: dict[str, QCheckBox] = {}
-        for m, text in (("terrace", "Terrace sites"), ("step", "Step sites")):
+        for m, text in (("terrace", "Terrace sites"), ("step", "Step sites"),
+                        ("vertex", "Vertex sites"), ("edge", "Edge sites"),
+                        ("facet", "Facet sites")):  # fmt: skip
             cb = QCheckBox(text)
             cb.setChecked(True)
             cb.toggled.connect(lambda _on: self.changed.emit())
@@ -144,12 +146,14 @@ class AdsorptionPanel(QDockWidget):
             n = counts.get(kind, 0)
             cb.setText(f"{SITE_LABELS[kind]}  ({n})")
             cb.setVisible(n > 0)
-        has_steps = any(s.morphology == "step" for s in self.sites)
-        for cb in self.morph_checks.values():
-            cb.setVisible(has_steps)
+        morphologies = {s.morphology for s in self.sites}
+        for m, cb in self.morph_checks.items():
+            cb.setVisible(len(morphologies) > 1 and m in morphologies)
+        particle = bool(morphologies & {"vertex", "edge", "facet"})
         free = int((~self.occupied).sum())
         self.info.setText(
-            f"<b>{len(self.sites)}</b> sites on the top surface"
+            f"<b>{len(self.sites)}</b> sites on the "
+            + ("particle" if particle else "top surface")
             + (f", {len(self.sites) - free} occupied" if free < len(self.sites) else "")
             + "."
         )
@@ -161,7 +165,7 @@ class AdsorptionPanel(QDockWidget):
         occ = np.zeros(len(self.sites), bool)
         if len(ads) == 0:
             return occ
-        cell = structure.cell
+        cell = structure.cell if structure.has_cell else np.zeros((3, 3))
         images = [i * cell[0] + j * cell[1] for i in (-1, 0, 1) for j in (-1, 0, 1)]
         ext = np.concatenate([ads + im for im in images])
         for k, s in enumerate(self.sites):

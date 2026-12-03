@@ -1208,3 +1208,39 @@ def test_trajectory_playback_rdf_msd(window, tmp_path):
     write(h2o, molecule("H2O"))
     assert window.open_file(h2o) and not tl.isVisible()
     assert not window.actions["dyn.msd"].isEnabled()
+
+
+def test_nanoparticle_sites_and_coverage(window, tmp_path):
+    from lumacryst.gui.builder_dialogs import NanoparticleDialog
+
+    dlg = NanoparticleDialog(window)
+    dlg.shape.setCurrentIndex(dlg.shape.findData("octahedron"))
+    dlg.length.setValue(5)
+    dlg.cutoff.setValue(2)
+    assert "Pt55" in dlg.preview.text()
+    params = dlg.params()
+    assert params["shape"] == "octahedron" and params["cutoff"] == 2
+    dlg.cutoff.setValue(3)  # too large for 5 atoms per edge
+    assert not dlg.buttons.button(dlg.buttons.StandardButton.Ok).isEnabled()
+    dlg.close()
+    assert window.build_new("nanoparticle", **params)
+    assert len(window.data.structure) == 55 and window.windowTitle().startswith("Pt octahedron")
+    assert window.actions["surface.sites"].isEnabled()
+
+    window.actions["surface.sites"].trigger()
+    panel = window.adsorption
+    assert len(panel.sites) == 42 + 96 + 32 + 24 and "particle" in panel.info.text()
+    assert panel.morph_checks["vertex"].isVisibleTo(panel)
+    k = next(i for i, s in enumerate(panel.sites) if s.kind == "4fold")
+    assert window.place_at_site(k)
+    assert len(window.data.structure) == 57  # CO added on the (100) facet
+    window.actions["surface.identify"].trigger()
+    cov = window.coverage_window
+    assert cov.result is not None and cov.table.rowCount() == 1
+    assert cov.table.item(0, 0).text() == "CO" and "4-fold" in cov.table.item(0, 2).text()
+    cov.table.selectRow(0)
+    assert window.selection == {55, 56}
+    assert cov.export(tmp_path / "c.csv").read_text(encoding="utf-8").startswith("# coverage CO")
+    window.undo()
+    assert cov.table.rowCount() == 0  # the window follows the edit: no adsorbates left
+    panel.close()

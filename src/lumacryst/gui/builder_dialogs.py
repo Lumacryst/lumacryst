@@ -7,6 +7,7 @@ undoable and saveable.
 
 from __future__ import annotations
 
+import numpy as np
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -269,3 +270,100 @@ class CleaveDialog(_BuilderDialog):
         n = term.n_atoms * self.nx.value() * self.ny.value()
         warn = " · <b>polar</b>" if term.polar else ""
         self._show(True, f"{len(self._terms)} termination(s) · selected: {n} atoms{warn}")
+
+
+# ------------------------------------------------------------------------- nanoparticles (B07)
+class NanoparticleDialog(_BuilderDialog):
+    def __init__(self, parent=None):
+        from PySide6.QtWidgets import QStackedWidget
+
+        from lumacryst.builders.nanoparticles import SHAPE_LABELS
+
+        super().__init__("Nanoparticle", parent)
+        self.symbol = QLineEdit("Pt")
+        self.shape = QComboBox()
+        for key, label in SHAPE_LABELS.items():
+            self.shape.addItem(label, key)
+        self.auto = QCheckBox("Use reference lattice constant")
+        self.auto.setChecked(True)
+        self.a = _spin(1.0, 20.0, 3.92, 0.01, " Å")
+        self.vacuum = _spin(0.0, 50.0, 10.0, 0.5, " Å")
+        self.shells = _ispin(1, 20, 3)
+        self.p, self.q, self.r = _ispin(1, 20, 3), _ispin(1, 20, 2), _ispin(0, 20, 0)
+        self.length, self.cutoff = _ispin(2, 40, 5), _ispin(0, 19, 2)
+        self.size = _ispin(10, 100000, 147)
+        self.e100 = _spin(0.01, 10.0, 1.0, 0.05, " (100)")
+        self.e111 = _spin(0.01, 10.0, 0.85, 0.05, " (111)")
+        self.e110 = _spin(0.0, 10.0, 0.0, 0.05, " (110)")
+        self.e110.setSpecialValueText("(110) not included")
+        self.radius = _spin(1.0, 50.0, 6.0, 0.5, " Å")
+        self.pages = QStackedWidget()
+        for rows in ((("Shells", self.shells),),
+                     (("p (along the 5-fold axis)", self.p), ("q", self.q),
+                      ("r (Marks re-entrance)", self.r)),
+                     (("Atoms per edge", self.length), ("Corner cutoff", self.cutoff)),
+                     (("About this many atoms", self.size), ("Surface energies", self.e100),
+                      ("", self.e111), ("", self.e110)),
+                     (("Radius", self.radius),)):  # fmt: skip
+            page = QWidget()
+            f = QFormLayout(page)
+            f.setContentsMargins(0, 0, 0, 0)
+            for label, w in rows:
+                f.addRow(label, w)
+            self.pages.addWidget(page)
+        self.form.addRow("Element", self.symbol)
+        self.form.addRow("Shape", self.shape)
+        self.form.addRow(self.pages)
+        self.form.addRow("", self.auto)
+        self.form.addRow("a", self.a)
+        self.form.addRow("Vacuum", self.vacuum)
+        widgets = (self.shells, self.p, self.q, self.r, self.length, self.cutoff, self.size,
+                   self.e100, self.e111, self.e110, self.radius, self.a, self.vacuum)  # fmt: skip
+        for w in widgets:
+            w.valueChanged.connect(self._update)
+        self.symbol.textChanged.connect(self._update)
+        self.shape.currentIndexChanged.connect(self._update)
+        self.auto.toggled.connect(self._update)
+        self._update()
+
+    def params(self) -> dict:
+        shape = self.shape.currentData()
+        p = {"shape": shape, "symbol": self.symbol.text().strip(),
+             "vacuum": round(self.vacuum.value(), 3)}  # fmt: skip
+        if not self.auto.isChecked():
+            p["a"] = round(self.a.value(), 6)
+        if shape == "icosahedron":
+            p["shells"] = self.shells.value()
+        elif shape == "decahedron":
+            p.update(p=self.p.value(), q=self.q.value(), r=self.r.value())
+        elif shape == "octahedron":
+            p.update(length=self.length.value(), cutoff=self.cutoff.value())
+        elif shape == "wulff":
+            surfaces, energies = [[1, 0, 0], [1, 1, 1]], [self.e100.value(), self.e111.value()]
+            if self.e110.value() > 0:
+                surfaces.append([1, 1, 0])
+                energies.append(self.e110.value())
+            p.update(size=self.size.value(), surfaces=surfaces, energies=energies)
+        else:
+            p["radius"] = round(self.radius.value(), 3)
+        return p
+
+    def _update(self, *_):
+        from lumacryst.builders.nanoparticles import build_nanoparticle
+
+        self.pages.setCurrentIndex(self.shape.currentIndex())
+        self.a.setEnabled(not self.auto.isChecked())
+        if self.auto.isChecked():
+            _ref, a, _c = reference_lattice(self.symbol.text().strip())
+            if a:
+                self.a.blockSignals(True)
+                self.a.setValue(a)
+                self.a.blockSignals(False)
+        try:
+            atoms = build_nanoparticle(**self.params())
+        except BuildError as e:
+            self._show(False, str(e))
+            return
+        size = np.ptp(atoms.positions, axis=0).max()
+        self._show(True, f"{atoms.get_chemical_formula()} · {len(atoms)} atoms · "
+                         f"diameter {size:.1f} Å")  # fmt: skip
