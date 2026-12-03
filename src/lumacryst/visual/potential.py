@@ -83,3 +83,12 @@ def export_csv(avg: PlanarAverage, macro: np.ndarray | None, path: str | Path) -
                 row.append(f"{macro[k]:.6f}")
             w.writerow(row)
     return path
+
+
+def draw_displacement(ax, cd) -> None:
+    """Charge displacement Δq(z) (F03): positive where electrons moved towards +z."""
+    ax.axhline(0.0, color="#999999", lw=0.8)
+    ax.plot(cd.z, cd.dq, color=MACRO, lw=1.6, label="Δq(z)")
+    ax.set_xlabel(f"distance along the {'abc'[cd.axis]} normal (Å)")
+    ax.set_ylabel("charge displacement Δq (e)")
+    ax.legend(loc="lower right", fontsize=8, frameon=False)

@@ -216,3 +216,31 @@ def _read_text(path: Path) -> str:
         with gzip.open(path, "rt", errors="replace") as f:
             return f.read()
     return path.read_text(errors="replace")
+
+
+def write_volumetric(path: str | Path, structure: Structure, grid: VolumetricGrid,
+                     channel: str | None = None) -> Path:  # fmt: skip
+    """Write one channel. ``.cube``: Gaussian cube in atomic units (densities in
+    e/Bohr³); anything else: VASP format (CHGCAR style: charge densities times the cell
+    volume, as VASP stores them; potentials and other data as they are). Name VASP
+    files so they are recognised again, e.g. ``CHGCAR_diff``."""
+    path = Path(path)
+    channel = channel or grid.names[0]
+    data = np.asarray(grid[channel], np.float64)
+    if path.suffix.lower() == ".cube":
+        from ase.io.cube import write_cube
+
+        scale = BOHR**3 if grid.kind == "charge" else 1.0
+        what = "density" if grid.kind == "charge" else grid.kind
+        with open(path, "w") as fh:
+            write_cube(fh, structure.to_ase(), data=data * scale, origin=grid.origin,
+                       comment=f"LumaCryst {channel} ({what})")  # fmt: skip
+        return path
+    if not grid.periodic or not grid.matches_cell(structure.cell, tol=1e-3):
+        raise ValueError("VASP format needs a periodic grid on the structure's cell")
+    from pymatgen.io.vasp.outputs import VolumetricData
+
+    pmg = structure.to_pymatgen()
+    scale = pmg.lattice.volume if grid.kind == "charge" else 1.0
+    VolumetricData(pmg, {"total": data * scale}).write_file(str(path))
+    return path

@@ -649,6 +649,21 @@ class MainWindow(QMainWindow):
         self.potential_window.raise_()
         return self.potential_window
 
+    def show_difference(self) -> bool:
+        """Density difference (F03): current grid ± other files, as an undoable step."""
+        from PySide6.QtWidgets import QDialog
+
+        from lumacryst.gui.difference_dialog import DifferenceDialog
+
+        if self.data is None or self.data.volumetric is None:
+            QMessageBox.information(self, "Density Difference", "Open the density of the "
+                                    "whole system (e.g. its CHGCAR) first.")  # fmt: skip
+            return False
+        dialog = DifferenceDialog(self.data, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return False
+        return self.apply_step(dialog.step())
+
     def _sync_potential(self) -> None:
         w = self.potential_window
         if w is None:
@@ -956,6 +971,7 @@ class MainWindow(QMainWindow):
         r.bind("elec.slices", self.show_slices)
         r.bind("elec.magnetism", self.show_magnetism)
         r.bind("elec.work_function", self.show_potential)
+        r.bind("elec.difference", self.show_difference)
         r.bind("elec.kpoints", lambda: self.show_vasp_inputs("kpoints"))
         r.bind("elec.magmom", lambda: self.show_vasp_inputs("magnetism"))
         r.bind("render.materials", lambda: self.pathtrace_dialog("material"))
