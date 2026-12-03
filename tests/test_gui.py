@@ -1311,3 +1311,83 @@ def test_editing_and_selection_tools(window, tmp_path):
     window.hidden = {5}
     window.apply_step(DeleteAtoms((0,)))
     assert window.hidden == set()  # indices moved: everything shown again
+
+
+def test_spacegroup_defects_and_compare(window, tmp_path):
+    from ase.build import bulk
+
+    from lumacryst.gui.builder_dialogs import SpaceGroupDialog
+    from lumacryst.gui.compare_window import CompareWindow
+    from lumacryst.gui.edit_dialogs import DefectDialog
+
+    dlg = SpaceGroupDialog(window)
+    assert "8 atoms" in dlg.preview.text() and "Fm-3m (225)" in dlg.preview.text()
+    dlg.example.setCurrentIndex(dlg.example.findData("MgAl2O4 (spinel)"))
+    assert dlg.setting.count() == 2 and dlg.setting.currentData() == 2
+    assert "56 atoms" in dlg.preview.text()
+    assert [dlg.sites.item(r, 4).text() for r in range(3)] == ["8", "16", "32"]
+    assert not dlg.cell[1].isEnabled() and not dlg.cell[3].isEnabled()  # cubic
+    dlg.add_site("Mg", "1/8", "1/8", "1/8")  # the same orbit twice
+    assert not dlg.buttons.button(dlg.buttons.StandardButton.Ok).isEnabled()
+    dlg.remove_site()
+    dlg.example.setCurrentIndex(dlg.example.findData("NaCl (rock salt)"))
+    assert window.build_new("spacegroup", **dlg.params())
+    assert len(window.data.structure) == 8
+
+    # a Cl vacancy in a 2x2x2 supercell
+    d = DefectDialog(window)
+    assert [d.repeat[i].value() for i in range(3)] == [2, 2, 2]
+    rows = [d.sites.item(i).text() for i in range(d.sites.count())]
+    assert rows[0].startswith("Na (4a)") and rows[1].startswith("Cl (4b)")
+    d.sites.setCurrentRow(1)
+    assert "63 atoms" in d.note.text() and d.ok.isEnabled()
+    assert window.apply_defect(d.steps())
+    s = window.data.structure
+    assert len(s) == 63 and s.symbols.count("Cl") == 31
+    assert window.document.undo_label.startswith("Vacancy")
+    window.undo()
+    window.undo()
+    assert len(window.data.structure) == 8
+
+    # an interstitial in the cubic site, no supercell; the new atom is selected
+    d = DefectDialog(window)
+    for b in d.repeat:
+        b.setValue(1)
+    d.kind.setCurrentIndex(d.kind.findData("interstitial"))
+    assert "cubic" in d.sites.item(0).text()
+    d.element.setText("Li")
+    assert window.apply_defect(d.steps())
+    assert window.data.structure.symbols[-1] == "Li" and window.selection == {8}
+
+    # substitution of the selected atoms
+    window.set_selection([0])
+    d = DefectDialog(window)
+    for b in d.repeat:
+        b.setValue(1)
+    d.kind.setCurrentIndex(d.kind.findData("substitution"))
+    assert d.sites.item(0).text() == "The selected atoms (1)"
+    d.element.setText("Na")
+    assert not d.ok.isEnabled() and "already Na" in d.note.text()
+    d.element.setText("K")
+    assert window.apply_defect(d.steps()) and window.data.structure.symbols[0] == "K"
+
+    # compare with the unedited crystal, then with a file
+    c = CompareWindow(window)
+    c.source.setCurrentIndex(c.source.findData("unedited"))
+    r = c.compare()
+    assert r is not None and not r.same and "2 edit(s)" in c.b_label.text()
+    f = tmp_path / "nacl.vasp"
+    nacl = bulk("NaCl", "rocksalt", a=5.64, cubic=True)
+    nacl.positions[1] += (0.2, 0, 0)
+    nacl.write(f, format="vasp")
+    window.undo()
+    window.undo()
+    c.source.setCurrentIndex(c.source.findData("file"))
+    assert c.set_file(f)
+    r = c.compare()
+    assert r.same and r.max_displacement > 0.15
+    assert c.atoms.rowCount() == 8
+    c.threshold.setValue(0.1)
+    c.select_moved()
+    assert len(window.selection) == 1
+    assert not c.set_file(tmp_path / "missing.cif") and not c.run.isEnabled()

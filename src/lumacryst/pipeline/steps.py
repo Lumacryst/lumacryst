@@ -580,3 +580,67 @@ def mirror_matrix(normal) -> np.ndarray:
         raise ValueError("the mirror normal is zero")
     n = n / norm
     return np.eye(3) - 2 * np.outer(n, n)
+
+
+@register_step
+@dataclass(frozen=True)
+class PointDefect(Step):
+    """A vacancy, substitution or interstitial (B11).
+
+    Vacancies and substitutions act on ``indices``; interstitials add ``element``
+    at the Cartesian ``positions``. ``site`` names the site for the history, e.g.
+    "O (4f)" or "octahedral".
+    """
+
+    type_name: ClassVar[str] = "point_defect"
+    kind: str = "vacancy"  # vacancy | substitution | interstitial
+    indices: tuple[int, ...] = ()
+    element: str = ""
+    positions: tuple[tuple[float, float, float], ...] = ()
+    site: str = ""
+
+    KINDS: ClassVar[tuple[str, ...]] = ("vacancy", "substitution", "interstitial")
+    MIN_DISTANCE: ClassVar[float] = 0.5  # Å, for interstitials
+
+    def __post_init__(self):
+        object.__setattr__(self, "indices", tuple(int(i) for i in self.indices))
+        object.__setattr__(self, "positions",
+                           tuple(tuple(float(x) for x in p) for p in self.positions))  # fmt: skip
+
+    def apply(self, data):
+        from ase.data import atomic_numbers
+
+        if self.kind not in self.KINDS:
+            raise StepError(f"unknown defect kind {self.kind!r}")
+        if self.kind != "vacancy" and (self.element not in atomic_numbers or self.element == "X"):
+            raise StepError(f"{self.element!r} is not an element")
+        if self.kind == "vacancy":
+            return DeleteAtoms(self.indices).apply(data)
+        if self.kind == "substitution":
+            s = _structure(data)
+            idx = _check_indices(self.indices, len(s))
+            if all(s.symbols[i] == self.element for i in idx):
+                raise StepError(f"these atoms are already {self.element}")
+            return SetElement(tuple(idx), self.element).apply(data)
+        s = _structure(data)
+        if not self.positions:
+            raise StepError("give a position for the interstitial")
+        if len(s):
+            from ase.geometry import get_distances
+
+            pbc = s.pbc if s.has_cell else False
+            cell = s.cell if s.has_cell else None
+            _, d = get_distances(np.array(self.positions), s.positions, cell=cell, pbc=pbc)
+            if d.min() < self.MIN_DISTANCE:
+                raise StepError(f"an interstitial would be {d.min():.2f} Å from an atom")
+        return AddAtoms((self.element,) * len(self.positions), self.positions).apply(data)
+
+    def describe(self):
+        n = len(self.positions) if self.kind == "interstitial" else len(set(self.indices))
+        times = f" ×{n}" if n > 1 else ""
+        at = f" ({self.site})" if self.site else ""
+        if self.kind == "vacancy":
+            return f"Vacancy{times}{at}"
+        if self.kind == "substitution":
+            return f"Substitute {self.element}{times}{at}"
+        return f"{self.element} interstitial{times}{at}"

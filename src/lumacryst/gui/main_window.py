@@ -108,6 +108,7 @@ class MainWindow(QMainWindow):
         self.display_dialog = None
         self.rdf_window = None
         self.coverage_window = None
+        self.compare_window = None
         self.msd_window = None
         self._selection_order: list[int] = []
         #: Atoms not drawn (E11); display only, forgotten when the atom count changes.
@@ -1273,6 +1274,46 @@ class MainWindow(QMainWindow):
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.build_new("nanoparticle", **dlg.params())
 
+    def spacegroup_dialog(self) -> None:
+        from lumacryst.gui.builder_dialogs import SpaceGroupDialog
+
+        dlg = SpaceGroupDialog(self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.build_new("spacegroup", **dlg.params())
+
+    def defect_dialog(self) -> None:
+        from lumacryst.gui.edit_dialogs import DefectDialog
+
+        if not self.data:
+            return
+        dlg = DefectDialog(self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.apply_defect(dlg.steps())
+
+    def apply_defect(self, steps) -> bool:
+        """Apply a supercell and/or defect steps, then select the new or changed atoms."""
+        from lumacryst.pipeline.steps import PointDefect
+
+        for step in steps:
+            if not self.apply_step(step):
+                return False
+        defect = next((s for s in steps if isinstance(s, PointDefect)), None)
+        if defect is not None and defect.kind == "substitution":
+            self.set_selection(list(defect.indices))
+        elif defect is not None and defect.kind == "interstitial" and steps[-1] is defect:
+            n = len(self.data.structure)
+            self.set_selection(list(range(n - len(defect.positions), n)))
+        return True
+
+    def show_compare(self):
+        from lumacryst.gui.compare_window import CompareWindow
+
+        if self.compare_window is None:
+            self.compare_window = CompareWindow(self)
+        self.compare_window.show()
+        self.compare_window.raise_()
+        return self.compare_window
+
     def surface_dialog(self) -> None:
         dlg = SurfaceDialog(self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
@@ -1450,6 +1491,9 @@ class MainWindow(QMainWindow):
         r.bind("view.planes", lambda: self.display_options("Lattice Planes"))
         r.bind("view.display_options", self.display_options)
         r.bind("build.nanoparticle", self.nanoparticle_dialog)
+        r.bind("build.spacegroup", self.spacegroup_dialog)
+        r.bind("build.defect", self.defect_dialog)
+        r.bind("analyze.compare", self.show_compare)
         r.bind("surface.identify", self.show_coverage)
         r.bind("dyn.play", self.play)
         r.bind("dyn.rdf", self.show_rdf)

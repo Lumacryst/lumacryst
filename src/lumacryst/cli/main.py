@@ -637,6 +637,46 @@ def _cmd_vasp_inputs(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_compare(args: argparse.Namespace) -> int:
+    """Are two structures the same? (C09). Exit status 0 same, 1 different, 2 error."""
+    import json
+
+    from lumacryst.analysis.compare import CompareError, compare
+    from lumacryst.io.readers import ReadError, read_structure
+
+    try:
+        a = read_structure(args.a, bonds=False).structure
+        b = read_structure(args.b, bonds=False).structure
+        r = compare(a, b, ltol=args.ltol, stol=args.stol, angle_tol=args.angle_tol,
+                    scale=args.scale, rmsd_tol=args.rmsd)  # fmt: skip
+    except (ReadError, CompareError, OSError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    if args.json:
+        out = {"same": r.same, "same_framework": r.same_framework, "verdict": r.verdict,
+               "species_map": r.species_map, "rms": r.rms, "max_displacement": r.max_displacement,
+               "volume_change": r.volume_change, "notes": list(r.notes),
+               "a": r.a.__dict__, "b": r.b.__dict__,
+               "displacements": None if r.displacements is None else r.displacements.tolist(),
+               "mapping": None if r.mapping is None else [int(i) for i in r.mapping]}  # fmt: skip
+        print(json.dumps(out, indent=1))
+    else:
+        print(r.verdict)
+        for name, s in (("A", r.a), ("B", r.b)):
+            sg = f", {s.spacegroup}" if s.spacegroup else ""
+            vol = f", {s.volume_per_atom:.3f} Å³/atom" if s.volume_per_atom else ""
+            n = f"{s.n_atoms} atom" + ("" if s.n_atoms == 1 else "s")
+            print(f"  {name}: {s.formula}, {n}{sg}{vol}")
+        if r.rms is not None:
+            print(f"  displacements after the best match: RMS {r.rms:.4f} Å, "
+                  f"largest {r.max_displacement:.4f} Å")  # fmt: skip
+        if r.volume_change is not None and abs(r.volume_change) >= 5e-5:
+            print(f"  volume per atom of B: {r.volume_change * 100:+.2f} %")
+        for note in r.notes:
+            print(f"  note: {note}")
+    return 0 if r.same else 1
+
+
 def _cmd_gui(args: argparse.Namespace) -> int:
     try:
         from lumacryst.gui.app import run
@@ -887,6 +927,23 @@ def build_parser() -> argparse.ArgumentParser:
                      help="override a choice, e.g. --potcar Fe=Fe_sv (repeatable)")  # fmt: skip
     p_v.set_defaults(func=_cmd_vasp_inputs)
 
+    p_cmp = sub.add_parser(
+        "compare",
+        help="are two structures the same?",
+        description="Compare two structure files whatever their cell, setting, orientation and "
+        "atom order (pymatgen StructureMatcher for crystals; best rotation and atom order for "
+        "molecules). Exit status: 0 the same, 1 different, 2 error.",
+    )
+    p_cmp.add_argument("a", help="first structure (any readable file or .lumacryst project)")
+    p_cmp.add_argument("b", help="second structure")
+    p_cmp.add_argument("--scale", action="store_true", help="allow different volumes")
+    p_cmp.add_argument("--ltol", type=float, default=0.2, help="lattice length tolerance")
+    p_cmp.add_argument("--stol", type=float, default=0.3, help="site tolerance")
+    p_cmp.add_argument("--angle-tol", type=float, default=5.0, help="angle tolerance (°)")
+    p_cmp.add_argument("--rmsd", type=float, default=0.1, help="molecules: RMSD tolerance (Å)")
+    p_cmp.add_argument("--json", action="store_true", help="print the results as JSON")
+    p_cmp.set_defaults(func=_cmd_compare)
+
     p_gui = sub.add_parser("gui", help="open the graphical interface (default)")
     p_gui.add_argument("files", nargs="*", help="structure files to open")
     p_gui.add_argument("--safe-mode", action="store_true", help="software-safe GPU settings")
@@ -908,6 +965,7 @@ SUBCOMMANDS = (
     "elastic-inputs",
     "thermo",
     "vasp-inputs",
+    "compare",
     "gui",
 )
 
