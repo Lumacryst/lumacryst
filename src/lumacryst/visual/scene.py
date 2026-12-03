@@ -69,6 +69,9 @@ class LineSegments:
     points: np.ndarray  # (2K, 3): consecutive pairs are segments
     color: tuple[float, float, float, float] = (0.15, 0.15, 0.15, 1.0)
     width: float = 1.5  # screen pixels
+    dashed: bool = False
+    #: Drawn over everything (measurements); the path tracer leaves such overlays out.
+    on_top: bool = False
 
     def __post_init__(self):
         self.points = _f32(self.points, (3,))

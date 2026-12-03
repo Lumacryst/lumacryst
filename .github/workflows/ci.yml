@@ -47,6 +47,8 @@ jobs:
         run: python validation/elastic.py
       - name: Free-energy corrections vs NIST-JANAF and textbook formulas
         run: python validation/thermo.py
+      - name: Symmetry and measurements vs ASE space-group tables and geometry
+        run: python validation/symmetry.py
 
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})

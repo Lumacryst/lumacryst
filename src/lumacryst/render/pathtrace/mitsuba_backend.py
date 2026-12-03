@@ -277,6 +277,8 @@ def build_mitsuba_scene(
     # ---- unit-cell lines as thin dark cylinders
     line_r = max(0.012 * radius / 4, 0.02)
     for ls in rs.lines:
+        if ls.on_top:  # screen overlays (measurements) are not part of the picture
+            continue
         for a, b in ls.points.reshape(-1, 2, 3):
             cylinder(f"l{k}", a, b, line_r, (0.12, 0.12, 0.12, 1.0))
             k += 1

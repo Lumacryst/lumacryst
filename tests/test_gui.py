@@ -1033,3 +1033,77 @@ def test_save_and_open_project(window, tmp_path, monkeypatch):
         window.confirm_discard = False
     (tmp_path / "broken.lumacryst").write_text("not a zip")
     assert not window.open_file(tmp_path / "broken.lumacryst")
+
+
+def test_measure_tool(window, h2o_file):
+    from dataclasses import replace
+
+    from lumacryst.render.realtime.view import fit_camera
+    from lumacryst.visual.build import Style
+
+    window.open_file(h2o_file)
+    window.style_ = Style()  # ball-and-stick: no atom hides the centre of another
+    window.refresh()
+    fit_camera(window.camera, replace(window.graph.render_scene.camera, view_dir=(1, 0, 0)))
+    s = window.data.structure
+    o = s.symbols.index("O")
+    h = [i for i, x in enumerate(s.symbols) if x == "H"]
+    window.actions["analyze.measure"].trigger()
+    panel = window.measure_panel
+    assert window.measuring and panel.isVisible() and panel.needed == 2
+    panel.set_kind(3)
+    for i in (h[0], o, h[1]):
+        _render(window)
+        window.click(*_screen_pos(window, i), button=1)
+    m = panel.current
+    assert m is not None and m.kind == "angle"
+    assert m.value == pytest.approx(molecule("H2O").get_angle(h[0], o, h[1]), abs=1e-4)
+    assert panel.table.rowCount() == 1 and "angle" in panel.as_text()
+    assert window.selection == {o, *h}
+    overlay = [ls for ls in window.graph.render_scene.lines if ls.on_top]
+    assert len(overlay) == 1 and len(overlay[0].points) == 4  # two dashed segments
+    # the same atom twice in a row is ignored
+    panel.set_kind(2)
+    for i in (o, o):
+        _render(window)
+        window.click(*_screen_pos(window, i), button=1)
+    assert len(panel.picks) == 1
+    _render(window)
+    window.click(2, 2, button=1)  # empty space: start again
+    assert panel.picks == [] and window.selection == set()
+    window.actions["analyze.measure"].trigger()  # off
+    assert not window.measuring and not panel.isVisible()
+    assert not [ls for ls in window.graph.render_scene.lines if ls.on_top]
+
+    # with atoms already selected, Measure measures them in selection order
+    window.set_selection([h[0]])
+    window.set_selection([o], "add")
+    window.actions["analyze.measure"].trigger()
+    assert panel.needed == 2 and panel.current.value == pytest.approx(
+        np.linalg.norm(s.positions[h[0]] - s.positions[o]))  # fmt: skip
+    window.set_measure_mode(False)
+
+
+def test_symmetry_window(window, tmp_path):
+    from ase.build import bulk
+
+    cif = tmp_path / "Si.cif"
+    bulk("Si", "diamond", a=5.43, cubic=True).write(cif)
+    assert window.open_file(cif)
+    window.actions["analyze.symmetry"].trigger()
+    w = window.symmetry_window
+    assert w.info.number == 227 and w.table.rowCount() == 1
+    assert "Fd-3m" in w.header.text()
+    w.table.selectRow(0)
+    assert len(window.selection) == 8
+    assert w.apply_cell("primitive") and len(window.data.structure) == 2
+    assert w.info.n_atoms == 2  # the window follows the edit
+    window.undo()
+    assert len(window.data.structure) == 8
+    w.preset.setCurrentIndex(0)
+    assert w.symprec.value() == pytest.approx(1e-5)
+    assert w.apply_symmetrize()
+    assert window.actions["build.primitive"].isEnabled()
+    window.data = None
+    w.set_data(None)
+    assert "Open a structure" in w.header.text()
