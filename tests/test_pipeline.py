@@ -16,9 +16,11 @@ from lumacryst.pipeline.steps import (
     FixLayers,
     SetElement,
     SetVacuum,
+    StandardCell,
     Step,
     StepError,
     Supercell,
+    Symmetrize,
     Wrap,
 )
 
@@ -160,6 +162,8 @@ def test_every_step_type_roundtrips():
         "fix_layers": FixLayers(2),
         "fix_atoms": FixAtoms((0, 1), True),
         "density_difference": DensityDifference(("A/CHGCAR", "B/CHGCAR"), (-1.0, -0.5), "density"),
+        "standard_cell": StandardCell("conventional", 0.1, -1.0),
+        "symmetrize": Symmetrize(0.05),
     }
     assert set(examples) == set(STEP_TYPES)
     for step in examples.values():

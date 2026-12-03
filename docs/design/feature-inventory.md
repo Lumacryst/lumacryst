@@ -78,7 +78,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | B01 | Bulk crystals from prototypes (fcc, bcc, hcp, rocksalt, perovskite, …) | ASE | `ASE ase.build.bulk` | Builder dialog | P2 | H |
 | B02 | Crystal from space group + Wyckoff positions | VESTA | `ASE ase.spacegroup.crystal`, `pmg Structure.from_spacegroup` | Form-based editor | P2 | H |
 | B03 | Supercell / arbitrary transformation matrix | VESTA, VASPKIT | `ASE make_supercell`, `pmg make_supercell` | Matrix dialog with live preview | P1 | H |
-| B04 | Primitive ↔ conventional; Niggli reduction | VASPKIT | `pmg SpacegroupAnalyzer`, `ASE niggli_reduce` | Menu actions | P2 | H |
+| B04 | Primitive ↔ conventional; Niggli reduction ✅ (primitive/conventional) | VASPKIT | `pmg SpacegroupAnalyzer`, `ASE niggli_reduce` | Menu actions | P2 | H |
 | B05 | Add / delete / move / substitute atoms; edit occupancy | VESTA | ASE Atoms | Interactive editing tools + undo/redo | P2 | H |
 | B06 | Molecule library; SMILES input | ASE | `ASE molecule` (G2 set); `dep: RDKit` | Search box | P2 | M |
 | B07 | Nanoparticles: Wulff, icosahedron, decahedron, octahedron | ASE | `ASE ase.cluster.*`, `wulff_construction` | Builder dialog | P2 | H |
@@ -116,11 +116,11 @@ This document lists every feature we intend to cover, where the idea comes from 
 
 | ID | Feature | Seen in | Backbone | Our work | Phase | Pri |
 |---|---|---|---|---|---|---|
-| C01 | Space-group detection with adjustable tolerance | VESTA, VASPKIT | `pmg SpacegroupAnalyzer` (spglib) | Info panel | P1 | H |
-| C02 | Wyckoff positions, equivalent sites, symmetrized structure | VESTA | pmg `get_symmetrized_structure` | Site table | P2 | H |
-| C03 | Symmetrize / refine a slightly distorted structure | VASPKIT | spglib refine via pmg | Menu action | P2 | M |
+| C01 | Space-group detection with adjustable tolerance ✅ | VESTA, VASPKIT | `pmg SpacegroupAnalyzer` (spglib) | Info panel | P1 | H |
+| C02 | Wyckoff positions, equivalent sites, symmetrized structure ✅ | VESTA | pmg `get_symmetrized_structure` | Site table | P2 | H |
+| C03 | Symmetrize / refine a slightly distorted structure ✅ | VASPKIT | spglib refine via pmg | Menu action | P2 | M |
 | C04 | **Draw symmetry elements** (rotation axes, mirror planes, inversion centres) | — | symmetry ops from spglib | **Write** (differentiator) | P4 | M |
-| C05 | Point group of molecules / clusters | — | `pmg PointGroupAnalyzer` | Info panel | P2 | M |
+| C05 | Point group of molecules / clusters ✅ | — | `pmg PointGroupAnalyzer` | Info panel | P2 | M |
 | C06 | Non-standard settings / setting transformations | VESTA | partial | **Write** | Later | L |
 | C07 | High-symmetry k-paths (Setyawan–Curtarolo, Hinuma, Latimer–Munro) | VASPKIT | `pmg HighSymmKpath`, `dep: seekpath` | Selector | P3 | H |
 | C08 | 3D Brillouin zone with k-path | VASPKIT plots | pmg `Lattice.get_wigner_seitz_cell` | **Write** renderer | P3 | H |
@@ -217,7 +217,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 
 | ID | Feature | Seen in | Backbone | Our work | Phase | Pri |
 |---|---|---|---|---|---|---|
-| H01 | Click to measure distances, angles, dihedrals | VESTA, OVITO | ASE geometry | **Write** picking | P1 | H |
+| H01 | Click to measure distances, angles, dihedrals ✅ | VESTA, OVITO | ASE geometry | **Write** picking | P1 | H |
 | H02 | Atom info panel (frac/cart coords, site symmetry, neighbours) | VESTA | pmg | UI | P1 | H |
 | H03 | Polyhedron metrics: volume, distortion index, quadratic elongation, bond-angle variance | VESTA | — | **Write** (published formulas) | P3 | M |
 | H04 | Bond-valence sums, oxidation-state guess | VESTA | `pmg BVAnalyzer` | UI | P3 | M |
@@ -387,6 +387,7 @@ The heaviest original work is in **E/F/G (rendering)**, **O (pipeline + console)
 | 2 Dec 2026 | **I01** INCAR templates (relax, relax ions, static, bands workflow, DOS; PBE, PBEsol, r²SCAN, HSE06; D3/D3BJ; annotated) · **I02** k-meshes from a spacing (VASP KSPACING rule, slab and molecule aware) · **I03** POTCARs from the user's own library (remembered folder, VASP and pymatgen layouts, three pymatgen choice sets, per-element variants with ENMAX/ZVAL, ENCUT 1.3 × ENMAX, NELECT; POTCAR.spec without a library) · **I04** (part: MAGMOM and Materials Project +U defaults, dipole correction for slabs) · VASP Inputs window and `lumacryst vasp-inputs` — validated in `validation/vasp_inputs.py` |
 | 2 Dec 2026 | **I06** HSE band structures: `1-scf` (writes WAVECAR) then `2-bands` with ISTART = 1 and an explicit KPOINTS (irreducible SCF mesh with weights + Setyawan–Curtarolo path with weight 0, labelled); hybrid DOS is a self-consistent run — validated in `validation/vasp_inputs.py` |
 | 2 Dec 2026 | **I04** (rest) antiferromagnetic orders: every compensated collinear order with q in {0, ½}³, one per symmetry class, with Wollan–Koehler (A/C/G) and fcc type I/II names; inputs for the magnetic cell, magnetic k-paths and hybrid meshes; Magnetic order in the VASP Inputs window, `--list-orders` / `--order` on the CLI — validated in `validation/vasp_inputs.py` |
+| 3 Dec 2026 | **H01** Measure tool: click 2, 3 or 4 atoms for a distance, angle or dihedral, using the periodic images that were clicked; dashed lines drawn over the view; a table of measurements to copy; with atoms already selected, they are measured in selection order (minimum images) · **C01/C02** Symmetry window: space group, Hall symbol, crystal system, point group, atoms in the primitive and conventional cells, Wyckoff positions (letter, multiplicity, site symmetry) per orbit, with a tolerance; selecting a row selects those atoms · **C05** point group of molecules · **B04** primitive and conventional cells and **C03** symmetrize, as undoable steps — validated in `validation/symmetry.py` |
 | 3 Dec 2026 | **A07** project files: Save / Save As / Open `.lumacryst` (a zip of the pipeline, the display style and camera, and the data files the pipeline reads, with the files read next to them: OUTCAR, INCAR, KPOINTS, vasprun.xml); files embedded by default so a project opens on another computer, or linked for very large data (found again next to the project if moved); every saved step can be undone after opening; unsaved-changes marker and prompt; command-line tools accept projects (`lumacryst vasp-inputs session.lumacryst`) |
 | 3 Dec 2026 | **D16** free-energy corrections from vibrational frequencies: the OUTCAR of a frequency run (IBRION = 5–8; each mode once, imaginary modes separated; structure, energy and spin from the same file), a list file or typed values; adsorbates (harmonic: ZPE, ∫Cv dT, TS, F) and gases (ideal gas, rigid rotor: ZPE, ∫Cp dT, TS, G at any pressure; geometry and symmetry number from the point group; translations and rotations dropped); optional floor for soft modes; per-mode table, entropy by kind, correction against temperature · Free-Energy Corrections window, `lumacryst thermo` — validated in `validation/thermo.py` |
 | 3 Dec 2026 | **K01** elastic constants from the stresses of strained runs (VASP folders, vasprun.xml, OUTCAR, frames with stresses): strains computed from the cells (Green–Lagrange, against the open structure or the `reference/` run, whose residual stress is subtracted), least-squares Cij, symmetrised by the point group; strained VASP inputs for bulk crystals (24 cells at ±½ and ±1 × the chosen strain, ions relaxed or clamped, `deformations.json`) · **K02** Voigt/Reuss/Hill K and G, Young's modulus, Poisson's ratio, universal anisotropy, Debye temperature, Zener ratio and Cauchy pressure (cubic), Born stability from the eigenvalues; Cij map and directional Young's modulus plot · Elastic Constants window, `lumacryst elastic`, `lumacryst elastic-inputs` — validated in `validation/elastic.py` |

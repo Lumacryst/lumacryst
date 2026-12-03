@@ -28,7 +28,8 @@ class SceneGraph:
         self.root.add(gfx.AmbientLight(intensity=0.9))
         self.headlight = gfx.DirectionalLight(intensity=2.2)
         self.render_scene: RenderScene | None = None
-        self._pick_map: dict[int, tuple[str, np.ndarray]] = {}  # id(object) -> (role, ids)
+        #: id(object) -> (role, ids, centres): what a click on an instance hit, and where
+        self._pick_map: dict[int, tuple[str, np.ndarray, np.ndarray]] = {}
 
     def set_scene(self, rs: RenderScene) -> None:
         self.render_scene = rs
@@ -37,7 +38,7 @@ class SceneGraph:
         for b in rs.spheres:
             if len(b):
                 obj = AtomSpheres(b.centers, b.radii, b.colors, self.material)
-                self._pick_map[id(obj)] = (b.role, b.ids)
+                self._pick_map[id(obj)] = (b.role, b.ids, b.centers)
                 self.content.add(obj)
         for c in rs.cylinders:
             if len(c):
@@ -49,10 +50,13 @@ class SceneGraph:
                 self.content.add(_mesh(m))
         for ls in rs.lines:
             if len(ls.points):
-                line = gfx.Line(
-                    gfx.Geometry(positions=ls.points),
-                    gfx.LineSegmentMaterial(thickness=ls.width, color=ls.color, aa=True),
+                kw = {"dash_pattern": (5, 3)} if ls.dashed else {}
+                material = gfx.LineSegmentMaterial(
+                    thickness=ls.width, color=ls.color, aa=True, depth_test=not ls.on_top, **kw
                 )
+                line = gfx.Line(gfx.Geometry(positions=ls.points), material)
+                if ls.on_top:
+                    line.render_order = 10
                 self.content.add(line)
         self.set_background(rs.background)
 
@@ -71,9 +75,19 @@ class SceneGraph:
         entry = self._pick_map.get(id(obj)) if obj is not None else None
         if entry is None or "instance_index" not in info:
             return None
-        role, ids = entry
+        role, ids, _centers = entry
         k = int(info["instance_index"])
         return (role, int(ids[k])) if 0 <= k < len(ids) else None
+
+    def pick_position(self, info: dict) -> np.ndarray | None:
+        """Centre of the clicked instance (the periodic image that was clicked)."""
+        obj = info.get("world_object")
+        entry = self._pick_map.get(id(obj)) if obj is not None else None
+        if entry is None or "instance_index" not in info:
+            return None
+        k = int(info["instance_index"])
+        centers = entry[2]
+        return np.asarray(centers[k], float) if 0 <= k < len(centers) else None
 
     def atom_from_pick(self, info: dict) -> int | None:
         hit = self.pick(info)

@@ -415,3 +415,65 @@ class DensityDifference(Step):
     def describe(self):
         n = len(self.files)
         return f"Density difference ({n} file{'s' if n != 1 else ''})"
+
+
+@register_step
+@dataclass(frozen=True)
+class StandardCell(Step):
+    """Primitive or conventional cell of the crystal (B04), found by spglib with the
+    given tolerances. The lattice keeps its orientation and the atoms their positions
+    (no idealisation). Fixed-atom flags and moments do not carry over."""
+
+    type_name: ClassVar[str] = "standard_cell"
+    kind: str = "primitive"
+    symprec: float = 0.01
+    angle_tolerance: float = 5.0
+
+    def apply(self, data):
+        from lumacryst.analysis.symmetry import standard_cell
+
+        s = _structure(data)
+        if not s.has_cell or not all(s.pbc):
+            raise StepError("primitive and conventional cells need a 3D periodic crystal")
+        try:
+            atoms = standard_cell(s, self.kind, self.symprec, self.angle_tolerance)
+        except ValueError as e:
+            raise StepError(str(e)) from e
+        return _rebuild(data, atoms, magnetism=None)
+
+    def describe(self):
+        return f"{self.kind.capitalize()} cell"
+
+
+@register_step
+@dataclass(frozen=True)
+class Symmetrize(Step):
+    """Move atoms and cell onto the exact symmetry found at ``symprec`` (C03): the
+    cell setting and the atom order stay, only small moves are made."""
+
+    type_name: ClassVar[str] = "symmetrize"
+    symprec: float = 0.01
+
+    def apply(self, data):
+        from lumacryst.analysis.symmetry import symmetrize
+
+        s = _structure(data)
+        if not s.has_cell or not all(s.pbc):
+            raise StepError("symmetrizing needs a 3D periodic crystal")
+        try:
+            atoms, moved = symmetrize(s, self.symprec)
+        except Exception as e:  # spglib/ASE failures: report, change nothing
+            raise StepError(f"could not symmetrize: {e}") from e
+        if moved > 0.5:
+            raise StepError(f"symmetrizing would move an atom by {moved:.2f} Å; use a smaller "
+                            "tolerance")  # fmt: skip
+        if s.fixed.any():
+            from ase.constraints import FixAtoms as AseFix
+
+            atoms.set_constraint(AseFix(mask=s.fixed))
+        out = _rebuild(data, atoms)
+        return out.replace(metadata={**out.metadata, "symmetrize": f"largest move "
+                                     f"{moved:.4f} Å"})  # fmt: skip
+
+    def describe(self):
+        return f"Symmetrize ({self.symprec:g} Å)"

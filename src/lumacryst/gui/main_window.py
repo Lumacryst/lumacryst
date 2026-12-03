@@ -103,6 +103,9 @@ class MainWindow(QMainWindow):
         self.eos_window = None
         self.elastic_window = None
         self.thermo_window = None
+        self.measure_panel = None
+        self.symmetry_window = None
+        self._selection_order: list[int] = []
         self._pathtrace = None
 
         # --- commands -------------------------------------------------------------
@@ -171,6 +174,7 @@ class MainWindow(QMainWindow):
 
     def _after_edit(self, message: str) -> None:
         self.selection.clear()  # indices are not stable across edits
+        self._forget_picks()
         self._update_adsorption_sites()
         self.refresh()
         self.status_label.setText(self._describe(self.data))
@@ -194,6 +198,9 @@ class MainWindow(QMainWindow):
         if self.adsorption is not None and self.adsorption.isVisible():
             markers = self.adsorption.markers(self.style_)
         rs = build_scene(self.data, self.style_, self.selection, markers)
+        overlay = self._measure_overlay()
+        if overlay is not None:
+            rs.lines.append(overlay)
         self._update_title()
         self.graph.set_scene(rs)
         if reset_camera and rs.camera:
@@ -226,6 +233,7 @@ class MainWindow(QMainWindow):
         self.project_path = None
         self.document = document
         self.selection.clear()
+        self._forget_picks()
         data = document.data
         self._update_adsorption_sites()
         self.refresh(reset_camera=True)
@@ -281,6 +289,75 @@ class MainWindow(QMainWindow):
             if url.isLocalFile():
                 self.open_file(url.toLocalFile())
                 break
+
+    # ------------------------------------------------------------------ measure (H01)
+    @property
+    def measuring(self) -> bool:
+        return (
+            self.measure_panel is not None
+            and self.measure_panel.isVisible()
+            and self.actions["analyze.measure"].isChecked()
+        )
+
+    def set_measure_mode(self, on: bool) -> None:
+        """Measure tool: clicks pick atoms for distances, angles and dihedrals."""
+        from lumacryst.gui.measure_panel import MeasurePanel
+
+        if not on:
+            if self.measure_panel is not None:
+                self.measure_panel.hide()
+            self._forget_picks()
+            self.actions["analyze.measure"].setChecked(False)
+            self.refresh()
+            return
+        if self.measure_panel is None:
+            self.measure_panel = MeasurePanel(self)
+            self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.measure_panel)
+            self.measure_panel.changed.connect(self.refresh)
+            self.measure_panel.closed.connect(lambda: self.set_measure_mode(False))
+        self.actions["analyze.measure"].setChecked(True)
+        self.measure_panel.show()
+        self.measure_panel.raise_()
+        order = [i for i in self._selection_order if i in self.selection]
+        if self.data is not None and 2 <= len(order) <= 4:
+            # the selected atoms, in the order they were selected (minimum images)
+            from lumacryst.analysis.geometry import chain
+
+            panel = self.measure_panel
+            panel.set_kind(len(order))
+            for atom, pos in zip(order, chain(self.data.structure, order), strict=True):
+                panel.add_pick(atom, pos, self.data.structure)
+        self.statusBar().showMessage("Measure: click atoms in the view (press M again to stop).",
+                                     6000)  # fmt: skip
+
+    def _measure_click(self, hit, info) -> None:
+        panel = self.measure_panel
+        if not hit or hit[0] != "atom":
+            panel.reset()
+            self.clear_selection()
+            return
+        position = self.graph.pick_position(info)
+        m = panel.add_pick(hit[1], position, self.data.structure)
+        self.set_selection([a for a, _ in panel.picks])
+        if m is not None:
+            self.statusBar().showMessage(m.text, 10000)
+
+    def _forget_picks(self) -> None:
+        if self.measure_panel is not None:
+            self.measure_panel.blockSignals(True)
+            self.measure_panel.reset()
+            self.measure_panel.blockSignals(False)
+
+    def _measure_overlay(self):
+        from lumacryst.visual.scene import LineSegments
+
+        panel = self.measure_panel
+        if panel is None or not panel.isVisible() or len(panel.picks) < 2:
+            return None
+        pts = np.array([p for _, p in panel.picks], float)
+        segments = np.stack([pts[:-1], pts[1:]], axis=1).reshape(-1, 3)
+        return LineSegments(segments, color=(0.9, 0.38, 0.0, 1.0), width=2.5, dashed=True,
+                            on_top=True)  # fmt: skip
 
     # ------------------------------------------------------------------ projects
     def _mark_clean(self) -> None:
@@ -376,6 +453,7 @@ class MainWindow(QMainWindow):
         self.document = document
         self.selection.clear()
         self.style_ = style_from_dict(proj.view.get("style", {}))
+        self._forget_picks()
         self.project_path = Path(path)
         self._title = self.project_path.name
         self._mark_clean()
@@ -514,7 +592,8 @@ class MainWindow(QMainWindow):
     def set_selection(self, indices, mode: str = "replace") -> None:
         """mode: 'replace', 'add' or 'toggle'."""
         n = len(self.data.structure) if self.data else 0
-        new = {int(i) for i in indices if 0 <= int(i) < n}
+        given = [int(i) for i in indices if 0 <= int(i) < n]
+        new = set(given)
         if mode == "replace":
             self.selection = new
         elif mode == "add":
@@ -523,6 +602,9 @@ class MainWindow(QMainWindow):
             self.selection ^= new
         else:
             raise ValueError(mode)
+        order = [i for i in self._selection_order if i in self.selection]
+        self._selection_order = order + [i for i in dict.fromkeys(given)
+                                         if i in self.selection and i not in order]  # fmt: skip
         self._selection_changed()
 
     def clear_selection(self) -> None:
@@ -605,7 +687,11 @@ class MainWindow(QMainWindow):
         """Handle a click in the viewport (also used by tests)."""
         if self.data is None:
             return
-        hit = self.graph.pick(self.renderer.get_pick_info((x, y)))
+        info = self.renderer.get_pick_info((x, y))
+        hit = self.graph.pick(info)
+        if self.measuring and button == 1:
+            self._measure_click(hit, info)
+            return
         if hit and hit[0] == "site":
             if button == 1:
                 self.place_at_site(hit[1])
@@ -818,9 +904,20 @@ class MainWindow(QMainWindow):
         return self.apply_step(dialog.step())
 
     def _sync_properties(self) -> None:
-        for w in (self.eos_window, self.elastic_window, self.thermo_window):
+        for w in (self.eos_window, self.elastic_window, self.thermo_window, self.symmetry_window):
             if w is not None and w.isVisible():
                 w.set_data(self.data)
+
+    def show_symmetry(self):
+        """Symmetry window (C01): space group, Wyckoff positions, standard cells."""
+        from lumacryst.gui.symmetry_window import SymmetryWindow
+
+        if self.symmetry_window is None:
+            self.symmetry_window = SymmetryWindow(self)
+        self.symmetry_window.set_data(self.data)
+        self.symmetry_window.show()
+        self.symmetry_window.raise_()
+        return self.symmetry_window
 
     def show_thermo(self):
         """Free-Energy Corrections window (D16)."""
@@ -976,6 +1073,7 @@ class MainWindow(QMainWindow):
         self.selection.clear()
         self.project_path = None
         self._title = title
+        self._forget_picks()
         self._mark_clean()
         self._update_adsorption_sites()
         self.refresh(reset_camera=True)
@@ -1146,6 +1244,9 @@ class MainWindow(QMainWindow):
         r.bind("build.replace", self.replace_selected)
         r.bind("build.wrap", lambda: self.apply_step(Wrap()))
         r.bind("analyze.info", self.atom_info)
+        r.bind("analyze.measure", self.set_measure_mode)
+        for cid in ("analyze.symmetry", "build.primitive", "analyze.symmetrize"):
+            r.bind(cid, self.show_symmetry)
         r.bind("surface.sites", self.show_adsorption_panel)
         r.bind("view.boundary", lambda on: self.set_style(boundary=on))
         r.bind("view.complete", lambda on: self.set_style(complete_bonds=on))
