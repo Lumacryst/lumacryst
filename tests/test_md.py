@@ -68,7 +68,8 @@ def test_reader_matches_ase(tmp_path, name):
     else:
         write(path, images, format="vasp-xdatcar" if name == "XDATCAR" else None)
     reader = TrajectoryReader(path)
-    reference = read(path, index=":")
+    fmt = {"dump.lammpstrj": "lammps-dump-text", "XDATCAR": "vasp-xdatcar"}.get(name)
+    reference = read(path, index=":", format=fmt)  # some ASE installs do not guess these
     assert len(reader) == len(reference) == 12
     for k in (11, 0, 5, -1):  # random access, any order
         assert np.allclose(reader[k].positions, reference[k].positions, atol=1e-5)

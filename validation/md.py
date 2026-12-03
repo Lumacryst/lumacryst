@@ -54,7 +54,8 @@ def reading() -> bool:
             else:
                 write(path, images, format="vasp-xdatcar" if name == "XDATCAR" else None)
             reader = TrajectoryReader(path)
-            ref = read(path, index=":")
+            fmt = {"LAMMPS dump": "lammps-dump-text", "XDATCAR": "vasp-xdatcar"}.get(name)
+            ref = read(path, index=":", format=fmt)
             order = np.random.default_rng(1).permutation(len(ref))
             worst = max(
                 max(np.abs(reader[k].positions - ref[k].positions).max(),
