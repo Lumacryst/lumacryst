@@ -106,6 +106,8 @@ class MainWindow(QMainWindow):
         self.measure_panel = None
         self.symmetry_window = None
         self.display_dialog = None
+        self.rdf_window = None
+        self.msd_window = None
         self._selection_order: list[int] = []
         self._pathtrace = None
 
@@ -123,6 +125,15 @@ class MainWindow(QMainWindow):
         col.setSpacing(0)
         col.addWidget(self.ribbon)
         col.addWidget(self.canvas, 1)
+        from lumacryst.gui.md_windows import Timeline
+
+        self.timeline = Timeline(central)
+        self.timeline.setVisible(False)
+        self.timeline.frame_changed.connect(self.set_frame)
+        self.timeline.play_button.toggled.connect(
+            lambda on: self.actions["dyn.play"].setChecked(on)
+        )
+        col.addWidget(self.timeline)
         self.setCentralWidget(central)
         self.renderer = gfx.renderers.WgpuRenderer(self.canvas)
         self.graph = SceneGraph()
@@ -152,6 +163,8 @@ class MainWindow(QMainWindow):
         self.selection.clear()
         self.project_path = None
         self._mark_clean()
+        if hasattr(self, "timeline"):
+            self._sync_timeline()
 
     def apply_step(self, step: Step) -> bool:
         """Apply an edit through the document so it can be undone."""
@@ -254,6 +267,7 @@ class MainWindow(QMainWindow):
         self._sync_properties()
         self._title = Path(path).name
         self._mark_clean()
+        self._sync_timeline()
         self.status_label.setText(self._describe(data))
         warning = data.metadata.get("warning")
         if warning:
@@ -295,6 +309,58 @@ class MainWindow(QMainWindow):
             if url.isLocalFile():
                 self.open_file(url.toLocalFile())
                 break
+
+    # ------------------------------------------------------------------ trajectories
+    def set_frame(self, frame: int) -> None:
+        """Show frame ``frame`` of the trajectory (M01); the steps apply to every frame."""
+        if self.document is None or self.document.n_frames < 2:
+            return
+        n_atoms = len(self.data.structure)
+        try:
+            self.document.set_frame(frame)
+        except Exception as e:  # a broken frame: say so, stay where we were
+            self.timeline.set_playing(False)
+            QMessageBox.warning(self, "Frame", str(e))
+            return
+        if len(self.data.structure) != n_atoms:
+            self.selection.clear()
+        self._forget_picks()
+        if self.timeline.frame != self.document.frame:
+            self.timeline.blockSignals(True)
+            self.timeline.set_frame(self.document.frame)
+            self.timeline.blockSignals(False)
+        self.refresh()
+        self.status_label.setText(self._describe(self.data))
+
+    def _sync_timeline(self) -> None:
+        doc = self.document
+        n = doc.n_frames if doc is not None else 1
+        self.timeline.set_range(n, doc.frame if doc is not None else 0)
+
+    def play(self, on: bool) -> None:
+        self.timeline.set_playing(on)
+
+    def show_rdf(self):
+        """RDF window (M02)."""
+        from lumacryst.gui.md_windows import RDFWindow
+
+        if self.rdf_window is None:
+            self.rdf_window = RDFWindow(self)
+        self.rdf_window.set_data(self.data)
+        self.rdf_window.show()
+        self.rdf_window.raise_()
+        return self.rdf_window
+
+    def show_msd(self):
+        """MSD window (M03)."""
+        from lumacryst.gui.md_windows import MSDWindow
+
+        if self.msd_window is None:
+            self.msd_window = MSDWindow(self)
+        self.msd_window.set_data(self.data)
+        self.msd_window.show()
+        self.msd_window.raise_()
+        return self.msd_window
 
     # ------------------------------------------------------------------ measure (H01)
     @property
@@ -403,7 +469,8 @@ class MainWindow(QMainWindow):
         from lumacryst.visual.build import json_ready, style_to_dict
 
         return {"style": style_to_dict(self.style_),
-                "camera": json_ready(dict(self.camera.get_state()))}  # fmt: skip
+                "camera": json_ready(dict(self.camera.get_state())),
+                "frame": self.document.frame if self.document else 0}  # fmt: skip
 
     def save_project(self, path: str | Path | None = None, embed: bool | None = None) -> bool:
         """Save to ``path``, else to the current project file, else ask for a name."""
@@ -462,7 +529,11 @@ class MainWindow(QMainWindow):
         self._forget_picks()
         self.project_path = Path(path)
         self._title = self.project_path.name
+        frame = int(proj.view.get("frame", 0) or 0)
+        if frame and document.n_frames > 1:
+            document.set_frame(frame)
         self._mark_clean()
+        self._sync_timeline()
         self._update_adsorption_sites()
         self.refresh(reset_camera=True)
         camera = proj.view.get("camera")
@@ -910,7 +981,9 @@ class MainWindow(QMainWindow):
         return self.apply_step(dialog.step())
 
     def _sync_properties(self) -> None:
-        for w in (self.eos_window, self.elastic_window, self.thermo_window, self.symmetry_window):
+        windows = (self.eos_window, self.elastic_window, self.thermo_window,
+                   self.symmetry_window, self.rdf_window, self.msd_window)  # fmt: skip
+        for w in windows:
             if w is not None and w.isVisible():
                 w.set_data(self.data)
 
@@ -1081,6 +1154,7 @@ class MainWindow(QMainWindow):
         self._title = title
         self._forget_picks()
         self._mark_clean()
+        self._sync_timeline()
         self._update_adsorption_sites()
         self.refresh(reset_camera=True)
         self.status_label.setText(self._describe(document.data))
@@ -1277,6 +1351,9 @@ class MainWindow(QMainWindow):
         r.bind("view.axes", lambda on: self.set_style(show_axes=on))
         r.bind("view.planes", lambda: self.display_options("Lattice Planes"))
         r.bind("view.display_options", self.display_options)
+        r.bind("dyn.play", self.play)
+        r.bind("dyn.rdf", self.show_rdf)
+        r.bind("dyn.msd", self.show_msd)
         r.bind("build.bulk", self.bulk_dialog)
         r.bind("surface.standard", self.surface_dialog)
         r.bind("surface.cleave", self.cleave_dialog)

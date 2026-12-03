@@ -10,6 +10,7 @@ from lumacryst.analysis.bonding import detect_bonds
 from lumacryst.core.data import DataCollection, Structure
 from lumacryst.io.electronic import ElectronicReadError, is_vasprun, read_vasprun
 from lumacryst.io.magnetism import MagnetismReadError, is_outcar, outcar_next_to, read_moments
+from lumacryst.io.trajectory import trajectory_format
 from lumacryst.io.volumetric import FORMATS as VOLUMETRIC_FORMATS
 from lumacryst.io.volumetric import (
     VolumetricReadError,
@@ -36,15 +37,18 @@ KNOWN_FORMATS: dict[str, str] = {
     ".in": "espresso-in",
     ".pwi": "espresso-in",
     ".gen": "gen",
+    ".lammpstrj": "lammps-dump-text",
+    ".dump": "lammps-dump-text",
 }
 VASP_NAMES = ("POSCAR", "CONTCAR")
 
 FILE_FILTER = (
     "Projects, structure and volumetric files (*.lumacryst *.cif *.vasp *.poscar POSCAR* "
     "CONTCAR* *.xyz *.extxyz *.pdb *.xsf *.cube *.traj *.lmp *.data *.in *.pwi *.gen CHGCAR* "
-    "CHG PARCHG* AECCAR* "
+    "CHG PARCHG* AECCAR* XDATCAR* *.lammpstrj *.dump dump.* "
     "LOCPOT* ELFCAR* vasprun*.xml vasprun*.xml.gz OUTCAR*);;"
     "LumaCryst project (*.lumacryst);;"
+    "Trajectories (*.xyz *.extxyz XDATCAR* *.lammpstrj *.dump dump.* *.traj);;"
     "VASP output (vasprun*.xml vasprun*.xml.gz OUTCAR*);;"
     "Volumetric data (CHGCAR* CHG PARCHG* AECCAR* LOCPOT* ELFCAR* *.cube *.xsf);;"
     "All files (*)"
@@ -73,6 +77,40 @@ def _read_project(path: Path) -> DataCollection:
         return Document.from_state(load(path).state).data
     except (ProjectError, StepError) as e:
         raise ReadError(str(e)) from e
+
+
+def _read_trajectory(path: Path, fmt: str, index: int, bonds: bool) -> DataCollection | None:
+    """Multi-frame files (A05): the frame ``index`` with the whole trajectory attached;
+    None for a single frame (read as a plain structure)."""
+    from lumacryst.io.trajectory import TrajectoryError, TrajectoryReader
+
+    try:
+        reader = TrajectoryReader(path, fmt)
+    except Exception as e:  # not indexable: the plain reader tries, and reports errors
+        log.warning("%s: read as a single structure (%s)", path.name, e)
+        return None
+    if len(reader) < 2:
+        return None
+    try:
+        atoms = reader[index]
+    except (IndexError, TrajectoryError) as e:
+        raise ReadError(f"{path.name}: {e}") from e
+    structure = Structure.from_ase(atoms)
+    n = len(reader)
+    if index < 0:
+        index += n
+    return DataCollection(
+        structure=structure,
+        bonds=detect_bonds(structure) if bonds else None,
+        source=str(path),
+        metadata={
+            "format": fmt,
+            "n_frames": n,
+            "frame": int(index),
+            "timestep_fs": reader.timestep_fs,
+        },
+        trajectory=reader,
+    )
 
 
 def read_structure(
@@ -105,6 +143,15 @@ def read_structure(
         return _read_vasprun(path, bonds)
     if format in (None, "vasp-out") and is_outcar(path):
         return _read_outcar(path, bonds)
+    traj_fmt = (
+        trajectory_format(path)
+        if format is None
+        else (format if format in ("extxyz", "vasp-xdatcar", "lammps-dump-text", "traj") else None)
+    )
+    if traj_fmt is not None:
+        data = _read_trajectory(path, traj_fmt, index, bonds)
+        if data is not None:
+            return data
     fmt = format or guess_format(path)
     kwargs = {}
     if fmt == "lammps-data":

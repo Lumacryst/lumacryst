@@ -49,6 +49,8 @@ jobs:
         run: python validation/thermo.py
       - name: Symmetry and measurements vs ASE space-group tables and geometry
         run: python validation/symmetry.py
+      - name: Trajectories, RDF and MSD vs ASE and analytic motion
+        run: python validation/md.py
 
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})

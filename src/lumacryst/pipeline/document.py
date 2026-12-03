@@ -174,20 +174,28 @@ class Evaluator:
         while len(self._cache) > self.max_entries:
             self._cache.popitem(last=False)
 
-    def evaluate(self, state: PipelineState) -> DataCollection:
+    def evaluate(self, state: PipelineState, frame: int = 0) -> DataCollection:
+        """The pipeline's result for ``frame`` of a trajectory (frame 0 otherwise)."""
         # Find the longest cached prefix, then apply the remaining steps.
         start, data = 0, None
         for k in range(len(state.steps), -1, -1):
-            data = self._get((state.source, state.steps[:k]))
+            data = self._get((state.source, frame, state.steps[:k]))
             if data is not None:
                 start = k
                 break
         if data is None:
-            data = state.source.load()
-            self._put((state.source, ()), data)
+            data = self._get((state.source, 0, ()))
+            if data is None:
+                data = state.source.load()
+                self._put((state.source, 0, ()), data)
+            if frame:
+                from lumacryst.io.trajectory import frame_data
+
+                data = frame_data(data, frame)
+                self._put((state.source, frame, ()), data)
         for k in range(start, len(state.steps)):
             data = state.steps[k].apply(data)
-            self._put((state.source, state.steps[: k + 1]), data)
+            self._put((state.source, frame, state.steps[: k + 1]), data)
         return data
 
 
@@ -201,6 +209,8 @@ class Document:
         self.max_history = max_history
         self._undo: list[tuple[PipelineState, str]] = []
         self._redo: list[tuple[PipelineState, str]] = []
+        #: Current frame of a trajectory (view state, not part of the pipeline).
+        self.frame = 0
         self.data = self.evaluator.evaluate(self.state)  # raises if the source is bad
 
     @classmethod
@@ -229,7 +239,7 @@ class Document:
     def apply(self, step: Step) -> DataCollection:
         """Add a step. Raises StepError (and changes nothing) if it cannot be applied."""
         new_state = self.state.with_step(step)
-        data = self.evaluator.evaluate(new_state)
+        data = self.evaluator.evaluate(new_state, self.frame)
         self._undo.append((self.state, step.describe()))
         del self._undo[: -self.max_history]
         self._redo.clear()
@@ -242,7 +252,7 @@ class Document:
         previous, label = self._undo.pop()
         self._redo.append((self.state, label))
         self.state = previous
-        self.data = self.evaluator.evaluate(previous)
+        self.data = self.evaluator.evaluate(previous, self.frame)
         return label
 
     def redo(self) -> str | None:
@@ -251,8 +261,21 @@ class Document:
         nxt, label = self._redo.pop()
         self._undo.append((self.state, label))
         self.state = nxt
-        self.data = self.evaluator.evaluate(nxt)
+        self.data = self.evaluator.evaluate(nxt, self.frame)
         return label
+
+    @property
+    def n_frames(self) -> int:
+        base = self.evaluator.evaluate(PipelineState(self.state.source))
+        return len(base.trajectory) if base.trajectory is not None else 1
+
+    def set_frame(self, frame: int) -> DataCollection:
+        """Show another frame of a trajectory; every step is applied to it."""
+        n = self.n_frames
+        frame = max(0, min(int(frame), n - 1))
+        self.data = self.evaluator.evaluate(self.state, frame)
+        self.frame = frame
+        return self.data
 
     @property
     def can_undo(self) -> bool:

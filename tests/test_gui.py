@@ -1153,3 +1153,58 @@ def test_display_options(window, tmp_path):
     dlg.close()
     window.style_ = Style()
     window.refresh()
+
+
+def test_trajectory_playback_rdf_msd(window, tmp_path):
+    from ase.build import bulk
+    from ase.io import write
+
+    from lumacryst.pipeline.steps import Supercell
+
+    base = bulk("Cu", "fcc", a=3.6, cubic=True).repeat(2)
+    rng = np.random.default_rng(0)
+    images = []
+    for k in range(20):
+        a = base.copy()
+        a.positions += rng.normal(0, 0.03, a.positions.shape) + 0.02 * k
+        a.info["time"] = 5.0 * k
+        images.append(a)
+    path = tmp_path / "md.extxyz"
+    write(path, images)
+    assert window.open_file(path)
+    tl = window.timeline
+    assert tl.isVisible() and tl.slider.maximum() == 19
+    assert window.actions["dyn.play"].isEnabled() and window.actions["dyn.msd"].isEnabled()
+    tl.set_frame(7)
+    assert window.document.frame == 7 and window.data.metadata["frame"] == 7
+    assert np.allclose(window.data.structure.positions, images[7].positions, atol=1e-6)
+    window.apply_step(Supercell((1, 1, 2)))
+    tl.step.setValue(5)
+    assert tl.advance() and window.document.frame == 12
+    assert len(window.data.structure) == 64  # the step applies to every frame
+    tl.loop.setChecked(False)
+    tl.set_frame(18)
+    assert not tl.advance() and window.document.frame == 18  # stops at the end
+    window.actions["dyn.play"].trigger()
+    assert tl.timer.isActive()
+    window.actions["dyn.play"].trigger()
+    assert not tl.timer.isActive()
+
+    target = tmp_path / "md.lumacryst"
+    assert window.save_project(target)
+    assert window.open_file(target) and window.document.frame == 18  # the frame is saved
+
+    w = window.show_rdf()
+    assert w.n_frames == 20 and w.pairs.count() == 1
+    assert w.compute() and "Cu-Cu" in w.summary.toPlainText()
+    assert w.export_data(tmp_path / "rdf.csv").read_text(encoding="utf-8").startswith("r (A)")
+    m = window.show_msd()
+    assert m.dt.value() == pytest.approx(5.0)  # from the file's times
+    assert m.compute() and "D (Å²/ps)" in m.summary.toPlainText()
+    assert m.result.diffusion["all"].n_atoms == 32  # the file's frames, without steps
+    assert m.export_figure(tmp_path / "msd.png", dpi=50).exists()
+
+    h2o = tmp_path / "w.xyz"
+    write(h2o, molecule("H2O"))
+    assert window.open_file(h2o) and not tl.isVisible()
+    assert not window.actions["dyn.msd"].isEnabled()
