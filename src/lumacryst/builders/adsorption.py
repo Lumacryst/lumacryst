@@ -73,14 +73,17 @@ class Site:
 
 # ------------------------------------------------------------------------- substrate
 def substrate_mask(structure: Structure, normal: np.ndarray | None = None) -> np.ndarray:
-    """True for substrate atoms. Non-metal atoms more than 0.5 Å above the highest
-    metal atom are treated as adsorbates; slabs without metals are all substrate."""
+    """True for substrate atoms. On slabs, non-metal atoms more than 0.5 Å above the
+    highest metal atom are adsorbates; on particles, all non-metal atoms are; structures
+    without metals are all substrate."""
     numbers = np.asarray(structure.numbers)
-    n = normal if normal is not None else surface_normal(structure)
-    h = structure.positions @ n
     metal = ~np.isin(numbers, list(_METALLOID_AND_NONMETAL))
     if not metal.any():
         return np.ones(len(numbers), bool)
+    if normal is None and is_particle(structure):
+        return metal  # a particle: everything that is not metal is adsorbate
+    n = normal if normal is not None else surface_normal(structure)
+    h = structure.positions @ n
     return metal | (h <= h[metal].max() + 0.5)
 
 
@@ -108,7 +111,147 @@ def find_sites(
         return _find_sites_acat(structure, surface)
     if engine != "lumacryst":
         raise ValueError(f"unknown engine {engine!r}")
+    if is_particle(structure):
+        return find_cluster_sites(structure, bond_factor)
     return _find_sites_generic(structure, bond_factor)
+
+
+def is_particle(structure: Structure) -> bool:
+    """A nanoparticle or cluster: no periodic direction, or vacuum on every side."""
+    from lumacryst.analysis.dimensionality import classify
+
+    return classify(structure)[0] in ("cluster", "molecule")
+
+
+# ------------------------------------------------------------------------- particles (D05)
+def find_cluster_sites(structure: Structure, bond_factor: float = 1.3) -> list[Site]:
+    """Sites on a nanoparticle (D05). Surface atoms are those within 0.6 Å of a plane of
+    the convex hull; they are triangulated through their directions from the centre
+    (so the particle must be star-shaped, as faceted particles are). Edges and triangles
+    of near-neighbour length give bridge and 3-fold sites (hcp when an atom of the next
+    layer lies below, else fcc), pairs of triangles making a square give 4-fold sites.
+    Morphology: an atom on three or more facet planes is a vertex, on two an edge, on
+    one a facet atom; a site takes the most exposed of its atoms (vertex > edge > facet).
+    Normals point outwards (the mean of the surrounding triangles)."""
+    from scipy.spatial import ConvexHull, QhullError
+
+    from lumacryst.analysis.thermo import whole_molecule
+
+    atoms = whole_molecule(structure.to_ase())
+    p = atoms.positions
+    n = len(p)
+    if n < 4:
+        raise SiteError("too few atoms for a particle")
+    centre = p.mean(axis=0)
+    d = np.linalg.norm(p[:, None] - p[None], axis=-1)
+    np.fill_diagonal(d, np.inf)
+    d0 = float(d.min())
+    cut = bond_factor * d0
+    try:
+        hull = ConvexHull(p)
+    except QhullError as e:
+        raise SiteError("the particle is flat: no 3D surface") from e
+    planes = _merge_planes(hull.equations)
+    depth = -(p @ planes[:, :3].T + planes[:, 3])  # distance inside each facet plane
+    on_plane = depth < 0.6
+    surface = np.flatnonzero(on_plane.any(axis=1))
+    n_planes = on_plane.sum(axis=1)
+    morph_rank = np.where(n_planes >= 3, 0, np.where(n_planes == 2, 1, 2))
+    names = ("vertex", "edge", "facet")
+
+    directions = p[surface] - centre
+    directions /= np.linalg.norm(directions, axis=1)[:, None]
+    try:
+        tri = ConvexHull(directions).simplices
+    except QhullError as e:
+        raise SiteError("could not triangulate the particle surface") from e
+    tri = surface[tri]  # atom indices
+
+    def outward(a, b, c):
+        v = np.cross(p[b] - p[a], p[c] - p[a])
+        v /= np.linalg.norm(v)
+        return v if v @ (p[[a, b, c]].mean(axis=0) - centre) > 0 else -v
+
+    atom_normals = np.zeros((n, 3))
+    tri_normals = []
+    for a, b, c in tri:
+        v = outward(a, b, c)
+        tri_normals.append(v)
+        atom_normals[[a, b, c]] += v
+    norm = np.linalg.norm(atom_normals, axis=1)
+    atom_normals[norm > 0] /= norm[norm > 0, None]
+
+    def morph(ids) -> str:
+        return names[min(int(morph_rank[i]) for i in ids)]
+
+    def unit(v):
+        return tuple(float(x) for x in v / np.linalg.norm(v))
+
+    sites = [Site("ontop", tuple(p[i]), unit(atom_normals[i]), (int(i),), morph([i]))
+             for i in surface]  # fmt: skip
+    edges_seen: set[tuple[int, int]] = set()
+    long_edges: dict[tuple[int, int], list] = {}
+    for (a, b, c), tn in zip(tri, tri_normals, strict=True):
+        edges = [(a, b), (b, c), (c, a)]
+        lens = [float(np.linalg.norm(p[u] - p[v])) for u, v in edges]
+        short = [cut > L for L in lens]
+        for (u, v), ok in zip(edges, short, strict=True):
+            key = (min(u, v), max(u, v))
+            if ok and key not in edges_seen:
+                edges_seen.add(key)
+                normal = atom_normals[u] + atom_normals[v]
+                sites.append(Site("bridge", tuple((p[u] + p[v]) / 2), unit(normal),
+                                  (int(key[0]), int(key[1])), morph(key)))  # fmt: skip
+        if all(short):
+            ids = (int(a), int(b), int(c))
+            centre3 = p[list(ids)].mean(axis=0)
+            if max(lens) - min(lens) > 0.1 * d0:
+                kind = "3fold"
+            else:
+                rel = p - centre3
+                h = rel @ tn
+                below = (h < -0.3) & (h > -3.0)
+                below[list(ids)] = False
+                lateral = np.linalg.norm(rel[below] - np.outer(h[below], tn), axis=1)
+                kind = "hcp" if len(lateral) and lateral.min() < 0.35 * d0 else "fcc"
+            sites.append(Site(kind, tuple(centre3), unit(tn), ids, morph(ids)))
+        elif sum(short) == 2:
+            k = short.index(False)
+            side = np.mean([L for L, ok in zip(lens, short, strict=True) if ok])
+            if abs(lens[k] / (np.sqrt(2) * side) - 1) < 0.1:
+                u, v = edges[k]
+                long_edges.setdefault((min(u, v), max(u, v)), []).append(((a, b, c), tn))
+    for (u, v), tris in long_edges.items():
+        corners = sorted({int(x) for t, _ in tris for x in t})
+        if len(tris) != 2 or len(corners) != 4:
+            continue
+        normal = tris[0][1] + tris[1][1]
+        sites.append(Site("4fold", tuple((p[u] + p[v]) / 2), unit(normal), tuple(corners),
+                          morph(corners)))  # fmt: skip
+    order = {k: i for i, k in enumerate(SITE_KINDS)}
+    sites.sort(key=lambda s: (order.get(s.kind, 99), names.index(s.morphology)))
+    # positions back in the structure's frame (whole_molecule may have shifted images)
+    shift = structure.positions - p
+    if np.abs(shift).max() > 1e-9:
+        sites = [_shift_site(s, shift) for s in sites]
+    return sites
+
+
+def _shift_site(site: Site, shift: np.ndarray) -> Site:
+    """Move a site with its first atom from the unwrapped particle to the structure."""
+    delta = shift[site.atoms[0]]
+    return Site(site.kind, tuple(np.asarray(site.position) + delta), site.normal, site.atoms,
+                site.morphology)  # fmt: skip
+
+
+def _merge_planes(equations: np.ndarray, tol: float = 0.05) -> np.ndarray:
+    """Distinct facet planes from the hull's triangles (unit normal, offset)."""
+    planes: list[np.ndarray] = []
+    for e in equations:
+        if not any(np.abs(e[:3] - q[:3]).max() < tol and abs(e[3] - q[3]) < 0.3
+                   for q in planes):  # fmt: skip
+            planes.append(e)
+    return np.array(planes)
 
 
 def _find_sites_generic(structure: Structure, bond_factor: float) -> list[Site]:
@@ -200,8 +343,10 @@ def _find_sites_generic(structure: Structure, bond_factor: float) -> list[Site]:
                 tn = tn / np.linalg.norm(tn)
                 tn = tn if tn @ n > 0 else -tn
                 ids = tuple(int(ext_id[x]) for x in (a, b, c))
-                if max(lens) - min(lens) > 0.05 * d0:
-                    kind = "3fold"  # not a close-packed hollow (e.g. bcc(110))
+                if max(lens) - min(lens) > 0.1 * d0:
+                    # not a close-packed hollow (bcc(110): 0.155 d0); relaxed and rattled
+                    # close-packed hollows stay well below 0.1 d0
+                    kind = "3fold"
                 else:
                     kind = _fcc_or_hcp(centre, tn, ext, ext_id, exposed, d0)
                 sites.append(Site(kind, tuple(centre), tuple(tn), tuple(to_orig[list(ids)]),

@@ -107,6 +107,7 @@ class MainWindow(QMainWindow):
         self.symmetry_window = None
         self.display_dialog = None
         self.rdf_window = None
+        self.coverage_window = None
         self.msd_window = None
         self._selection_order: list[int] = []
         self._pathtrace = None
@@ -339,6 +340,17 @@ class MainWindow(QMainWindow):
 
     def play(self, on: bool) -> None:
         self.timeline.set_playing(on)
+
+    def show_coverage(self):
+        """Identify Coverage window (D08)."""
+        from lumacryst.gui.coverage_window import CoverageWindow
+
+        if self.coverage_window is None:
+            self.coverage_window = CoverageWindow(self)
+        self.coverage_window.set_data(self.data)
+        self.coverage_window.show()
+        self.coverage_window.raise_()
+        return self.coverage_window
 
     def show_rdf(self):
         """RDF window (M02)."""
@@ -982,7 +994,8 @@ class MainWindow(QMainWindow):
 
     def _sync_properties(self) -> None:
         windows = (self.eos_window, self.elastic_window, self.thermo_window,
-                   self.symmetry_window, self.rdf_window, self.msd_window)  # fmt: skip
+                   self.symmetry_window, self.rdf_window, self.msd_window,
+                   self.coverage_window)  # fmt: skip
         for w in windows:
             if w is not None and w.isVisible():
                 w.set_data(self.data)
@@ -1125,7 +1138,7 @@ class MainWindow(QMainWindow):
         if self.adsorption is None or not self.adsorption.isVisible():
             return
         data = self.data
-        if data is None or context_for(data).kind != "slab":
+        if data is None or context_for(data).kind not in ("slab", "cluster"):
             self.adsorption.recompute(None)
         else:
             self.adsorption.recompute(data.structure)
@@ -1180,6 +1193,13 @@ class MainWindow(QMainWindow):
         dlg = BulkDialog(self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.build_new("bulk", **dlg.params())
+
+    def nanoparticle_dialog(self) -> None:
+        from lumacryst.gui.builder_dialogs import NanoparticleDialog
+
+        dlg = NanoparticleDialog(self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.build_new("nanoparticle", **dlg.params())
 
     def surface_dialog(self) -> None:
         dlg = SurfaceDialog(self)
@@ -1351,6 +1371,8 @@ class MainWindow(QMainWindow):
         r.bind("view.axes", lambda on: self.set_style(show_axes=on))
         r.bind("view.planes", lambda: self.display_options("Lattice Planes"))
         r.bind("view.display_options", self.display_options)
+        r.bind("build.nanoparticle", self.nanoparticle_dialog)
+        r.bind("surface.identify", self.show_coverage)
         r.bind("dyn.play", self.play)
         r.bind("dyn.rdf", self.show_rdf)
         r.bind("dyn.msd", self.show_msd)

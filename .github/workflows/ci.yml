@@ -51,6 +51,8 @@ jobs:
         run: python validation/symmetry.py
       - name: Trajectories, RDF and MSD vs ASE and analytic motion
         run: python validation/md.py
+      - name: Nanoparticles, particle sites and coverage vs formulas and ACAT
+        run: python validation/catalysis.py
 
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})

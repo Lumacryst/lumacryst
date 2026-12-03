@@ -91,6 +91,8 @@ class BuildSource:
             return f"{p.get('name')} ({p.get('crystalstructure') or 'reference'})"
         if self.builder == "surface":
             return f"{p.get('symbol')} {p.get('surface')}"
+        if self.builder == "nanoparticle":
+            return f"{p.get('symbol')} {p.get('shape')}"
         return self.builder
 
     def to_dict(self) -> dict[str, Any]:
@@ -110,7 +112,13 @@ def _surface(**p):
     return build_standard_surface(**p)
 
 
-BUILDERS = {"bulk": _bulk, "surface": _surface}
+def _nanoparticle(**p):
+    from lumacryst.builders.nanoparticles import build_nanoparticle
+
+    return build_nanoparticle(**p)
+
+
+BUILDERS = {"bulk": _bulk, "surface": _surface, "nanoparticle": _nanoparticle}
 
 Source = FileSource | MemorySource | BuildSource
 
