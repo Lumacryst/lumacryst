@@ -78,6 +78,25 @@ class LineSegments:
 
 
 @dataclass
+class LabelBatch:
+    """Text at points (atom labels). Drawn facing the viewer and over everything in the
+    real-time view and image export; the path tracer leaves labels out."""
+
+    positions: np.ndarray  # (N, 3)
+    texts: list[str]
+    color: tuple[float, float, float, float] = (0.1, 0.1, 0.12, 1.0)
+    size: float = 0.5  # Å (labels scale with zoom, as the atoms do)
+
+    def __post_init__(self):
+        self.positions = _f32(self.positions, (3,))
+        if len(self.texts) != len(self.positions):
+            raise ValueError("one text per label position")
+
+    def __len__(self) -> int:
+        return len(self.texts)
+
+
+@dataclass
 class MeshBatch:
     """A triangle mesh (isosurfaces, later polyhedra and Wulff shapes)."""
 
@@ -135,8 +154,12 @@ class RenderScene:
     cylinders: list[CylinderBatch] = field(default_factory=list)
     lines: list[LineSegments] = field(default_factory=list)
     meshes: list[MeshBatch] = field(default_factory=list)
+    labels: list[LabelBatch] = field(default_factory=list)
     background: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0)
     camera: CameraSpec | None = None
+    #: Direction of the axis triad drawn in a corner of the view (E10): rows a, b, c
+    #: (or x, y, z), with their names; None = no triad.
+    axes: tuple[np.ndarray, tuple[str, str, str]] | None = None
 
     @property
     def n_spheres(self) -> int:

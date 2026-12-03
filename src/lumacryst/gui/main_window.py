@@ -105,6 +105,7 @@ class MainWindow(QMainWindow):
         self.thermo_window = None
         self.measure_panel = None
         self.symmetry_window = None
+        self.display_dialog = None
         self._selection_order: list[int] = []
         self._pathtrace = None
 
@@ -188,7 +189,12 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ rendering
     def _draw(self) -> None:
-        self.renderer.render(self.graph.root, self.camera)
+        self.graph.face(self.camera)
+        if self.graph.has_triad:
+            self.renderer.render(self.graph.root, self.camera, flush=False)
+            self.graph.render_triad(self.renderer)
+        else:
+            self.renderer.render(self.graph.root, self.camera)
 
     def refresh(self, reset_camera: bool = False) -> None:
         if self.data is None:
@@ -1170,6 +1176,21 @@ class MainWindow(QMainWindow):
         return out
 
     # ------------------------------------------------------------------ style & view
+    def display_options(self, tab: str | None = None):
+        """Display Options dialog (polyhedra, lattice planes, labels)."""
+        from lumacryst.gui.display_dialog import DisplayOptionsDialog
+
+        if self.display_dialog is None:
+            self.display_dialog = DisplayOptionsDialog(self)
+        if tab:
+            for k in range(self.display_dialog.tabs.count()):
+                if self.display_dialog.tabs.tabText(k) == tab:
+                    self.display_dialog.tabs.setCurrentIndex(k)
+        self.display_dialog.sync()
+        self.display_dialog.show()
+        self.display_dialog.raise_()
+        return self.display_dialog
+
     def set_style(self, **changes) -> None:
         fields = {**self.style_.__dict__, **changes}
         self.style_ = Style(**fields)
@@ -1251,6 +1272,11 @@ class MainWindow(QMainWindow):
         r.bind("view.boundary", lambda on: self.set_style(boundary=on))
         r.bind("view.complete", lambda on: self.set_style(complete_bonds=on))
         r.bind("view.repeat", self.repeat_dialog)
+        r.bind("view.polyhedra", lambda on: self.set_style(show_polyhedra=on))
+        r.bind("view.labels", lambda on: self.set_style(show_labels=on))
+        r.bind("view.axes", lambda on: self.set_style(show_axes=on))
+        r.bind("view.planes", lambda: self.display_options("Lattice Planes"))
+        r.bind("view.display_options", self.display_options)
         r.bind("build.bulk", self.bulk_dialog)
         r.bind("surface.standard", self.surface_dialog)
         r.bind("surface.cleave", self.cleave_dialog)
@@ -1352,6 +1378,11 @@ class MainWindow(QMainWindow):
         if complete is None:
             complete = context_for(self.data).kind not in ("bulk", "none")
         self.actions["view.complete"].setChecked(complete)
+        self.actions["view.polyhedra"].setChecked(st.show_polyhedra)
+        self.actions["view.labels"].setChecked(st.show_labels)
+        self.actions["view.axes"].setChecked(st.show_axes)
+        if self.display_dialog is not None and self.display_dialog.isVisible():
+            self.display_dialog.sync()
 
     # ------------------------------------------------------------------ UI setup
     def _plain_action(self, text, slot, shortcut=None) -> QAction:
