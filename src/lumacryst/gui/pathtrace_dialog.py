@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from lumacryst.gui import theme
 from lumacryst.render.pathtrace import mitsuba_backend as mb
 from lumacryst.render.pathtrace.process import render_in_process
 
@@ -116,14 +117,12 @@ class PathTraceDialog(QDialog):
         form.addRow("Lighting", self.lighting)
         form.addRow("Background", self.background)
         form.addRow("", self.denoise)
-        hint = QLabel(
-            "<span style='color:#5a6170'>Uses the current view and style. "
-            "Engine: Mitsuba 3 with Intel Open Image Denoise.</span>"
-        )
+        hint = QLabel(theme.span("Uses the current view and style. Engine: Mitsuba 3 with "
+                                 "Intel Open Image Denoise."))  # fmt: skip
         hint.setWordWrap(True)
         form.addRow(hint)
         self.iso_hint = QLabel(
-            "<span style='color:#8a5a00'>Translucent isosurfaces converge slowly: "
+            f"<span style='color:{theme.colours().warn}'>Translucent isosurfaces converge slowly: "
             "use Publication quality for the final image.</span>"
         )
         self.iso_hint.setWordWrap(True)
@@ -139,7 +138,9 @@ class PathTraceDialog(QDialog):
         self.preview = QLabel("Press Render to start.")
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview.setMinimumSize(480, 360)
-        self.preview.setStyleSheet("background: #eef0f3; border: 1px solid #d0d4da;")
+        self.preview.setStyleSheet(
+            f"background: {theme.colours().panel}; border: 1px solid {theme.colours().border};"
+        )
         self.progress = QProgressBar()
         self.progress.setRange(0, 1000)
         self.progress.setTextVisible(False)

@@ -36,9 +36,7 @@ from lumacryst.builders.crystals import (
     reference_lattice,
     slab_terminations,
 )
-
-OK_STYLE = "color:#2d3440"
-ERR_STYLE = "color:#b35c00"
+from lumacryst.gui import theme
 
 
 def _spin(lo, hi, value, step=1.0, suffix="", decimals=3) -> QDoubleSpinBox:
@@ -76,7 +74,7 @@ class _BuilderDialog(QDialog):
         lay.addWidget(self.buttons)
 
     def _show(self, ok: bool, text: str) -> None:
-        self.preview.setText(f"<span style='{OK_STYLE if ok else ERR_STYLE}'>{text}</span>")
+        self.preview.setText(text if ok else theme.span(text, "error"))
         self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(ok)
 
 
@@ -311,7 +309,9 @@ class NanoparticleDialog(_BuilderDialog):
             for label, w in rows:
                 f.addRow(label, w)
             self.pages.addWidget(page)
-        self.form.addRow("Element", self.symbol)
+        from lumacryst.gui.periodic_table import element_row
+
+        self.form.addRow("Element", element_row(self.symbol, self))
         self.form.addRow("Shape", self.shape)
         self.form.addRow(self.pages)
         self.form.addRow("", self.auto)

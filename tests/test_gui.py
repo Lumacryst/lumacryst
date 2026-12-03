@@ -1423,3 +1423,128 @@ def test_app_starts_from_a_fresh_process():
                        timeout=120, env=env)  # fmt: skip
     assert r.returncode == 0, r.stderr[-2000:]
     assert "closed by timer: [True] exit 0" in r.stdout, r.stdout + r.stderr[-2000:]
+
+
+def test_new_file_resets_panels_and_structure_settings(window, chgcar_file, tmp_path):
+    """Opening another file closes the panels of the previous one (the ELFCAR side bar
+    must not stay open for a CONTCAR) and resets its per-structure display settings."""
+    from dataclasses import replace
+
+    from ase.build import add_adsorbate, fcc111
+
+    assert window.open_file(chgcar_file)
+    assert window.iso_panel.isVisible()
+    window.style_ = replace(window.style_, repeat=(2, 2, 2), planes=((1, 1, 1, 0.5),),
+                            mode="space-filling")  # fmt: skip
+    window.set_measure_mode(True)
+    window.set_selection([0, 1])
+    window.hidden = {2}
+
+    slab = fcc111("Pt", (2, 2, 3), vacuum=8.0)
+    add_adsorbate(slab, "O", 1.5, "fcc")
+    path = tmp_path / "CONTCAR"
+    slab.write(path, format="vasp")
+    assert window.open_file(path)
+    assert not window.iso_panel.isVisible()
+    assert not window.measure_panel.isVisible()
+    assert not window.actions["analyze.measure"].isChecked()
+    assert window.selection == set() and window.hidden == set()
+    assert window.style_.repeat == (1, 1, 1) and window.style_.planes == ()
+    assert window.style_.mode == "space-filling"  # a preference, kept
+
+    window.show_adsorption_panel()
+    assert window.adsorption.isVisible()
+    assert window.open_file(chgcar_file)  # bulk: no adsorption sites
+    assert window.iso_panel.isVisible() and not window.adsorption.isVisible()
+
+
+def test_periodic_table_layout():
+    from lumacryst.gui.periodic_table import N_ELEMENTS, position
+
+    cells = [position(z) for z in range(1, N_ELEMENTS + 1)]
+    assert len(set(cells)) == N_ELEMENTS  # no two elements share a cell
+    assert position(1) == (1, 1) and position(2) == (1, 18) and position(5) == (2, 13)
+    assert position(26) == (4, 8) and position(79) == (6, 11) and position(86) == (6, 18)
+    assert position(57) == (9, 3) and position(71) == (9, 17) and position(72) == (6, 4)
+    assert position(103) == (10, 17) and position(118) == (7, 18)
+    with pytest.raises(ValueError):
+        position(119)
+
+
+def test_replace_element_with_the_periodic_table(window, h2o_file, monkeypatch):
+    from lumacryst.gui import periodic_table
+    from lumacryst.gui.periodic_table import PeriodicTableDialog, element_row
+
+    d = PeriodicTableDialog(window, current="O", present={"O", "H"})
+    assert len(d.table.buttons) == 118 and "3px" in d.table.buttons["O"].styleSheet()
+    d.table.buttons["S"].click()
+    assert d.symbol == "S" and d.result() == d.DialogCode.Accepted
+    d = PeriodicTableDialog(window)
+    assert not d.choose("Xx") and "not an element" in d.message.text()
+    assert d.choose(" fe ") and d.symbol == "Fe"
+
+    assert window.open_file(h2o_file)
+    o = window.data.structure.symbols.index("O")
+    window.set_selection([o])
+    seen = {}
+
+    def fake_pick(parent, title, current=None, present=(), scheme="jmol", prompt=""):
+        seen.update(current=current, present=set(present), prompt=prompt)
+        return "S"
+
+    monkeypatch.setattr(periodic_table, "pick_element", fake_pick)
+    window.replace_selected()
+    assert window.data.structure.symbols[o] == "S"
+    assert seen["current"] == "O" and seen["present"] == {"O", "H"}
+    assert "Replace 1 selected atom (O)" in seen["prompt"]
+
+    from PySide6.QtWidgets import QLineEdit
+
+    field = QLineEdit("Pt")
+    row = element_row(field, window)
+    monkeypatch.setattr(periodic_table, "pick_element", lambda *a, **k: "Pd")
+    row.table_button.click()
+    assert field.text() == "Pd"
+
+
+def test_dark_desktop_theme(window):
+    """On a dark desktop the ribbon, icons and messages switch to light-on-dark
+    colours that stay readable (enabled and disabled tools alike)."""
+    from PySide6.QtGui import QColor, QPalette
+    from PySide6.QtWidgets import QApplication
+
+    from lumacryst.gui import iconset, theme
+    from lumacryst.gui.ribbon import style_sheet
+
+    qapp = QApplication.instance()
+
+    for c in (theme.LIGHT, theme.DARK):
+        assert theme.contrast(c.text, c.background) >= 7
+        assert theme.contrast(c.muted, c.background) >= 4.5
+        assert theme.contrast(c.disabled, c.background) >= 3
+        for role in ("accent", "warn", "error", "ok", "icon_disabled"):
+            assert theme.contrast(getattr(c, role), c.background) >= 2.5, role
+
+    original = qapp.palette()
+    assert not theme.is_dark()
+    light_icon = iconset.icon("box").pixmap(24).toImage()
+    try:
+        dark = QPalette(original)
+        for role in (QPalette.ColorRole.Window, QPalette.ColorRole.Base,
+                     QPalette.ColorRole.Button):  # fmt: skip
+            dark.setColor(role, QColor("#303030"))
+        for role in (QPalette.ColorRole.WindowText, QPalette.ColorRole.Text,
+                     QPalette.ColorRole.ButtonText):  # fmt: skip
+            dark.setColor(role, QColor("#e6e6e6"))
+        qapp.setPalette(dark)
+        qapp.processEvents()
+        assert theme.is_dark() and theme.colours() is theme.DARK
+        assert window.ribbon.styleSheet() == style_sheet(theme.DARK)
+        assert theme.DARK.background in window.ribbon.styleSheet()
+        dark_icon = iconset.icon("box").pixmap(24).toImage()
+        assert dark_icon != light_icon  # icons are redrawn in light strokes
+        assert theme.DARK.error in theme.span("x", "error")
+    finally:
+        qapp.setPalette(original)
+        qapp.processEvents()
+    assert window.ribbon.styleSheet() == style_sheet(theme.LIGHT)

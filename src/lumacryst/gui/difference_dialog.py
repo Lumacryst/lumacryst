@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 from lumacryst.analysis.difference import GridMismatch, difference
 from lumacryst.core.data import DataCollection
 from lumacryst.core.paths import redact_home
+from lumacryst.gui import theme
 from lumacryst.io.volumetric import VolumetricReadError, read_volumetric
 from lumacryst.pipeline.steps import DensityDifference
 
@@ -131,7 +132,7 @@ class DifferenceDialog(QDialog):
             _diff, report = difference(self.data.volumetric, grids, self.channel.currentData(),
                                        self.weights(), [Path(f).name for f in files])  # fmt: skip
         except (VolumetricReadError, GridMismatch, ValueError) as e:
-            self.report.setText(f'<span style="color:#C0392B">{e}</span>')
+            self.report.setText(theme.span(str(e), "error"))
             ok_button.setEnabled(False)
             return False
         self.report.setText(report.text)

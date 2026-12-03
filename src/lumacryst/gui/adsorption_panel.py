@@ -31,6 +31,7 @@ from lumacryst.builders.adsorption import (
     find_sites,
     substrate_mask,
 )
+from lumacryst.gui import theme
 from lumacryst.visual.build import Style, atom_radii
 from lumacryst.visual.scene import SphereBatch
 
@@ -116,10 +117,8 @@ class AdsorptionPanel(QDockWidget):
         pform.addRow("Rotation", self.rotation)
         lay.addWidget(place)
 
-        hint = QLabel(
-            "<span style='color:#5a6170'>Click a marker in the view to place the adsorbate "
-            "there. Ctrl+Z undoes.</span>"
-        )
+        hint = QLabel(theme.span("Click a marker in the view to place the adsorbate there. "
+                                 "Ctrl+Z undoes."))  # fmt: skip
         hint.setWordWrap(True)
         lay.addWidget(hint)
         lay.addStretch(1)
@@ -137,7 +136,7 @@ class AdsorptionPanel(QDockWidget):
         try:
             self.sites = find_sites(structure)
         except SiteError as e:
-            self.info.setText(f"<span style='color:#b35c00'>{e}</span>")
+            self.info.setText(theme.span(str(e), "error"))
             self.changed.emit()
             return
         self.occupied = self._occupied(structure)

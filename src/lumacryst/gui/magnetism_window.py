@@ -29,8 +29,9 @@ from PySide6.QtWidgets import (
 from lumacryst.analysis.magnetism import classify, moment_table, order_check, table_csv
 from lumacryst.core.data import DataCollection
 from lumacryst.core.paths import redact_home
+from lumacryst.gui import theme
 
-STATUS_COLORS = {"flipped": "#C0392B", "quenched": "#B9770E", "induced": "#5D6D7E"}
+STATUS_ROLES = {"flipped": "error", "quenched": "warn", "induced": "muted"}
 
 
 class MagnetismWindow(QWidget):
@@ -52,7 +53,7 @@ class MagnetismWindow(QWidget):
         self.check.setWordWrap(True)
         self.notes = QLabel()
         self.notes.setWordWrap(True)
-        self.notes.setStyleSheet("color: #666;")
+        self.notes.setStyleSheet(theme.style("muted"))
 
         self.table = QTableWidget()
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -111,7 +112,8 @@ class MagnetismWindow(QWidget):
         if m.energy is not None:
             lines.append(f"Energy {m.energy:.6f} eV ({m.energy / len(m):.6f} eV/atom)")
         self.summary.setText("<br>".join(lines))
-        color = "#1E8449" if check.kept else ("#666" if "unknown" in check.counts else "#C0392B")
+        c = theme.colours()
+        color = c.ok if check.kept else (c.muted if "unknown" in check.counts else c.error)
         self.check.setText(f'<span style="color:{color}">{check.text}</span>')
         notes = list(m.notes)
         notes.append("Site moments are integrated inside spheres around the atoms (RWIGS), "
@@ -136,8 +138,8 @@ class MagnetismWindow(QWidget):
                     item.setTextAlignment(
                         Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
                     )
-                if c == status_col and v in STATUS_COLORS:
-                    item.setForeground(QColor(STATUS_COLORS[v]))
+                if c == status_col and v in STATUS_ROLES:
+                    item.setForeground(QColor(getattr(theme.colours(), STATUS_ROLES[v])))
                 self.table.setItem(r, c, item)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
 

@@ -24,6 +24,8 @@ from PySide6.QtWidgets import (
 )
 
 from lumacryst.analysis.selection import SelectionError, evaluate, slab_layers
+from lumacryst.gui import theme
+from lumacryst.gui.periodic_table import element_row
 from lumacryst.pipeline.steps import AddAtoms, TransformAtoms, mirror_matrix, rotation_matrix
 
 SELECT_MODES = (("Replace the selection", "replace"), ("Add to the selection", "add"),
@@ -98,7 +100,7 @@ class SelectExpressionDialog(QDialog):
             try:
                 self.mask = evaluate(self.expression.text(), s)
             except SelectionError as e:
-                self.count.setText(f"<span style='color:#b35c00'>{e}</span>")
+                self.count.setText(theme.span(str(e), "error"))
             else:
                 self.count.setText(f"<b>{int(self.mask.sum())}</b> of {len(s)} atoms match.")
         else:
@@ -199,7 +201,7 @@ class AddAtomDialog(QDialog):
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         form = QFormLayout()
-        form.addRow("Element", self.element)
+        form.addRow("Element", element_row(self.element, self, set(s.symbols)))
         form.addRow("Position", _vector_row(self.x, self.y, self.z))
         form.addRow("", self.fractional)
         form.addRow("", self.at_selection)
@@ -388,7 +390,7 @@ class DefectDialog(QDialog):
         self.ok = bb.button(QDialogButtonBox.StandardButton.Ok)
         form = QFormLayout()
         form.addRow("Defect", self.kind)
-        form.addRow("New element", self.element)
+        form.addRow("New element", element_row(self.element, self, set(s.symbols)))
         form.addRow("Site", self.sites)
         form.addRow("", self.all_equivalent)
         form.addRow("Supercell", rep_row)
@@ -499,7 +501,7 @@ class DefectDialog(QDialog):
                 data = st.apply(data)
         except Exception as e:  # StepError, ValueError: shown, OK disabled
             self.ok.setEnabled(False)
-            self.note.setText(f"<span style='color:#b35c00'>{e}</span>")
+            self.note.setText(theme.span(str(e), "error"))
             return
         from lumacryst.builders.defects import widths
 
@@ -508,8 +510,8 @@ class DefectDialog(QDialog):
         size = f"; the cell is {min(w):.1f} Å across at its narrowest" if w else ""
         warn = ""
         if w and min(w) < 8.0:
-            warn = ("<br><span style='color:#b35c00'>The defect is close to its periodic "
-                    "images; consider a larger supercell.</span>")  # fmt: skip
+            warn = "<br>" + theme.span("The defect is close to its periodic images; consider a "
+                                       "larger supercell.", "warn")  # fmt: skip
         self.ok.setEnabled(True)
         self.note.setText(" → ".join(st.describe() for st in steps)
                           + f"<br>{n0} → {len(s)} atoms{size}.{warn}")  # fmt: skip

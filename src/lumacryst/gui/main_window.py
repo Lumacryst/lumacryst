@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import pygfx as gfx
-from PySide6.QtCore import QPoint, Qt, QUrl
+from PySide6.QtCore import QEvent, QPoint, Qt, QUrl
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
@@ -43,7 +43,7 @@ from lumacryst.commands.context import context_for
 from lumacryst.core.data import DataCollection
 from lumacryst.core.diagnostics import collect, format_markdown
 from lumacryst.core.paths import log_dir, redact_home
-from lumacryst.gui import iconset
+from lumacryst.gui import iconset, theme
 from lumacryst.gui.adsorption_panel import AdsorptionPanel
 from lumacryst.gui.bug_dialog import BugReportDialog
 from lumacryst.gui.builder_dialogs import BulkDialog, CleaveDialog, SurfaceDialog
@@ -266,27 +266,8 @@ class MainWindow(QMainWindow):
         except ReadError as e:
             QMessageBox.warning(self, "Could not open file", str(e))
             return False
-        self.project_path = None
-        self.document = document
-        self.selection.clear()
-        self.hidden.clear()
-        self._forget_picks()
+        self.activate(document, Path(path).name)
         data = document.data
-        self._update_adsorption_sites()
-        self.refresh(reset_camera=True)
-        self.update_commands()
-        if data.electronic is not None:
-            self.show_electronic()  # opening DFT output shows its bands and DOS
-        else:
-            self._sync_electronic()
-        self._sync_slices()
-        self._sync_magnetism()
-        self._sync_potential()
-        self._sync_properties()
-        self._title = Path(path).name
-        self._mark_clean()
-        self._sync_timeline()
-        self.status_label.setText(self._describe(data))
         warning = data.metadata.get("warning")
         if warning:
             self.statusBar().showMessage(warning, 10000)
@@ -552,37 +533,10 @@ class MainWindow(QMainWindow):
         except (project.ProjectError, ReadError, StepError, OSError) as e:
             QMessageBox.warning(self, "Could not open project", str(e))
             return False
-        self.document = document
-        self.selection.clear()
-        self.style_ = style_from_dict(proj.view.get("style", {}))
-        self._forget_picks()
-        self.project_path = Path(path)
-        self._title = self.project_path.name
-        frame = int(proj.view.get("frame", 0) or 0)
-        if frame and document.n_frames > 1:
-            document.set_frame(frame)
-        self._mark_clean()
-        self._sync_timeline()
-        self._update_adsorption_sites()
-        self.refresh(reset_camera=True)
-        camera = proj.view.get("camera")
-        if camera:
-            try:
-                self.camera.set_state({k: np.asarray(v) if isinstance(v, list) else v
-                                       for k, v in camera.items()})  # fmt: skip
-            except (TypeError, ValueError, KeyError):
-                log.warning("could not restore the camera of %s", path)
-            self.canvas.request_draw()
-        self.update_commands()
-        if document.data.electronic is not None:
-            self.show_electronic()
-        else:
-            self._sync_electronic()
-        self._sync_slices()
-        self._sync_magnetism()
-        self._sync_potential()
-        self._sync_properties()
-        self.status_label.setText(self._describe(document.data))
+        self.activate(document, Path(path).name, project_path=Path(path),
+                      style=style_from_dict(proj.view.get("style", {})),
+                      frame=int(proj.view.get("frame", 0) or 0),
+                      camera=proj.view.get("camera"))  # fmt: skip
         n = len(document.state.steps)
         message = f"Opened {self.project_path.name}" + (
             f" ({n} step{'s' if n != 1 else ''}, each can be undone)" if n else ""
@@ -591,6 +545,21 @@ class MainWindow(QMainWindow):
             message += "; " + "; ".join(proj.notes)
         self.statusBar().showMessage(message, 10000)
         return True
+
+    def changeEvent(self, event) -> None:
+        """Follow the desktop when it switches between light and dark themes."""
+        if event.type() in (QEvent.Type.PaletteChange, QEvent.Type.ApplicationPaletteChange):
+            self.apply_theme()
+        super().changeEvent(event)
+
+    def apply_theme(self) -> None:
+        """Re-colour the ribbon, icons and tooltips for the current palette."""
+        if not hasattr(self, "ribbon"):
+            return
+        self.ribbon.apply_theme()
+        for cid, action in self.actions.items():
+            action.setIcon(iconset.icon(self.registry[cid].icon))
+        self.update_commands()
 
     def closeEvent(self, event) -> None:
         if self.maybe_discard():
@@ -910,14 +879,18 @@ class MainWindow(QMainWindow):
         if not self.selection:
             return
         if symbol is None:
-            current = self.data.structure.symbols[min(self.selection)]
-            symbol, ok = QInputDialog.getText(
-                self,
-                "Replace Element",
-                f"New element for {len(self.selection)} atom(s):",
-                text=current,
-            )
-            if not ok:
+            from lumacryst.gui.periodic_table import pick_element
+
+            s = self.data.structure
+            chosen = sorted({s.symbols[i] for i in self.selection})
+            n = len(self.selection)
+            symbol = pick_element(
+                self, "Replace Element", current=chosen[0] if len(chosen) == 1 else None,
+                present=set(s.symbols), scheme=self.style_.color_scheme,
+                prompt=f"Replace {n} selected atom{'s' if n != 1 else ''} "
+                       f"({', '.join(chosen)}) with:",
+            )  # fmt: skip
+            if not symbol:
                 return
         symbol = symbol.strip().capitalize()
         self.apply_step(SetElement(tuple(sorted(self.selection)), symbol))
@@ -1185,6 +1158,8 @@ class MainWindow(QMainWindow):
         if grid is not None and self.iso_panel is None:
             self.show_iso_panel()  # opening volumetric data shows its controls
             return
+        if grid is None and self.iso_panel is not None and self.iso_panel.isVisible():
+            self.iso_panel.hide()  # e.g. a step that changed the cell dropped the grid
         if self.iso_panel is not None and self.iso_panel.grid is not grid:
             self.iso_panel.set_grid(grid)
             self.style_ = replace(
@@ -1233,23 +1208,81 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ builders
     def set_document(self, document: Document, title: str) -> None:
         """Replace the current structure (e.g. after building a new one)."""
+        self.activate(document, title)
+
+    def activate(self, document: Document, title: str, *, project_path: Path | None = None,
+                 style=None, frame: int = 0, camera: dict | None = None) -> None:  # fmt: skip
+        """Show a new document. Everything that belonged to the previous structure
+        (selection, hidden atoms, measurements, its isosurface and slice settings,
+        panels and windows that do not apply to the new data) is reset."""
+        from lumacryst.visual.build import style_for_new_structure
+
         self.document = document
         self.selection.clear()
+        self._selection_order = []
         self.hidden.clear()
-        self.project_path = None
+        self.project_path = project_path
         self._title = title
+        self.style_ = style if style is not None else style_for_new_structure(self.style_)
+        if frame and document.n_frames > 1:
+            document.set_frame(frame)
         self._forget_picks()
+        self._reset_panels()
         self._mark_clean()
         self._sync_timeline()
         self._update_adsorption_sites()
         self.refresh(reset_camera=True)
+        if camera:
+            try:
+                self.camera.set_state({k: np.asarray(v) if isinstance(v, list) else v
+                                       for k, v in camera.items()})  # fmt: skip
+            except (TypeError, ValueError, KeyError):
+                log.warning("could not restore the camera of %s", title)
+            self.canvas.request_draw()
         self.status_label.setText(self._describe(document.data))
         self.update_commands()
-        self._sync_electronic()
+        if document.data.electronic is not None:
+            self.show_electronic()  # opening DFT output shows its bands and DOS
+        else:
+            self._sync_electronic()
         self._sync_slices()
         self._sync_magnetism()
         self._sync_potential()
         self._sync_properties()
+        self._sync_other_windows()
+
+    def _reset_panels(self) -> None:
+        """Side panels for a new document: close those that do not apply to it."""
+        data = self.data
+        kind = context_for(data).kind if data is not None else "none"
+        if self.measure_panel is not None and self.measure_panel.isVisible():
+            self.measure_panel.hide()
+        if "analyze.measure" in getattr(self, "actions", {}):
+            self.actions["analyze.measure"].setChecked(False)
+        if self.iso_panel is not None:
+            if data is None or data.volumetric is None:
+                self.iso_panel.hide()
+            else:
+                self.iso_panel.show()  # new grid: _sync_volumetric resets its settings
+        if self.adsorption is not None and kind not in ("slab", "cluster"):
+            self.adsorption.hide()
+
+    def _sync_other_windows(self) -> None:
+        """Windows that show the open structure follow it, or close when it lacks what
+        they need."""
+        data = self.data
+        n_frames = self.document.n_frames if self.document is not None else 1
+        kind = context_for(data).kind if data is not None else "none"
+        for w, ok in ((self.rdf_window, n_frames > 1), (self.msd_window, n_frames > 1),
+                      (self.coverage_window, kind in ("slab", "cluster")),
+                      (self.brillouin_window, data is not None and data.structure is not None
+                       and data.structure.has_cell)):  # fmt: skip
+            if w is not None and w.isVisible() and not ok:
+                w.hide()
+        if self.brillouin_window is not None and self.brillouin_window.isVisible():
+            self.brillouin_window.set_data(data)
+        if self.vasp_window is not None and self.vasp_window.isVisible():
+            self.vasp_window.set_data(data)
 
     def build_new(self, builder: str, **params) -> bool:
         if not self.maybe_discard():
@@ -1428,8 +1461,8 @@ class MainWindow(QMainWindow):
             sp.setValue(n)
             form.addRow(f"Cells along {axis}", sp)
             spins.append(sp)
-        note = QLabel("<span style='color:#5a6170'>Display only: the structure, export and "
-                      "undo history are unchanged.</span>")  # fmt: skip
+        note = QLabel(theme.span("Display only: the structure, export and undo history are "
+                                 "unchanged."))  # fmt: skip
         note.setWordWrap(True)
         form.addRow(note)
         bb = QDialogButtonBox(
@@ -1571,12 +1604,15 @@ class MainWindow(QMainWindow):
             cmd = self.registry[cid]
             a = self.actions[cid]
             a.setEnabled(ok)
-            shortcut = f" <span style='color:#888'>({cmd.shortcut})</span>" if cmd.shortcut else ""
+            c = theme.colours()
+            shortcut = (
+                f" <span style='color:{c.muted}'>({cmd.shortcut})</span>" if cmd.shortcut else ""
+            )
             tip = f"<b>{cmd.title.replace('&&', '&amp;')}</b>{shortcut}<br>{cmd.tooltip}"
             if not ok:
-                tip += f"<br><i style='color:#b35c00'>{reason}</i>"
+                tip += f"<br><i style='color:{c.error}'>{reason}</i>"
             elif cmd.planned:
-                tip += f"<br><i style='color:#7a8190'>Coming soon (feature {cmd.planned})</i>"
+                tip += f"<br><i style='color:{c.muted}'>Coming soon (feature {cmd.planned})</i>"
             if cid == "edit.undo" and ok:
                 tip += f"<br>{doc.undo_label}"
             if cid == "edit.redo" and ok:

@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 
 from lumacryst.analysis.coverage import CoverageResult, identify
 from lumacryst.core.data import DataCollection
+from lumacryst.gui import theme
 
 COLUMNS = ("Adsorbate", "Binds via", "Site", "Height (Å)", "Offset (Å)", "Site atoms")
 
@@ -69,7 +70,7 @@ class CoverageWindow(QWidget):
         try:
             self.result = identify(s)
         except Exception as e:  # no substrate, no sites, odd geometry: say so
-            self.summary.setText(f"<span style='color:#b35c00'>{e}</span>")
+            self.summary.setText(theme.span(str(e), "error"))
             return
         res = self.result
         if not res.adsorbates:

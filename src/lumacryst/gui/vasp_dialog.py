@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 from lumacryst.analysis.magnetic_order import MagneticOrder, enumerate_orders
 from lumacryst.core import settings as user_settings
 from lumacryst.core.data import DataCollection
+from lumacryst.gui import theme
 from lumacryst.io import potcar as pot
 from lumacryst.io.vasp_inputs import (
     FUNCTIONALS,
@@ -340,7 +341,7 @@ class VaspInputsWindow(QWidget):
             self.files = prepare(self.data, s, self.library)
         except Exception as e:
             self.files = []
-            self.status.setText(f"<span style='color:#b00020'>{e}</span>")
+            self.status.setText(theme.span(str(e), "error"))
             self.write_button.setEnabled(False)
             return
         mesh = kpoint_mesh(self.files[0].structure, s.kspacing)

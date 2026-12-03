@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from lumacryst.analysis.compare import CompareError, Comparison, compare
+from lumacryst.gui import theme
 
 
 def _spin(lo, hi, value, step, decimals=2, suffix="") -> QDoubleSpinBox:
@@ -148,7 +149,7 @@ class CompareWindow(QDialog):
         try:
             data = read_structure(path, bonds=False)
         except (ReadError, OSError, ValueError) as e:
-            self.b_label.setText(f"<span style='color:#b35c00'>{e}</span>")
+            self.b_label.setText(theme.span(str(e), "error"))
             self.other = None
             self.run.setEnabled(False)
             return False
@@ -170,7 +171,7 @@ class CompareWindow(QDialog):
                                   angle_tol=self.angle.value(), scale=self.scale.isChecked(),
                                   rmsd_tol=self.rmsd.value())  # fmt: skip
         except CompareError as e:
-            self.verdict.setText(f"<span style='color:#b35c00'>{e}</span>")
+            self.verdict.setText(theme.span(str(e), "error"))
             self.result = None
             return None
         finally:
@@ -179,7 +180,8 @@ class CompareWindow(QDialog):
         return self.result
 
     def _show(self, r: Comparison) -> None:
-        colour = "#2b7a3d" if r.same else ("#8a6d00" if r.same_framework else "#b35c00")
+        c = theme.colours()
+        colour = c.ok if r.same else (c.warn if r.same_framework else c.error)
         lines = [f"<b style='color:{colour};font-size:14pt'>{r.verdict}</b>"]
         if r.rms is not None:
             lines.append(f"Displacements after the best match: RMS {r.rms:.4f} Å, largest "
