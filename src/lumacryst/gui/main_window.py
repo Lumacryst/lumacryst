@@ -96,6 +96,7 @@ class MainWindow(QMainWindow):
         self.potential_window = None
         self.eos_window = None
         self.elastic_window = None
+        self.thermo_window = None
         self._pathtrace = None
 
         # --- commands -------------------------------------------------------------
@@ -669,9 +670,20 @@ class MainWindow(QMainWindow):
         return self.apply_step(dialog.step())
 
     def _sync_properties(self) -> None:
-        for w in (self.eos_window, self.elastic_window):
+        for w in (self.eos_window, self.elastic_window, self.thermo_window):
             if w is not None and w.isVisible():
                 w.set_data(self.data)
+
+    def show_thermo(self):
+        """Free-Energy Corrections window (D16)."""
+        from lumacryst.gui.thermo_window import ThermoWindow
+
+        if self.thermo_window is None:
+            self.thermo_window = ThermoWindow(self)
+        self.thermo_window.set_data(self.data)
+        self.thermo_window.show()
+        self.thermo_window.raise_()
+        return self.thermo_window
 
     def show_elastic(self):
         """Elastic Constants window (K01, K02)."""
@@ -1006,6 +1018,7 @@ class MainWindow(QMainWindow):
         r.bind("elec.difference", self.show_difference)
         r.bind("elec.eos", self.show_eos)
         r.bind("elec.elastic", self.show_elastic)
+        r.bind("surface.free_energy", self.show_thermo)
         r.bind("elec.kpoints", lambda: self.show_vasp_inputs("kpoints"))
         r.bind("elec.magmom", lambda: self.show_vasp_inputs("magnetism"))
         r.bind("render.materials", lambda: self.pathtrace_dialog("material"))
