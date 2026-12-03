@@ -10,6 +10,16 @@
    slices of an analytic periodic field in a triclinic cell match the field; every
    sample lies on its plane; the 2D cell of a plane has area V / d_hkl; the atoms found
    on NaCl's (001) and (111) planes are the known ones.
+5. Planar and macroscopic averages, work function (F05, D17). Planar averages equal
+   pymatgen's Locpot.get_average_along_axis on a real LOCPOT (all three axes), and the
+   analytic plane average of a field in a triclinic cell, at the right distances
+   (f * V / |a x b|). The macroscopic average removes a cosine of its window's period
+   and scales a slow sine by the box's sinc factor, as the convolution must. The work
+   function of a Dy(0001) slab (pymatgen's test data) agrees with pymatgen's
+   WorkFunctionAnalyzer (3.18570 eV; E_F from the OUTCAR) within 5 meV, with a flat
+   vacuum; inside the slab the macroscopic average is flat and close to pymatgen's
+   bulk-like average. A synthetic slab with a dipole step in the vacuum gives two
+   work functions that differ by the step; without one, a single value.
 3. Isosurface geometry. The level-L surface of exp(-r^2 / 2 sigma^2) is a sphere of
    radius sigma * sqrt(-2 ln L). We compare vertex distances and surface area with the
    analytic values in cubic, hexagonal and triclinic cells, with the sphere cut by
@@ -214,9 +224,121 @@ def check_slices(rows) -> bool:
     return ok
 
 
+def check_potential(rows) -> bool:
+    import warnings
+
+    from pymatgen.analysis.surface_analysis import WorkFunctionAnalyzer
+    from pymatgen.io.vasp.outputs import Locpot
+
+    from lumacryst.analysis import potential as pot
+    from lumacryst.core.data import Structure
+    from lumacryst.io.volumetric import fermi_level_near, read_volumetric
+
+    ok = True
+    data = Path(__file__).resolve().parent.parent / "tests" / "data" / "vasp" / "dy_slab"
+    locpot = data / "LOCPOT.gz"
+    structure, grid = read_volumetric(locpot)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        ref = Locpot.from_file(str(locpot))
+        wfa = WorkFunctionAnalyzer.from_files(poscar_filename=str(locpot),
+                                              locpot_filename=str(locpot),
+                                              outcar_filename=str(data / "OUTCAR.gz"))  # fmt: skip
+    for axis in range(3):
+        avg = pot.planar_average(grid, axis=axis)
+        err = float(np.abs(avg.values - ref.get_average_along_axis(axis)).max())
+        good = err < 1e-5
+        ok &= good
+        rows.append((f"planar average along {'abc'[axis]}: Dy LOCPOT", "pymatgen",
+                     f"max diff {err:.1e} eV", "", good))  # fmt: skip
+
+    # analytic: field depending on the fractional c coordinate in a triclinic cell
+    cell = ISO_CELLS["triclinic"]
+    n = (12, 14, 60)
+    fc = np.arange(n[2]) / n[2]
+    field = np.broadcast_to(np.cos(2 * np.pi * 3 * fc), n).copy()
+    frac = np.stack(np.meshgrid(*[np.arange(k) / k for k in n], indexing="ij"), -1)
+    field += 0.7 * np.sin(2 * np.pi * (frac[..., 0] + frac[..., 1]))  # averages to 0
+    avg = pot.planar_average(VolumetricGrid({"v": field}, cell), axis=2)
+    d = abs(np.linalg.det(cell)) / np.linalg.norm(np.cross(cell[0], cell[1]))
+    good = np.allclose(avg.values, np.cos(2 * np.pi * 3 * fc), atol=1e-6) and np.allclose(
+        avg.z, fc * d
+    )
+    ok &= good
+    rows.append(("planar average: triclinic analytic field", "exact", "match" if good else "differ",
+                 "", good))  # fmt: skip
+
+    # macroscopic average: kills cos(2 pi z / lam), scales sin(2 pi z / P) by sinc
+    period, m = 30.0, 3000
+    z = np.arange(m) * period / m
+    lam = 2.5
+    v = np.cos(2 * np.pi * z / lam) + 0.5 * np.sin(2 * np.pi * z / period)
+    a = pot.PlanarAverage(z, v, 2, period, "v", "")
+    mac = pot.macroscopic_average(a, lam)
+    factor = np.sin(np.pi * lam / period) / (np.pi * lam / period)
+    err = float(np.abs(mac - 0.5 * factor * np.sin(2 * np.pi * z / period)).max())
+    good = err < 1e-4
+    ok &= good
+    rows.append(("macroscopic average: cos + slow sin", "box convolution", f"max err {err:.1e}",
+                 "", good))  # fmt: skip
+
+    # work function of the Dy slab against pymatgen
+    found = fermi_level_near(locpot)
+    avg = pot.planar_average(grid, axis=2)
+    wf = pot.work_function(avg, structure, found[0])
+    err = abs(wf.phi - wfa.work_function)
+    good = found[0] == wfa.efermi and err < 0.005 and not wf.dipole and wf.top.flat
+    ok &= good
+    rows.append(("work function: Dy(0001) slab", f"{wfa.work_function:.5f} eV",
+                 f"{wf.phi:.5f} eV", f"{err * 1000:.1f} meV", good))  # fmt: skip
+    mac = pot.macroscopic_average(avg, pot.layer_spacing(structure, 2))
+    zs = np.sort(structure.positions[:, 2])
+    inside = (avg.z > zs[2]) & (avg.z < zs[-3])  # away from the surfaces
+    spread = float(np.ptp(mac[inside]))
+    dev = abs(float(mac[inside].mean()) - wfa.ave_bulk_p)
+    good = spread < 0.15 * float(np.ptp(avg.values[inside])) and dev < 0.1
+    ok &= good
+    ours = f"{mac[inside].mean():.3f} ± {spread / 2:.3f}"
+    rows.append(("macroscopic average inside the slab", f"{wfa.ave_bulk_p:.3f} eV", ours,
+                 f"{dev:.3f} eV", good))  # fmt: skip
+
+    # synthetic slab with and without a dipole step in the vacuum
+    c = 40.0
+    slab = Structure.from_ase(fcc111("Pt", (1, 1, 4), a=3.92, vacuum=None, periodic=True))
+    atoms = slab.to_ase()
+    atoms.set_cell([atoms.cell[0], atoms.cell[1], [0, 0, c]])
+    atoms.positions[:, 2] += 5.0
+    slab = Structure.from_ase(atoms)
+    zz = np.arange(800) * c / 800
+    top, bottom = float(atoms.positions[:, 2].max()), float(atoms.positions[:, 2].min())
+    mid = (top + bottom + c) / 2  # middle of the vacuum, measured past the top surface
+
+    def profile(step):
+        """Slab well between the surfaces; vacuum at 4 eV ± step/2, stepping at mid."""
+        inside = 1 / (1 + np.exp(-(zz - bottom) / 0.5)) / (1 + np.exp((zz - top) / 0.5))
+        unwrapped = np.where(zz >= top, zz, zz + c)
+        side = 0.5 - 1 / (1 + np.exp(-(unwrapped - mid) / 0.3))  # +1/2 above top, -1/2 below
+        return 4.0 + step * side * (1 - inside) - 14.0 * inside
+
+    for step in (0.0, 0.6):
+        a = pot.PlanarAverage(zz, profile(step), 2, c, "potential", "eV")
+        wf = pot.work_function(a, slab, 1.0)
+        if step:
+            good = wf.dipole and abs((wf.phi_top - wf.phi_bottom) - step) < 0.02
+            ours = f"{wf.phi_top:.3f} / {wf.phi_bottom:.3f} eV"
+        else:
+            good = not wf.dipole and abs(wf.phi - 3.0) < 0.01
+            ours = f"{wf.phi:.3f} eV"
+        ok &= good
+        rows.append((f"synthetic slab, dipole step {step:g} eV", "top − bottom = step",
+                     ours, "", good))  # fmt: skip
+    return ok
+
+
 def main() -> int:
     rows: list[tuple] = []
     ok = check_charge(rows) & check_isosurfaces(rows) & check_slices(rows)
+    ok &= check_potential(rows)
     w = max(len(r[0]) for r in rows)
     print(f"{'check':<{w}}  {'reference':>12}  {'LumaCryst':>20}  {'rel. error':>12}")
     for name, ref, ours, err, good in rows:

@@ -804,3 +804,25 @@ def test_magnetism_window(window, h2o_file, tmp_path):
     window.open_file(h2o_file)
     assert not w.isVisible()
     w.scale.setValue(0.0)
+
+
+def test_potential_window(window, h2o_file, tmp_path):
+    locpot = Path(__file__).parent / "data" / "vasp" / "dy_slab" / "LOCPOT.gz"
+    assert window.open_file(locpot)
+    assert window.actions["elec.work_function"].isEnabled()
+    window.actions["elec.work_function"].trigger()
+    w = window.potential_window
+    assert w.isVisible() and w.axis.currentData() == 2
+    assert "Φ = 3.18" in w.summary.text() and "OUTCAR.gz" in w.fermi_source.text()
+    assert w.window_.value() == pytest.approx(2.869, abs=0.01) and w.macro is not None
+    w.auto_fermi.setChecked(False)
+    w.fermi.setValue(1.0)
+    assert "Φ = 2.243" in w.summary.text()
+    w.auto_fermi.setChecked(True)
+    assert w.fermi.value() == pytest.approx(0.0603)
+    w.axis.setCurrentIndex(0)  # no vacuum along a
+    assert "not a slab" in w.summary.text() and w.avg is not None
+    assert w.export_csv(tmp_path / "p.csv").exists()
+    assert w.export_figure(tmp_path / "p.png", dpi=60).stat().st_size > 3000
+    window.open_file(h2o_file)
+    assert not w.isVisible() and not window.actions["elec.work_function"].isEnabled()
