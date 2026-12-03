@@ -41,6 +41,14 @@ class Step:
         """Short label used for undo/redo, e.g. 'Delete 3 atoms'."""
         return self.type_name
 
+    def file_paths(self) -> tuple[str, ...]:
+        """Data files this step reads (project files embed them, A07)."""
+        return ()
+
+    def relocate(self, mapping: dict[str, str]) -> Step:
+        """The same step reading its files from new places (``mapping``: old -> new)."""
+        return self
+
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
         return {"type": self.type_name, **{k: _jsonable(v) for k, v in d.items()}}
@@ -395,6 +403,14 @@ class DensityDifference(Step):
                               periodic=base.periodic)  # fmt: skip
         return data.replace(volumetric=grid,
                             metadata={**data.metadata, "difference": report.text})  # fmt: skip
+
+    def file_paths(self):
+        return tuple(self.files)
+
+    def relocate(self, mapping):
+        from dataclasses import replace
+
+        return replace(self, files=tuple(mapping.get(f, f) for f in self.files))
 
     def describe(self):
         n = len(self.files)

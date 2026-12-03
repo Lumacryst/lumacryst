@@ -119,15 +119,21 @@ def _total(path: Path):
     return values[0] if len(values) == 1 else values[:3]
 
 
+def incar_candidates(outcar: Path) -> list[Path]:
+    """Where the INCAR of an OUTCAR may be, most specific first (OUTCAR.relax2 ->
+    INCAR.relax2, then INCAR)."""
+    outcar = Path(outcar)
+    suffix = outcar.name[len("OUTCAR") :] if outcar.name.upper().startswith("OUTCAR") else ""
+    suffix = suffix.removesuffix(".gz")
+    return list(dict.fromkeys([outcar.parent / f"INCAR{suffix}", outcar.parent / "INCAR"]))
+
+
 def initial_moments(outcar: Path, n_atoms: int, collinear: bool):
     """MAGMOM of the INCAR next to the OUTCAR, as (N,) or (N, 3); with a note when it
     is VASP's default or missing. Returns (moments or None, note or None)."""
     from pymatgen.io.vasp.inputs import Incar
 
-    suffix = outcar.name[len("OUTCAR") :] if outcar.name.upper().startswith("OUTCAR") else ""
-    suffix = suffix.removesuffix(".gz")
-    candidates = [outcar.parent / f"INCAR{suffix}", outcar.parent / "INCAR"]
-    incar_path = next((p for p in candidates if p.is_file()), None)
+    incar_path = next((p for p in incar_candidates(outcar) if p.is_file()), None)
     if incar_path is None:
         return None, "No INCAR next to the OUTCAR: starting moments unknown."
     try:

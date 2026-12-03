@@ -186,9 +186,9 @@ _EFERMI_OUTCAR = re.compile(r"E-fermi\s*:\s*([-\d.]+)")
 _EFERMI_VASPRUN = re.compile(r'<i name="efermi">\s*([-\d.]+)')
 
 
-def fermi_level_near(path: str | Path) -> tuple[float, str] | None:
-    """The Fermi level of the run a volumetric file belongs to: the last "E-fermi" of
-    the OUTCAR next to it, else the vasprun.xml's efermi. Returns (eV, file name)."""
+def fermi_candidates(path: str | Path) -> list[Path]:
+    """Existing files that may hold the Fermi level of a volumetric file's run: the
+    OUTCAR next to it (same suffix first), then the vasprun.xml."""
     path = Path(path)
     suffix = ""
     for prefix in ("LOCPOT", "CHGCAR", "CHG", "ELFCAR", "PARCHG", "AECCAR0", "AECCAR2"):
@@ -197,10 +197,14 @@ def fermi_level_near(path: str | Path) -> tuple[float, str] | None:
             break
     names = [f"OUTCAR{suffix}", f"OUTCAR{suffix}.gz", "OUTCAR", "OUTCAR.gz",
              f"vasprun{suffix}.xml", "vasprun.xml", "vasprun.xml.gz"]  # fmt: skip
-    for name in dict.fromkeys(names):
-        f = path.parent / name
-        if not f.is_file():
-            continue
+    return [path.parent / n for n in dict.fromkeys(names) if (path.parent / n).is_file()]
+
+
+def fermi_level_near(path: str | Path) -> tuple[float, str] | None:
+    """The Fermi level of the run a volumetric file belongs to: the last "E-fermi" of
+    the OUTCAR next to it, else the vasprun.xml's efermi. Returns (eV, file name)."""
+    for f in fermi_candidates(path):
+        name = f.name
         try:
             text = _read_text(f)
         except OSError:

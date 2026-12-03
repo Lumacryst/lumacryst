@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from platformdirs import PlatformDirs
@@ -21,7 +22,9 @@ def log_dir() -> Path:
 
 
 def cache_dir() -> Path:
-    return Path(_dirs.user_cache_dir)
+    """``LUMACRYST_CACHE_DIR`` overrides it (tests, portable installs)."""
+    root = os.environ.get("LUMACRYST_CACHE_DIR")
+    return Path(root) if root else Path(_dirs.user_cache_dir)
 
 
 def redact_home(text: str) -> str:

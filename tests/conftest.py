@@ -12,6 +12,7 @@ _status = {"code": 0}
 def isolated_settings(tmp_path_factory, monkeypatch):
     """Tests never read or write the user's real settings (POTCAR folder, ...)."""
     monkeypatch.setenv("LUMACRYST_CONFIG_DIR", str(tmp_path_factory.mktemp("config")))
+    monkeypatch.setenv("LUMACRYST_CACHE_DIR", str(tmp_path_factory.mktemp("cache")))
 
 
 def pytest_sessionfinish(session, exitstatus):
