@@ -117,6 +117,7 @@ def test_style_round_trip_with_decorations():
 
 
 def test_render_with_labels_and_polyhedra():
+    pytest.importorskip("pygfx")  # the renderer is not in the core install
     from lumacryst.render.realtime.view import render_image
 
     rs = build_scene(data(rutile()), Style(show_polyhedra=True, show_labels=True))
