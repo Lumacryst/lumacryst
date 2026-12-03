@@ -110,6 +110,8 @@ class MainWindow(QMainWindow):
         self.coverage_window = None
         self.msd_window = None
         self._selection_order: list[int] = []
+        #: Atoms not drawn (E11); display only, forgotten when the atom count changes.
+        self.hidden: set[int] = set()
         self._pathtrace = None
 
         # --- commands -------------------------------------------------------------
@@ -167,10 +169,15 @@ class MainWindow(QMainWindow):
         if hasattr(self, "timeline"):
             self._sync_timeline()
 
+    @property
+    def _n_atoms(self) -> int:
+        return getattr(self, "_atoms_before", 0)
+
     def apply_step(self, step: Step) -> bool:
         """Apply an edit through the document so it can be undone."""
         if self.document is None:
             return False
+        self._atoms_before = len(self.data.structure) if self.data.structure is not None else 0
         try:
             self.document.apply(step)
         except StepError as e:
@@ -180,14 +187,20 @@ class MainWindow(QMainWindow):
         return True
 
     def undo(self) -> None:
+        if self.document and self.data is not None:
+            self._atoms_before = len(self.data.structure)
         if self.document and (label := self.document.undo()):
             self._after_edit(f"Undo: {label}")
 
     def redo(self) -> None:
+        if self.document and self.data is not None:
+            self._atoms_before = len(self.data.structure)
         if self.document and (label := self.document.redo()):
             self._after_edit(f"Redo: {label}")
 
     def _after_edit(self, message: str) -> None:
+        if self.hidden and self.data is not None and self._n_atoms != len(self.data.structure):
+            self.hidden.clear()  # indices moved: show everything again
         self.selection.clear()  # indices are not stable across edits
         self._forget_picks()
         self._update_adsorption_sites()
@@ -217,7 +230,9 @@ class MainWindow(QMainWindow):
         markers = None
         if self.adsorption is not None and self.adsorption.isVisible():
             markers = self.adsorption.markers(self.style_)
-        rs = build_scene(self.data, self.style_, self.selection, markers)
+        n = len(self.data.structure) if self.data.structure is not None else 0
+        self.hidden = {i for i in self.hidden if i < n}
+        rs = build_scene(self.data, self.style_, self.selection, markers, self.hidden)
         overlay = self._measure_overlay()
         if overlay is not None:
             rs.lines.append(overlay)
@@ -253,6 +268,7 @@ class MainWindow(QMainWindow):
         self.project_path = None
         self.document = document
         self.selection.clear()
+        self.hidden.clear()
         self._forget_picks()
         data = document.data
         self._update_adsorption_sites()
@@ -689,6 +705,10 @@ class MainWindow(QMainWindow):
             self.selection |= new
         elif mode == "toggle":
             self.selection ^= new
+        elif mode == "intersect":
+            self.selection &= new
+        elif mode == "remove":
+            self.selection -= new
         else:
             raise ValueError(mode)
         order = [i for i in self._selection_order if i in self.selection]
@@ -822,6 +842,8 @@ class MainWindow(QMainWindow):
             menu.addActions(
                 [A["select.all"], A["view.reset"], A["file.export_image"], A["render.pathtrace"]]
             )
+            if self.hidden:
+                menu.addAction(A["select.show_all"])
             menu.addSeparator()
             for mode in STYLES:
                 menu.addAction(A[f"view.style.{mode}"])
@@ -830,6 +852,55 @@ class MainWindow(QMainWindow):
         return menu
 
     # ------------------------------------------------------------------ edit dialogs
+    # ------------------------------------------------------------------ editing (B05, B28, E11)
+    def hide_selected(self) -> None:
+        if self.selection:
+            self.hidden |= self.selection
+            n = len(self.selection)
+            self.selection.clear()
+            self._selection_changed()
+            self.statusBar().showMessage(f"{n} atom(s) hidden; Show All (Shift+H) brings them "
+                                         "back", 6000)  # fmt: skip
+
+    def show_all(self) -> None:
+        if self.hidden:
+            self.hidden.clear()
+            self.refresh()
+
+    def select_expression_dialog(self):
+        from lumacryst.gui.edit_dialogs import SelectExpressionDialog
+
+        dlg = SelectExpressionDialog(self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            dlg.apply()
+        return dlg
+
+    def select_layer_dialog(self):
+        from lumacryst.gui.edit_dialogs import LayerDialog
+
+        dlg = LayerDialog(self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            dlg.apply()
+        return dlg
+
+    def add_atom_dialog(self):
+        from lumacryst.gui.edit_dialogs import AddAtomDialog
+
+        dlg = AddAtomDialog(self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.apply_step(dlg.step())
+        return dlg
+
+    def transform_dialog(self):
+        from lumacryst.gui.edit_dialogs import TransformDialog
+
+        if not self.selection:
+            return None
+        dlg = TransformDialog(self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.apply_step(dlg.step())
+        return dlg
+
     def delete_selected(self) -> None:
         if self.selection:
             self.apply_step(DeleteAtoms(tuple(sorted(self.selection))))
@@ -1163,6 +1234,7 @@ class MainWindow(QMainWindow):
         """Replace the current structure (e.g. after building a new one)."""
         self.document = document
         self.selection.clear()
+        self.hidden.clear()
         self.project_path = None
         self._title = title
         self._forget_picks()
@@ -1351,6 +1423,12 @@ class MainWindow(QMainWindow):
         r.bind("edit.undo", self.undo)
         r.bind("edit.redo", self.redo)
         r.bind("edit.delete", self.delete_selected)
+        r.bind("select.expression", self.select_expression_dialog)
+        r.bind("select.layer", self.select_layer_dialog)
+        r.bind("select.hide", self.hide_selected)
+        r.bind("select.show_all", self.show_all)
+        r.bind("build.add_atom", self.add_atom_dialog)
+        r.bind("build.transform", self.transform_dialog)
         r.bind("select.all", self.select_all)
         r.bind("select.invert", self.invert_selection)
         r.bind("select.clear", self.clear_selection)

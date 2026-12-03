@@ -477,3 +477,106 @@ class Symmetrize(Step):
 
     def describe(self):
         return f"Symmetrize ({self.symprec:g} Å)"
+
+
+@register_step
+@dataclass(frozen=True)
+class AddAtoms(Step):
+    """Insert atoms (B05) at Cartesian positions (Å), or fractional ones."""
+
+    type_name: ClassVar[str] = "add_atoms"
+    symbols: tuple[str, ...] = ()
+    positions: tuple[tuple[float, float, float], ...] = ()
+    fractional: bool = False
+
+    def __post_init__(self):
+        object.__setattr__(self, "symbols", tuple(str(s) for s in self.symbols))
+        object.__setattr__(self, "positions",
+                           tuple(tuple(float(x) for x in p) for p in self.positions))  # fmt: skip
+
+    def apply(self, data):
+        from ase import Atom
+        from ase.data import atomic_numbers
+
+        s = _structure(data)
+        if not self.symbols or len(self.symbols) != len(self.positions):
+            raise StepError("give one position per new atom")
+        for sym in self.symbols:
+            if sym not in atomic_numbers or sym == "X":
+                raise StepError(f"{sym!r} is not an element")
+        if self.fractional and not s.has_cell:
+            raise StepError("fractional coordinates need a unit cell")
+        atoms = s.to_ase()
+        pos = np.array(self.positions, float)
+        if self.fractional:
+            pos = pos @ s.cell
+        for sym, p in zip(self.symbols, pos, strict=True):
+            atoms.append(Atom(sym, p))
+        return _rebuild(data, atoms, magnetism=None)  # the new atoms' moments are unknown
+
+    def describe(self):
+        if len(set(self.symbols)) == 1:
+            return f"Add {_plural(len(self.symbols), self.symbols[0] + ' atom')}"
+        return f"Add {_plural(len(self.symbols), 'atom')}"
+
+
+@register_step
+@dataclass(frozen=True)
+class TransformAtoms(Step):
+    """Move atoms (B05, B28): x' = R (x − centre) + centre + shift. R is a rotation or
+    a reflection (orthogonal); ``label`` says which, for the history."""
+
+    type_name: ClassVar[str] = "transform_atoms"
+    indices: tuple[int, ...] = ()
+    rotation: tuple[float, ...] = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)  # row-major
+    centre: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    shift: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    label: str = "Move"
+
+    def __post_init__(self):
+        for name in ("rotation", "centre", "shift"):
+            object.__setattr__(self, name, tuple(float(x) for x in getattr(self, name)))
+        object.__setattr__(self, "indices", tuple(int(i) for i in self.indices))
+
+    @property
+    def matrix(self) -> np.ndarray:
+        return np.array(self.rotation, float).reshape(3, 3)
+
+    def apply(self, data):
+        s = _structure(data)
+        idx = np.unique(_check_indices(self.indices, len(s)))
+        r = self.matrix
+        if len(self.rotation) != 9 or not np.allclose(r @ r.T, np.eye(3), atol=1e-6):
+            raise StepError("the transformation must be a rotation or a reflection")
+        atoms = s.to_ase()
+        pos = atoms.positions
+        c = np.array(self.centre)
+        pos[idx] = (pos[idx] - c) @ r.T + c + np.array(self.shift)
+        atoms.positions = pos
+        mag = data.magnetism  # same atoms, same order: moments stay (directions too)
+        return _rebuild(data, atoms, magnetism=mag)
+
+    def describe(self):
+        return f"{self.label} {_plural(len(set(self.indices)), 'atom')}"
+
+
+def rotation_matrix(axis, angle_deg: float) -> np.ndarray:
+    """Right-handed rotation about ``axis`` by ``angle_deg`` (Rodrigues)."""
+    a = np.asarray(axis, float)
+    n = np.linalg.norm(a)
+    if n < 1e-12:
+        raise ValueError("the rotation axis is zero")
+    a = a / n
+    t = np.radians(angle_deg)
+    k = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
+    return np.eye(3) + np.sin(t) * k + (1 - np.cos(t)) * k @ k
+
+
+def mirror_matrix(normal) -> np.ndarray:
+    """Reflection through the plane with this normal (Householder)."""
+    n = np.asarray(normal, float)
+    norm = np.linalg.norm(n)
+    if norm < 1e-12:
+        raise ValueError("the mirror normal is zero")
+    n = n / norm
+    return np.eye(3) - 2 * np.outer(n, n)
