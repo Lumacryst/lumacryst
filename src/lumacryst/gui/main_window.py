@@ -95,6 +95,7 @@ class MainWindow(QMainWindow):
         self.magnetism_window = None
         self.potential_window = None
         self.eos_window = None
+        self.elastic_window = None
         self._pathtrace = None
 
         # --- commands -------------------------------------------------------------
@@ -170,8 +171,7 @@ class MainWindow(QMainWindow):
         self._sync_slices()
         self._sync_magnetism()
         self._sync_potential()
-        if self.eos_window is not None and self.eos_window.isVisible():
-            self.eos_window.set_data(self.data)
+        self._sync_properties()
 
     # ------------------------------------------------------------------ rendering
     def _draw(self) -> None:
@@ -220,8 +220,7 @@ class MainWindow(QMainWindow):
         self._sync_slices()
         self._sync_magnetism()
         self._sync_potential()
-        if self.eos_window is not None and self.eos_window.isVisible():
-            self.eos_window.set_data(self.data)
+        self._sync_properties()
         name = Path(path).name
         self.setWindowTitle(f"{name} — LumaCryst")
         self.status_label.setText(self._describe(data))
@@ -669,6 +668,22 @@ class MainWindow(QMainWindow):
             return False
         return self.apply_step(dialog.step())
 
+    def _sync_properties(self) -> None:
+        for w in (self.eos_window, self.elastic_window):
+            if w is not None and w.isVisible():
+                w.set_data(self.data)
+
+    def show_elastic(self):
+        """Elastic Constants window (K01, K02)."""
+        from lumacryst.gui.elastic_window import ElasticWindow
+
+        if self.elastic_window is None:
+            self.elastic_window = ElasticWindow(self)
+        self.elastic_window.set_data(self.data)
+        self.elastic_window.show()
+        self.elastic_window.raise_()
+        return self.elastic_window
+
     def show_eos(self):
         """Equation-of-state fits (K04)."""
         from lumacryst.gui.eos_window import EosWindow
@@ -808,8 +823,7 @@ class MainWindow(QMainWindow):
         self._sync_slices()
         self._sync_magnetism()
         self._sync_potential()
-        if self.eos_window is not None and self.eos_window.isVisible():
-            self.eos_window.set_data(self.data)
+        self._sync_properties()
 
     def build_new(self, builder: str, **params) -> bool:
         try:
@@ -991,6 +1005,7 @@ class MainWindow(QMainWindow):
         r.bind("elec.work_function", self.show_potential)
         r.bind("elec.difference", self.show_difference)
         r.bind("elec.eos", self.show_eos)
+        r.bind("elec.elastic", self.show_elastic)
         r.bind("elec.kpoints", lambda: self.show_vasp_inputs("kpoints"))
         r.bind("elec.magmom", lambda: self.show_vasp_inputs("magnetism"))
         r.bind("render.materials", lambda: self.pathtrace_dialog("material"))

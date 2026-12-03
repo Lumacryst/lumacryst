@@ -904,3 +904,49 @@ def test_eos_window(window, tmp_path):
     w.table.selectRow(0)
     w.remove_selected()
     assert w.table.rowCount() == 6
+
+
+def test_elastic_window(window, tmp_path):
+    from ase.build import bulk
+    from ase.calculators.emt import EMT
+    from ase.calculators.singlepoint import SinglePointCalculator
+    from ase.io import write
+    from PySide6.QtCore import Qt
+
+    from lumacryst.core.data import Structure
+    from lumacryst.io.elastic import deformed_structures
+
+    cu = bulk("Cu", "fcc", a=3.59, cubic=True)
+    frames = []
+    for _n, _e, s in deformed_structures(Structure.from_ase(cu)):
+        a = s.to_ase()
+        a.calc = EMT()
+        a.calc = SinglePointCalculator(a, energy=a.get_potential_energy(), stress=a.get_stress())
+        frames.append(a)
+    write(tmp_path / "s.extxyz", frames)
+    cif = tmp_path / "Cu.cif"
+    cu.write(cif)
+    assert window.open_file(cif)
+    assert window.actions["elec.elastic"].isEnabled()
+    window.actions["elec.elastic"].trigger()
+    w = window.elastic_window
+    w.add_paths([tmp_path / "s.extxyz", tmp_path / "nothing.extxyz"])
+    assert w.table.rowCount() == 24 and "Skipped" in w.summary.toPlainText()
+    assert w.result is not None and w.result.stable
+    assert w.result.matrix[0, 0] == pytest.approx(172.5, abs=1.5)
+    assert "residual stress is assumed" in w.summary.toPlainText()
+    for r in range(4):  # drop every xx strain: the fit must refuse
+        w.table.item(r, 0).setCheckState(Qt.CheckState.Unchecked)
+    assert w.result is None
+    for r in range(4):
+        w.table.item(r, 0).setCheckState(Qt.CheckState.Checked)
+    assert w.result is not None
+    w.plane.setCurrentIndex(w.plane.findData("xz"))
+    assert len(w.figure.axes) == 2
+    written = w.write_inputs(tmp_path / "strained")
+    assert len(written) == 25 and "Wrote 25 folders" in w.summary.toPlainText()
+    assert w.export_data(tmp_path / "c.json").exists()
+    assert w.export_figure(tmp_path / "e.png", dpi=60).stat().st_size > 3000
+    w.table.selectRow(0)
+    w.remove_selected()
+    assert w.table.rowCount() == 23 and w.result is not None

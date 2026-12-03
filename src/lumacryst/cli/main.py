@@ -365,6 +365,71 @@ def _cmd_eos_inputs(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_elastic(args: argparse.Namespace) -> int:
+    """Elastic constants from strained runs (K01, K02)."""
+    import json
+
+    from lumacryst.analysis.elastic import fit
+    from lumacryst.io.elastic import ElasticReadError, collect
+
+    reference = None
+    try:
+        if args.reference:
+            from lumacryst.io.readers import ReadError, read_structure
+
+            try:
+                reference = read_structure(args.reference, bonds=False).structure
+            except ReadError as e:
+                raise ElasticReadError(str(e)) from e
+        pairs, eq, reference, _runs = collect(args.inputs, reference)
+        result = fit(pairs, reference, eq)
+    except (ElasticReadError, ValueError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    from lumacryst.visual.elastic import to_dict
+
+    doc = to_dict(result)
+    if args.json:
+        print(json.dumps(doc, indent=2, ensure_ascii=False, allow_nan=True))
+    else:
+        print(result.text)
+    if args.output:
+        Path(args.output).write_text(json.dumps(doc, indent=2, ensure_ascii=False),
+                                     encoding="utf-8")  # fmt: skip
+        print(f"Saved {args.output}", file=sys.stderr)
+    return 0
+
+
+def _cmd_elastic_inputs(args: argparse.Namespace) -> int:
+    """VASP inputs for the deformations of an elastic-constant calculation."""
+    from lumacryst.io import potcar as pot
+    from lumacryst.io.elastic import write_deformed_inputs
+    from lumacryst.io.readers import ReadError, read_structure
+    from lumacryst.io.vasp_inputs import VaspSettings
+
+    try:
+        structure = read_structure(args.input, bonds=False).structure
+        library = pot.PotcarLibrary(args.potcar_dir) if args.potcar_dir else (
+            pot.configured_library())  # fmt: skip
+    except (ReadError, pot.PotcarError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    e = args.strain / 100
+    strains = (-e, -e / 2, e / 2, e)
+    try:
+        written = write_deformed_inputs(structure, args.output,
+                                        VaspSettings(task=args.task, functional=args.functional),
+                                        library, strains, strains)  # fmt: skip
+    except ValueError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1
+    for folder in written:
+        print(folder)
+    print(f"{len(written)} folders; fit the finished runs with: lumacryst elastic {args.output}",
+          file=sys.stderr)  # fmt: skip
+    return 0
+
+
 def _cmd_electronic(args: argparse.Namespace) -> int:
     """Band gap summary, and band/DOS figures or data (J01-J03)."""
     from lumacryst.analysis.electronic import describe_gap
@@ -683,6 +748,31 @@ def build_parser() -> argparse.ArgumentParser:
     p_ei.add_argument("--potcar-dir", help="POTCAR library (default: the remembered one)")
     p_ei.set_defaults(func=_cmd_eos_inputs)
 
+    p_el2 = sub.add_parser(
+        "elastic",
+        help="elastic constants Cij, moduli and stability from strained runs",
+        description="Fit Cij to the stresses of strained runs (VASP folders, vasprun.xml, "
+        "OUTCAR, or frames with stresses). The strains are computed from the cells.",
+    )
+    p_el2.add_argument("inputs", nargs="+", help="run folders, files, or a folder of runs")
+    p_el2.add_argument("--reference", help="undeformed structure (default: the run in "
+                       "'reference/')")  # fmt: skip
+    p_el2.add_argument("-o", "--output", help="save the results as JSON")
+    p_el2.add_argument("--json", action="store_true")
+    p_el2.set_defaults(func=_cmd_elastic)
+
+    p_ei2 = sub.add_parser("elastic-inputs", help="VASP inputs for an elastic-constant run")
+    p_ei2.add_argument("input", help="relaxed bulk structure")
+    p_ei2.add_argument(
+        "-o", "--output", required=True, help="folder for reference/ and xx_-0.0100, ..."
+    )
+    p_ei2.add_argument("--strain", type=float, default=1.0, help="largest strain in %% (1.0)")
+    p_ei2.add_argument("--task", choices=("relax_ions", "static"), default="relax_ions",
+                       help="relax the atoms in each strained cell (default) or not")  # fmt: skip
+    p_ei2.add_argument("--functional", default="PBE")
+    p_ei2.add_argument("--potcar-dir", help="POTCAR library (default: the remembered one)")
+    p_ei2.set_defaults(func=_cmd_elastic_inputs)
+
     p_v = sub.add_parser("vasp-inputs", help="write INCAR, KPOINTS, POSCAR and POTCAR",
                          description="Annotated VASP inputs for a structure. POTCARs come "
                          "from your own library (--potcar-dir, or the folder set in the GUI); "
@@ -728,6 +818,8 @@ SUBCOMMANDS = (
     "density-difference",
     "eos",
     "eos-inputs",
+    "elastic",
+    "elastic-inputs",
     "vasp-inputs",
     "gui",
 )

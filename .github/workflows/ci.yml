@@ -43,6 +43,8 @@ jobs:
         run: python validation/vasp_inputs.py
       - name: Equations of state vs exact data, ASE and finite differences
         run: python validation/eos.py
+      - name: Elastic constants vs DFT data, energy derivatives and Born conditions
+        run: python validation/elastic.py
 
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})
