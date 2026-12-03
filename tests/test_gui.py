@@ -826,3 +826,41 @@ def test_potential_window(window, h2o_file, tmp_path):
     assert w.export_figure(tmp_path / "p.png", dpi=60).stat().st_size > 3000
     window.open_file(h2o_file)
     assert not w.isVisible() and not window.actions["elec.work_function"].isEnabled()
+
+
+def test_difference_dialog(window, tmp_path):
+    from ase.build import fcc111
+
+    from lumacryst.core.data import Structure, VolumetricGrid
+    from lumacryst.gui.difference_dialog import DifferenceDialog
+    from lumacryst.io.volumetric import write_volumetric
+
+    slab = Structure.from_ase(fcc111("Pt", (1, 1, 3), a=3.92, vacuum=5.0))
+    paths = {}
+    for name, value in (("AB", 3.0), ("A", 1.0), ("B", 1.5), ("bad", 1.0)):
+        shape = (4, 4, 30) if name != "bad" else (4, 4, 32)
+        g = VolumetricGrid({"density": np.full(shape, value)}, slab.cell, kind="charge")
+        paths[name] = write_volumetric(tmp_path / f"CHGCAR_{name}", slab, g)
+    assert window.open_file(paths["AB"])
+    assert window.actions["elec.difference"].isEnabled()
+    d = DifferenceDialog(window.data, window)
+    ok = d.buttons.button(d.buttons.StandardButton.Ok)
+    assert not ok.isEnabled()
+    d.add_file(paths["bad"])
+    assert not ok.isEnabled() and "NGXF" in d.report.text()
+    d.table.selectRow(0)
+    d.remove_selected()
+    d.add_file(paths["A"])
+    d.add_file(paths["B"])
+    assert ok.isEnabled() and d.report.text().startswith("Electrons:")
+    assert window.apply_step(d.step())
+    assert window.data.volumetric.names[0] == "difference"
+    assert np.allclose(window.data.volumetric["difference"], 0.5, atol=1e-5)
+    # the charge displacement in the planar-average window
+    w = window.show_potential()
+    w.displacement.setChecked(True)
+    assert w.cd is not None and "net charge" in w.summary.text()
+    assert w.export_csv(tmp_path / "dq.csv").read_text(encoding="utf-8").startswith("z (Å),Δq")
+    w.displacement.setChecked(False)
+    window.undo()
+    assert window.data.volumetric.names[0] == "density"

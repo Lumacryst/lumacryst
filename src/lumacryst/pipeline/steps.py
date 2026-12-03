@@ -8,6 +8,7 @@ previous step.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, fields
+from pathlib import Path
 from typing import Any, ClassVar
 
 import numpy as np
@@ -349,3 +350,52 @@ class FixAtoms(Step):
     def describe(self):
         verb = "Fix" if self.fixed else "Release"
         return f"{verb} {_plural(len(set(self.indices)), 'atom')}"
+
+
+@register_step
+@dataclass(frozen=True)
+class DensityDifference(Step):
+    """Add other volumetric files to the current grid with weights, e.g. AB − A − B
+    (F03). The result becomes the first channel, named "difference"."""
+
+    type_name: ClassVar[str] = "density_difference"
+    files: tuple[str, ...] = ()
+    weights: tuple[float, ...] = ()  # one per file; empty = all −1
+    channel: str = ""  # of the current grid; default its first
+
+    def apply(self, data):
+        from lumacryst.analysis.difference import GridMismatch, difference
+        from lumacryst.core.data import VolumetricGrid
+        from lumacryst.io.volumetric import VolumetricReadError, read_volumetric
+
+        base = data.volumetric
+        if base is None:
+            raise StepError("there is no volumetric data to subtract from")
+        if not self.files:
+            raise StepError("no files to combine")
+        grids = []
+        for f in self.files:
+            try:
+                grids.append(read_volumetric(f)[1])
+            except VolumetricReadError as e:
+                raise StepError(str(e)) from e
+        channel = self.channel or base.names[0]
+        if channel not in base.channels:
+            raise StepError(f"no channel {channel!r}")
+        weights = self.weights or (-1.0,) * len(self.files)
+        try:
+            diff, report = difference(base, grids, channel, weights,
+                                      [Path(f).name for f in self.files])  # fmt: skip
+        except (GridMismatch, ValueError) as e:
+            raise StepError(str(e)) from e
+        channels = {"difference": diff, **{k: v for k, v in base.channels.items()
+                                           if k != "difference"}}  # fmt: skip
+        units = {"difference": base.units.get(channel, ""), **base.units}
+        grid = VolumetricGrid(channels, base.cell, base.origin, kind=base.kind, units=units,
+                              periodic=base.periodic)  # fmt: skip
+        return data.replace(volumetric=grid,
+                            metadata={**data.metadata, "difference": report.text})  # fmt: skip
+
+    def describe(self):
+        n = len(self.files)
+        return f"Density difference ({n} file{'s' if n != 1 else ''})"

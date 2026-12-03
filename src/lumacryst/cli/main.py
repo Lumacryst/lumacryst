@@ -247,6 +247,52 @@ def _cmd_planar(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_difference(args: argparse.Namespace) -> int:
+    """Density difference: base + sum of weight × other (F03)."""
+    from lumacryst.analysis.difference import GridMismatch, charge_displacement, difference
+    from lumacryst.analysis.potential import vacuum_gap
+    from lumacryst.core.data import VolumetricGrid
+    from lumacryst.io.volumetric import VolumetricReadError, read_volumetric, write_volumetric
+
+    weights = args.weights or [-1.0] * len(args.others)
+    if len(weights) != len(args.others):
+        print("error: give one weight per subtracted file", file=sys.stderr)
+        return 1
+    try:
+        structure, base = read_volumetric(args.base)
+        others = [read_volumetric(f)[1] for f in args.others]
+        diff, report = difference(base, others, args.channel, weights,
+                                  [Path(f).name for f in args.others])  # fmt: skip
+    except (VolumetricReadError, GridMismatch, ValueError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    unit = base.units.get(args.channel or base.names[0], "")
+    grid = VolumetricGrid({"difference": diff}, base.cell, base.origin, kind=base.kind,
+                          units={"difference": unit}, periodic=base.periodic)  # fmt: skip
+    print(report.text)
+    print(f"Difference: min {diff.min():.4g}, max {diff.max():.4g} {unit}")
+    if args.output:
+        try:
+            write_volumetric(args.output, structure, grid)
+        except ValueError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 1
+        print(f"Saved {args.output}", file=sys.stderr)
+    if args.displacement:
+        if args.axis == "auto":
+            gaps = [vacuum_gap(structure, k) for k in range(3)]
+            widths = [0.0 if g is None else g[1] - g[0] for g in gaps]
+            axis = widths.index(max(widths)) if max(widths) > 0 else 2
+        else:
+            axis = "abc".index(args.axis)
+        cd = charge_displacement(grid, "difference", axis)
+        rows = "\n".join(f"{z:.5f},{q:.6f}" for z, q in zip(cd.z, cd.dq, strict=True))
+        Path(args.displacement).write_text("z (Å),Δq (e)\n" + rows + "\n", encoding="utf-8")
+        print(f"Saved {args.displacement} (charge displacement along {'abc'[axis]})",
+              file=sys.stderr)  # fmt: skip
+    return 0
+
+
 def _cmd_electronic(args: argparse.Namespace) -> int:
     """Band gap summary, and band/DOS figures or data (J01-J03)."""
     from lumacryst.analysis.electronic import describe_gap
@@ -519,6 +565,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_pa.add_argument("--json", action="store_true", help="print the results as JSON")
     p_pa.set_defaults(func=_cmd_planar)
 
+    p_dd = sub.add_parser(
+        "density-difference",
+        help="charge-density difference, e.g. AB − A − B",
+        description="Combine volumetric files on the same grid: BASE + sum of weight × OTHER "
+        "(weights default to −1). Prints the electrons of each term and of the result.",
+    )
+    p_dd.add_argument("base", help="density of the whole system (e.g. AB/CHGCAR)")
+    p_dd.add_argument("others", nargs="+", help="densities to subtract (e.g. A/CHGCAR B/CHGCAR)")
+    p_dd.add_argument("-w", "--weights", type=float, nargs="+", help="one weight per OTHER")
+    p_dd.add_argument("--channel", help="channel to combine (default: the first, the density)")
+    p_dd.add_argument(
+        "-o", "--output", help="result: CHGCAR_diff (VASP format) or diff.cube (atomic units)"
+    )
+    p_dd.add_argument("--displacement", metavar="CSV", help="write the charge displacement Δq(z)")
+    p_dd.add_argument("--axis", choices=("auto", "a", "b", "c"), default="auto",
+                      help="axis of the charge displacement (auto: the vacuum)")  # fmt: skip
+    p_dd.set_defaults(func=_cmd_difference)
+
     p_v = sub.add_parser("vasp-inputs", help="write INCAR, KPOINTS, POSCAR and POTCAR",
                          description="Annotated VASP inputs for a structure. POTCARs come "
                          "from your own library (--potcar-dir, or the folder set in the GUI); "
@@ -561,6 +625,7 @@ SUBCOMMANDS = (
     "electronic",
     "magnetism",
     "planar-average",
+    "density-difference",
     "vasp-inputs",
     "gui",
 )

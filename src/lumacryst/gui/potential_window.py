@@ -46,6 +46,7 @@ class PotentialWindow(QWidget):
         self.avg: PlanarAverage | None = None
         self.macro = None
         self.wf: WorkFunction | None = None
+        self.cd = None
         self._syncing = False
         self._found_fermi = None
 
@@ -59,6 +60,10 @@ class PotentialWindow(QWidget):
         self.window2 = _spin(0.0, 20.0, " Å", "off")
         self.window2.setToolTip("Second box, for interfaces of two materials with different "
                                 "layer spacings")  # fmt: skip
+        self.displacement = QCheckBox("Charge displacement Δq(z) (for density differences)")
+        self.displacement.setToolTip("Integral of the planar-integrated density up to each "
+                                     "plane: the charge moved across it")  # fmt: skip
+        self.displacement.toggled.connect(self.recompute)
         self.auto_fermi = QCheckBox("from the run")
         self.auto_fermi.setChecked(True)
         self.fermi = _spin(-50.0, 50.0, " eV", "unknown", decimals=4)
@@ -71,6 +76,7 @@ class PotentialWindow(QWidget):
         form = QFormLayout()
         form.addRow("Data", self.channel)
         form.addRow("Average", self.axis)
+        form.addRow("", self.displacement)
         form.addRow("Macroscopic window", self.window_)
         form.addRow("Second window", self.window2)
         form.addRow("Fermi level", fermi)
@@ -183,6 +189,19 @@ class PotentialWindow(QWidget):
             self.summary.setText(str(e))
             self.canvas.draw_idle()
             return
+        self.displacement.setEnabled(grid.kind == "charge")
+        if grid.kind == "charge" and self.displacement.isChecked():
+            from lumacryst.analysis.difference import charge_displacement
+
+            self.cd = charge_displacement(grid, self.channel.currentData(), self.axis.currentData())
+            self.macro = self.wf = None
+            total = float(self.cd.dq[-1])
+            self.summary.setText(f"Charge displacement along {'abc'[self.cd.axis]}; "
+                                 f"net charge {total:+.4f} e")  # fmt: skip
+            plots.draw_displacement(ax, self.cd)
+            self.canvas.draw_idle()
+            return
+        self.cd = None
         w1, w2 = self.window_.value(), self.window2.value()
         self.macro = macroscopic_average(self.avg, w1, w2 or None) if w1 > 0 else None
         self.wf = None
@@ -219,6 +238,11 @@ class PotentialWindow(QWidget):
             self.export_csv(path)
 
     def export_csv(self, path) -> Path | None:
+        if self.cd is not None:
+            path = Path(path)
+            rows = "\n".join(f"{z:.5f},{q:.6f}" for z, q in zip(self.cd.z, self.cd.dq, strict=True))
+            path.write_text("z (Å),Δq (e)\n" + rows + "\n", encoding="utf-8")
+            return path
         return None if self.avg is None else plots.export_csv(self.avg, self.macro, path)
 
 

@@ -20,6 +20,13 @@
    vacuum; inside the slab the macroscopic average is flat and close to pymatgen's
    bulk-like average. A synthetic slab with a dipole step in the vacuum gives two
    work functions that differ by the step; without one, a single value.
+6. Density differences (F03). On CHGCAR files of a CO-on-Pt(111)-like model (Gaussian
+   atomic densities; the "bonded" system moves a known charge q from below the
+   molecule to above it), AB − A − B equals pymatgen's own VolumetricData arithmetic
+   (divided by the volume), integrates to N_AB − N_A − N_B = 0, and its charge
+   displacement Δq(z) recovers −q between the two sites and 0 beyond them. Grids of a
+   different size or cell are refused. The result written as CHGCAR_diff and as a
+   cube file reads back unchanged.
 3. Isosurface geometry. The level-L surface of exp(-r^2 / 2 sigma^2) is a sphere of
    radius sigma * sqrt(-2 ln L). We compare vertex distances and surface area with the
    analytic values in cubic, hexagonal and triclinic cells, with the sphere cut by
@@ -335,10 +342,105 @@ def check_potential(rows) -> bool:
     return ok
 
 
+def check_difference(rows) -> bool:
+    import warnings
+
+    from ase import Atoms
+    from pymatgen.io.vasp.outputs import Chgcar
+
+    from lumacryst.analysis.difference import GridMismatch, charge_displacement, difference
+    from lumacryst.io.volumetric import BOHR, read_volumetric, write_volumetric
+
+    ok = True
+    slab = fcc111("Pt", (2, 2, 3), a=3.92, vacuum=7.0)
+    top = slab.positions[:, 2].max()
+    mol = Atoms("CO", positions=[[0, 0, top + 1.9], [0, 0, top + 3.05]])
+    co = Atoms(cell=slab.cell, pbc=True) + mol
+    whole = slab + mol
+    shape = grid_shape(whole, 0.15)
+    v_pt, v_c, v_o = VALENCE["Pt"], 4, 6
+    rho_a = gaussians(slab, shape, [v_pt] * len(slab))
+    rho_b = gaussians(co, shape, [v_c, v_o])
+    q = 0.35  # electrons moved from below the C atom (z1) to above the O atom (z2)
+    z1, z2 = top + 0.9, top + 4.2
+    probes = Atoms("HH", positions=[[0, 0, z1], [0, 0, z2]], cell=slab.cell, pbc=True)
+    rho_moved = gaussians(probes, shape, [-q, q], sigma=0.4)
+    rho_ab = rho_a + rho_b + rho_moved
+    with tempfile.TemporaryDirectory() as tmp:
+        files = {}
+        for name, atoms, rho in (("AB", whole, rho_ab), ("A", slab, rho_a), ("B", co, rho_b)):
+            path = Path(tmp) / name / "CHGCAR"
+            path.parent.mkdir()
+            s = AseAtomsAdaptor.get_structure(atoms)
+            VolumetricData(s, {"total": rho * s.lattice.volume}).write_file(str(path))
+            files[name] = path
+        structure, base = read_volumetric(files["AB"])
+        others = [read_volumetric(files[k])[1] for k in ("A", "B")]
+        diff, report = difference(base, others)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            pm = [Chgcar.from_file(str(files[k])) for k in ("AB", "A", "B")]
+        ref = (pm[0].data["total"] - pm[1].data["total"] - pm[2].data["total"]) / pm[
+            0
+        ].structure.lattice.volume
+        err = float(np.abs(diff - ref).max() / np.abs(ref).max())
+        good = err < 1e-5
+        ok &= good
+        rows.append(("difference AB − A − B: CHGCAR files", "pymatgen arithmetic",
+                     f"rel. max diff {err:.1e}", "", good))  # fmt: skip
+        n_ab, n_a, n_b = report.electrons
+        good = (
+            abs(report.total) < 1e-3
+            and abs(n_ab - (n_a + n_b)) < 1e-3
+            and abs(n_a - v_pt * len(slab)) < 1e-2
+        )
+        ok &= good
+        rows.append(("difference: electrons conserved", "N_AB − N_A − N_B = 0",
+                     f"{report.total:+.2e} e", "", good))  # fmt: skip
+        from lumacryst.core.data import VolumetricGrid
+
+        dgrid = VolumetricGrid({"d": diff}, base.cell, kind="charge")
+        cd = charge_displacement(dgrid, "d", 2)
+        between = (cd.z > z1 + 1.2) & (cd.z < z2 - 1.2)
+        beyond = cd.z > z2 + 1.6
+        plateau = float(cd.dq[between].mean())
+        good = abs(plateau + q) < 0.01 and np.abs(cd.dq[beyond]).max() < 0.01
+        ok &= good
+        rows.append(("charge displacement: moved charge", f"−{q} e", f"{plateau:+.4f} e",
+                     f"{abs(plateau + q):.1e}", good))  # fmt: skip
+        # refused: other grid size, other cell
+        small = VolumetricGrid({"density": np.zeros(tuple(n - 2 for n in shape))}, base.cell,
+                               kind="charge")  # fmt: skip
+        stretched = VolumetricGrid({"density": np.zeros(shape)}, base.cell * 1.01, kind="charge")
+        refused = 0
+        for bad in (small, stretched):
+            try:
+                difference(base, [bad])
+            except GridMismatch:
+                refused += 1
+        good = refused == 2
+        ok &= good
+        rows.append(("mismatched grid / cell", "refused", f"{refused} of 2 refused", "", good))
+        # round trip of the result
+        out = VolumetricGrid({"difference": diff}, base.cell, kind="charge",
+                             units={"difference": "e/Å³"})  # fmt: skip
+        write_volumetric(Path(tmp) / "CHGCAR_diff", structure, out)
+        write_volumetric(Path(tmp) / "diff.cube", structure, out)
+        _s, back = read_volumetric(Path(tmp) / "CHGCAR_diff")
+        _s, cube = read_volumetric(Path(tmp) / "diff.cube")
+        e1 = float(np.abs(back[back.names[0]] - diff).max() / np.abs(diff).max())
+        e2 = float(np.abs(cube["value"] / BOHR**3 - diff).max() / np.abs(diff).max())
+        good = e1 < 1e-5 and e2 < 1e-4
+        ok &= good
+        rows.append(("difference written and read back", "CHGCAR_diff, cube",
+                     f"{e1:.0e}, {e2:.0e}", "", good))  # fmt: skip
+    return ok
+
+
 def main() -> int:
     rows: list[tuple] = []
     ok = check_charge(rows) & check_isosurfaces(rows) & check_slices(rows)
-    ok &= check_potential(rows)
+    ok &= check_potential(rows) & check_difference(rows)
     w = max(len(r[0]) for r in rows)
     print(f"{'check':<{w}}  {'reference':>12}  {'LumaCryst':>20}  {'rel. error':>12}")
     for name, ref, ours, err, good in rows:

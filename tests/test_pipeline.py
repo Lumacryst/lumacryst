@@ -11,6 +11,7 @@ from lumacryst.pipeline.steps import (
     AddAdsorbate,
     CleaveSlab,
     DeleteAtoms,
+    DensityDifference,
     FixAtoms,
     FixLayers,
     SetElement,
@@ -158,6 +159,7 @@ def test_every_step_type_roundtrips():
         "set_vacuum": SetVacuum(12.0),
         "fix_layers": FixLayers(2),
         "fix_atoms": FixAtoms((0, 1), True),
+        "density_difference": DensityDifference(("A/CHGCAR", "B/CHGCAR"), (-1.0, -0.5), "density"),
     }
     assert set(examples) == set(STEP_TYPES)
     for step in examples.values():
