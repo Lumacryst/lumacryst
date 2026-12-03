@@ -293,6 +293,78 @@ def _cmd_difference(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_eos(args: argparse.Namespace) -> int:
+    """Equation-of-state fit of E(V) points (K04)."""
+    import json
+
+    from lumacryst.analysis.eos import fit
+    from lumacryst.io.eos import EosReadError, read_points
+    from lumacryst.visual import eos as plots
+
+    try:
+        points = read_points(args.inputs)
+        reference = None
+        if args.reference:
+            from lumacryst.io.readers import ReadError, read_structure
+
+            try:
+                reference = read_structure(args.reference, bonds=False).structure
+            except ReadError as e:
+                raise EosReadError(str(e)) from e
+        result = fit(points, args.form, args.per, reference)
+    except (EosReadError, ValueError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps({"form": result.form, "per": result.per, "V0_A3": result.v0,
+                          "E0_eV": result.e0, "B0_GPa": result.b0, "B0_prime": result.b1,
+                          "rms_meV": result.rms, "warnings": list(result.warnings),
+                          "lattice": result.lattice, "points": len(points)},
+                         indent=2, ensure_ascii=False))  # fmt: skip
+    else:
+        print(f"{len(points)} points")
+        print(result.text)
+    if args.output:
+        if str(args.output).lower().endswith(".csv"):
+            plots.export_csv(result, args.output)
+        else:
+            plots.figure(result).savefig(args.output, dpi=args.dpi, bbox_inches="tight")
+        print(f"Saved {args.output}", file=sys.stderr)
+    return 0
+
+
+def _cmd_eos_inputs(args: argparse.Namespace) -> int:
+    """VASP inputs for strained copies of a structure (K04 workflow)."""
+    from lumacryst.io import potcar as pot
+    from lumacryst.io.eos import write_strained_inputs
+    from lumacryst.io.readers import ReadError, read_structure
+    from lumacryst.io.vasp_inputs import VaspSettings
+
+    try:
+        structure = read_structure(args.input, bonds=False).structure
+    except ReadError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    try:
+        library = pot.PotcarLibrary(args.potcar_dir) if args.potcar_dir else (
+            pot.configured_library())  # fmt: skip
+    except pot.PotcarError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    settings = VaspSettings(task=args.task, functional=args.functional)
+    try:
+        written = write_strained_inputs(structure, args.output, settings, library,
+                                        args.points, args.span / 100)  # fmt: skip
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    for folder in written:
+        print(folder)
+    print(f"{len(written)} folders; fit the finished runs with: lumacryst eos "
+          f"{Path(args.output) / 'V_*'}", file=sys.stderr)  # fmt: skip
+    return 0
+
+
 def _cmd_electronic(args: argparse.Namespace) -> int:
     """Band gap summary, and band/DOS figures or data (J01-J03)."""
     from lumacryst.analysis.electronic import describe_gap
@@ -583,6 +655,34 @@ def build_parser() -> argparse.ArgumentParser:
                       help="axis of the charge displacement (auto: the vacuum)")  # fmt: skip
     p_dd.set_defaults(func=_cmd_difference)
 
+    p_eos = sub.add_parser(
+        "eos",
+        help="equation-of-state fit: V0, E0, B0, B0'",
+        description="Fit E(V) from VASP runs (folders, vasprun.xml or OUTCAR), multi-frame "
+        "files with energies (extxyz, traj) or a table (volume, energy[, atoms]).",
+    )
+    p_eos.add_argument("inputs", nargs="+", help="runs, files or a table")
+    p_eos.add_argument("--form", default="birch_murnaghan",
+                       choices=("birch_murnaghan", "vinet", "murnaghan", "birch",
+                                "pourier_tarantola", "deltafactor", "numerical_eos"))  # fmt: skip
+    p_eos.add_argument("--per", choices=("atom", "cell"), default="atom")
+    p_eos.add_argument("--reference", help="structure whose cell is scaled to V0 (gives a0)")
+    p_eos.add_argument("-o", "--output", help="figure (.png .pdf .svg) or data (.csv)")
+    p_eos.add_argument("--dpi", type=int, default=300)
+    p_eos.add_argument("--json", action="store_true")
+    p_eos.set_defaults(func=_cmd_eos)
+
+    p_ei = sub.add_parser("eos-inputs", help="VASP inputs for strained cells (E(V) workflow)")
+    p_ei.add_argument("input", help="structure file")
+    p_ei.add_argument("-o", "--output", required=True, help="folder for V_0.940, V_0.960, ...")
+    p_ei.add_argument("--points", type=int, default=7, help="number of volumes (7)")
+    p_ei.add_argument("--span", type=float, default=6.0, help="± volume change in %% (6)")
+    p_ei.add_argument("--task", choices=("static", "relax_ions"), default="static",
+                      help="static, or relax the atoms at each fixed cell")  # fmt: skip
+    p_ei.add_argument("--functional", default="PBE")
+    p_ei.add_argument("--potcar-dir", help="POTCAR library (default: the remembered one)")
+    p_ei.set_defaults(func=_cmd_eos_inputs)
+
     p_v = sub.add_parser("vasp-inputs", help="write INCAR, KPOINTS, POSCAR and POTCAR",
                          description="Annotated VASP inputs for a structure. POTCARs come "
                          "from your own library (--potcar-dir, or the folder set in the GUI); "
@@ -626,6 +726,8 @@ SUBCOMMANDS = (
     "magnetism",
     "planar-average",
     "density-difference",
+    "eos",
+    "eos-inputs",
     "vasp-inputs",
     "gui",
 )

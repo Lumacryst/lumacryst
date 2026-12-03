@@ -864,3 +864,43 @@ def test_difference_dialog(window, tmp_path):
     w.displacement.setChecked(False)
     window.undo()
     assert window.data.volumetric.names[0] == "density"
+
+
+def test_eos_window(window, tmp_path):
+    from ase.build import bulk
+    from ase.calculators.emt import EMT
+    from ase.calculators.singlepoint import SinglePointCalculator
+    from ase.io import write
+    from PySide6.QtCore import Qt
+
+    cu = bulk("Cu", "fcc", a=3.6, cubic=True)
+    frames = []
+    for f in np.linspace(0.94, 1.06, 7):
+        a = cu.copy()
+        a.set_cell(cu.cell[:] * f ** (1 / 3), scale_atoms=True)
+        a.calc = EMT()
+        a.calc = SinglePointCalculator(a, energy=a.get_potential_energy())
+        frames.append(a)
+    write(tmp_path / "cu.extxyz", frames)
+    cif = tmp_path / "Cu.cif"
+    cu.write(cif)
+    assert window.open_file(cif)
+    assert window.actions["elec.eos"].isEnabled()
+    window.actions["elec.eos"].trigger()
+    w = window.eos_window
+    w.add_paths([tmp_path / "cu.extxyz", tmp_path / "nothing.csv"])
+    assert w.table.rowCount() == 7 and "Skipped" in w.summary.text()
+    assert w.result is not None and w.result.lattice["a0"] == pytest.approx(3.59, abs=0.01)
+    w.table.item(0, 0).setCheckState(Qt.CheckState.Unchecked)
+    assert len(w.used_points()) == 6 and w.result is not None
+    w.form.setCurrentIndex(w.form.findData("vinet"))
+    assert "Vinet" in w.summary.text()
+    written = w.write_inputs(tmp_path / "strained")
+    assert len(written) == 7 and "Wrote 7 folders" in w.summary.text()
+    w.add_folder(tmp_path / "strained")  # no finished runs there
+    assert w.table.rowCount() == 7
+    assert w.export_csv(tmp_path / "e.csv").exists()
+    assert w.export_figure(tmp_path / "e.png", dpi=60).stat().st_size > 3000
+    w.table.selectRow(0)
+    w.remove_selected()
+    assert w.table.rowCount() == 6

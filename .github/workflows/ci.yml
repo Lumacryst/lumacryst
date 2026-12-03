@@ -41,6 +41,8 @@ jobs:
         run: python validation/electronic.py
       - name: VASP inputs vs pymatgen and the VASP KSPACING rule
         run: python validation/vasp_inputs.py
+      - name: Equations of state vs exact data, ASE and finite differences
+        run: python validation/eos.py
 
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})

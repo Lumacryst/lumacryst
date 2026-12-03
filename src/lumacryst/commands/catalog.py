@@ -320,7 +320,7 @@ def standard_commands() -> list[Command]:
         P("elec.elastic", "Elastic Constants", "Electronic", "Properties", "stretch-horizontal",
           "Elastic tensor and moduli", "K01", CELL),
         P("elec.eos", "Equation of State", "Electronic", "Properties", "chart-scatter",
-          "Birch–Murnaghan and other fits", "K04", CELL),
+          "E(V) fits (Birch–Murnaghan, Vinet, ...) and the strained inputs for them", "K04"),
         P("elec.optical", "Optical", "Electronic", "Properties", "sun",
           "Absorption, refractive index, reflectivity", "L01", ELEC),
         P("elec.phonons", "Phonons", "Electronic", "Properties", "audio-waveform",
