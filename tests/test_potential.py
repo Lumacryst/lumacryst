@@ -102,7 +102,7 @@ def test_plots(tmp_path):
     texts = [t.get_text() for t in fig.axes[0].texts]
     assert any(t.startswith("Φ = 3.18") for t in texts)
     path = plots.export_csv(avg, mac, tmp_path / "p.csv")
-    lines = path.read_text().splitlines()
+    lines = path.read_text(encoding="utf-8").splitlines()
     assert lines[0].startswith("z (Å),planar average (eV),macroscopic") and len(lines) == 673
     assert plots._wrap(40.0, 55.0, 51.0) == [(40.0, 51.0), (0.0, 4.0)]
 
