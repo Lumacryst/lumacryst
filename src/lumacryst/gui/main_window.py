@@ -94,6 +94,7 @@ class MainWindow(QMainWindow):
         self.slices_window = None
         self.magnetism_window = None
         self.potential_window = None
+        self.eos_window = None
         self._pathtrace = None
 
         # --- commands -------------------------------------------------------------
@@ -169,6 +170,8 @@ class MainWindow(QMainWindow):
         self._sync_slices()
         self._sync_magnetism()
         self._sync_potential()
+        if self.eos_window is not None and self.eos_window.isVisible():
+            self.eos_window.set_data(self.data)
 
     # ------------------------------------------------------------------ rendering
     def _draw(self) -> None:
@@ -217,6 +220,8 @@ class MainWindow(QMainWindow):
         self._sync_slices()
         self._sync_magnetism()
         self._sync_potential()
+        if self.eos_window is not None and self.eos_window.isVisible():
+            self.eos_window.set_data(self.data)
         name = Path(path).name
         self.setWindowTitle(f"{name} — LumaCryst")
         self.status_label.setText(self._describe(data))
@@ -664,6 +669,17 @@ class MainWindow(QMainWindow):
             return False
         return self.apply_step(dialog.step())
 
+    def show_eos(self):
+        """Equation-of-state fits (K04)."""
+        from lumacryst.gui.eos_window import EosWindow
+
+        if self.eos_window is None:
+            self.eos_window = EosWindow(self)
+        self.eos_window.set_data(self.data)
+        self.eos_window.show()
+        self.eos_window.raise_()
+        return self.eos_window
+
     def _sync_potential(self) -> None:
         w = self.potential_window
         if w is None:
@@ -792,6 +808,8 @@ class MainWindow(QMainWindow):
         self._sync_slices()
         self._sync_magnetism()
         self._sync_potential()
+        if self.eos_window is not None and self.eos_window.isVisible():
+            self.eos_window.set_data(self.data)
 
     def build_new(self, builder: str, **params) -> bool:
         try:
@@ -972,6 +990,7 @@ class MainWindow(QMainWindow):
         r.bind("elec.magnetism", self.show_magnetism)
         r.bind("elec.work_function", self.show_potential)
         r.bind("elec.difference", self.show_difference)
+        r.bind("elec.eos", self.show_eos)
         r.bind("elec.kpoints", lambda: self.show_vasp_inputs("kpoints"))
         r.bind("elec.magmom", lambda: self.show_vasp_inputs("magnetism"))
         r.bind("render.materials", lambda: self.pathtrace_dialog("material"))
