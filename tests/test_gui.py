@@ -1244,3 +1244,70 @@ def test_nanoparticle_sites_and_coverage(window, tmp_path):
     window.undo()
     assert cov.table.rowCount() == 0  # the window follows the edit: no adsorbates left
     panel.close()
+
+
+def test_editing_and_selection_tools(window, tmp_path):
+    from ase.build import add_adsorbate, fcc111
+
+    from lumacryst.gui.edit_dialogs import (
+        AddAtomDialog,
+        LayerDialog,
+        SelectExpressionDialog,
+        TransformDialog,
+    )
+    from lumacryst.pipeline.steps import DeleteAtoms
+
+    slab = fcc111("Pt", (2, 2, 4), vacuum=8.0)
+    add_adsorbate(slab, "O", 1.5, "fcc")
+    path = tmp_path / "slab.cif"
+    slab.write(path)
+    assert window.open_file(path)
+    o = window.data.structure.symbols.index("O")
+
+    dlg = SelectExpressionDialog(window)
+    dlg.expression.setText("element == 'Pt' and layer == 1")
+    assert "4</b> of 17" in dlg.count.text() and dlg.apply()
+    assert len(window.selection) == 4
+    dlg.expression.setText("x +")
+    assert not dlg.ok.isEnabled()
+    before = set(window.selection)
+    dlg.expression.setText("index <= 2")
+    dlg.mode.setCurrentIndex(dlg.mode.findData("remove"))
+    dlg.apply()
+    assert window.selection == before - {0, 1}
+
+    layers = LayerDialog(window)
+    layers.set_checked([1, 2], adsorbates=True)
+    layers.apply()
+    assert len(window.selection) == 9 and o in window.selection
+
+    window.hide_selected()
+    assert window.hidden and window.selection == set()
+    assert len(window.graph.render_scene.spheres[0].ids) < 17 + 30  # fewer drawn
+    assert not ({o} & set(window.graph.render_scene.spheres[0].ids.tolist()))
+    window.show_all()
+    assert not window.hidden
+
+    window.set_selection([o])
+    t = TransformDialog(window)
+    t.tabs.setCurrentIndex(0)
+    t.dz.setValue(0.5)
+    z0 = window.data.structure.positions[o][2]
+    assert window.apply_step(t.step())
+    assert window.data.structure.positions[o][2] == pytest.approx(z0 + 0.5)
+    assert window.document.undo_label == "Move 1 atom"
+
+    top = [i for i in range(16) if window.data.structure.positions[i][2] > z0 - 2.5]
+    window.set_selection(top[:3])
+    add = AddAtomDialog(window)
+    add.element.setText("H")
+    add.lift.setValue(1.0)
+    step = add.step()
+    assert window.apply_step(step) and window.data.structure.symbols[-1] == "H"
+    centre = np.mean([window.data.structure.positions[i] for i in top[:3]], axis=0)
+    assert window.data.structure.positions[-1][2] == pytest.approx(centre[2] + 1.0, abs=1e-3)
+
+    window.set_selection([0, 1])
+    window.hidden = {5}
+    window.apply_step(DeleteAtoms((0,)))
+    assert window.hidden == set()  # indices moved: everything shown again

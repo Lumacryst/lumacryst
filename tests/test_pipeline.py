@@ -9,6 +9,7 @@ from lumacryst.pipeline.document import Document, FileSource, PipelineState
 from lumacryst.pipeline.steps import (
     STEP_TYPES,
     AddAdsorbate,
+    AddAtoms,
     CleaveSlab,
     DeleteAtoms,
     DensityDifference,
@@ -21,6 +22,7 @@ from lumacryst.pipeline.steps import (
     StepError,
     Supercell,
     Symmetrize,
+    TransformAtoms,
     Wrap,
 )
 
@@ -164,6 +166,10 @@ def test_every_step_type_roundtrips():
         "density_difference": DensityDifference(("A/CHGCAR", "B/CHGCAR"), (-1.0, -0.5), "density"),
         "standard_cell": StandardCell("conventional", 0.1, -1.0),
         "symmetrize": Symmetrize(0.05),
+        "add_atoms": AddAtoms(("O", "H"), ((0.0, 0.0, 1.0), (0.5, 0.5, 0.5)), True),
+        "transform_atoms": TransformAtoms(
+            (0, 2), (0, -1, 0, 1, 0, 0, 0, 0, 1), (1, 2, 3), (0.5, 0, 0), "Rotate 90° about z"
+        ),
     }
     assert set(examples) == set(STEP_TYPES)
     for step in examples.values():

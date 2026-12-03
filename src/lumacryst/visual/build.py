@@ -176,12 +176,14 @@ def cell_edges(cell: np.ndarray) -> np.ndarray:
 
 
 def build_scene(
-    data: DataCollection, style: Style | None = None, selection=None, markers=None
-) -> RenderScene:
+    data: DataCollection, style: Style | None = None, selection=None, markers=None,
+    hidden=None,
+) -> RenderScene:  # fmt: skip
     """Build the scene.
 
     ``selection``: atom indices to highlight. ``markers``: an extra SphereBatch
-    (role "site") such as adsorption-site markers, drawn with the atoms.
+    (role "site") such as adsorption-site markers, drawn with the atoms. ``hidden``:
+    atom indices not to draw (E11), with their bonds, labels and polyhedra.
     """
     style = style or Style()
     scene = RenderScene(background=style.background)
@@ -214,6 +216,8 @@ def build_scene(
         repeat=style.repeat,
         complete_bonds=complete,
     )
+    if hidden:
+        disp, dbonds = _without(disp, dbonds, np.fromiter(hidden, dtype=np.int64))
     a = disp.atom
     scene.spheres.append(SphereBatch(disp.positions, radii[a], colors[a], a))
     if markers is not None and len(markers):
@@ -251,6 +255,26 @@ def build_scene(
         center=tuple(float(x) for x in center), radius=radius, projection=style.projection
     )
     return scene
+
+
+def _without(disp, dbonds, hidden: np.ndarray):
+    """Display atoms and bonds without the hidden atoms (and bonds that touch them)."""
+    from lumacryst.visual.periodic import DisplayAtoms, DisplayBonds
+
+    keep = ~np.isin(disp.atom, hidden)
+    new_index = np.full(len(keep), -1)
+    new_index[keep] = np.arange(int(keep.sum()))
+    full = dbonds.full
+    if len(full):
+        ok = keep[full[:, 0]] & keep[full[:, 1]]
+        full = new_index[full[ok]]
+    half, half_end = dbonds.half, dbonds.half_end
+    if len(half):
+        ok = keep[half]
+        half, half_end = new_index[half[ok]], half_end[ok]
+    atoms = DisplayAtoms(disp.atom[keep], disp.offset[keep], disp.positions[keep],
+                         disp.kind[keep])  # fmt: skip
+    return atoms, DisplayBonds(full.reshape(-1, 2), half, half_end.reshape(-1, 3))
 
 
 def _decorations(scene: RenderScene, data: DataCollection, style: Style, disp, colors) -> None:
