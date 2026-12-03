@@ -367,3 +367,188 @@ class NanoparticleDialog(_BuilderDialog):
         size = np.ptp(atoms.positions, axis=0).max()
         self._show(True, f"{atoms.get_chemical_formula()} · {len(atoms)} atoms · "
                          f"diameter {size:.1f} Å")  # fmt: skip
+
+
+# ------------------------------------------------------------------------ space group (B02)
+class SpaceGroupDialog(_BuilderDialog):
+    """Space group, lattice parameters and one row per Wyckoff position."""
+
+    def __init__(self, parent=None):
+        from PySide6.QtWidgets import QHeaderView, QPushButton, QTableWidget
+
+        from lumacryst.builders.spacegroup import EXAMPLES
+
+        super().__init__("Crystal from Space Group", parent)
+        self.example = QComboBox()
+        self.example.addItem("Choose an example…", "")
+        for ex in EXAMPLES:
+            self.example.addItem(ex.name, ex.name)
+        self.number = _ispin(1, 230, 225)
+        self.symbol = QLabel()
+        self.setting = QComboBox()
+        self.system = QLabel()
+        self.cell = [_spin(0.5, 100.0, 5.0, 0.01, " Å", 4) for _ in range(3)]
+        self.cell += [_spin(1.0, 179.0, 90.0, 0.5, "°", 3) for _ in range(3)]
+        sg_row = QWidget()
+        h = QHBoxLayout(sg_row)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addWidget(self.number)
+        h.addWidget(self.symbol, 1)
+        h.addWidget(self.setting)
+        lengths, angles = QWidget(), QWidget()
+        for row, boxes, names in ((lengths, self.cell[:3], "abc"), (angles, self.cell[3:], "αβγ")):
+            h = QHBoxLayout(row)
+            h.setContentsMargins(0, 0, 0, 0)
+            for name, box in zip(names, boxes, strict=True):
+                h.addWidget(QLabel(name))
+                h.addWidget(box, 1)
+        self.sites = QTableWidget(0, 5)
+        self.sites.setHorizontalHeaderLabels(["Element", "x", "y", "z", "Multiplicity"])
+        self.sites.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.sites.verticalHeader().setVisible(False)
+        self.sites.setMinimumHeight(170)
+        add, remove = QPushButton("Add Site"), QPushButton("Remove Site")
+        buttons = QWidget()
+        h = QHBoxLayout(buttons)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addWidget(add)
+        h.addWidget(remove)
+        h.addStretch(1)
+        hint = QLabel("One row per Wyckoff position (one atom of each orbit); fractions such "
+                      "as 1/3 are fine.")  # fmt: skip
+        hint.setWordWrap(True)
+        self.form.addRow("Example", self.example)
+        self.form.addRow("Space group", sg_row)
+        self.form.addRow("Crystal system", self.system)
+        self.form.addRow("Lengths", lengths)
+        self.form.addRow("Angles", angles)
+        self.form.addRow(hint)
+        self.form.addRow(self.sites)
+        self.form.addRow(buttons)
+        self.resize(560, 560)
+
+        self.example.currentIndexChanged.connect(self._load_example)
+        self.number.valueChanged.connect(self._group_changed)
+        self.setting.currentIndexChanged.connect(self._update)
+        for box in self.cell:
+            box.valueChanged.connect(self._update)
+        self.sites.itemChanged.connect(self._update)
+        add.clicked.connect(lambda: self.add_site())
+        remove.clicked.connect(self.remove_site)
+        self._loading = False
+        self._group_changed()
+        self.load(**_example_params("NaCl (rock salt)"))
+
+    # -- editing
+    def add_site(self, element: str = "", x="0", y="0", z="0") -> None:
+        from PySide6.QtWidgets import QTableWidgetItem
+
+        r = self.sites.rowCount()
+        self._loading, was = True, self._loading
+        self.sites.insertRow(r)
+        for c, v in enumerate((element, x, y, z)):
+            self.sites.setItem(r, c, QTableWidgetItem(str(v)))
+        mult = QTableWidgetItem("")
+        mult.setFlags(mult.flags() & ~Qt.ItemFlag.ItemIsEditable)
+        self.sites.setItem(r, 4, mult)
+        self._loading = was
+        self._update()
+
+    def remove_site(self) -> None:
+        rows = sorted({i.row() for i in self.sites.selectedIndexes()}, reverse=True)
+        if not rows and self.sites.rowCount():
+            rows = [self.sites.rowCount() - 1]
+        for r in rows:
+            self.sites.removeRow(r)
+        self._update()
+
+    def load(self, spacegroup, setting, a, b, c, alpha, beta, gamma, sites) -> None:
+        self._loading = True
+        self.number.setValue(int(spacegroup))
+        self._group_changed()
+        self.setting.setCurrentIndex(max(0, self.setting.findData(int(setting))))
+        for box, v in zip(self.cell, (a, b, c, alpha, beta, gamma), strict=True):
+            box.setValue(float(v))
+        self.sites.setRowCount(0)
+        for row in sites:
+            self.add_site(*[str(v) for v in row])
+        self._loading = False
+        self._update()
+
+    def _load_example(self) -> None:
+        name = self.example.currentData()
+        if name:
+            self.load(**_example_params(name))
+
+    def _group_changed(self, *_):
+        from lumacryst.builders.spacegroup import settings
+
+        n = self.number.value()
+        keep = self.setting.currentData()
+        self.setting.blockSignals(True)
+        self.setting.clear()
+        for k, label in settings(n).items():
+            self.setting.addItem(label, k)
+        self.setting.setCurrentIndex(max(0, self.setting.findData(keep)))
+        self.setting.setVisible(self.setting.count() > 1)
+        self.setting.blockSignals(False)
+        self._update()
+
+    # -- result
+    def params(self) -> dict:
+        a, b, c, al, be, ga = (round(box.value(), 6) for box in self.cell)
+        sites = []
+        for r in range(self.sites.rowCount()):
+            cells = [self.sites.item(r, k) for k in range(4)]
+            sites.append([(x.text().strip() if x else "") for x in cells])
+        return dict(spacegroup=self.number.value(), setting=self.setting.currentData() or 1,
+                    a=a, b=b, c=c, alpha=al, beta=be, gamma=ga, sites=sites)  # fmt: skip
+
+    def _update(self, *_):
+        if self._loading:
+            return
+        from lumacryst.analysis.symmetry import analyze
+        from lumacryst.builders.spacegroup import (
+            FREE,
+            build_from_spacegroup,
+            crystal_system,
+            multiplicity,
+            parse_coordinate,
+            symbol,
+        )
+        from lumacryst.core.data import Structure
+
+        n, setting = self.number.value(), self.setting.currentData() or 1
+        system = crystal_system(n, setting)
+        self.symbol.setText(f"<b>{symbol(n, setting)}</b>")
+        self.system.setText(system)
+        for box, free in zip(self.cell, FREE[system], strict=True):
+            box.setEnabled(free)
+        p = self.params()
+        self._loading = True
+        for r, row in enumerate(p["sites"]):
+            try:
+                m = str(multiplicity(n, [parse_coordinate(x) for x in row[1:]], setting))
+            except (ValueError, ZeroDivisionError):
+                m = "?"
+            self.sites.item(r, 4).setText(m)
+        self._loading = False
+        try:
+            atoms = build_from_spacegroup(**p)
+        except BuildError as e:
+            self._show(False, str(e))
+            return
+        try:
+            found = analyze(Structure.from_ase(atoms), 1e-3)
+            note = "" if found.number == n else (
+                f" — the atoms have higher symmetry: {found.label}")  # fmt: skip
+            label = found.label
+        except ValueError:
+            note, label = "", "?"
+        self._show(True, f"{len(atoms)} atoms in the conventional cell · {label}{note}")
+
+
+def _example_params(name: str) -> dict:
+    from lumacryst.builders.spacegroup import example
+
+    return example(name)

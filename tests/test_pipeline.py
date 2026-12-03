@@ -15,6 +15,7 @@ from lumacryst.pipeline.steps import (
     DensityDifference,
     FixAtoms,
     FixLayers,
+    PointDefect,
     SetElement,
     SetVacuum,
     StandardCell,
@@ -170,6 +171,7 @@ def test_every_step_type_roundtrips():
         "transform_atoms": TransformAtoms(
             (0, 2), (0, -1, 0, 1, 0, 0, 0, 0, 1), (1, 2, 3), (0.5, 0, 0), "Rotate 90° about z"
         ),
+        "point_defect": PointDefect("interstitial", (), "Li", ((1.0, 2.0, 3.0),), "octahedral"),
     }
     assert set(examples) == set(STEP_TYPES)
     for step in examples.values():

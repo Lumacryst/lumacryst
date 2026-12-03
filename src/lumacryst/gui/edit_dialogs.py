@@ -338,3 +338,178 @@ class TransformDialog(QDialog):
         return TransformAtoms(tuple(self.indices), tuple(m.ravel()),
                               tuple(self._centre(self.mirror_centre.currentData())),
                               label="Mirror")  # fmt: skip
+
+
+# -------------------------------------------------------------------------- defects (B11)
+class DefectDialog(QDialog):
+    """Vacancy, substitution or interstitial, optionally in a supercell made first."""
+
+    KINDS = (("Vacancy", "vacancy"), ("Substitution", "substitution"),
+             ("Interstitial", "interstitial"))  # fmt: skip
+
+    def __init__(self, main):
+        from lumacryst.builders.defects import site_orbits, supercell_for, widths
+
+        super().__init__(main)
+        self.main = main
+        self.setWindowTitle("Point Defects")
+        self.resize(540, 520)
+        s = main.data.structure
+        self.orbits = site_orbits(s)
+        self._interstitials = None
+        self.kind = QComboBox()
+        for label, key in self.KINDS:
+            self.kind.addItem(label, key)
+        self.element = QLineEdit()
+        self.sites = QListWidget()
+        self.all_equivalent = QCheckBox("Fill every equivalent site")
+        self.all_equivalent.setToolTip("Interstitials only: put an atom on every site of this "
+                                       "kind in the cell (made before any supercell)")  # fmt: skip
+        from PySide6.QtWidgets import QSpinBox
+
+        self.repeat = []
+        for _ in range(3):
+            b = QSpinBox()
+            b.setRange(1, 20)
+            self.repeat.append(b)
+        self.min_size = _spin(0, 50, 10.0, 1.0)
+        self.min_size.setDecimals(1)
+        auto = QPushButton("Choose")
+        auto.setToolTip("Smallest supercell this wide in every periodic direction")
+        auto.clicked.connect(self.choose_supercell)
+        rep_row = _vector_row(*self.repeat)
+        size_row = _vector_row(QLabel("at least"), self.min_size, auto)
+        self.note = QLabel()
+        self.note.setWordWrap(True)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
+                              | QDialogButtonBox.StandardButton.Cancel)  # fmt: skip
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        self.ok = bb.button(QDialogButtonBox.StandardButton.Ok)
+        form = QFormLayout()
+        form.addRow("Defect", self.kind)
+        form.addRow("New element", self.element)
+        form.addRow("Site", self.sites)
+        form.addRow("", self.all_equivalent)
+        form.addRow("Supercell", rep_row)
+        form.addRow("", size_row)
+        lay = QVBoxLayout(self)
+        lay.addLayout(form)
+        lay.addWidget(self.note)
+        lay.addWidget(bb)
+
+        w = widths(s.cell)
+        self._narrow = bool(min(w[i] for i in range(3) if s.pbc[i]) < 10.0) if any(s.pbc) else False
+        if self._narrow and not main.selection:
+            for b, n in zip(self.repeat, supercell_for(s, 10.0), strict=True):
+                b.setValue(n)
+        self.kind.currentIndexChanged.connect(self._fill_sites)
+        self.element.textChanged.connect(self._update)
+        self.sites.currentRowChanged.connect(self._update)
+        self.all_equivalent.toggled.connect(self._update)
+        for b in self.repeat:
+            b.valueChanged.connect(self._update)
+        self._fill_sites()
+
+    # -- choices
+    def choose_supercell(self) -> None:
+        from lumacryst.builders.defects import supercell_for
+
+        reps = supercell_for(self.main.data.structure, self.min_size.value())
+        for b, n in zip(self.repeat, reps, strict=True):
+            b.setValue(n)
+
+    def interstitials(self):
+        if self._interstitials is None:
+            from lumacryst.builders.defects import DefectError, interstitial_sites
+
+            try:
+                self._interstitials = interstitial_sites(self.main.data.structure)
+            except DefectError as e:
+                self._interstitials = e
+        return self._interstitials
+
+    def _fill_sites(self, *_):
+        kind = self.kind.currentData()
+        self.sites.blockSignals(True)
+        self.sites.clear()
+        self.all_equivalent.setVisible(kind == "interstitial")
+        self.element.setEnabled(kind != "vacancy")
+        if kind == "interstitial":
+            found = self.interstitials()
+            if isinstance(found, Exception):
+                self.sites.addItem(QListWidgetItem(str(found)))
+            for site in found if isinstance(found, list) else ():
+                item = QListWidgetItem(f"{site.label}  ×{site.multiplicity}")
+                item.setData(Qt.ItemDataRole.UserRole, site)
+                self.sites.addItem(item)
+            if not self.element.text().strip():
+                self.element.setText("H")
+        else:
+            if self.main.selection:
+                n = len(self.main.selection)
+                item = QListWidgetItem(f"The selected atoms ({n})")
+                item.setData(Qt.ItemDataRole.UserRole, tuple(sorted(self.main.selection)))
+                self.sites.addItem(item)
+            for orbit in self.orbits:
+                item = QListWidgetItem(f"{orbit.label}  ×{len(orbit.atoms)} in the cell")
+                item.setData(Qt.ItemDataRole.UserRole, orbit)
+                self.sites.addItem(item)
+        self.sites.blockSignals(False)
+        if self.sites.count():
+            self.sites.setCurrentRow(0)
+        self._update()
+
+    # -- result
+    def steps(self) -> list:
+        """The supercell (if any) and the defect, as pipeline steps."""
+        from lumacryst.builders.defects import SiteOrbit, equivalent_positions
+        from lumacryst.pipeline.steps import PointDefect, Supercell
+
+        kind = self.kind.currentData()
+        item = self.sites.currentItem()
+        choice = item.data(Qt.ItemDataRole.UserRole) if item else None
+        if choice is None:
+            raise ValueError("choose a site")
+        el = self.element.text().strip()
+        out = []
+        repeat = tuple(b.value() for b in self.repeat)
+        if kind == "interstitial":
+            if self.all_equivalent.isChecked():
+                pos = tuple(tuple(p) for p in equivalent_positions(self.main.data.structure,
+                                                                    choice))  # fmt: skip
+                defect = PointDefect(kind, (), el, pos, choice.kind)
+                return [defect] + ([Supercell(repeat)] if repeat != (1, 1, 1) else [])
+            defect = PointDefect(kind, (), el, (choice.position,), choice.kind)
+        elif isinstance(choice, SiteOrbit):
+            defect = PointDefect(kind, (choice.representative,), el, (), choice.label)
+        else:
+            defect = PointDefect(kind, choice, el, (), "selected atoms")
+        if repeat != (1, 1, 1):
+            out.append(Supercell(repeat))
+        out.append(defect)
+        return out
+
+    def _update(self, *_):
+        data = self.main.data
+        n0 = len(data.structure)
+        try:
+            steps = self.steps()
+            for st in steps:
+                data = st.apply(data)
+        except Exception as e:  # StepError, ValueError: shown, OK disabled
+            self.ok.setEnabled(False)
+            self.note.setText(f"<span style='color:#b35c00'>{e}</span>")
+            return
+        from lumacryst.builders.defects import widths
+
+        s = data.structure
+        w = [widths(s.cell)[i] for i in range(3) if s.pbc[i]] if s.has_cell else []
+        size = f"; the cell is {min(w):.1f} Å across at its narrowest" if w else ""
+        warn = ""
+        if w and min(w) < 8.0:
+            warn = ("<br><span style='color:#b35c00'>The defect is close to its periodic "
+                    "images; consider a larger supercell.</span>")  # fmt: skip
+        self.ok.setEnabled(True)
+        self.note.setText(" → ".join(st.describe() for st in steps)
+                          + f"<br>{n0} → {len(s)} atoms{size}.{warn}")  # fmt: skip

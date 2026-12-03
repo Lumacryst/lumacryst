@@ -93,6 +93,18 @@ class BuildSource:
             return f"{p.get('symbol')} {p.get('surface')}"
         if self.builder == "nanoparticle":
             return f"{p.get('symbol')} {p.get('shape')}"
+        if self.builder == "spacegroup":
+            from lumacryst.builders.spacegroup import symbol
+
+            els = []
+            for site in p.get("sites", ()):
+                if site[0] not in els:
+                    els.append(site[0])
+            try:
+                sg = symbol(int(p.get("spacegroup", 1)), int(p.get("setting", 1)))
+            except ValueError:
+                sg = str(p.get("spacegroup"))
+            return f"{'-'.join(els)} ({sg.replace(' ', '')})"
         return self.builder
 
     def to_dict(self) -> dict[str, Any]:
@@ -118,7 +130,14 @@ def _nanoparticle(**p):
     return build_nanoparticle(**p)
 
 
-BUILDERS = {"bulk": _bulk, "surface": _surface, "nanoparticle": _nanoparticle}
+def _spacegroup(**p):
+    from lumacryst.builders.spacegroup import build_from_spacegroup
+
+    return build_from_spacegroup(**p)
+
+
+BUILDERS = {"bulk": _bulk, "surface": _surface, "nanoparticle": _nanoparticle,
+            "spacegroup": _spacegroup}  # fmt: skip
 
 Source = FileSource | MemorySource | BuildSource
 
