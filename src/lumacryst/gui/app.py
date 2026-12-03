@@ -32,11 +32,12 @@ def create_window(files=(), safe_mode: bool = False):
 
 
 def run(files=(), safe_mode: bool = False) -> int:
-    # rendercanvas.qt refuses to import before a Qt binding is loaded, so the
-    # window (which imports PySide6) is created first.
-    _app, window = create_window(files, safe_mode)
-    from rendercanvas.qt import loop
+    """Open the main window and run Qt's event loop until it is closed.
 
+    We create the QApplication ourselves, so rendercanvas treats the session as
+    interactive and its ``loop.run()`` returns at once; the Qt loop drives the
+    render widgets either way, so we run it directly.
+    """
+    app, window = create_window(files, safe_mode)
     window.show()
-    loop.run()
-    return 0
+    return int(app.exec())

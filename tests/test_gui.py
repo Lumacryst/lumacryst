@@ -1394,26 +1394,32 @@ def test_spacegroup_defects_and_compare(window, tmp_path):
 
 
 def test_app_starts_from_a_fresh_process():
-    """`lumacryst` on its own: nothing has imported Qt yet (regression: rendercanvas.qt
-    was imported before PySide6 and refused to load)."""
+    """`lumacryst` on its own: nothing has imported Qt yet, and the window must stay
+    open until it is closed (regressions: rendercanvas.qt imported before PySide6;
+    rendercanvas's loop.run() returning at once so the app quit by itself)."""
     import subprocess
     import sys
 
     code = (
-        "import sys\n"
+        "import sys, time\n"
         "from lumacryst.gui import app\n"
         "assert 'PySide6' not in sys.modules\n"
         "make = app.create_window\n"
+        "fired = []\n"
         "def create(*a, **k):\n"
         "    qapp, w = make(*a, **k)\n"
         "    from PySide6.QtCore import QTimer\n"
-        "    QTimer.singleShot(300, qapp.quit)\n"
+        "    def close():\n"
+        "        fired.append(w.isVisible())\n"
+        "        qapp.quit()\n"
+        "    QTimer.singleShot(1500, close)\n"
         "    return qapp, w\n"
         "app.create_window = create\n"
-        "print('exit', app.run(safe_mode=True))\n"
+        "code = app.run(safe_mode=True)\n"
+        "print('closed by timer:', fired, 'exit', code)\n"
     )
     env = {**os.environ, "QT_QPA_PLATFORM": "offscreen"}
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                        timeout=120, env=env)  # fmt: skip
     assert r.returncode == 0, r.stderr[-2000:]
-    assert "exit 0" in r.stdout
+    assert "closed by timer: [True] exit 0" in r.stdout, r.stdout + r.stderr[-2000:]
