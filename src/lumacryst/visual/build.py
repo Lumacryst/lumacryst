@@ -10,6 +10,7 @@ from lumacryst.analysis.dimensionality import classify
 from lumacryst.core.data import DataCollection
 from lumacryst.visual.elements import DEFAULT_SCHEME, covalent_radius, element_colors, vdw_radius
 from lumacryst.visual.isosurface import IsoSettings, cached_isosurfaces
+from lumacryst.visual.moments import arrows, display_moments
 from lumacryst.visual.periodic import periodic_display
 from lumacryst.visual.scene import (
     CameraSpec,
@@ -58,6 +59,12 @@ class Style:
     #: A slicing plane to show (F02): analysis.slices.SlicePlane, with its 2D repeats.
     slice_plane: object = None
     slice_repeat: tuple[int, int] = (1, 1)
+    #: Magnetic-moment arrows (E07): from the run's final moments, else the structure's
+    #: initial moments. Scale in Å per μB (None: the largest arrow pokes 0.7 Å out of
+    #: its atom); moments below the threshold (μB) get no arrow.
+    show_moments: bool = True
+    moment_scale: float | None = None
+    moment_threshold: float = 0.1
 
     def __post_init__(self):
         if self.mode not in STYLES:
@@ -131,6 +138,17 @@ def build_scene(
 
     if draw_bonds and (len(dbonds.full) or len(dbonds.half)):
         scene.cylinders.append(_bond_cylinders(disp, dbonds, bond_colors, style))
+
+    if style.show_moments:
+        shown = display_moments(data)
+        if shown is not None:
+            vec, collinear = shown
+            base_radii = atom_radii(numbers, style)
+            shafts, heads = arrows(disp.positions, a, vec, collinear, base_radii,
+                                   style.moment_scale, style.moment_threshold)  # fmt: skip
+            if shafts is not None:
+                scene.cylinders.append(shafts)
+                scene.meshes.extend(heads)
 
     if style.show_cell and s.has_cell:
         scene.lines.append(LineSegments(cell_edges(s.cell), color=style.cell_color))

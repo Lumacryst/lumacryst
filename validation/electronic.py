@@ -24,6 +24,15 @@ Data: tests/data/vasp (from pymatgen's test suite, MIT). Checks:
 5. Projections. Element-resolved PDOS never exceeds the total DOS; fat-band weights
    equal VASP's raw projections summed over ions and orbitals, and are at most 1 for
    filled states (PAW projections can exceed 1 for high empty states).
+8. Magnetic moments (L04). The site moments we read equal an independent text parse of
+   the OUTCAR's last "magnetization (x)" table (and the y and z tables of a
+   spin-orbit run), and the cell moment equals its last "number of electron ...
+   magnetization" line. VASP's default when MAGMOM is unset (1 μB per atom) is checked
+   against the OUTCAR itself: the starting moments we assume sum to the first cell
+   magnetization VASP prints. Verdicts: NiO with spin-orbit coupling is a compensated
+   antiferromagnet (moments ±1.67 μB along z, Ni d moments of NiO are 1.6-1.9 μB in
+   experiment and DFT+U); the isolated Fe atom started magnetic and ended quenched,
+   which the order check must flag.
 
 Run: python validation/electronic.py   (exit status 1 on failure)
 """
@@ -285,8 +294,88 @@ def zones() -> bool:
     return ok
 
 
+def _outcar_tables(path: Path) -> dict[str, np.ndarray]:
+    """Independent parse: the 'tot' column of the last magnetization (x), (y) and (z)
+    tables (rows that start with the ion number), and the first cell magnetization."""
+    import gzip
+    import re
+
+    if path.suffix == ".gz":
+        with gzip.open(path, "rt") as f:
+            lines = f.read().splitlines()
+    else:
+        lines = path.read_text().splitlines()
+    out: dict = {}
+    for k, line in enumerate(lines):
+        hit = re.match(r"\s*magnetization \(([xyz])\)\s*$", line)
+        if not hit:
+            continue
+        values = []
+        for row in lines[k + 4 :]:  # title, blank, header, dashes
+            parts = row.split()
+            if not parts or not parts[0].isdigit():
+                break
+            values.append(float(parts[-1]))
+        out[hit.group(1)] = np.array(values)  # later tables replace earlier ones
+    first = next((re.search(r"magnetization\s+([-\d.]+)", x) for x in lines
+                  if "number of electron" in x and "magnetization" in x), None)  # fmt: skip
+    out["first_total"] = float(first.group(1)) if first else None
+    return out
+
+
+def magnetism() -> bool:
+    from lumacryst.analysis.magnetism import classify, order_check
+    from lumacryst.io.readers import read_structure
+
+    ok = True
+    for name, folder, file in (("NiO (SOC, non-collinear)", "nio_soc", "OUTCAR.gz"),
+                               ("Fe atom (collinear)", "fe_monomer", "OUTCAR.gz")):  # fmt: skip
+        path = DATA / folder / file
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            data = read_structure(path)
+        m = data.magnetism
+        ref = _outcar_tables(path)
+        if m.collinear:
+            good = np.allclose(m.moments[:, 2], ref["x"]) and not m.moments[:, :2].any()
+        else:
+            good = all(np.allclose(m.moments[:, k], ref[a]) for k, a in enumerate("xyz"))
+        ok &= check(f"site moments: {name}", "OUTCAR tables (own parse)",
+                    "equal" if good else "differ", good)  # fmt: skip
+        kind = classify(m, data.structure.symbols)
+        check_ = order_check(m)
+        if folder == "nio_soc":
+            sizes = np.linalg.norm(m.moments, axis=1)[:2]
+            good = (kind.kind == "antiferromagnetic" and abs(kind.net_site_moment) < 1e-3
+                    and np.allclose(sizes, 1.671) and abs(kind.total) < 1e-3)  # fmt: skip
+            ok &= check("NiO SOC: order", "compensated AFM, |m(Ni)| 1.6-1.9 μB",
+                        f"{kind.kind}, |m| {sizes[0]:.3f} μB, net {kind.net_site_moment:.4f}",
+                        good)  # fmt: skip
+        else:
+            start = m.initial_values
+            good = start is not None and abs(start.sum() - ref["first_total"]) < 1e-6
+            first = f"OUTCAR starts at {ref['first_total']} μB"
+            ok &= check("default MAGMOM (1 μB per atom)", first,
+                        "n/a" if start is None else f"{start.sum():g} μB", good)  # fmt: skip
+            good = (
+                kind.kind == "non-magnetic"
+                and check_.counts.get("quenched") == 1
+                and not check_.kept
+            )
+            ok &= check("Fe atom: order check", "moment quenched", check_.text, good)
+    # a vasprun.xml picks up its OUTCAR
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        data = read_structure(DATA / "fe_monomer" / "vasprun.xml.gz")
+    good = data.magnetism is not None and data.electronic is not None
+    ok &= check("vasprun.xml + OUTCAR", "bands/DOS and moments", "both" if good else "missing",
+                good)  # fmt: skip
+    return ok
+
+
 def main() -> int:
     ok = electron_counts() & dos_array() & gaps() & silicon_physics() & projections()
+    ok &= magnetism()
     ok &= masses() & zones()
     w = max(len(r[0]) for r in rows)
     v = max(len(r[1]) for r in rows)

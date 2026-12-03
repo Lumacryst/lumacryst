@@ -92,6 +92,7 @@ class MainWindow(QMainWindow):
         self.brillouin_window = None
         self.vasp_window = None
         self.slices_window = None
+        self.magnetism_window = None
         self._pathtrace = None
 
         # --- commands -------------------------------------------------------------
@@ -165,6 +166,7 @@ class MainWindow(QMainWindow):
         self.update_commands()
         self._sync_electronic()
         self._sync_slices()
+        self._sync_magnetism()
 
     # ------------------------------------------------------------------ rendering
     def _draw(self) -> None:
@@ -211,6 +213,7 @@ class MainWindow(QMainWindow):
         else:
             self._sync_electronic()
         self._sync_slices()
+        self._sync_magnetism()
         name = Path(path).name
         self.setWindowTitle(f"{name} — LumaCryst")
         self.status_label.setText(self._describe(data))
@@ -609,6 +612,35 @@ class MainWindow(QMainWindow):
         if plane != self.style_.slice_plane or repeat != self.style_.slice_repeat:
             self.set_style(slice_plane=plane, slice_repeat=repeat)
 
+    def show_magnetism(self):
+        """Site moments, order and order check of a spin-polarised run (L04)."""
+        from lumacryst.gui.magnetism_window import MagnetismWindow
+
+        if self.data is None or self.data.magnetism is None:
+            QMessageBox.information(self, "Magnetism", "Open a spin-polarised OUTCAR (or a "
+                                    "vasprun.xml with its OUTCAR) first.")  # fmt: skip
+            return None
+        if self.magnetism_window is None:
+            self.magnetism_window = MagnetismWindow(self)
+            self.magnetism_window.arrows_changed.connect(
+                lambda show, scale: self.set_style(show_moments=show, moment_scale=scale)
+            )
+            self.magnetism_window.atom_clicked.connect(lambda i: self.set_selection([i]))
+        self.magnetism_window.set_data(self.data)
+        self.magnetism_window.show()
+        self.magnetism_window.raise_()
+        return self.magnetism_window
+
+    def _sync_magnetism(self) -> None:
+        w = self.magnetism_window
+        if w is None:
+            return
+        if self.data is None or self.data.magnetism is None:
+            w.set_data(None)
+            w.hide()
+        elif w.data is not self.data:
+            w.set_data(self.data)
+
     def show_vasp_inputs(self, focus: str | None = None):
         """VASP input files for the current structure (I01-I04)."""
         from lumacryst.gui.vasp_dialog import VaspInputsWindow
@@ -716,6 +748,7 @@ class MainWindow(QMainWindow):
         self.update_commands()
         self._sync_electronic()
         self._sync_slices()
+        self._sync_magnetism()
 
     def build_new(self, builder: str, **params) -> bool:
         try:
@@ -893,6 +926,7 @@ class MainWindow(QMainWindow):
         r.bind("elec.effective_mass", self.show_masses)
         r.bind("elec.vasp_inputs", self.show_vasp_inputs)
         r.bind("elec.slices", self.show_slices)
+        r.bind("elec.magnetism", self.show_magnetism)
         r.bind("elec.kpoints", lambda: self.show_vasp_inputs("kpoints"))
         r.bind("elec.magmom", lambda: self.show_vasp_inputs("magnetism"))
         r.bind("render.materials", lambda: self.pathtrace_dialog("material"))

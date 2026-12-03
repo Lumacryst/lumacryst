@@ -23,6 +23,7 @@ class Context:
     n_frames: int = 1
     has_volumetric: bool = False
     has_electronic: bool = False
+    has_magnetism: bool = False
     n_selected: int = 0
 
     @property
@@ -44,5 +45,6 @@ def context_for(data: DataCollection | None, n_selected: int = 0) -> Context:
         n_frames=int(md.get("n_frames", 1)),
         has_volumetric=data.volumetric is not None,
         has_electronic=data.electronic is not None,
+        has_magnetism=data.magnetism is not None,
         n_selected=n_selected,
     )

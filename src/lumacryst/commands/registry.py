@@ -134,6 +134,14 @@ def needs_electronic(ctx: Context) -> str | None:
     return None if ctx.has_electronic else "Open DFT output (vasprun.xml, DOSCAR, ...) first."
 
 
+def needs_magnetism(ctx: Context) -> str | None:
+    return (
+        None
+        if ctx.has_magnetism
+        else ("Open a spin-polarised OUTCAR (or a vasprun.xml with its OUTCAR) first.")
+    )
+
+
 def needs_selection(n: int = 1) -> Requirement:
     def req(ctx: Context) -> str | None:
         if ctx.n_selected >= n:

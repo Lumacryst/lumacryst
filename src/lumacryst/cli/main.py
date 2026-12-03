@@ -83,6 +83,8 @@ def _cmd_render(args: argparse.Namespace) -> int:
         show_iso=not args.no_iso,
         iso=IsoSettings(channel=args.iso_channel, level=args.iso_level, opacity=args.iso_opacity),
         iso_full_resolution=args.pathtrace,
+        show_moments=not args.no_moments,
+        moment_scale=args.moment_scale,
     )
     if args.pathtrace:
         return _pathtrace(data, style, args, Image)
@@ -135,6 +137,47 @@ def _pathtrace(data, style, args, Image) -> int:
     print(file=sys.stderr)
     Image.fromarray(img).save(args.output)
     print(f"Saved {args.output} ({args.size[0]}x{args.size[1]}, {settings.spp} spp)")
+    return 0
+
+
+def _cmd_magnetism(args: argparse.Namespace) -> int:
+    """Site moments, order and order check of a spin-polarised run (L04)."""
+    import json
+
+    from lumacryst.analysis.magnetism import classify, moment_table, order_check, table_csv
+    from lumacryst.io.readers import ReadError, read_structure
+
+    try:
+        data = read_structure(args.input, bonds=False)
+    except ReadError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    m = data.magnetism
+    if m is None:
+        why = data.metadata.get("warning", "no OUTCAR with site moments found")
+        print(f"error: {why}", file=sys.stderr)
+        return 1
+    symbols = data.structure.symbols
+    kind, check = classify(m, symbols), order_check(m)
+    header, rows = moment_table(symbols, m, check)
+    if args.json:
+        print(json.dumps({"order": kind.kind, "summary": kind.text, "order_check": check.text,
+                          "kept_starting_order": None if m.initial is None else check.kept,
+                          "energy_eV": m.energy,
+                          "cell_moment_muB": kind.total,
+                          "sites": [dict(zip(header, row, strict=True)) for row in rows]},
+                         indent=2, ensure_ascii=False))  # fmt: skip
+    else:
+        print(kind.text)
+        print(check.text)
+        if m.energy is not None:
+            print(f"Energy: {m.energy:.6f} eV")
+        print(table_csv(header, rows).replace(",", "\t"), end="")
+        for note in m.notes:
+            print(f"note: {note}")
+    if args.output:
+        Path(args.output).write_text(table_csv(header, rows), encoding="utf-8")
+        print(f"Saved {args.output}", file=sys.stderr)
     return 0
 
 
@@ -332,6 +375,10 @@ def build_parser() -> argparse.ArgumentParser:
     iso.add_argument("--iso-channel", help="data channel, e.g. density or magnetization")
     iso.add_argument("--iso-opacity", type=float, default=0.6, help="0 to 1 (default 0.6)")
     iso.add_argument("--no-iso", action="store_true", help="do not draw isosurfaces")
+    mom = p_render.add_argument_group("magnetic moments (OUTCAR, or initial moments in the file)")
+    mom.add_argument("--no-moments", action="store_true", help="do not draw moment arrows")
+    mom.add_argument("--moment-scale", type=float, metavar="A_PER_MUB",
+                     help="arrow length in Å per μB (default: automatic)")  # fmt: skip
     pt = p_render.add_argument_group("publication path tracing (needs lumacryst[pathtrace])")
     pt.add_argument("--pathtrace", action="store_true", help="path trace instead of rasterize")
     pt.add_argument(
@@ -372,6 +419,15 @@ def build_parser() -> argparse.ArgumentParser:
     from lumacryst.io.potcar import PRESETS
     from lumacryst.io.vasp_inputs import FUNCTIONALS, TASKS, VDW
 
+    p_m = sub.add_parser("magnetism", help="site moments and order of a spin-polarised run",
+                         description="Print the order, the check against the starting MAGMOM "
+                         "and the site moments of an OUTCAR (or a vasprun.xml with its "
+                         "OUTCAR).")  # fmt: skip
+    p_m.add_argument("input", help="OUTCAR or vasprun.xml(.gz)")
+    p_m.add_argument("-o", "--output", help="save the site moments as CSV")
+    p_m.add_argument("--json", action="store_true", help="print everything as JSON")
+    p_m.set_defaults(func=_cmd_magnetism)
+
     p_v = sub.add_parser("vasp-inputs", help="write INCAR, KPOINTS, POSCAR and POTCAR",
                          description="Annotated VASP inputs for a structure. POTCARs come "
                          "from your own library (--potcar-dir, or the folder set in the GUI); "
@@ -407,7 +463,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-SUBCOMMANDS = ("info", "report-bug", "render", "electronic", "vasp-inputs", "gui")
+SUBCOMMANDS = ("info", "report-bug", "render", "electronic", "magnetism", "vasp-inputs", "gui")
 
 
 def main(argv: list[str] | None = None) -> int:

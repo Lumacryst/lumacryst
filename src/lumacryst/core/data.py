@@ -227,6 +227,8 @@ class DataCollection:
     volumetric: VolumetricGrid | None = None
     #: Bands, DOS and gap from DFT output (lumacryst.core.electronic.ElectronicStructure).
     electronic: Any = None
+    #: Site moments from DFT output (lumacryst.core.magnetism.MagneticMoments).
+    magnetism: Any = None
 
     def replace(self, **changes: Any) -> DataCollection:
         return replace(self, **changes)

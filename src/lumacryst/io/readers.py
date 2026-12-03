@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
+import warnings
 from pathlib import Path
 
 from lumacryst.analysis.bonding import detect_bonds
 from lumacryst.core.data import DataCollection, Structure
 from lumacryst.io.electronic import ElectronicReadError, is_vasprun, read_vasprun
+from lumacryst.io.magnetism import MagnetismReadError, is_outcar, outcar_next_to, read_moments
 from lumacryst.io.volumetric import FORMATS as VOLUMETRIC_FORMATS
 from lumacryst.io.volumetric import (
     VolumetricReadError,
@@ -40,8 +42,8 @@ VASP_NAMES = ("POSCAR", "CONTCAR")
 FILE_FILTER = (
     "Structure and volumetric files (*.cif *.vasp *.poscar POSCAR* CONTCAR* *.xyz *.extxyz "
     "*.pdb *.xsf *.cube *.traj *.lmp *.data *.in *.pwi *.gen CHGCAR* CHG PARCHG* AECCAR* "
-    "LOCPOT* ELFCAR* vasprun*.xml vasprun*.xml.gz);;"
-    "VASP output (vasprun*.xml vasprun*.xml.gz);;"
+    "LOCPOT* ELFCAR* vasprun*.xml vasprun*.xml.gz OUTCAR*);;"
+    "VASP output (vasprun*.xml vasprun*.xml.gz OUTCAR*);;"
     "Volumetric data (CHGCAR* CHG PARCHG* AECCAR* LOCPOT* ELFCAR* *.cube *.xsf);;"
     "All files (*)"
 )
@@ -84,6 +86,8 @@ def read_structure(
         return _read_volumetric(path, vol_fmt, bonds)
     if format in (None, "vasprun") and is_vasprun(path):
         return _read_vasprun(path, bonds)
+    if format in (None, "vasp-out") and is_outcar(path):
+        return _read_outcar(path, bonds)
     fmt = format or guess_format(path)
     kwargs = {}
     if fmt == "lammps-data":
@@ -138,10 +142,44 @@ def _read_vasprun(path: Path, bonds: bool) -> DataCollection:
         structure, es = read_vasprun(path)
     except ElectronicReadError as e:
         raise ReadError(str(e)) from e
+    magnetism = None
+    outcar = outcar_next_to(path)
+    if outcar is not None and es.details.get("ISPIN") == 2:
+        try:
+            magnetism = read_moments(outcar, len(structure))
+        except MagnetismReadError as e:
+            log.info("%s: no moments (%s)", outcar.name, e)
     return DataCollection(
         structure=structure,
         bonds=detect_bonds(structure) if bonds else None,
         source=str(path),
         metadata={"format": "vasprun"},
         electronic=es,
+        magnetism=magnetism,
+    )
+
+
+def _read_outcar(path: Path, bonds: bool) -> DataCollection:
+    """The final structure (ASE) with the site moments (pymatgen) of an OUTCAR."""
+    from ase.io import read
+
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            atoms = read(path, index=-1, format="vasp-out")
+    except Exception as e:
+        raise ReadError(f"Could not read {path.name}: {e}") from e
+    structure = Structure.from_ase(atoms)
+    metadata = {"format": "vasp-out"}
+    try:
+        magnetism = read_moments(path, len(structure))
+    except MagnetismReadError as e:
+        magnetism = None
+        metadata["warning"] = str(e)
+    return DataCollection(
+        structure=structure,
+        bonds=detect_bonds(structure) if bonds else None,
+        source=str(path),
+        metadata=metadata,
+        magnetism=magnetism,
     )
