@@ -25,23 +25,33 @@ SMALL_ICON = QSize(16, 16)
 SMALL_PER_COLUMN = 3
 RIBBON_HEIGHT = 108
 
-_STYLE = """
-#Ribbon { background: #f6f7f9; border-bottom: 1px solid #dcdfe4; }
-#Ribbon QTabBar::tab { padding: 5px 14px; border: none; color: #3a4150; }
-#Ribbon QTabBar::tab:selected { color: #1f6feb; border-bottom: 2px solid #1f6feb; }
-#Ribbon QTabBar::tab:hover:!selected { color: #111; }
-#RibbonGroupTitle { color: #7a8190; font-size: 11px; }
-#Ribbon QToolButton { border: 1px solid transparent; border-radius: 5px; padding: 2px 5px;
-                      color: #2d3440; }
-#Ribbon QToolButton[ribbonSize="small"] { padding: 1px 6px 1px 3px; text-align: left; }
-#Ribbon QScrollArea { border: none; background: transparent; }
-#Ribbon QScrollBar:horizontal { height: 7px; background: transparent; }
-#Ribbon QScrollBar::handle:horizontal { background: #c9ced6; border-radius: 3px; min-width: 30px; }
-#Ribbon QScrollBar::add-line, #Ribbon QScrollBar::sub-line { width: 0; }
-#Ribbon QToolButton:hover:enabled { background: #e8ecf3; border-color: #d4dae4; }
-#Ribbon QToolButton:checked { background: #dde8fb; border-color: #b9cff5; color: #1f6feb; }
-#Ribbon QToolButton:disabled { color: #a6acb7; }
-#RibbonSeparator { color: #dcdfe4; }
+
+def style_sheet(c=None) -> str:
+    """The ribbon's style sheet in the light or dark theme colours."""
+    from lumacryst.gui.theme import colours
+
+    c = c or colours()
+    return f"""
+#Ribbon {{ background: {c.background}; border-bottom: 1px solid {c.border}; }}
+#Ribbon QScrollArea, #Ribbon QScrollArea > QWidget > QWidget, #RibbonPage {{
+    border: none; background: transparent; }}
+#Ribbon QTabBar::tab {{ padding: 5px 14px; border: none; color: {c.text};
+                        background: transparent; }}
+#Ribbon QTabBar::tab:selected {{ color: {c.accent}; border-bottom: 2px solid {c.accent}; }}
+#Ribbon QTabBar::tab:hover:!selected {{ color: {c.accent}; }}
+#RibbonGroupTitle {{ color: {c.muted}; font-size: 11px; background: transparent; }}
+#Ribbon QToolButton {{ border: 1px solid transparent; border-radius: 5px; padding: 2px 5px;
+                       color: {c.text}; background: transparent; }}
+#Ribbon QToolButton[ribbonSize="small"] {{ padding: 1px 6px 1px 3px; text-align: left; }}
+#Ribbon QScrollBar:horizontal {{ height: 7px; background: transparent; }}
+#Ribbon QScrollBar::handle:horizontal {{ background: {c.scrollbar}; border-radius: 3px;
+                                         min-width: 30px; }}
+#Ribbon QScrollBar::add-line, #Ribbon QScrollBar::sub-line {{ width: 0; }}
+#Ribbon QToolButton:hover:enabled {{ background: {c.hover}; border-color: {c.border}; }}
+#Ribbon QToolButton:checked {{ background: {c.checked}; border-color: {c.accent};
+                               color: {c.accent}; }}
+#Ribbon QToolButton:disabled {{ color: {c.disabled}; }}
+#RibbonSeparator {{ color: {c.border}; }}
 """
 
 
@@ -105,7 +115,7 @@ class Ribbon(QWidget):
         super().__init__(parent)
         self.setObjectName("Ribbon")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setStyleSheet(_STYLE)
+        self.apply_theme()
         self.tabs = QTabBar(self)
         self.tabs.setDrawBase(False)
         self.tabs.setExpanding(False)
@@ -125,8 +135,13 @@ class Ribbon(QWidget):
         self.tabs.tabBarDoubleClicked.connect(lambda _i: self.set_collapsed(not self.collapsed))
 
     # --------------------------------------------------------------- building
+    def apply_theme(self) -> None:
+        """Re-colour for the current (light or dark) palette."""
+        self.setStyleSheet(style_sheet())
+
     def add_tab(self, name: str) -> None:
         page = QWidget()
+        page.setObjectName("RibbonPage")
         row = QHBoxLayout(page)
         row.setContentsMargins(0, 2, 0, 0)
         row.setSpacing(4)

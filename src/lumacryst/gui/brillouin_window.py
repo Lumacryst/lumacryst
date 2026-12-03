@@ -30,6 +30,7 @@ from lumacryst.analysis.kpath import (
     write_kpoints,
 )
 from lumacryst.core.data import DataCollection
+from lumacryst.gui import theme
 from lumacryst.visual import brillouin
 from lumacryst.visual.brillouin import ZoneSettings
 
@@ -61,7 +62,7 @@ class BrillouinWindow(QWidget):
         self.info.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.warning = QLabel("")
         self.warning.setWordWrap(True)
-        self.warning.setStyleSheet("color: #8a5a00")
+        self.warning.setStyleSheet(theme.style("warn"))
 
         self.save_kpoints_button = QPushButton("Save KPOINTS…")
         self.save_cell_button = QPushButton("Save Primitive Cell (POSCAR)…")
@@ -88,7 +89,7 @@ class BrillouinWindow(QWidget):
         self.canvas = FigureCanvasQTAgg(self.figure)
         self.toolbar = NavigationToolbar2QT(self.canvas, self)
         hint = QLabel("Drag to rotate, right-drag to zoom.")
-        hint.setStyleSheet("color: #5a6170")
+        hint.setStyleSheet(theme.style("muted"))
         right = QVBoxLayout()
         right.addWidget(self.toolbar)
         right.addWidget(self.canvas, 1)

@@ -88,6 +88,20 @@ class Style:
 #: Style fields that describe what is open now rather than how to draw it.
 TRANSIENT_FIELDS = ("slice_plane", "slice_repeat", "iso_full_resolution")
 
+#: Settings that describe one particular structure or data set (its isosurface,
+#: slice, lattice planes, chosen polyhedron centres, repeat count …). A new
+#: structure starts with these at their defaults; preferences such as the drawing
+#: mode, colours and labels carry over.
+STRUCTURE_FIELDS = ("repeat", "complete_bonds", "show_iso", "iso", "iso_full_resolution",
+                    "slice_plane", "slice_repeat", "moment_scale", "polyhedra_centers",
+                    "planes")  # fmt: skip
+
+
+def style_for_new_structure(style: Style) -> Style:
+    """``style`` with the per-structure settings back at their defaults."""
+    fresh = Style()
+    return replace(style, **{f: getattr(fresh, f) for f in STRUCTURE_FIELDS})
+
 
 def style_to_dict(style: Style) -> dict:
     """The style as plain JSON values (project files, A07)."""

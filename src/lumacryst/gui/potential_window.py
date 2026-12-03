@@ -31,6 +31,7 @@ from lumacryst.analysis.potential import (
     work_function,
 )
 from lumacryst.core.data import DataCollection
+from lumacryst.gui import theme
 from lumacryst.io.volumetric import fermi_level_near
 from lumacryst.visual import potential as plots
 
@@ -68,7 +69,7 @@ class PotentialWindow(QWidget):
         self.auto_fermi.setChecked(True)
         self.fermi = _spin(-50.0, 50.0, " eV", "unknown", decimals=4)
         self.fermi_source = QLabel()
-        self.fermi_source.setStyleSheet("color: #666;")
+        self.fermi_source.setStyleSheet(theme.style("muted"))
         fermi = QHBoxLayout()
         fermi.addWidget(self.fermi)
         fermi.addWidget(self.auto_fermi)
