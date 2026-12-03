@@ -30,11 +30,21 @@ class SceneGraph:
         self.render_scene: RenderScene | None = None
         #: id(object) -> (role, ids, centres): what a click on an instance hit, and where
         self._pick_map: dict[int, tuple[str, np.ndarray, np.ndarray]] = {}
+        #: Text objects that turn to face the camera (atom labels, triad letters).
+        self._billboards: list[gfx.WorldObject] = []
+        #: Axis triad (E10), drawn in a corner by :meth:`render_triad`.
+        self.triad = gfx.Scene()
+        self.triad.add(gfx.AmbientLight(intensity=1.0))
+        self.triad_camera = gfx.OrthographicCamera(3.0, 3.0)
+        self.triad_camera.local.position = (0, 0, 10)
+        self._triad_texts: list[gfx.WorldObject] = []
+        self.has_triad = False
 
     def set_scene(self, rs: RenderScene) -> None:
         self.render_scene = rs
         self.content.clear()
         self._pick_map.clear()
+        self._billboards = []
         for b in rs.spheres:
             if len(b):
                 obj = AtomSpheres(b.centers, b.radii, b.colors, self.material)
@@ -58,7 +68,55 @@ class SceneGraph:
                 if ls.on_top:
                     line.render_order = 10
                 self.content.add(line)
+        for lb in rs.labels:
+            for pos, text in zip(lb.positions, lb.texts, strict=True):
+                obj = _label(text, lb.size, lb.color)
+                obj.local.position = tuple(float(x) for x in pos)
+                self.content.add(obj)
+                self._billboards.append(obj)
+        self._set_triad(rs.axes)
         self.set_background(rs.background)
+
+    def _set_triad(self, axes) -> None:
+        self.triad.clear()
+        self.triad.add(gfx.AmbientLight(intensity=1.0))
+        self._triad_texts = []
+        self.has_triad = axes is not None
+        if axes is None:
+            return
+        vectors, names = axes
+        colors = ("#d62728", "#2ca02c", "#1f77b4")
+        for v, name, color in zip(np.asarray(vectors, float), names, colors, strict=True):
+            d = v / (np.linalg.norm(v) or 1.0)
+            line = gfx.Line(
+                gfx.Geometry(positions=np.array([[0, 0, 0], d], np.float32)),
+                gfx.LineSegmentMaterial(thickness=3.0, color=color, aa=True),
+            )
+            self.triad.add(line)
+            text = _label(name, 0.42, color)
+            text.local.position = tuple(float(x) for x in d * 1.18)
+            self.triad.add(text)
+            self._triad_texts.append(text)
+
+    def face(self, camera: gfx.Camera) -> None:
+        """Turn labels towards the camera and align the triad with it (call per frame)."""
+        q = camera.world.rotation
+        for obj in self._billboards:
+            obj.local.rotation = q
+        if self.has_triad:
+            import pylinalg as la
+
+            self.triad_camera.local.rotation = q
+            self.triad_camera.local.position = la.vec_transform_quat((0.0, 0.0, 10.0), q)
+            for obj in self._triad_texts:
+                obj.local.rotation = q
+
+    def render_triad(self, renderer, size_px: int = 90) -> None:
+        """Draw the axis triad in the bottom-left corner of what was just rendered."""
+        if not self.has_triad:
+            return
+        _w, h = renderer.logical_size
+        renderer.render(self.triad, self.triad_camera, rect=(0, h - size_px, size_px, size_px))
 
     def attach_camera(self, camera: gfx.Camera) -> None:
         """Put the camera in the scene with a headlight, so meshes are lit from the
@@ -96,6 +154,17 @@ class SceneGraph:
     def set_background(self, rgba) -> None:
         # Background colours are given in sRGB; pygfx takes them as such.
         self.background.material.set_colors(tuple(float(x) for x in rgba))
+
+
+def _label(text: str, size: float, color) -> gfx.Text:
+    """World-space text (scales with zoom), drawn over everything; turned towards the
+    camera by :meth:`SceneGraph.face`."""
+    material = gfx.TextMaterial(color=color if isinstance(color, str) else tuple(color),
+                                outline_color="#ffffff", outline_thickness=0.25,
+                                depth_test=False)  # fmt: skip
+    obj = gfx.Text(text=text, font_size=size, anchor="bottom-left", material=material)
+    obj.render_order = 20
+    return obj
 
 
 def _mesh(m) -> gfx.Mesh:
@@ -188,6 +257,7 @@ def render_image(
     if camera_state:
         camera.set_state(camera_state)
     graph.attach_camera(camera)
+    graph.face(camera)
     canvas.request_draw(lambda: renderer.render(graph.root, camera))
     img = np.asarray(canvas.draw()).copy()
     if transparent:

@@ -65,6 +65,20 @@ class Style:
     show_moments: bool = True
     moment_scale: float | None = None
     moment_threshold: float = 0.1
+    #: Coordination polyhedra (E05) around these elements; empty = automatic (cations
+    #: bonded only to more electronegative neighbours).
+    show_polyhedra: bool = False
+    polyhedra_centers: tuple[str, ...] = ()
+    polyhedra_opacity: float = 0.55
+    polyhedra_edges: bool = True
+    #: Lattice planes (E06): (h, k, l, distance in units of d_hkl) each.
+    planes: tuple[tuple[int, int, int, float], ...] = ()
+    #: Atom labels (E10): "element+number", "element" or "number"; size in Å.
+    show_labels: bool = False
+    label_mode: str = "element+number"
+    label_size: float = 0.45
+    #: Axis triad in the corner of the view (E10; not in exported images).
+    show_axes: bool = True
 
     def __post_init__(self):
         if self.mode not in STYLES:
@@ -93,9 +107,12 @@ def style_from_dict(d: dict) -> Style:
     project from another version still opens."""
     from dataclasses import fields
 
+    def deep_tuple(v):
+        return tuple(deep_tuple(x) for x in v) if isinstance(v, list | tuple) else v
+
     def coerce(default, value):
         if isinstance(default, tuple) and isinstance(value, list | tuple):
-            return tuple(value)
+            return deep_tuple(value)
         if isinstance(default, bool) and not isinstance(value, bool):
             raise TypeError
         if isinstance(default, int | float) and not isinstance(default, bool):
@@ -219,6 +236,8 @@ def build_scene(
     if style.show_cell and s.has_cell:
         scene.lines.append(LineSegments(cell_edges(s.cell), color=style.cell_color))
 
+    _decorations(scene, data, style, disp, element_colors(numbers, style.color_scheme))
+
     if style.show_iso and data.volumetric is not None:
         scene.meshes.extend(_iso_meshes(data, style))
 
@@ -232,6 +251,42 @@ def build_scene(
         center=tuple(float(x) for x in center), radius=radius, projection=style.projection
     )
     return scene
+
+
+def _decorations(scene: RenderScene, data: DataCollection, style: Style, disp, colors) -> None:
+    """Polyhedra, lattice planes, labels and the axis triad (E05, E06, E10)."""
+    from lumacryst.visual.decorations import (
+        LatticePlane,
+        atom_labels,
+        plane_meshes,
+        polyhedra,
+    )
+    from lumacryst.visual.scene import LabelBatch
+
+    s = data.structure
+    if style.show_polyhedra and data.bonds is not None:
+        meshes, edges = polyhedra(s, data.bonds, disp.atom, disp.positions, colors,
+                                  style.polyhedra_centers, style.polyhedra_opacity,
+                                  style.polyhedra_edges)  # fmt: skip
+        scene.meshes.extend(meshes)
+        if edges is not None:
+            scene.lines.append(edges)
+    if style.planes and s.has_cell:
+        planes = [LatticePlane(tuple(int(x) for x in p[:3]), float(p[3])) for p in style.planes
+                  if any(int(x) for x in p[:3])]  # fmt: skip
+        meshes, outline = plane_meshes(s.cell, planes, style.repeat)
+        scene.meshes.extend(meshes)
+        if outline is not None:
+            scene.lines.append(outline)
+    if style.show_labels:
+        idx, texts = atom_labels(s, disp.atom, disp.kind, style.label_mode)
+        if len(idx):
+            scene.labels.append(LabelBatch(disp.positions[idx], texts, size=style.label_size))
+    if style.show_axes:
+        if s.has_cell and np.linalg.matrix_rank(s.cell) == 3:
+            scene.axes = (np.asarray(s.cell, float), ("a", "b", "c"))
+        else:
+            scene.axes = (np.eye(3), ("x", "y", "z"))
 
 
 def _bond_cylinders(disp, dbonds, colors, style) -> CylinderBatch:

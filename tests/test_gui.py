@@ -1107,3 +1107,49 @@ def test_symmetry_window(window, tmp_path):
     window.data = None
     w.set_data(None)
     assert "Open a structure" in w.header.text()
+
+
+def test_display_options(window, tmp_path):
+    from ase.spacegroup import crystal
+    from PySide6.QtCore import Qt
+
+    from lumacryst.visual.build import Style
+
+    cif = tmp_path / "TiO2.cif"
+    crystal(["Ti", "O"], basis=[(0, 0, 0), (0.3049, 0.3049, 0)], spacegroup=136,
+            cellpar=[4.594, 4.594, 2.959, 90, 90, 90]).write(cif)  # fmt: skip
+    window.style_ = Style()
+    assert window.open_file(cif)
+    assert window.graph.has_triad and window.actions["view.axes"].isChecked()
+    window.actions["view.polyhedra"].trigger()
+    assert window.style_.show_polyhedra
+    assert any(m.role == "polyhedron" for m in window.graph.render_scene.meshes)
+    window.actions["view.labels"].trigger()
+    assert window.graph.render_scene.labels and window.graph._billboards
+    _render(window)  # labels and triad face the camera without errors
+    window.actions["view.axes"].trigger()
+    assert not window.graph.has_triad
+
+    window.actions["view.planes"].trigger()
+    dlg = window.display_dialog
+    assert dlg.tabs.tabText(dlg.tabs.currentIndex()) == "Lattice Planes"
+    dlg.h.setValue(1), dlg.k.setValue(1), dlg.l.setValue(0), dlg.distance.setValue(1.0)
+    assert dlg.add_plane() and window.style_.planes == ((1, 1, 0, 1.0),)
+    assert dlg.planes.rowCount() == 1 and dlg.planes.item(0, 2).text().startswith("3.24")
+    assert any(m.role == "lattice-plane" for m in window.graph.render_scene.meshes)
+    dlg.planes.selectRow(0)
+    dlg.remove_planes()
+    assert window.style_.planes == ()
+
+    centers = {dlg.centers.item(k).text(): dlg.centers.item(k) for k in range(dlg.centers.count())}
+    assert centers["Ti"].checkState() == Qt.CheckState.Checked  # automatic choice shown
+    centers["O"].setCheckState(Qt.CheckState.Checked)
+    assert window.style_.polyhedra_centers == ("O", "Ti")
+    dlg.label_mode.setCurrentIndex(dlg.label_mode.findData("element"))
+    assert window.graph.render_scene.labels[0].texts[0] == "Ti"
+    window.undo()  # display settings are not edits: undo does not touch them
+    assert window.style_.label_mode == "element"
+    assert window.is_modified  # but they are unsaved changes
+    dlg.close()
+    window.style_ = Style()
+    window.refresh()
