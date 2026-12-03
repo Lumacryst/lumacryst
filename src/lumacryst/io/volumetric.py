@@ -5,13 +5,14 @@ Units after reading:
 * VASP charge files (CHGCAR, CHG, PARCHG, AECCAR*) store rho*V; we divide by the cell
   volume, so densities are in e/Å³ and integrate to the electron count. Spin
   polarized files also carry the magnetization density rho_up - rho_down (μB/Å³).
-* LOCPOT: electrostatic potential in eV.
+* LOCPOT: electrostatic potential in eV (spin-polarised: one per spin).
 * ELFCAR: ELF, dimensionless in [0, 1], per spin channel when spin polarized.
 * Cube and XSF: values as stored (cube files are usually in atomic units, e/bohr³).
 """
 
 from __future__ import annotations
 
+import gzip
 import logging
 import re
 from pathlib import Path
@@ -105,9 +106,13 @@ def _read_vasp(path: Path, kind: str):
             if f"diff_{axis}" in data:
                 add(f"magnetization {axis}", data[f"diff_{axis}"], "μB/Å³", 1 / volume)
     elif kind == "potential":
-        add("potential", data["total"], "eV")
+        # A spin-polarised LOCPOT holds the potential of each spin (not total and
+        # difference, as charge files do).
         if "diff" in data:
-            add("potential difference", data["diff"], "eV")
+            add("potential up", data["total"], "eV")
+            add("potential down", data["diff"], "eV")
+        else:
+            add("potential", data["total"], "eV")
     elif kind == "elf":
         if "diff" in data:  # spin polarized: one ELF per spin
             add("ELF up", data["total"], "")
@@ -175,3 +180,39 @@ def _read_xsf(path: Path):
         {"value": data}, span, origin, kind="generic", units={"value": ""}, periodic=periodic
     )
     return Structure.from_ase(atoms), grid
+
+
+_EFERMI_OUTCAR = re.compile(r"E-fermi\s*:\s*([-\d.]+)")
+_EFERMI_VASPRUN = re.compile(r'<i name="efermi">\s*([-\d.]+)')
+
+
+def fermi_level_near(path: str | Path) -> tuple[float, str] | None:
+    """The Fermi level of the run a volumetric file belongs to: the last "E-fermi" of
+    the OUTCAR next to it, else the vasprun.xml's efermi. Returns (eV, file name)."""
+    path = Path(path)
+    suffix = ""
+    for prefix in ("LOCPOT", "CHGCAR", "CHG", "ELFCAR", "PARCHG", "AECCAR0", "AECCAR2"):
+        if path.name.upper().startswith(prefix):
+            suffix = path.name[len(prefix) :].removesuffix(".gz")
+            break
+    names = [f"OUTCAR{suffix}", f"OUTCAR{suffix}.gz", "OUTCAR", "OUTCAR.gz",
+             f"vasprun{suffix}.xml", "vasprun.xml", "vasprun.xml.gz"]  # fmt: skip
+    for name in dict.fromkeys(names):
+        f = path.parent / name
+        if not f.is_file():
+            continue
+        try:
+            text = _read_text(f)
+        except OSError:
+            continue
+        found = (_EFERMI_VASPRUN if "vasprun" in name else _EFERMI_OUTCAR).findall(text)
+        if found:
+            return float(found[-1]), name
+    return None
+
+
+def _read_text(path: Path) -> str:
+    if path.suffix == ".gz":
+        with gzip.open(path, "rt", errors="replace") as f:
+            return f.read()
+    return path.read_text(errors="replace")

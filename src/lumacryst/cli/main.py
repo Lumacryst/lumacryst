@@ -181,6 +181,72 @@ def _cmd_magnetism(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_planar(args: argparse.Namespace) -> int:
+    """Planar/macroscopic averages and the work function (F05, D17)."""
+    import json
+
+    from lumacryst.analysis import potential as pot
+    from lumacryst.io.volumetric import VolumetricReadError, fermi_level_near, read_volumetric
+    from lumacryst.visual import potential as plots
+
+    try:
+        structure, grid = read_volumetric(args.input)
+    except VolumetricReadError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    if args.channel and args.channel not in grid.channels:
+        print(f"error: no channel {args.channel!r}; choose from {', '.join(grid.names)}",
+              file=sys.stderr)  # fmt: skip
+        return 1
+    if args.axis == "auto":
+        gaps = [pot.vacuum_gap(structure, k) for k in range(3)]
+        widths = [0.0 if g is None else g[1] - g[0] for g in gaps]
+        axis = widths.index(max(widths)) if max(widths) > 0 else 2
+    else:
+        axis = "abc".index(args.axis)
+    try:
+        avg = pot.planar_average(grid, args.channel, axis)
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    window = pot.layer_spacing(structure, axis) if args.window == "auto" else float(args.window)
+    macro = pot.macroscopic_average(avg, window, args.window2) if window else None
+    efermi, source = args.efermi, "--efermi"
+    if efermi is None:
+        found = fermi_level_near(args.input)
+        efermi, source = found if found else (None, None)
+    wf = None
+    out = {"channel": avg.channel, "axis": "abc"[axis], "period_A": avg.period,
+           "window_A": window or None}  # fmt: skip
+    if grid.kind == "potential":
+        try:
+            wf = pot.work_function(avg, structure, efermi)
+        except ValueError as e:
+            print(f"note: {e}", file=sys.stderr)
+    if wf is not None:
+        out.update({"efermi_eV": efermi, "efermi_from": source, "vacuum_level_eV": wf.vacuum_level,
+                    "work_function_eV": wf.phi, "dipole_step": wf.dipole,
+                    "work_function_top_eV": wf.phi_top, "work_function_bottom_eV": wf.phi_bottom,
+                    "vacuum_flat": wf.top.flat and wf.bottom.flat})  # fmt: skip
+    if args.json:
+        print(json.dumps(out, indent=2, ensure_ascii=False))
+    else:
+        print(f"Planar average of {avg.channel} along {'abc'[axis]} (period {avg.period:.4f} Å)")
+        if macro is not None:
+            print(f"Macroscopic average window: {window:.4f} Å")
+        if wf is not None:
+            print(wf.text)
+            if source:
+                print(f"Fermi level from {source}")
+    if args.output:
+        if str(args.output).lower().endswith(".csv"):
+            plots.export_csv(avg, macro, args.output)
+        else:
+            plots.figure(avg, macro, wf).savefig(args.output, dpi=args.dpi, bbox_inches="tight")
+        print(f"Saved {args.output}", file=sys.stderr)
+    return 0
+
+
 def _cmd_electronic(args: argparse.Namespace) -> int:
     """Band gap summary, and band/DOS figures or data (J01-J03)."""
     from lumacryst.analysis.electronic import describe_gap
@@ -428,6 +494,31 @@ def build_parser() -> argparse.ArgumentParser:
     p_m.add_argument("--json", action="store_true", help="print everything as JSON")
     p_m.set_defaults(func=_cmd_magnetism)
 
+    p_pa = sub.add_parser(
+        "planar-average",
+        help="planar/macroscopic averages, work function",
+        description="Average volumetric data (LOCPOT, CHGCAR, cube, ...) over lattice planes; "
+        "for a slab's LOCPOT also the vacuum level and work function (E_F from the OUTCAR or "
+        "vasprun.xml next to the file).",
+    )
+    p_pa.add_argument("input", help="LOCPOT, CHGCAR, cube, XSF, ...")
+    p_pa.add_argument("-o", "--output", help="figure (.png .pdf .svg) or data (.csv)")
+    p_pa.add_argument("--channel", help="data channel (default: the first)")
+    p_pa.add_argument(
+        "--axis",
+        choices=("auto", "a", "b", "c"),
+        default="auto",
+        help="average over planes stacked along this axis (auto: the vacuum)",
+    )
+    p_pa.add_argument(
+        "--window", default="auto", help="macroscopic box in Å (auto: layer spacing; 0: none)"
+    )
+    p_pa.add_argument("--window2", type=float, help="second box in Å (interfaces)")
+    p_pa.add_argument("--efermi", type=float, help="Fermi level in eV (default: from the run)")
+    p_pa.add_argument("--dpi", type=int, default=300)
+    p_pa.add_argument("--json", action="store_true", help="print the results as JSON")
+    p_pa.set_defaults(func=_cmd_planar)
+
     p_v = sub.add_parser("vasp-inputs", help="write INCAR, KPOINTS, POSCAR and POTCAR",
                          description="Annotated VASP inputs for a structure. POTCARs come "
                          "from your own library (--potcar-dir, or the folder set in the GUI); "
@@ -463,7 +554,16 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-SUBCOMMANDS = ("info", "report-bug", "render", "electronic", "magnetism", "vasp-inputs", "gui")
+SUBCOMMANDS = (
+    "info",
+    "report-bug",
+    "render",
+    "electronic",
+    "magnetism",
+    "planar-average",
+    "vasp-inputs",
+    "gui",
+)
 
 
 def main(argv: list[str] | None = None) -> int:

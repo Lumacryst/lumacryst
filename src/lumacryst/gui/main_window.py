@@ -93,6 +93,7 @@ class MainWindow(QMainWindow):
         self.vasp_window = None
         self.slices_window = None
         self.magnetism_window = None
+        self.potential_window = None
         self._pathtrace = None
 
         # --- commands -------------------------------------------------------------
@@ -167,6 +168,7 @@ class MainWindow(QMainWindow):
         self._sync_electronic()
         self._sync_slices()
         self._sync_magnetism()
+        self._sync_potential()
 
     # ------------------------------------------------------------------ rendering
     def _draw(self) -> None:
@@ -214,6 +216,7 @@ class MainWindow(QMainWindow):
             self._sync_electronic()
         self._sync_slices()
         self._sync_magnetism()
+        self._sync_potential()
         name = Path(path).name
         self.setWindowTitle(f"{name} — LumaCryst")
         self.status_label.setText(self._describe(data))
@@ -631,6 +634,30 @@ class MainWindow(QMainWindow):
         self.magnetism_window.raise_()
         return self.magnetism_window
 
+    def show_potential(self):
+        """Planar/macroscopic averages and the work function (F05, D17)."""
+        from lumacryst.gui.potential_window import PotentialWindow
+
+        if self.data is None or self.data.volumetric is None:
+            QMessageBox.information(self, "Work Function", "Open a LOCPOT (or other "
+                                    "volumetric data) first.")  # fmt: skip
+            return None
+        if self.potential_window is None:
+            self.potential_window = PotentialWindow(self)
+        self.potential_window.set_data(self.data)
+        self.potential_window.show()
+        self.potential_window.raise_()
+        return self.potential_window
+
+    def _sync_potential(self) -> None:
+        w = self.potential_window
+        if w is None:
+            return
+        if self.data is None or self.data.volumetric is None:
+            w.hide()
+        elif w.isVisible() and w.data is not self.data:
+            w.set_data(self.data)
+
     def _sync_magnetism(self) -> None:
         w = self.magnetism_window
         if w is None:
@@ -749,6 +776,7 @@ class MainWindow(QMainWindow):
         self._sync_electronic()
         self._sync_slices()
         self._sync_magnetism()
+        self._sync_potential()
 
     def build_new(self, builder: str, **params) -> bool:
         try:
@@ -927,6 +955,7 @@ class MainWindow(QMainWindow):
         r.bind("elec.vasp_inputs", self.show_vasp_inputs)
         r.bind("elec.slices", self.show_slices)
         r.bind("elec.magnetism", self.show_magnetism)
+        r.bind("elec.work_function", self.show_potential)
         r.bind("elec.kpoints", lambda: self.show_vasp_inputs("kpoints"))
         r.bind("elec.magmom", lambda: self.show_vasp_inputs("magnetism"))
         r.bind("render.materials", lambda: self.pathtrace_dialog("material"))
