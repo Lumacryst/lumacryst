@@ -430,6 +430,68 @@ def _cmd_elastic_inputs(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_thermo(args: argparse.Namespace) -> int:
+    """Free-energy corrections from vibrational frequencies (D16)."""
+    import json
+    from functools import partial
+
+    import numpy as np
+
+    from lumacryst.analysis.thermo import EV_TO_J_MOL, adsorbate, gas
+    from lumacryst.io.thermo import ThermoReadError, parse_list, read_frequencies
+
+    try:
+        if args.freqs:
+            f = parse_list(args.freqs)
+        elif args.input:
+            f = read_frequencies(args.input)
+        else:
+            raise ThermoReadError("give an OUTCAR or a list of frequencies, or --freqs")
+        energy = f.energy or 0.0
+        if args.gas:
+            atoms = f.atoms
+            if args.structure:
+                from lumacryst.io.readers import ReadError, read_structure
+
+                try:
+                    atoms = read_structure(args.structure, bonds=False).structure.to_ase()
+                except ReadError as e:
+                    raise ThermoReadError(str(e)) from e
+            if atoms is None:
+                raise ThermoReadError("a gas needs its structure: give --structure")
+            spin = args.spin if args.spin is not None else f.spin
+            calc = partial(gas, f.real, atoms, pressure=args.pressure, energy=energy,
+                           geometry=args.geometry, symmetry_number=args.symmetry, spin=spin,
+                           floor=args.floor, imaginary=f.imaginary)  # fmt: skip
+        else:
+            calc = partial(adsorbate, f.real, energy=energy, floor=args.floor,
+                           imaginary=f.imaginary)  # fmt: skip
+        result = calc(temperature=args.temperature)
+    except (ThermoReadError, ValueError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    if args.json:
+        doc = {"model": result.model, "T_K": result.temperature, "p_Pa": result.pressure,
+               "ZPE_eV": result.zpe, "heat_eV": result.heat, "TS_eV": result.ts,
+               "S_J_mol_K": result.entropy * EV_TO_J_MOL, "correction_eV": result.correction,
+               "E_eV": result.energy, "free_energy_eV": result.free_energy,
+               "frequencies_cm": np.asarray(result.used).tolist(),
+               "imaginary_cm": np.asarray(result.imaginary).tolist(),
+               "geometry": result.geometry or None, "symmetry_number": result.symmetry_number,
+               "spin": result.spin, "warnings": list(result.warnings)}  # fmt: skip
+        print(json.dumps(doc, indent=2, ensure_ascii=False))
+    else:
+        print(result.text)
+    if args.output:
+        from lumacryst.visual.thermo import export_csv
+
+        top = max(1000.0, 1.5 * args.temperature)
+        scan = [calc(temperature=float(x)) for x in np.linspace(10.0, top, 100)]
+        export_csv(result, scan, args.output)
+        print(f"Saved {args.output}", file=sys.stderr)
+    return 0
+
+
 def _cmd_electronic(args: argparse.Namespace) -> int:
     """Band gap summary, and band/DOS figures or data (J01-J03)."""
     from lumacryst.analysis.electronic import describe_gap
@@ -773,6 +835,30 @@ def build_parser() -> argparse.ArgumentParser:
     p_ei2.add_argument("--potcar-dir", help="POTCAR library (default: the remembered one)")
     p_ei2.set_defaults(func=_cmd_elastic_inputs)
 
+    p_th = sub.add_parser(
+        "thermo",
+        help="free-energy corrections (ZPE, integral of C dT, TS) from frequencies",
+        description="Harmonic (adsorbate, default) or ideal-gas (--gas) corrections from the "
+        "OUTCAR of a frequency run (IBRION = 5-8), a list file (cm-1, imaginary as 120i) or "
+        "--freqs.",
+    )
+    p_th.add_argument("input", nargs="?", help="OUTCAR, run folder or list of frequencies")
+    p_th.add_argument("--freqs", help="frequencies in cm-1, e.g. '3657,1595,3756'")
+    p_th.add_argument("--gas", action="store_true", help="ideal gas instead of adsorbate")
+    p_th.add_argument("-T", "--temperature", type=float, default=298.15, help="K (298.15)")
+    p_th.add_argument("-p", "--pressure", type=float, default=101325.0, help="Pa, gas (101325)")
+    p_th.add_argument("--structure", help="the gas molecule (default: from the OUTCAR)")
+    p_th.add_argument("--geometry", choices=("nonlinear", "linear", "monatomic"),
+                      help="default: from the point group")  # fmt: skip
+    p_th.add_argument("--symmetry", type=int, help="rotational symmetry number (default: "
+                      "from the point group)")  # fmt: skip
+    p_th.add_argument("--spin", type=float, help="total spin S (default: from the OUTCAR "
+                      "moment, else 0)")  # fmt: skip
+    p_th.add_argument("--floor", type=float, help="raise modes below this to it (cm-1)")
+    p_th.add_argument("-o", "--output", help="CSV with the modes and a temperature scan")
+    p_th.add_argument("--json", action="store_true")
+    p_th.set_defaults(func=_cmd_thermo)
+
     p_v = sub.add_parser("vasp-inputs", help="write INCAR, KPOINTS, POSCAR and POTCAR",
                          description="Annotated VASP inputs for a structure. POTCARs come "
                          "from your own library (--potcar-dir, or the folder set in the GUI); "
@@ -820,6 +906,7 @@ SUBCOMMANDS = (
     "eos-inputs",
     "elastic",
     "elastic-inputs",
+    "thermo",
     "vasp-inputs",
     "gui",
 )

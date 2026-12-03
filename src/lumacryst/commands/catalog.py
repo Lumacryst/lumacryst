@@ -239,7 +239,8 @@ def standard_commands() -> list[Command]:
         P("surface.dband", "d-Band Centre", "Surface", "Catalysis", "chart-column",
           "d-band centre and width from PDOS", "D15", ELEC),
         P("surface.free_energy", "Free-Energy Corrections", "Surface", "Catalysis",
-          "thermometer", "ZPE, TS and Cp corrections", "D16"),
+          "thermometer", "ZPE, ∫C dT and TS from vibrational frequencies, adsorbates and gases",
+          "D16"),
         P("surface.reaction", "Reaction Diagram", "Surface", "Catalysis", "chart-line",
           "Free-energy and reaction-pathway diagrams", "D18"),
         # ================================================================ Analyze

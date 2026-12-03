@@ -950,3 +950,31 @@ def test_elastic_window(window, tmp_path):
     w.table.selectRow(0)
     w.remove_selected()
     assert w.table.rowCount() == 23 and w.result is not None
+
+
+def test_thermo_window(window, tmp_path):
+    from test_thermo import H2O, outcar_block, water
+
+    (tmp_path / "OUTCAR").write_text(outcar_block([*H2O, 20.0, 10.0, 5.0, 4.0, 2.0], [30.0]))
+    xyz = tmp_path / "h2o.xyz"
+    water().write(xyz)
+    window.actions["surface.free_energy"].trigger()
+    w = window.thermo_window
+    assert w.result is None and "Open the OUTCAR" in w.summary.toPlainText()
+    assert w.load(tmp_path / "OUTCAR")
+    assert "9 modes" in w.source.text()
+    assert w.result is not None and w.result.model == "adsorbate" and len(w.scan) == 100
+    w.model.setCurrentIndex(w.model.findData("gas"))
+    assert "needs its structure" in w.summary.toPlainText()  # nothing open, no atoms
+    assert window.open_file(xyz)
+    assert w.result is not None and w.result.symmetry_number == 2
+    w.pressure.setValue(1e5)
+    assert w.result.entropy * 96485.332 == pytest.approx(188.84, abs=0.5)
+    w.use_floor.setChecked(True)
+    w.freqs.setPlainText("3657\n1595\n3756\n40\n30\n20\n10\n5\n1")
+    assert "Molecule from the open structure" in w.summary.toPlainText()
+    w.model.setCurrentIndex(w.model.findData("adsorbate"))
+    assert "raised to 50" in w.summary.toPlainText()
+    assert w.export_csv(tmp_path / "t.csv").exists()
+    assert w.export_figure(tmp_path / "t.png", dpi=60).stat().st_size > 3000
+    assert w.load(tmp_path / "nothing") is False
