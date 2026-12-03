@@ -41,6 +41,7 @@ def window():
     from lumacryst.gui.app import create_window
 
     app, win = create_window()
+    win.confirm_discard = False  # no "save changes?" boxes between tests
     win.resize(800, 600)
     win.show()
     app.processEvents()
@@ -978,3 +979,57 @@ def test_thermo_window(window, tmp_path):
     assert w.export_csv(tmp_path / "t.csv").exists()
     assert w.export_figure(tmp_path / "t.png", dpi=60).stat().st_size > 3000
     assert w.load(tmp_path / "nothing") is False
+
+
+def test_save_and_open_project(window, tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    from ase.build import bulk
+    from PySide6.QtWidgets import QMessageBox
+
+    from lumacryst.pipeline.steps import Supercell
+    from lumacryst.visual.build import Style
+
+    cif = tmp_path / "Cu.cif"
+    bulk("Cu", "fcc", a=3.6, cubic=True).write(cif)
+    assert window.open_file(cif)
+    assert window.windowTitle() == "Cu.cif — LumaCryst" and not window.is_modified
+    assert window.actions["file.save"].isEnabled()
+    window.apply_step(Supercell((2, 1, 1)))
+    assert window.is_modified and window.windowTitle().startswith("Cu.cif *")
+    window.style_ = replace(window.style_, mode="space-filling", repeat=(1, 2, 1))
+    window.refresh()
+    window.camera.local.position = (1.0, 2.0, 30.0)
+    target = tmp_path / "session.lumacryst"
+    assert window.save_project(target)
+    assert window.windowTitle() == "session.lumacryst — LumaCryst" and not window.is_modified
+    window.undo()
+    assert window.is_modified
+    window.redo()
+    assert not window.is_modified  # back at the saved state
+
+    window.style_ = Style()  # changes, then open the project again
+    assert window.open_file(cif)  # confirm_discard is off in this fixture
+    assert window.open_file(target)
+    assert len(window.data.structure) == 8 and window.style_.mode == "space-filling"
+    assert window.style_.repeat == (1, 2, 1) and window.project_path == target
+    assert np.allclose(window.camera.local.position, (1.0, 2.0, 30.0))
+    assert window.document.can_undo  # the supercell step can be undone after opening
+    assert "each can be undone" in window.statusBar().currentMessage()
+
+    # unsaved changes: Cancel keeps them, Discard drops them
+    window.confirm_discard = True
+    try:
+        window.apply_step(Supercell((1, 1, 2)))
+        monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Cancel)
+        assert not window.open_file(cif) and len(window.data.structure) == 16
+        monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Save)
+        assert window.open_file(cif)  # saved to session.lumacryst first
+        assert window.open_file(target) and len(window.data.structure) == 16
+        window.apply_step(Supercell((1, 1, 2)))
+        monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Discard)
+        assert window.open_file(cif) and len(window.data.structure) == 4
+    finally:
+        window.confirm_discard = False
+    (tmp_path / "broken.lumacryst").write_text("not a zip")
+    assert not window.open_file(tmp_path / "broken.lumacryst")

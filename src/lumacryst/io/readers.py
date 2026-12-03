@@ -40,9 +40,11 @@ KNOWN_FORMATS: dict[str, str] = {
 VASP_NAMES = ("POSCAR", "CONTCAR")
 
 FILE_FILTER = (
-    "Structure and volumetric files (*.cif *.vasp *.poscar POSCAR* CONTCAR* *.xyz *.extxyz "
-    "*.pdb *.xsf *.cube *.traj *.lmp *.data *.in *.pwi *.gen CHGCAR* CHG PARCHG* AECCAR* "
+    "Projects, structure and volumetric files (*.lumacryst *.cif *.vasp *.poscar POSCAR* "
+    "CONTCAR* *.xyz *.extxyz *.pdb *.xsf *.cube *.traj *.lmp *.data *.in *.pwi *.gen CHGCAR* "
+    "CHG PARCHG* AECCAR* "
     "LOCPOT* ELFCAR* vasprun*.xml vasprun*.xml.gz OUTCAR*);;"
+    "LumaCryst project (*.lumacryst);;"
     "VASP output (vasprun*.xml vasprun*.xml.gz OUTCAR*);;"
     "Volumetric data (CHGCAR* CHG PARCHG* AECCAR* LOCPOT* ELFCAR* *.cube *.xsf);;"
     "All files (*)"
@@ -58,6 +60,19 @@ def guess_format(path: Path) -> str | None:
     if any(name.upper().startswith(v) for v in VASP_NAMES):
         return "vasp"
     return KNOWN_FORMATS.get(path.suffix.lower())
+
+
+def _read_project(path: Path) -> DataCollection:
+    """The result of a project's pipeline (A07): command-line tools see the structure
+    as it was when the project was saved."""
+    from lumacryst.io.project import ProjectError, load
+    from lumacryst.pipeline.document import Document
+    from lumacryst.pipeline.steps import StepError
+
+    try:
+        return Document.from_state(load(path).state).data
+    except (ProjectError, StepError) as e:
+        raise ReadError(str(e)) from e
 
 
 def read_structure(
@@ -79,6 +94,8 @@ def read_structure(
     path = Path(path)
     if not path.is_file():
         raise ReadError(f"File not found: {path}")
+    if format == "lumacryst" or (format is None and path.suffix.lower() == ".lumacryst"):
+        return _read_project(path)
     vol_fmt = format if format in VOLUMETRIC_FORMATS else None
     if format is None:
         vol_fmt = guess_volumetric_format(path)

@@ -44,6 +44,7 @@ pip install -e ".[gui,pathtrace,dev]"   # with the publication path tracer
 ```bash
 lumacryst                         # open the viewer
 lumacryst POSCAR                  # open a file (CIF, POSCAR/CONTCAR, XYZ, PDB, XSF, LAMMPS data, ...)
+lumacryst session.lumacryst       # reopen a saved project (File → Save, Ctrl+S)
 lumacryst render in.cif -o fig.png --size 3200x2400 --style space-filling --transparent
 lumacryst render in.cif -o fig.png --pathtrace --quality publication --lighting studio
 lumacryst CHGCAR                  # charge density with isosurfaces (also LOCPOT, ELFCAR, PARCHG, cube)

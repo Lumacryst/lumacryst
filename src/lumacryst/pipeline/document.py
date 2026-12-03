@@ -213,6 +213,15 @@ class Document:
         return cls(BuildSource.make(builder, **params))
 
     @classmethod
+    def from_state(cls, state: PipelineState) -> Document:
+        """A document at ``state`` (an opened project). Each step can be undone, as if
+        it had just been applied. Raises like :meth:`apply` if a step fails."""
+        doc = cls(state.source)
+        for step in state.steps:
+            doc.apply(step)
+        return doc
+
+    @classmethod
     def from_data(cls, data: DataCollection, key: str = "untitled") -> Document:
         return cls(MemorySource(key, data))
 

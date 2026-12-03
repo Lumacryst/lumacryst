@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -69,6 +69,72 @@ class Style:
     def __post_init__(self):
         if self.mode not in STYLES:
             raise ValueError(f"unknown style {self.mode!r}; choose from {STYLES}")
+
+
+#: Style fields that describe what is open now rather than how to draw it.
+TRANSIENT_FIELDS = ("slice_plane", "slice_repeat", "iso_full_resolution")
+
+
+def style_to_dict(style: Style) -> dict:
+    """The style as plain JSON values (project files, A07)."""
+    from dataclasses import asdict, fields
+
+    out = {}
+    for f in fields(style):
+        if f.name in TRANSIENT_FIELDS:
+            continue
+        v = getattr(style, f.name)
+        out[f.name] = asdict(v) if f.name == "iso" else v
+    return json_ready(out)
+
+
+def style_from_dict(d: dict) -> Style:
+    """Inverse of :func:`style_to_dict`; unknown or invalid entries are ignored, so a
+    project from another version still opens."""
+    from dataclasses import fields
+
+    def coerce(default, value):
+        if isinstance(default, tuple) and isinstance(value, list | tuple):
+            return tuple(value)
+        if isinstance(default, bool) and not isinstance(value, bool):
+            raise TypeError
+        if isinstance(default, int | float) and not isinstance(default, bool):
+            return type(default)(value)
+        return value
+
+    style = Style()
+    kwargs = {}
+    for f in fields(Style):
+        if f.name not in d or f.name in TRANSIENT_FIELDS:
+            continue
+        try:
+            if f.name == "iso":
+                base = IsoSettings()
+                iso = {g.name: coerce(getattr(base, g.name), d["iso"][g.name])
+                       for g in fields(IsoSettings) if g.name in d["iso"]
+                       and d["iso"][g.name] is not None}  # fmt: skip
+                kwargs["iso"] = replace(base, **iso)
+            elif d[f.name] is None or getattr(style, f.name) is None:
+                kwargs[f.name] = d[f.name]
+            else:
+                kwargs[f.name] = coerce(getattr(style, f.name), d[f.name])
+        except (TypeError, ValueError, KeyError):
+            continue
+    try:
+        return replace(style, **kwargs)
+    except (TypeError, ValueError):
+        kwargs.pop("mode", None)
+        return replace(style, **kwargs)
+
+
+def json_ready(v):
+    if isinstance(v, dict):
+        return {k: json_ready(x) for k, x in v.items()}
+    if isinstance(v, list | tuple):
+        return [json_ready(x) for x in v]
+    if isinstance(v, np.generic):
+        return v.item()
+    return v
 
 
 def atom_radii(numbers: np.ndarray, style: Style) -> np.ndarray:

@@ -85,6 +85,12 @@ class MainWindow(QMainWindow):
         self.document: Document | None = None
         self.selection: set[int] = set()
         self.style_ = Style()
+        #: Project file (A07) the session was opened from or saved to, and what it held.
+        self.project_path: Path | None = None
+        self._clean: tuple | None = None  # (pipeline state, style) when last saved/opened
+        self._title = ""
+        #: Ask before discarding unsaved work (tests switch it off).
+        self.confirm_discard = True
         self._press: tuple[float, float, int] | None = None
         self.adsorption: AdsorptionPanel | None = None
         self.iso_panel: IsosurfacePanel | None = None
@@ -140,6 +146,8 @@ class MainWindow(QMainWindow):
     def data(self, value: DataCollection | None) -> None:
         self.document = Document.from_data(value) if value is not None else None
         self.selection.clear()
+        self.project_path = None
+        self._mark_clean()
 
     def apply_step(self, step: Step) -> bool:
         """Apply an edit through the document so it can be undone."""
@@ -186,6 +194,7 @@ class MainWindow(QMainWindow):
         if self.adsorption is not None and self.adsorption.isVisible():
             markers = self.adsorption.markers(self.style_)
         rs = build_scene(self.data, self.style_, self.selection, markers)
+        self._update_title()
         self.graph.set_scene(rs)
         if reset_camera and rs.camera:
             fit_camera(self.camera, rs.camera)
@@ -198,16 +207,23 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ files
     def open_dialog(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Open Structure", "", FILE_FILTER)
+        path, _ = QFileDialog.getOpenFileName(self, "Open", "", FILE_FILTER)
         if path:
             self.open_file(path)
 
     def open_file(self, path: str | Path) -> bool:
+        from lumacryst.io.project import is_project
+
+        if is_project(path):
+            return self.open_project(path)
+        if not self.maybe_discard():
+            return False
         try:
             document = Document.open(path)
         except ReadError as e:
             QMessageBox.warning(self, "Could not open file", str(e))
             return False
+        self.project_path = None
         self.document = document
         self.selection.clear()
         data = document.data
@@ -222,8 +238,8 @@ class MainWindow(QMainWindow):
         self._sync_magnetism()
         self._sync_potential()
         self._sync_properties()
-        name = Path(path).name
-        self.setWindowTitle(f"{name} — LumaCryst")
+        self._title = Path(path).name
+        self._mark_clean()
         self.status_label.setText(self._describe(data))
         warning = data.metadata.get("warning")
         if warning:
@@ -265,6 +281,138 @@ class MainWindow(QMainWindow):
             if url.isLocalFile():
                 self.open_file(url.toLocalFile())
                 break
+
+    # ------------------------------------------------------------------ projects
+    def _mark_clean(self) -> None:
+        self._clean = (self.document.state, self.style_) if self.document else None
+        self._update_title()
+
+    @property
+    def is_modified(self) -> bool:
+        """Unsaved changes: steps or display settings differ from the last save/open."""
+        if self.document is None:
+            return False
+        return self._clean != (self.document.state, self.style_)
+
+    def _update_title(self) -> None:
+        name = self.project_path.name if self.project_path else self._title
+        if not name:
+            self.setWindowTitle("LumaCryst")
+            return
+        self.setWindowTitle(f"{name}{' *' if self.is_modified else ''} — LumaCryst")
+
+    def maybe_discard(self) -> bool:
+        """True if the current work may be replaced: nothing unsaved, or the user saved
+        it or chose to discard it."""
+        if not self.confirm_discard or not self.is_modified:
+            return True
+        name = self.project_path.name if self.project_path else self._title or "this session"
+        buttons = (QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard
+                   | QMessageBox.StandardButton.Cancel)  # fmt: skip
+        box = QMessageBox(QMessageBox.Icon.Question, "Unsaved changes",
+                          f"Save the changes to {name}?", buttons, self)  # fmt: skip
+        answer = box.exec()
+        if answer == QMessageBox.StandardButton.Save:
+            return self.save_project()
+        return answer == QMessageBox.StandardButton.Discard
+
+    def view_state(self) -> dict:
+        from lumacryst.visual.build import json_ready, style_to_dict
+
+        return {"style": style_to_dict(self.style_),
+                "camera": json_ready(dict(self.camera.get_state()))}  # fmt: skip
+
+    def save_project(self, path: str | Path | None = None, embed: bool | None = None) -> bool:
+        """Save to ``path``, else to the current project file, else ask for a name."""
+        if self.document is None:
+            return False
+        path = path or self.project_path
+        if path is None:
+            return self.save_project_as()
+        from lumacryst.io import project
+
+        if embed is None:
+            embed = True
+            size = project.embedded_size(self.document.state)
+            if size > 300e6:
+                answer = QMessageBox.question(
+                    self, "Large data files",
+                    f"The data files are {size / 1e6:.0f} MB. Copy them into the project "
+                    "(it then opens anywhere), or only link to them (a small project file "
+                    "that needs the files where they are now)?\n\nYes: copy them.   "
+                    "No: link to them.")  # fmt: skip
+                embed = answer != QMessageBox.StandardButton.No
+        try:
+            saved = project.save(path, self.document.state, self.view_state(), embed=embed)
+        except project.ProjectError as e:
+            QMessageBox.warning(self, "Could not save", str(e))
+            return False
+        self.project_path = saved
+        self._mark_clean()
+        self.statusBar().showMessage(f"Saved {saved.name}", 4000)
+        return True
+
+    def save_project_as(self) -> bool:
+        if self.document is None:
+            return False
+        start = self.project_path or Path(Path(self._title).stem + ".lumacryst")
+        path, _ = QFileDialog.getSaveFileName(self, "Save Project", str(start),
+                                              "LumaCryst project (*.lumacryst)")  # fmt: skip
+        return self.save_project(path) if path else False
+
+    def open_project(self, path: str | Path) -> bool:
+        from lumacryst.io import project
+        from lumacryst.pipeline.steps import StepError
+        from lumacryst.visual.build import style_from_dict
+
+        if not self.maybe_discard():
+            return False
+        try:
+            proj = project.load(path)
+            document = Document.from_state(proj.state)
+        except (project.ProjectError, ReadError, StepError, OSError) as e:
+            QMessageBox.warning(self, "Could not open project", str(e))
+            return False
+        self.document = document
+        self.selection.clear()
+        self.style_ = style_from_dict(proj.view.get("style", {}))
+        self.project_path = Path(path)
+        self._title = self.project_path.name
+        self._mark_clean()
+        self._update_adsorption_sites()
+        self.refresh(reset_camera=True)
+        camera = proj.view.get("camera")
+        if camera:
+            try:
+                self.camera.set_state({k: np.asarray(v) if isinstance(v, list) else v
+                                       for k, v in camera.items()})  # fmt: skip
+            except (TypeError, ValueError, KeyError):
+                log.warning("could not restore the camera of %s", path)
+            self.canvas.request_draw()
+        self.update_commands()
+        if document.data.electronic is not None:
+            self.show_electronic()
+        else:
+            self._sync_electronic()
+        self._sync_slices()
+        self._sync_magnetism()
+        self._sync_potential()
+        self._sync_properties()
+        self.status_label.setText(self._describe(document.data))
+        n = len(document.state.steps)
+        message = f"Opened {self.project_path.name}" + (
+            f" ({n} step{'s' if n != 1 else ''}, each can be undone)" if n else ""
+        )
+        if proj.notes:
+            message += "; " + "; ".join(proj.notes)
+        self.statusBar().showMessage(message, 10000)
+        return True
+
+    def closeEvent(self, event) -> None:
+        if self.maybe_discard():
+            event.accept()
+        else:
+            event.ignore()
 
     # ------------------------------------------------------------------ export
     def export_dialog(self) -> None:
@@ -826,9 +974,11 @@ class MainWindow(QMainWindow):
         """Replace the current structure (e.g. after building a new one)."""
         self.document = document
         self.selection.clear()
+        self.project_path = None
+        self._title = title
+        self._mark_clean()
         self._update_adsorption_sites()
         self.refresh(reset_camera=True)
-        self.setWindowTitle(f"{title} — LumaCryst")
         self.status_label.setText(self._describe(document.data))
         self.update_commands()
         self._sync_electronic()
@@ -838,6 +988,8 @@ class MainWindow(QMainWindow):
         self._sync_properties()
 
     def build_new(self, builder: str, **params) -> bool:
+        if not self.maybe_discard():
+            return False
         try:
             doc = Document.build(builder, **params)
         except BuildError as e:
@@ -968,6 +1120,8 @@ class MainWindow(QMainWindow):
     def _bind_handlers(self) -> None:
         r = self.registry
         r.bind("file.open", self.open_dialog)
+        r.bind("file.save", self.save_project)
+        r.bind("file.save_as", self.save_project_as)
         r.bind("file.export_image", self.export_dialog)
         r.bind("view.reset", self.reset_view)
         r.bind("help.report_bug", self.report_bug)
@@ -1111,7 +1265,14 @@ class MainWindow(QMainWindow):
         mb = self.menuBar()
         m = mb.addMenu("&File")
         m.addActions(
-            [A["file.open"], A["file.save"], A["file.export_image"], A["render.pathtrace"]]
+            [
+                A["file.open"],
+                A["file.save"],
+                A["file.save_as"],
+                A["file.export_structure"],
+                A["file.export_image"],
+                A["render.pathtrace"],
+            ]
         )
         m.addSeparator()
         m.addAction(self._plain_action("&Quit", self.close, QKeySequence.StandardKey.Quit))
