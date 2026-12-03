@@ -229,6 +229,9 @@ class DataCollection:
     electronic: Any = None
     #: Site moments from DFT output (lumacryst.core.magnetism.MagneticMoments).
     magnetism: Any = None
+    #: All frames of a trajectory file (lumacryst.io.trajectory.TrajectoryReader); the
+    #: structure is the frame in ``metadata["frame"]``.
+    trajectory: Any = None
 
     def replace(self, **changes: Any) -> DataCollection:
         return replace(self, **changes)
