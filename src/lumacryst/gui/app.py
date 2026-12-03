@@ -32,9 +32,11 @@ def create_window(files=(), safe_mode: bool = False):
 
 
 def run(files=(), safe_mode: bool = False) -> int:
+    # rendercanvas.qt refuses to import before a Qt binding is loaded, so the
+    # window (which imports PySide6) is created first.
+    _app, window = create_window(files, safe_mode)
     from rendercanvas.qt import loop
 
-    _app, window = create_window(files, safe_mode)
     window.show()
     loop.run()
     return 0
