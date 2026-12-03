@@ -1,6 +1,7 @@
 """GUI smoke tests on an offscreen Qt platform. Skipped without PySide6 or a GPU adapter."""
 
 import os
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -775,3 +776,31 @@ def _mitsuba_installed() -> bool:
     import importlib.util
 
     return importlib.util.find_spec("mitsuba") is not None
+
+
+def test_magnetism_window(window, h2o_file, tmp_path):
+    data = Path(__file__).parent / "data" / "vasp"
+    window.open_file(h2o_file)
+    assert not window.actions["elec.magnetism"].isEnabled()
+    assert window.open_file(data / "nio_soc" / "OUTCAR.gz")
+    assert window.actions["elec.magnetism"].isEnabled()
+    assert "arrow" in [m.role for m in window.graph.render_scene.meshes]
+    window.actions["elec.magnetism"].trigger()
+    w = window.magnetism_window
+    assert w.isVisible() and "Antiferromagnetic" in w.summary.text()
+    assert w.table.rowCount() == 4 and w.table.horizontalHeaderItem(5).text() == "mz (μB)"
+    w.table.cellClicked.emit(1, 0)
+    assert window.selection == {1}
+    w.show_arrows.setChecked(False)
+    assert "arrow" not in [m.role for m in window.graph.render_scene.meshes]
+    w.show_arrows.setChecked(True)
+    w.scale.setValue(1.0)
+    assert window.style_.moment_scale == 1.0
+    assert w.export_csv(tmp_path / "m.csv").read_text().startswith("#,element")
+    # A quenched run: flagged in the check line and in the table
+    assert window.open_file(data / "fe_monomer" / "OUTCAR.gz")
+    assert "quenched" in w.check.text() and w.rows[0][-1] == "quenched"
+    # Edits that keep the atoms keep the moments; data without moments hides the window
+    window.open_file(h2o_file)
+    assert not w.isVisible()
+    w.scale.setValue(0.0)

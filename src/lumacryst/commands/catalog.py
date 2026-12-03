@@ -16,6 +16,7 @@ from lumacryst.commands.registry import (
     needs_cell,
     needs_electronic,
     needs_kind,
+    needs_magnetism,
     needs_selection,
     needs_structure,
     needs_trajectory,
@@ -31,6 +32,7 @@ SEL = (needs_selection(1),)
 TRAJ = (needs_trajectory,)
 VOL = (needs_volumetric,)
 ELEC = (needs_electronic,)
+MAG = (needs_magnetism,)
 
 
 # fmt: off
@@ -326,7 +328,7 @@ def standard_commands() -> list[Command]:
         P("elec.piezo", "Piezoelectric", "Electronic", "Properties", "activity",
           "Piezoelectric tensors", "K08", ELEC),
         P("elec.magnetism", "Magnetism", "Electronic", "Properties", "magnet",
-          "Moments, magnetic space groups, exchange", "L04", S),
+          "Site moments, order and whether the run kept its starting order", "L04", MAG),
         P("elec.defect_energy", "Defect Energies", "Electronic", "Properties", "circle-off",
           "Formation energies and transition levels", "J10", ELEC),
         # ================================================================ Dynamics

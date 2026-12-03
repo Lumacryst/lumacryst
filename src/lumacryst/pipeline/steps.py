@@ -70,7 +70,10 @@ def _structure(data: DataCollection) -> Structure:
     return data.structure
 
 
-def _rebuild(data: DataCollection, atoms) -> DataCollection:
+def _rebuild(data: DataCollection, atoms, magnetism=...) -> DataCollection:
+    """New structure from ``atoms``, keeping what still applies. ``magnetism``: the
+    moments of the new atoms when the step knows them; by default they are kept only
+    while the atoms are the same ones (same count, same cell)."""
     s = Structure.from_ase(atoms)
     vol, elec = data.volumetric, data.electronic
     old_cell = data.structure.cell if data.structure is not None else None
@@ -78,9 +81,14 @@ def _rebuild(data: DataCollection, atoms) -> DataCollection:
         vol = None  # the grid no longer fits the cell (cleave, vacuum, ...)
     if old_cell is None or not np.allclose(old_cell, s.cell, atol=1e-4):
         elec = None  # bands and DOS belong to the computed cell
-    return data.replace(
-        structure=s, bonds=detect_bonds(s) if len(s) else None, volumetric=vol, electronic=elec
-    )
+    if magnetism is ...:
+        magnetism = data.magnetism
+        same = data.structure is not None and len(data.structure) == len(s)
+        same = same and old_cell is not None and np.allclose(old_cell, s.cell, atol=1e-4)
+        if not same:
+            magnetism = None
+    return data.replace(structure=s, bonds=detect_bonds(s) if len(s) else None,
+                        volumetric=vol, electronic=elec, magnetism=magnetism)  # fmt: skip
 
 
 def _check_indices(indices: tuple[int, ...], n: int) -> np.ndarray:
@@ -110,7 +118,10 @@ class DeleteAtoms(Step):
         idx = _check_indices(self.indices, len(s))
         atoms = s.to_ase()
         del atoms[np.unique(idx).tolist()]
-        return _rebuild(data, atoms)
+        mag = data.magnetism
+        if mag is not None:
+            mag = mag.take(np.setdiff1d(np.arange(len(s)), idx))
+        return _rebuild(data, atoms, magnetism=mag)
 
     def describe(self):
         return f"Delete {_plural(len(set(self.indices)), 'atom')}"
@@ -159,7 +170,8 @@ class Supercell(Step):
         repeat = tuple(int(r) for r in self.repeat)
         if data.volumetric is not None and data.volumetric.periodic:
             data = data.replace(volumetric=data.volumetric.tile(repeat))
-        return _rebuild(data, s.to_ase().repeat(repeat))
+        mag = None if data.magnetism is None else data.magnetism.tile(int(np.prod(repeat)))
+        return _rebuild(data, s.to_ase().repeat(repeat), magnetism=mag)
 
     def describe(self):
         a, b, c = self.repeat
