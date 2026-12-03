@@ -1,6 +1,6 @@
 # Feature Inventory — LumaCryst
 
-*v0.4 · 2 Dec 2026 · working name: **LumaCryst** · license: **BSD-3-Clause***
+*v0.4 · 3 Dec 2026 · working name: **LumaCryst** · license: **BSD-3-Clause***
 
 This document lists every feature we intend to cover, where the idea comes from (VESTA, OVITO, VASPKIT, ACAT, ASE, pymatgen), whether the backbone libraries already provide it, and which development phase it belongs to. It is the master checklist for the project. Priorities were assigned on 2 Dec 2026 (see *Priority rules* below); change any you disagree with.
 
@@ -262,8 +262,8 @@ This document lists every feature we intend to cover, where the idea comes from 
 
 | ID | Feature | Seen in | Backbone | Our work | Phase | Pri |
 |---|---|---|---|---|---|---|
-| K01 | Elastic constants (stress–strain / energy–strain), strained-structure generation | VASPKIT | `pmg ElasticTensor, DeformedStructureSet` | Workflow wizard | P3 | H |
-| K02 | Derived moduli (VRH, Poisson, Debye T), Born stability check | VASPKIT | `pmg ElasticTensor` | Report | P3 | H |
+| K01 | Elastic constants (stress–strain / energy–strain), strained-structure generation ✅ (stress–strain) | VASPKIT | `pmg ElasticTensor, DeformedStructureSet` | Workflow wizard | P3 | H |
+| K02 | Derived moduli (VRH, Poisson, Debye T), Born stability check ✅ | VASPKIT | `pmg ElasticTensor` | Report | P3 | H |
 | K03 | 3D elastic anisotropy surfaces (Young's modulus, etc.) | VASPKIT | — | **Write** | P4 | L |
 | K04 | Equation-of-state fits (Birch–Murnaghan, Vinet, …) ✅ | VASPKIT | `ASE EquationOfState`, `pmg EOS` | Plot + workflow | P3 | H |
 | K05 | Phonons: displacements, bands, DOS, thermal properties | VASPKIT (phonopy) | `dep: phonopy` | UI + mode animation (E17) | P4 | M |
@@ -387,6 +387,7 @@ The heaviest original work is in **E/F/G (rendering)**, **O (pipeline + console)
 | 2 Dec 2026 | **I01** INCAR templates (relax, relax ions, static, bands workflow, DOS; PBE, PBEsol, r²SCAN, HSE06; D3/D3BJ; annotated) · **I02** k-meshes from a spacing (VASP KSPACING rule, slab and molecule aware) · **I03** POTCARs from the user's own library (remembered folder, VASP and pymatgen layouts, three pymatgen choice sets, per-element variants with ENMAX/ZVAL, ENCUT 1.3 × ENMAX, NELECT; POTCAR.spec without a library) · **I04** (part: MAGMOM and Materials Project +U defaults, dipole correction for slabs) · VASP Inputs window and `lumacryst vasp-inputs` — validated in `validation/vasp_inputs.py` |
 | 2 Dec 2026 | **I06** HSE band structures: `1-scf` (writes WAVECAR) then `2-bands` with ISTART = 1 and an explicit KPOINTS (irreducible SCF mesh with weights + Setyawan–Curtarolo path with weight 0, labelled); hybrid DOS is a self-consistent run — validated in `validation/vasp_inputs.py` |
 | 2 Dec 2026 | **I04** (rest) antiferromagnetic orders: every compensated collinear order with q in {0, ½}³, one per symmetry class, with Wollan–Koehler (A/C/G) and fcc type I/II names; inputs for the magnetic cell, magnetic k-paths and hybrid meshes; Magnetic order in the VASP Inputs window, `--list-orders` / `--order` on the CLI — validated in `validation/vasp_inputs.py` |
+| 3 Dec 2026 | **K01** elastic constants from the stresses of strained runs (VASP folders, vasprun.xml, OUTCAR, frames with stresses): strains computed from the cells (Green–Lagrange, against the open structure or the `reference/` run, whose residual stress is subtracted), least-squares Cij, symmetrised by the point group; strained VASP inputs for bulk crystals (24 cells at ±½ and ±1 × the chosen strain, ions relaxed or clamped, `deformations.json`) · **K02** Voigt/Reuss/Hill K and G, Young's modulus, Poisson's ratio, universal anisotropy, Debye temperature, Zener ratio and Cauchy pressure (cubic), Born stability from the eigenvalues; Cij map and directional Young's modulus plot · Elastic Constants window, `lumacryst elastic`, `lumacryst elastic-inputs` — validated in `validation/elastic.py` |
 | 2 Dec 2026 | **K04** equation-of-state fits (pymatgen's seven forms) of E(V) from VASP runs (folders, vasprun.xml, OUTCAR), multi-frame files with energies or a table; per atom or per cell (primitive and conventional cells together); V0, E0, B0, B0', RMS, residual panel, a0 of the scaled reference cell; checks (points, minimum inside the range, ±range); strained VASP inputs for bulk crystals (V_0.940 …) · Equation of State window, `lumacryst eos`, `lumacryst eos-inputs` — validated in `validation/eos.py` |
 | 2 Dec 2026 | **F03** density differences: current grid + Σ weight × other files (default AB − A − B) as an undoable pipeline step, with grid/cell checks and electron counts of every term; charge displacement Δq(z); results written as CHGCAR-style files or cube; Density Difference dialog, `lumacryst density-difference` — validated in `validation/volumetric.py` |
 | 2 Dec 2026 | **F05** planar averages over the lattice planes of any axis (distances along the normal, any cell), macroscopic average (one or two boxes, default the layer spacing) · **D17** vacuum level(s) and work function of slabs, with dipole steps (two surfaces) and a flatness check; E_F from the OUTCAR or vasprun.xml next to the LOCPOT · Work Function window, `lumacryst planar-average` · spin-polarised LOCPOTs read as one potential per spin — validated in `validation/volumetric.py` |
