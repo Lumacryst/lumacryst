@@ -126,6 +126,10 @@ def needs_trajectory(ctx: Context) -> str | None:
     return None if ctx.n_frames > 1 else "Open a trajectory (more than one frame) first."
 
 
+def needs_disorder(ctx: Context) -> str | None:
+    return None if ctx.has_disorder else "This structure has no partly occupied or mixed sites."
+
+
 def needs_volumetric(ctx: Context) -> str | None:
     return None if ctx.has_volumetric else "Open volumetric data (CHGCAR, LOCPOT, cube, ...) first."
 

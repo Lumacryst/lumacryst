@@ -8,6 +8,7 @@ import numpy as np
 
 from lumacryst.analysis.dimensionality import classify
 from lumacryst.core.data import DataCollection
+from lumacryst.io.occupancy import sites_from
 from lumacryst.visual import cut as cut_plane
 from lumacryst.visual.colormaps import DEFAULT_MAP
 from lumacryst.visual.elements import DEFAULT_SCHEME, covalent_radius, element_colors, vdw_radius
@@ -106,6 +107,8 @@ class Style:
     cut_thickness: float = 0.0
     cut_flip: bool = False
     cut_show_plane: bool = True
+    #: Draw partly occupied and mixed sites as pie spheres (E14).
+    show_occupancy: bool = True
     #: Colour atoms by a per-atom property (E09) instead of by element; None = element.
     #: ``color_range`` fixes the ends of the colour map (None = the values' own range).
     color_by: str | None = None
@@ -223,6 +226,40 @@ def foreground_for(background) -> tuple[float, float, float, float]:
     return (0.92, 0.93, 0.95, 1.0) if is_dark(background) else (0.12, 0.12, 0.14, 1.0)
 
 
+def _occupancy_meshes(data, style, disp, radii, colors):
+    """Pie spheres for disordered sites (E14), in the colours the atoms would have."""
+    if not style.show_occupancy or style.mode == "wireframe":
+        return []
+    sites = sites_from(data.metadata)
+    if not sites:
+        return []
+    from ase.data import atomic_numbers
+
+    from lumacryst.visual.elements import element_colors
+    from lumacryst.visual.occupancy import site_meshes
+
+    scheme = style.color_scheme
+    numbers = np.asarray(data.structure.numbers)
+    drawn = {i: site for i, site in enumerate(_per_instance(disp.atom, sites))
+             if site is not None}  # fmt: skip
+
+    def colour_of(symbol: str):
+        z = atomic_numbers.get(symbol)
+        if z is None:
+            return (0.6, 0.6, 0.62, 1.0)
+        if scheme == "colorblind":  # keep a structure's own safe colours
+            table = element_colors(np.append(numbers, z), scheme)
+            return table[-1]
+        return element_colors(np.array([z]), scheme)[0]
+
+    return site_meshes(disp.positions, radii[disp.atom], drawn, colour_of)
+
+
+def _per_instance(atom_index: np.ndarray, sites):
+    """The site of every drawn atom, or None when it is an ordinary one."""
+    return [sites.get(int(i)) for i in atom_index]
+
+
 def atom_colors(data: DataCollection, style: Style) -> np.ndarray:
     """(N, 4) colours of the atoms: by element, or by a property when one is chosen
     (E09). A property the data does not have falls back to the element colours."""
@@ -308,7 +345,14 @@ def build_scene(
     if not keep.all():
         disp, dbonds = _without(disp, dbonds, keep)
     a = disp.atom
-    scene.spheres.append(SphereBatch(disp.positions, radii[a], colors[a], a))
+    pies = _occupancy_meshes(data, style, disp, radii, colors)
+    if pies:
+        scene.meshes.extend(pies)
+        shown = ~np.isin(a, np.fromiter(sites_from(data.metadata), dtype=np.int64))
+        scene.spheres.append(SphereBatch(disp.positions[shown], radii[a][shown],
+                                         colors[a][shown], a[shown]))  # fmt: skip
+    else:
+        scene.spheres.append(SphereBatch(disp.positions, radii[a], colors[a], a))
     if markers is not None and len(markers):
         scene.spheres.append(markers)
 

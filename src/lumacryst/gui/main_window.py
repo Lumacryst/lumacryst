@@ -283,7 +283,14 @@ class MainWindow(QMainWindow):
     def _describe(self, data: DataCollection) -> str:
         s = data.structure
         kind = context_for(data).kind
-        parts = [s.formula, f"{len(s)} atoms", kind, f"{len(data.bonds or [])} bonds"]
+        from lumacryst.io.occupancy import formula as disordered_formula
+        from lumacryst.io.occupancy import sites_from
+
+        sites = sites_from(data.metadata)
+        name = disordered_formula(s, sites) if sites else s.formula
+        parts = [name, f"{len(s)} atoms", kind, f"{len(data.bonds or [])} bonds"]
+        if sites:
+            parts.append(f"{len(sites)} disordered site{'s' if len(sites) != 1 else ''}")
         n_fixed = int(s.fixed.sum())
         if n_fixed:
             parts.append(f"{n_fixed} fixed")
@@ -389,6 +396,28 @@ class MainWindow(QMainWindow):
         dlg = ColorDialog(self)
         exec_modal(dlg)  # it applies as you go; Cancel puts the old colours back
         return dlg
+
+    def resolve_disorder(self) -> bool:
+        """Make an ordered copy of a disordered structure (A02)."""
+        from PySide6.QtWidgets import QInputDialog
+
+        from lumacryst.io.occupancy import sites_from
+        from lumacryst.pipeline.steps import ResolveDisorder
+
+        sites = sites_from(self.data.metadata) if self.data else {}
+        if not sites:
+            return False
+        choices = ["Keep the majority element of each site",
+                   "Draw at random from the occupancies (a random alloy)"]  # fmt: skip
+        choice, ok = QInputDialog.getItem(self, "Resolve Disorder",
+                                          f"{len(sites)} site(s) to resolve:", choices, 0,
+                                          False)  # fmt: skip
+        if not ok:
+            return False
+        if choice == choices[0]:
+            return self.apply_step(ResolveDisorder("majority"))
+        seed, ok = QInputDialog.getInt(self, "Resolve Disorder", "Random seed:", 0, 0, 10**6)
+        return self.apply_step(ResolveDisorder("random", seed)) if ok else False
 
     def structure_dialog(self, name: str):
         """One of the dialogs that change the structure (B12, B15, B27, B30, B31)."""
@@ -1797,6 +1826,7 @@ class MainWindow(QMainWindow):
         r.bind("help.palette", self.show_palette)
         r.bind("file.export_python", self.code_dialog)
         r.bind("view.slice", self.cut_dialog)
+        r.bind("build.resolve_disorder", self.resolve_disorder)
         for cid, name in (("build.strain", "StrainDialog"), ("build.clean", "CleanDialog"),
                           ("build.orient", "OrientDialog"), ("build.merge", "MergeDialog"),
                           ("build.rattle", "RattleDialog")):  # fmt: skip

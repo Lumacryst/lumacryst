@@ -172,6 +172,17 @@ def read_structure(
         raise ReadError(f"{path.name} contains no atoms")
 
     metadata = {"format": fmt or "auto"}
+    if fmt == "cif":  # partial occupancy and mixed sites (A02)
+        from lumacryst.io import occupancy as occ
+
+        atoms, sites = occ.attach(atoms, path)
+        if sites:
+            metadata["occupancy"] = occ.to_metadata(sites)
+            metadata["warning"] = (
+                f"{occ.summary(sites)}: the view shows the mixture, but each site holds "
+                "its majority element. Build → Resolve Disorder makes an ordered copy."
+            )
+            log.info("%s: %s", path.name, occ.summary(sites))
     if fmt == "lammps-data" and not atoms.has("masses"):
         # Without a Masses section, LAMMPS types cannot be mapped to elements.
         metadata["warning"] = "No Masses section: atom types shown as elements 1, 2, 3, ..."
