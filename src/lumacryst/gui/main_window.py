@@ -365,6 +365,17 @@ class MainWindow(QMainWindow):
         exec_modal(dlg)  # it applies as you go; Cancel puts the old colours back
         return dlg
 
+    def structure_dialog(self, name: str):
+        """One of the dialogs that change the structure (B12, B15, B27, B30, B31)."""
+        import lumacryst.gui.structure_dialogs as dialogs
+
+        if self.data is None:
+            return None
+        dlg = getattr(dialogs, name)(self)
+        if exec_modal(dlg):
+            self.apply_step(dlg.step())
+        return dlg
+
     def cut_dialog(self):
         """Slice (E12): hide what is on one side of a plane; display only."""
         from lumacryst.gui.cut_dialog import CutDialog
@@ -1754,6 +1765,10 @@ class MainWindow(QMainWindow):
         r.bind("view.bond_rules", self.bond_rules_dialog)
         r.bind("view.color_property", self.color_dialog)
         r.bind("view.slice", self.cut_dialog)
+        for cid, name in (("build.strain", "StrainDialog"), ("build.clean", "CleanDialog"),
+                          ("build.orient", "OrientDialog"), ("build.merge", "MergeDialog"),
+                          ("build.rattle", "RattleDialog")):  # fmt: skip
+            r.bind(cid, lambda _n=name: self.structure_dialog(_n))
         r.bind("view.properties", self.show_properties)
         r.bind("analyze.measure", self.set_measure_mode)
         for cid in ("analyze.symmetry", "build.primitive", "analyze.symmetrize"):

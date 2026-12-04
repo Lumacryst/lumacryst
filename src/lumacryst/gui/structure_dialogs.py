@@ -1,0 +1,421 @@
+"""Dialogs that change the structure itself: strain, tidy up, orient, merge, rattle
+(B12, B15, B27, B30, B31). Each returns a pipeline step, so every change is undoable."""
+
+from __future__ import annotations
+
+import numpy as np
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from lumacryst.gui import theme
+from lumacryst.pipeline.steps import (
+    MergeStructures,
+    OrientCrystal,
+    Rattle,
+    RemoveDuplicates,
+    Separate,
+    SetElement,
+    SortAtoms,
+    Step,
+    StepError,
+    Strain,
+)
+
+VOIGT = ("εxx", "εyy", "εzz", "εyz", "εxz", "εxy")
+
+
+def _spin(lo, hi, value=0.0, step=0.1, suffix="", decimals=3) -> QDoubleSpinBox:
+    s = QDoubleSpinBox()
+    s.setRange(lo, hi)
+    s.setDecimals(decimals)
+    s.setSingleStep(step)
+    s.setValue(value)
+    s.setSuffix(suffix)
+    return s
+
+
+def _int_spin(value=0, lo=-99, hi=99) -> QSpinBox:
+    s = QSpinBox()
+    s.setRange(lo, hi)
+    s.setValue(value)
+    return s
+
+
+def _row(*widgets) -> QWidget:
+    w = QWidget()
+    h = QHBoxLayout(w)
+    h.setContentsMargins(0, 0, 0, 0)
+    for x in widgets:
+        h.addWidget(x)
+    return w
+
+
+class _StepDialog(QDialog):
+    """A dialog that builds one step and shows what it will do."""
+
+    def __init__(self, main, title: str):
+        super().__init__(main)
+        self.main = main
+        self.setWindowTitle(title)
+        self.form = QFormLayout()
+        self.note = QLabel()
+        self.note.setWordWrap(True)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
+                                        | QDialogButtonBox.StandardButton.Cancel)  # fmt: skip
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        self.ok = self.buttons.button(QDialogButtonBox.StandardButton.Ok)
+        lay = QVBoxLayout(self)
+        lay.addLayout(self.form)
+        lay.addWidget(self.note)
+        lay.addWidget(self.buttons)
+
+    @property
+    def structure(self):
+        return self.main.data.structure if self.main.data else None
+
+    def step(self) -> Step:
+        raise NotImplementedError
+
+    def preview(self, step: Step) -> str:
+        """What the step would do, tried out on the current data."""
+        return step.describe()
+
+    def _update(self, *_):
+        try:
+            step = self.step()
+            text = self.preview(step)
+        except (StepError, ValueError) as e:
+            self.ok.setEnabled(False)
+            self.note.setText(theme.span(str(e), "error"))
+            return
+        self.ok.setEnabled(True)
+        self.note.setText(text)
+
+
+class StrainDialog(_StepDialog):
+    """Apply a strain to the cell (B12)."""
+
+    PRESETS = (("Custom", None), ("Hydrostatic (all three axes)", "hydro"),
+               ("Uniaxial along a", "a"), ("Uniaxial along b", "b"),
+               ("Uniaxial along c", "c"), ("Biaxial in the ab plane", "ab"),
+               ("Shear in the ab plane", "shear"))  # fmt: skip
+
+    def __init__(self, main):
+        super().__init__(main, "Strain")
+        self.preset = QComboBox()
+        for label, key in self.PRESETS:
+            self.preset.addItem(label, key)
+        self.preset.setCurrentIndex(1)
+        self.amount = _spin(-50, 200, 1.0, 0.1, " %")
+        self.components = [_spin(-50, 200, 0.0, 0.1, " %") for _ in VOIGT]
+        self.scale = QCheckBox("Move the atoms with the cell")
+        self.scale.setChecked(True)
+        self.form.addRow("Strain", self.preset)
+        self.form.addRow("Amount", self.amount)
+        for label, w in zip(VOIGT, self.components, strict=True):
+            self.form.addRow(label, w)
+        self.form.addRow("", self.scale)
+        self.preset.currentIndexChanged.connect(self._preset_changed)
+        self.amount.valueChanged.connect(self._preset_changed)
+        for w in self.components:
+            w.valueChanged.connect(self._update)
+        self.scale.toggled.connect(self._update)
+        self._preset_changed()
+
+    def _preset_changed(self, *_):
+        key = self.preset.currentData()
+        self.amount.setEnabled(key is not None)
+        for w in self.components:
+            w.setEnabled(key is None)
+        if key is not None:
+            v = self.amount.value()
+            values = {"hydro": (v, v, v, 0, 0, 0), "a": (v, 0, 0, 0, 0, 0),
+                      "b": (0, v, 0, 0, 0, 0), "c": (0, 0, v, 0, 0, 0),
+                      "ab": (v, v, 0, 0, 0, 0), "shear": (0, 0, 0, 0, 0, v)}[key]  # fmt: skip
+            for w, value in zip(self.components, values, strict=True):
+                w.blockSignals(True)
+                w.setValue(value)
+                w.blockSignals(False)
+        self._update()
+
+    def step(self) -> Strain:
+        voigt = tuple(round(w.value() / 100, 8) for w in self.components)
+        return Strain(voigt, self.scale.isChecked())
+
+    def preview(self, step: Strain) -> str:
+        s = self.structure
+        if s is None or not s.has_cell:
+            raise StepError("straining needs a unit cell")
+        volume = np.linalg.det(np.asarray(s.cell, float) @ step.matrix())
+        before = np.linalg.det(np.asarray(s.cell, float))
+        return f"{step.describe()} · volume {volume / before - 1:+.3%}"
+
+
+class CleanDialog(_StepDialog):
+    """Sort the atoms, drop duplicates, rename an element (B15)."""
+
+    ACTIONS = (("Sort the atoms", "sort"), ("Remove duplicate atoms", "duplicates"),
+               ("Rename an element", "rename"))  # fmt: skip
+    ORDERS = (("by element", "element"), ("along x", "x"), ("along y", "y"), ("along z", "z"),
+              ("along a", "a"), ("along b", "b"), ("along c", "c"))  # fmt: skip
+
+    def __init__(self, main):
+        super().__init__(main, "Tidy Up")
+        self.action = QComboBox()
+        for label, key in self.ACTIONS:
+            self.action.addItem(label, key)
+        self.order = QComboBox()
+        for label, key in self.ORDERS:
+            self.order.addItem(label, key)
+        self.reverse = QCheckBox("Reversed")
+        self.tolerance = _spin(0.001, 5.0, 0.1, 0.01, " Å")
+        self.same = QCheckBox("Only atoms of the same element")
+        self.same.setChecked(True)
+        self.old = QComboBox()
+        self.new = QComboBox()
+        for symbol in sorted(set(self.structure.symbols)) if self.structure else []:
+            self.old.addItem(symbol, symbol)
+        from ase.data import chemical_symbols
+
+        for symbol in chemical_symbols[1:119]:
+            self.new.addItem(symbol, symbol)
+        self.form.addRow("Action", self.action)
+        self.form.addRow("Order", _row(self.order, self.reverse))
+        self.form.addRow("Within", self.tolerance)
+        self.form.addRow("", self.same)
+        self.form.addRow("Rename", _row(self.old, QLabel("→"), self.new))
+        self.action.currentIndexChanged.connect(self._action_changed)
+        for w in (self.order, self.old, self.new):
+            w.currentIndexChanged.connect(self._update)
+        self.tolerance.valueChanged.connect(self._update)
+        for c in (self.reverse, self.same):
+            c.toggled.connect(self._update)
+        self._action_changed()
+
+    def _action_changed(self, *_):
+        key = self.action.currentData()
+        for w in (self.order, self.reverse):
+            w.setVisible(key == "sort")
+        for w in (self.tolerance, self.same):
+            w.setVisible(key == "duplicates")
+        for w in (self.old, self.new):
+            w.setVisible(key == "rename")
+        self._update()
+
+    def step(self) -> Step:
+        key = self.action.currentData()
+        if key == "sort":
+            return SortAtoms(self.order.currentData(), self.reverse.isChecked())
+        if key == "duplicates":
+            return RemoveDuplicates(round(self.tolerance.value(), 4), self.same.isChecked())
+        s = self.structure
+        old, new = self.old.currentData(), self.new.currentData()
+        if s is None or not old:
+            raise StepError("this structure has no elements to rename")
+        indices = tuple(int(i) for i, sym in enumerate(s.symbols) if sym == old)
+        if not indices:
+            raise StepError(f"no {old} atoms here")
+        if old == new:
+            raise StepError("choose a different element")
+        return SetElement(indices, new)
+
+    def preview(self, step: Step) -> str:
+        s = self.structure
+        if isinstance(step, RemoveDuplicates) and s is not None:
+            n = len(step.duplicates(s))
+            if not n:
+                raise StepError("No atoms are within that distance of one another.")
+            return f"{n} atom(s) would go, {len(s) - n} left"
+        return step.describe()
+
+
+class OrientDialog(_StepDialog):
+    """Cut a new cell along chosen lattice directions (B27)."""
+
+    def __init__(self, main):
+        super().__init__(main, "Orient Crystal")
+        self.vectors = [[_int_spin(1 if i == k else 0) for k in range(3)] for i in range(3)]
+        self.axis = [_int_spin(v) for v in (1, 1, 1)]
+        self.max_index = _int_spin(6, 1, 12)
+        self.standard = QCheckBox("Turn a along x and b into the xy plane")
+        self.standard.setChecked(True)
+        find = QPushButton("Find an Orthogonal Cell")
+        find.clicked.connect(self.find_orthogonal)
+        for name, row in zip("abc", self.vectors, strict=True):
+            self.form.addRow(f"New {name}", _row(*row))
+        self.form.addRow("", self.standard)
+        self.form.addRow("c along [u v w]", _row(*self.axis, self.max_index))
+        self.form.addRow("", find)
+        for w in [x for row in self.vectors for x in row]:
+            w.valueChanged.connect(self._update)
+        self.standard.toggled.connect(self._update)
+        self._update()
+
+    def directions(self):
+        return [tuple(float(w.value()) for w in row) for row in self.vectors]
+
+    def find_orthogonal(self) -> bool:
+        from lumacryst.builders.crystals import BuildError
+        from lumacryst.builders.orient import orthogonal_cell
+
+        s = self.structure
+        if s is None or not s.has_cell:
+            return False
+        axis = [w.value() for w in self.axis]
+        try:
+            found = orthogonal_cell(s.cell, axis, self.max_index.value())
+        except BuildError as e:
+            self.note.setText(theme.span(str(e), "error"))
+            return False
+        if found is None:
+            self.note.setText(theme.span(
+                f"No orthogonal cell with c along {axis} up to index {self.max_index.value()}; "
+                "try a larger index.", "warn"))  # fmt: skip
+            return False
+        for row, values in zip(self.vectors, found, strict=True):
+            for w, v in zip(row, values, strict=True):
+                w.setValue(int(v))
+        return True
+
+    def step(self) -> OrientCrystal:
+        a, b, c = self.directions()
+        return OrientCrystal(a, b, c, self.standard.isChecked())
+
+    def preview(self, step: OrientCrystal) -> str:
+        s = self.structure
+        if s is None or not s.has_cell:
+            raise StepError("orienting needs a unit cell")
+        ratio = abs(np.linalg.det(np.array(self.directions())))
+        if ratio < 1e-9:
+            raise StepError("the three directions must not lie in one plane")
+        atoms = round(len(s) * ratio)
+        return f"{step.describe()} · about {atoms} atoms in the new cell"
+
+
+class MergeDialog(_StepDialog):
+    """Stack another structure on this one, or merge it in (B30)."""
+
+    def __init__(self, main):
+        super().__init__(main, "Merge or Stack")
+        self.path = QLabel(theme.span("Choose a structure file."))
+        self.path.setWordWrap(True)
+        self._path = ""
+        choose = QPushButton("Choose File…")
+        choose.clicked.connect(self.choose_file)
+        self.mode = QComboBox()
+        self.mode.addItem("Stack along an axis", "stack")
+        self.mode.addItem("Merge into this cell", "merge")
+        self.axis = QComboBox()
+        for k, name in enumerate("abc"):
+            self.axis.addItem(name, k)
+        self.axis.setCurrentIndex(2)
+        self.gap = _spin(-10, 50, 2.0, 0.1, " Å")
+        self.offset = [_spin(-1000, 1000, 0.0, 0.5) for _ in range(3)]
+        self.fractional = QCheckBox("Fractional")
+        self.fractional.toggled.connect(self._update)
+        self.strain = _spin(0.0, 100.0, 50.0, 5.0, " %")
+        self.strain.setToolTip("How much in-plane mismatch to strain away when stacking")
+        self.form.addRow("Structure", _row(self.path, choose))
+        self.form.addRow("How", self.mode)
+        self.form.addRow("Axis", self.axis)
+        self.form.addRow("Gap", self.gap)
+        self.form.addRow("Allow mismatch", self.strain)
+        self.form.addRow("Offset", _row(*self.offset, self.fractional))
+        self.mode.currentIndexChanged.connect(self._mode_changed)
+        self.axis.currentIndexChanged.connect(self._update)
+        for w in (self.gap, self.strain, *self.offset):
+            w.valueChanged.connect(self._update)
+        self._mode_changed()
+
+    def _mode_changed(self, *_):
+        stacking = self.mode.currentData() == "stack"
+        for w in (self.axis, self.gap, self.strain):
+            w.setVisible(stacking)
+        for w in (*self.offset, self.fractional):
+            w.setVisible(not stacking)
+        self._update()
+
+    def choose_file(self) -> str:
+        from lumacryst.io.readers import FILE_FILTER
+
+        path, _ = QFileDialog.getOpenFileName(self, "Structure to Add", "", FILE_FILTER)
+        if path:
+            self.set_path(path)
+        return path
+
+    def set_path(self, path: str) -> None:
+        from lumacryst.core.paths import redact_home
+
+        self._path = str(path)
+        self.path.setText(redact_home(self._path))
+        self._update()
+
+    def step(self) -> MergeStructures:
+        return MergeStructures(
+            self._path, self.mode.currentData(), self.axis.currentData(),
+            round(self.gap.value(), 4), tuple(round(w.value(), 4) for w in self.offset),
+            self.fractional.isChecked(), round(self.strain.value() / 100, 4),
+        )  # fmt: skip
+
+    def preview(self, step: MergeStructures) -> str:
+        if not self._path:
+            raise StepError("choose a structure to add")
+        other = step.other()
+        s = self.structure
+        total = len(other) + (len(s) if s is not None else 0)
+        return f"{step.describe()} · {len(other)} atoms added, {total} in all"
+
+
+class RattleDialog(_StepDialog):
+    """Random displacements, or pushing overlapping atoms apart (B31)."""
+
+    def __init__(self, main):
+        super().__init__(main, "Rattle")
+        self.action = QComboBox()
+        self.action.addItem("Displace the atoms at random", "rattle")
+        self.action.addItem("Push apart atoms that are too close", "separate")
+        self.amplitude = _spin(0.001, 5.0, 0.05, 0.01, " Å")
+        self.seed = _int_spin(0, 0, 10**6)
+        self.only_selected = QCheckBox("Only the selected atoms")
+        self.only_selected.setEnabled(bool(getattr(main, "selection", None)))
+        self.distance = _spin(0.1, 10.0, 0.8, 0.1, " Å")
+        self.form.addRow("Action", self.action)
+        self.form.addRow("Amount", self.amplitude)
+        self.form.addRow("Seed", self.seed)
+        self.form.addRow("", self.only_selected)
+        self.form.addRow("Closer than", self.distance)
+        self.action.currentIndexChanged.connect(self._action_changed)
+        for w in (self.amplitude, self.distance):
+            w.valueChanged.connect(self._update)
+        self.seed.valueChanged.connect(self._update)
+        self.only_selected.toggled.connect(self._update)
+        self._action_changed()
+
+    def _action_changed(self, *_):
+        rattling = self.action.currentData() == "rattle"
+        for w in (self.amplitude, self.seed, self.only_selected):
+            w.setVisible(rattling)
+        self.distance.setVisible(not rattling)
+        self._update()
+
+    def step(self) -> Step:
+        if self.action.currentData() == "separate":
+            return Separate(round(self.distance.value(), 4))
+        indices = ()
+        if self.only_selected.isChecked() and self.main.selection:
+            indices = tuple(sorted(self.main.selection))
+        return Rattle(round(self.amplitude.value(), 5), self.seed.value(), indices)

@@ -327,3 +327,144 @@ def test_cut_plane_geometry():
     cut = from_style(Style(cut_normal=(1, 1, 1), cut_offset=0.3, cut_thickness=0.1,
                            cut_flip=True))  # fmt: skip
     assert cut == CutPlane((1.0, 1.0, 1.0), 0.3, 0.1, True)
+
+
+# -------------------------------------------- building and tidying (B12, B15, B27, B30, B31)
+def test_strain_step():
+    from ase.build import bulk
+
+    from lumacryst.core.data import DataCollection, Structure
+    from lumacryst.pipeline.steps import StepError, Strain
+
+    s = Structure.from_ase(bulk("Cu", "fcc", a=3.61, cubic=True))
+    data = DataCollection(structure=s)
+    v0 = np.linalg.det(np.asarray(s.cell))
+    out = Strain((0.02,) * 3 + (0.0,) * 3).apply(data)
+    assert np.linalg.det(np.asarray(out.structure.cell)) == pytest.approx(v0 * 1.02**3)
+    assert np.allclose(
+        np.asarray(out.structure.positions), np.asarray(s.positions) * 1.02
+    )  # atoms move with the cell
+    kept = Strain((0.1, 0, 0, 0, 0, 0), scale_atoms=False).apply(data)
+    assert np.allclose(np.asarray(kept.structure.positions), np.asarray(s.positions))
+    shear = Strain((0, 0, 0, 0, 0, 0.1)).apply(data).structure.cell
+    assert shear[0][1] == pytest.approx(3.61 * 0.05)  # engineering shear, split evenly
+    assert Strain((0.05,) * 3 + (0.0,) * 3).describe() == "Strain +5 %"
+    with pytest.raises(StepError, match="inside out"):
+        Strain((-2.0, 0, 0, 0, 0, 0)).apply(data)
+
+
+def test_sort_and_duplicates():
+    from ase import Atoms
+    from ase.build import bulk
+
+    from lumacryst.core.data import DataCollection, Structure
+    from lumacryst.pipeline.steps import RemoveDuplicates, SortAtoms, StepError
+
+    atoms = bulk("NaCl", "rocksalt", a=5.64, cubic=True)
+    data = DataCollection(structure=Structure.from_ase(atoms))
+    assert SortAtoms("element").apply(data).structure.symbols == ["Na"] * 4 + ["Cl"] * 4
+    assert SortAtoms("element", reverse=True).apply(data).structure.symbols[0] == "Cl"
+    z = np.asarray(SortAtoms("z").apply(data).structure.positions)[:, 2]
+    assert np.all(np.diff(z) >= -1e-9)
+    with pytest.raises(StepError, match="unknown order"):
+        SortAtoms("mass").apply(data)
+
+    doubled = atoms.copy() + atoms[[0, 1]]
+    doubled.positions[-2:] += (0.03, 0.0, 0.0)
+    pair = DataCollection(structure=Structure.from_ase(doubled))
+    assert len(RemoveDuplicates(0.1).apply(pair).structure) == 8
+    assert len(RemoveDuplicates(0.01).duplicates(pair.structure)) == 0
+    swapped = Atoms("NaCl", positions=[[0, 0, 0], [0.02, 0, 0]], cell=[6, 6, 6], pbc=True)
+    different = DataCollection(structure=Structure.from_ase(swapped))
+    assert len(RemoveDuplicates(0.1, same_element=True).duplicates(different.structure)) == 0
+    assert len(RemoveDuplicates(0.1, same_element=False).duplicates(different.structure)) == 1
+    with pytest.raises(StepError, match="no atoms are within"):
+        RemoveDuplicates(0.001).apply(pair)
+
+
+def test_orient_crystal_and_orthogonal_cells():
+    from ase.build import bulk
+
+    from lumacryst.builders.orient import normal_of, orthogonal_cell, shortest_along
+    from lumacryst.core.data import DataCollection, Structure
+    from lumacryst.pipeline.steps import OrientCrystal, StepError
+
+    cu = bulk("Cu", "fcc", a=3.61)
+    cell = cu.cell[:]
+    a, b, c = orthogonal_cell(cell, (1, 1, 1))
+    assert tuple(c) == (1, 1, 1)
+    vectors = np.array([a, b, c], float) @ cell
+    cosines = [vectors[i] @ vectors[j] for i, j in ((0, 1), (0, 2), (1, 2))]
+    assert np.allclose(cosines, 0, atol=1e-6)  # really orthogonal
+    assert shortest_along(cell, normal_of(cell, (1, 1, 1))).tolist() == [1, 1, 1]
+    assert orthogonal_cell(cell, (1, 2, 3), max_index=1) is None
+
+    data = DataCollection(structure=Structure.from_ase(cu))
+    out = OrientCrystal(tuple(map(float, a)), tuple(map(float, b)), (1.0, 1.0, 1.0)).apply(data)
+    angles = out.structure.to_ase().cell.cellpar()[3:]
+    assert np.allclose(angles, 90, atol=0.5)
+    assert len(out.structure) == round(abs(np.linalg.det(np.array([a, b, c], float))))
+    with pytest.raises(StepError, match="one plane"):
+        OrientCrystal((1, 0, 0), (2, 0, 0), (0, 0, 1)).apply(data)
+    with pytest.raises(StepError, match="left-handed"):
+        OrientCrystal((0, 1, 0), (1, 0, 0), (0, 0, 1)).apply(data)
+
+
+def test_merge_and_stack(tmp_path):
+    from ase.build import fcc111
+
+    from lumacryst.core.data import DataCollection, Structure
+    from lumacryst.pipeline.steps import MergeStructures, Step, StepError
+
+    slab = fcc111("Pt", (2, 2, 2), vacuum=0.0, periodic=True)
+    path = tmp_path / "pt.vasp"
+    slab.write(path, format="vasp")
+    data = DataCollection(structure=Structure.from_ase(slab))
+
+    stacked = MergeStructures(str(path), "stack", 2, 2.0).apply(data)
+    assert len(stacked.structure) == 2 * len(slab)
+    assert stacked.structure.cell[2][2] > slab.cell[2][2]
+    merged = MergeStructures(str(path), "merge", offset=(0.0, 0.0, 1.0)).apply(data)
+    assert len(merged.structure) == 2 * len(slab)
+    assert np.allclose(merged.structure.cell, slab.cell[:])  # the cell is kept
+
+    step = MergeStructures(str(path))
+    assert step.file_paths() == (str(path),)
+    moved = step.relocate({str(path): "/elsewhere/pt.vasp"})
+    assert moved.path == "/elsewhere/pt.vasp"
+    assert Step.from_dict(step.to_dict()) == step
+    with pytest.raises(StepError, match="choose a structure"):
+        MergeStructures("").apply(data)
+    with pytest.raises(StepError, match="unknown mode"):
+        MergeStructures(str(path), "weld").apply(data)
+
+
+def test_rattle_and_separate():
+    from ase import Atoms
+    from ase.build import bulk
+
+    from lumacryst.core.data import DataCollection, Structure
+    from lumacryst.pipeline.steps import Rattle, Separate, StepError
+
+    s = Structure.from_ase(bulk("Cu", "fcc", a=3.61, cubic=True))
+    data = DataCollection(structure=s)
+    out = Rattle(0.1, seed=5).apply(data)
+    shift = np.asarray(out.structure.positions) - np.asarray(s.positions)
+    assert 0 < np.abs(shift).max() < 1.0
+    assert np.allclose(
+        shift,
+        np.asarray(Rattle(0.1, seed=5).apply(data).structure.positions) - np.asarray(s.positions),
+    )  # the seed repeats exactly
+    one = Rattle(0.1, seed=5, indices=(0,)).apply(data)
+    moved = np.asarray(one.structure.positions) - np.asarray(s.positions)
+    assert np.abs(moved[0]).max() > 0 and np.allclose(moved[1:], 0)
+    with pytest.raises(StepError, match="amplitude"):
+        Rattle(0.0).apply(data)
+
+    close = Atoms("Cu2", positions=[[0, 0, 0], [0.3, 0, 0]], cell=[10, 10, 10], pbc=True)
+    apart = Separate(1.0).apply(DataCollection(structure=Structure.from_ase(close)))
+    p = np.asarray(apart.structure.positions)
+    assert np.linalg.norm(p[0] - p[1]) >= 1.0
+    assert np.allclose((p[0] + p[1]) / 2, [0.15, 0, 0], atol=1e-6)  # the centre stays put
+    with pytest.raises(StepError, match="distance"):
+        Separate(0.0).apply(data)
