@@ -12,7 +12,7 @@ from lumacryst.analysis.difference import (
 )
 from lumacryst.cli.main import main
 from lumacryst.core.data import DataCollection, Structure, VolumetricGrid
-from lumacryst.io.volumetric import BOHR, read_volumetric, write_volumetric
+from lumacryst.io.volumetric import read_volumetric, write_volumetric
 from lumacryst.pipeline.steps import DensityDifference, Step, StepError
 
 CELL = np.diag([4.0, 4.0, 10.0])
@@ -102,7 +102,9 @@ def test_write_and_read_back(tmp_path):
     _s, back = read_volumetric(write_volumetric(tmp_path / "CHGCAR_x", slab, g))
     assert np.allclose(back["density"], rho, rtol=1e-5)
     _s, cube = read_volumetric(write_volumetric(tmp_path / "x.cube", slab, g))
-    assert np.allclose(cube["value"], rho * BOHR**3, rtol=1e-4) and cube.kind == "charge"
+    # a cube is written in e/Bohr³ and read back in e/Å³, so the values survive
+    assert np.allclose(cube["value"], rho, rtol=1e-4) and cube.kind == "charge"
+    assert cube.units["value"] == "e/Å³"
     loose = VolumetricGrid({"v": rho}, slab.cell * 1.1)
     with pytest.raises(ValueError, match="VASP format"):
         write_volumetric(tmp_path / "LOCPOT_x", slab, loose)

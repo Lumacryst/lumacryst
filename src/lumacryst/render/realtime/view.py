@@ -42,6 +42,7 @@ class SceneGraph:
 
     def set_scene(self, rs: RenderScene) -> None:
         self.render_scene = rs
+        self.material.apply(rs.shading)
         self.content.clear()
         self._pick_map.clear()
         self._billboards = []

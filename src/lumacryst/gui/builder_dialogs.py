@@ -552,3 +552,65 @@ def _example_params(name: str) -> dict:
     from lumacryst.builders.spacegroup import example
 
     return example(name)
+
+
+# -------------------------------------------------------------------- molecules (B06)
+class MoleculeDialog(_BuilderDialog):
+    """Pick a molecule from the library, or type SMILES (B06)."""
+
+    def __init__(self, parent=None):
+        from lumacryst.builders.molecules import search, smiles_available
+
+        super().__init__("Molecule", parent)
+        self._search = search
+        self.query = QLineEdit()
+        self.query.setPlaceholderText("Search the library, e.g. water, CH3OH, benzene")
+        self.query.textChanged.connect(self._refill)
+        self.list = QListWidget()
+        self.list.currentItemChanged.connect(lambda *_: self._update())
+        self.smiles = QLineEdit()
+        self.smiles.setPlaceholderText("SMILES, e.g. CC(=O)O" if smiles_available()
+                                       else "SMILES needs RDKit: pip install rdkit")  # fmt: skip
+        self.smiles.setEnabled(smiles_available())
+        self.smiles.textChanged.connect(lambda *_: self._update())
+        self.vacuum = _spin(0.0, 50.0, 0.0, 0.5, " Å")
+        self.vacuum.setSpecialValueText("No cell")
+        self.vacuum.valueChanged.connect(lambda *_: self._update())
+        self.form.addRow("Find", self.query)
+        self.form.addRow("Library", self.list)
+        self.form.addRow("SMILES", self.smiles)
+        self.form.addRow("Vacuum around it", self.vacuum)
+        self._refill()
+
+    def _refill(self) -> None:
+        self.list.clear()
+        for entry in self._search(self.query.text(), limit=400):
+            item = QListWidgetItem(entry.label)
+            item.setData(Qt.ItemDataRole.UserRole, entry.formula)
+            self.list.addItem(item)
+        if self.list.count():
+            self.list.setCurrentRow(0)
+        self._update()
+
+    def params(self) -> dict:
+        item = self.list.currentItem()
+        name = "" if self.smiles.text().strip() else (
+            item.data(Qt.ItemDataRole.UserRole) if item else "")  # fmt: skip
+        return {"name": name, "smiles": self.smiles.text().strip(),
+                "vacuum": float(self.vacuum.value())}  # fmt: skip
+
+    def _update(self) -> None:
+        from lumacryst.builders.molecules import build_molecule
+
+        params = self.params()
+        if not params["name"] and not params["smiles"]:
+            self._show(False, "Choose a molecule or type SMILES.")
+            return
+        try:
+            atoms = build_molecule(**params)
+        except BuildError as e:
+            self._show(False, str(e))
+            return
+        cell = (f", box {atoms.cell.lengths()[0]:.1f} × {atoms.cell.lengths()[1]:.1f} × "
+                f"{atoms.cell.lengths()[2]:.1f} Å" if atoms.cell.rank == 3 else "")  # fmt: skip
+        self._show(True, f"{atoms.get_chemical_formula()}, {len(atoms)} atoms{cell}")

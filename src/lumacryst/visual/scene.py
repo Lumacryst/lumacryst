@@ -148,6 +148,25 @@ class ViewCamera:
         return self.fov_y is None
 
 
+@dataclass(frozen=True)
+class Shading:
+    """How the atoms and bonds are lit (G13).
+
+    ``bands`` greater than zero steps the shading into that many flat levels and
+    ``outline`` draws a dark rim at each silhouette, which together give the line-art
+    look that prints well in one colour.
+    """
+
+    ambient: float = 0.28
+    diffuse: float = 0.78
+    specular: float = 0.35
+    shininess: float = 48.0
+    edge_darkening: float = 0.35
+    bands: int = 0
+    outline: float = 0.0  # 0 = none; otherwise how wide the rim is (0-1)
+    outline_color: tuple[float, float, float] = (0.1, 0.1, 0.12)
+
+
 @dataclass
 class RenderScene:
     spheres: list[SphereBatch] = field(default_factory=list)
@@ -156,6 +175,7 @@ class RenderScene:
     meshes: list[MeshBatch] = field(default_factory=list)
     labels: list[LabelBatch] = field(default_factory=list)
     background: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0)
+    shading: Shading = field(default_factory=Shading)
     camera: CameraSpec | None = None
     #: Direction of the axis triad drawn in a corner of the view (E10): rows a, b, c
     #: (or x, y, z), with their names; None = no triad.

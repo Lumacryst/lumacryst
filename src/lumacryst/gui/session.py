@@ -28,6 +28,7 @@ class Session:
     clean: tuple | None = None  # (pipeline state, style) when last saved or opened
     camera: dict[str, Any] | None = None
     ribbon_tab: str | None = None
+    used: set[str] = field(default_factory=set)  # features used, for citations (O08)
 
     @property
     def is_modified(self) -> bool:

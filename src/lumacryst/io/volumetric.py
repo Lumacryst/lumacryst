@@ -43,14 +43,14 @@ def guess_volumetric_format(path: str | Path) -> str | None:
     """Volumetric format from the file name, or None if it does not look volumetric."""
     path = Path(path)
     name = path.name
-    for pattern, kind in _VASP_KINDS:
-        if pattern.search(name):
-            return f"vasp-{kind}"
-    suffix = path.suffix.lower()
-    if suffix == ".cube":
+    suffix = path.suffix.lower()  # an explicit suffix wins over a VASP-looking name
+    if suffix in (".cube", ".cub"):
         return "cube"
     if suffix == ".xsf" and _xsf_has_grid(path):
         return "xsf"
+    for pattern, kind in _VASP_KINDS:
+        if pattern.search(name):
+            return f"vasp-{kind}"
     return None
 
 
@@ -146,12 +146,15 @@ def _read_cube(path: Path):
     if not has_cell:
         atoms.cell = span
     kind = "charge" if "dens" in _cube_comment(path).lower() else "generic"
+    if kind == "charge":
+        # A cube holds densities in e/Bohr³; keep every format in e/Å³ so levels match.
+        data = (data / BOHR**3).astype(np.float32)
     grid = VolumetricGrid(
         {"value": data},
         span if periodic else spacing * np.maximum(np.asarray(data.shape) - 1, 1)[:, None],
         origin,
         kind=kind,
-        units={"value": "a.u."},
+        units={"value": "e/Å³" if kind == "charge" else "a.u."},
         periodic=periodic,
     )
     return Structure.from_ase(atoms), grid
@@ -222,29 +225,100 @@ def _read_text(path: Path) -> str:
     return path.read_text(errors="replace")
 
 
+def guess_write_format(path: str | Path) -> str:
+    """Which grid format a file name asks for: ``"cube"``, ``"xsf"`` or ``"vasp"``."""
+    name = Path(path).name
+    suffix = Path(name).suffix.lower()
+    if suffix in (".cube", ".cub"):
+        return "cube"
+    if suffix in (".xsf", ".bxsf"):
+        return "xsf"
+    return "vasp"
+
+
 def write_volumetric(path: str | Path, structure: Structure, grid: VolumetricGrid,
-                     channel: str | None = None) -> Path:  # fmt: skip
+                     channel: str | None = None, format: str | None = None) -> Path:  # fmt: skip
     """Write one channel. ``.cube``: Gaussian cube in atomic units (densities in
-    e/Bohr³); anything else: VASP format (CHGCAR style: charge densities times the cell
-    volume, as VASP stores them; potentials and other data as they are). Name VASP
-    files so they are recognised again, e.g. ``CHGCAR_diff``."""
+    e/Bohr³); ``.xsf``: XCrySDen 3D datagrid in the file's own units; anything else:
+    VASP format (CHGCAR style: charge densities times the cell volume, as VASP stores
+    them; potentials and other data as they are). Name VASP files so they are
+    recognised again, e.g. ``CHGCAR_diff``."""
     path = Path(path)
     channel = channel or grid.names[0]
     data = np.asarray(grid[channel], np.float64)
-    if path.suffix.lower() == ".cube":
+    fmt = format or guess_write_format(path)
+    if fmt == "cube":
         from ase.io.cube import write_cube
 
-        scale = BOHR**3 if grid.kind == "charge" else 1.0
-        what = "density" if grid.kind == "charge" else grid.kind
+        # A cube is in atomic units; the reader takes the comment's "density" as the cue.
+        charge = grid.kind == "charge"
+        scale = BOHR**3 if charge else 1.0
+        what = "density" if charge else grid.kind
         with open(path, "w") as fh:
             write_cube(fh, structure.to_ase(), data=data * scale, origin=grid.origin,
                        comment=f"LumaCryst {channel} ({what})")  # fmt: skip
+        return path
+    if fmt == "xsf":
+        _write_xsf(path, structure, grid, channel, data)
         return path
     if not grid.periodic or not grid.matches_cell(structure.cell, tol=1e-3):
         raise ValueError("VASP format needs a periodic grid on the structure's cell")
     from pymatgen.io.vasp.outputs import VolumetricData
 
     pmg = structure.to_pymatgen()
-    scale = pmg.lattice.volume if grid.kind == "charge" else 1.0
+    # VASP stores charge densities multiplied by the cell volume, and whether a file
+    # holds one is decided by its name, so scale by what the file will be read as.
+    charge = guess_volumetric_format(path) == "vasp-charge" or (
+        grid.kind == "charge" and guess_volumetric_format(path) is None
+    )
+    scale = pmg.lattice.volume if charge else 1.0
     VolumetricData(pmg, {"total": data * scale}).write_file(str(path))
     return path
+
+
+def _write_xsf(path: Path, structure: Structure, grid: VolumetricGrid, channel: str,
+               data: np.ndarray) -> None:  # fmt: skip
+    """XCrySDen 3D datagrid (clean-room, from the XSF format documentation). A general
+    grid includes both faces, so a periodic grid gets its first plane repeated."""
+    atoms = structure.to_ase()
+    cell = np.asarray(grid.cell, float)
+    if grid.periodic:
+        data = np.pad(data, ((0, 1), (0, 1), (0, 1)), mode="wrap")
+    nx, ny, nz = data.shape
+    flat = np.asarray(data, float).ravel(order="F")  # XSF runs over x fastest
+    out = []
+    if atoms.cell.rank == 3:
+        lat = atoms.cell.array
+        out.append("CRYSTAL\nPRIMVEC")
+        out += [f" {v[0]:14.8f} {v[1]:14.8f} {v[2]:14.8f}" for v in lat]
+        out.append("PRIMCOORD")
+        out.append(f" {len(atoms)} 1")
+    else:
+        out.append("ATOMS")
+    for n, pos in zip(atoms.get_atomic_numbers(), atoms.get_positions(), strict=True):
+        out.append(f" {int(n):3d} {pos[0]:14.8f} {pos[1]:14.8f} {pos[2]:14.8f}")
+    out.append(f"BEGIN_BLOCK_DATAGRID_3D\n {_xsf_name(channel, grid)}")
+    out.append(" BEGIN_DATAGRID_3D_value")
+    out.append(f" {nx} {ny} {nz}")
+    out.append(f" {grid.origin[0]:14.8f} {grid.origin[1]:14.8f} {grid.origin[2]:14.8f}")
+    out += [f" {v[0]:14.8f} {v[1]:14.8f} {v[2]:14.8f}" for v in cell]
+    out += ["".join(f" {v:14.6e}" for v in flat[i : i + 6]) for i in range(0, flat.size, 6)]
+    out.append(" END_DATAGRID_3D")
+    out.append("END_BLOCK_DATAGRID_3D")
+    path.write_text("\n".join(out) + "\n", encoding="utf-8")
+
+
+def _xsf_name(channel: str, grid: VolumetricGrid) -> str:
+    unit = grid.units.get(channel, "")
+    name = f"lumacryst_{channel}".replace(" ", "_")
+    return f"{name}_{unit.replace('/', '_per_')}" if unit else name
+
+
+def convert(source: str | Path, destination: str | Path, *, channel: str | None = None,
+            format: str | None = None, source_format: str | None = None) -> Path:  # fmt: skip
+    """Read a grid file and write it in another format (F11): CHGCAR, cube and XSF in
+    any direction. Returns the file written."""
+    structure, grid = read_volumetric(source, source_format)
+    if structure is None:
+        raise VolumetricReadError(f"{Path(source).name} has no structure to write")
+    return write_volumetric(destination, structure, grid, channel, format)

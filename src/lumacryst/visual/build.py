@@ -21,6 +21,7 @@ from lumacryst.visual.scene import (
     LineSegments,
     MeshBatch,
     RenderScene,
+    Shading,
     SphereBatch,
 )
 
@@ -107,6 +108,9 @@ class Style:
     cut_thickness: float = 0.0
     cut_flip: bool = False
     cut_show_plane: bool = True
+    #: How the atoms are lit (G13): "shaded" (smooth, the default), "line-art" (flat
+    #: steps and a silhouette rim, for printing in one colour) or "flat" (no shading).
+    render_mode: str = "shaded"
     #: Draw partly occupied and mixed sites as pie spheres (E14).
     show_occupancy: bool = True
     #: Colour atoms by a per-atom property (E09) instead of by element; None = element.
@@ -152,9 +156,10 @@ def style_to_dict(style: Style) -> dict:
     return json_ready(out)
 
 
-def style_from_dict(d: dict) -> Style:
+def style_from_dict(d: dict, base: Style | None = None) -> Style:
     """Inverse of :func:`style_to_dict`; unknown or invalid entries are ignored, so a
-    project from another version still opens."""
+    project from another version still opens. ``base`` supplies anything the
+    dictionary does not mention (a recipe need not describe every setting)."""
     from dataclasses import fields
 
     def deep_tuple(v):
@@ -169,7 +174,7 @@ def style_from_dict(d: dict) -> Style:
             return type(default)(value)
         return value
 
-    style = Style()
+    style = base if base is not None else Style()
     kwargs = {}
     for f in fields(Style):
         if f.name not in d or f.name in TRANSIENT_FIELDS:
@@ -201,6 +206,8 @@ def json_ready(v):
         return [json_ready(x) for x in v]
     if isinstance(v, np.generic):
         return v.item()
+    if isinstance(v, np.ndarray):
+        return v.tolist()
     return v
 
 
@@ -224,6 +231,26 @@ def is_dark(rgba) -> bool:
 def foreground_for(background) -> tuple[float, float, float, float]:
     """A colour for the cell edges and labels that shows up on ``background``."""
     return (0.92, 0.93, 0.95, 1.0) if is_dark(background) else (0.12, 0.12, 0.14, 1.0)
+
+
+#: The lighting of each drawing mode (G13).
+RENDER_MODES = {
+    "shaded": "Smooth shading, as on screen",
+    "line-art": "Flat steps and a dark outline, for printing in one colour",
+    "flat": "One flat colour per atom, no shading",
+}
+
+
+def shading_for(style: Style) -> Shading:
+    """The lighting a style asks for, with outlines that show up on its canvas."""
+    outline_color = foreground_for(style.background)[:3]
+    if style.render_mode == "line-art":
+        return Shading(ambient=0.62, diffuse=0.38, specular=0.0, edge_darkening=0.0,
+                       bands=3, outline=0.33, outline_color=outline_color)  # fmt: skip
+    if style.render_mode == "flat":
+        return Shading(ambient=1.0, diffuse=0.0, specular=0.0, edge_darkening=0.0,
+                       bands=1, outline=0.22, outline_color=outline_color)  # fmt: skip
+    return Shading()
 
 
 def _occupancy_meshes(data, style, disp, radii, colors):
@@ -306,7 +333,7 @@ def build_scene(
     atom indices not to draw (E11), with their bonds, labels and polyhedra.
     """
     style = style or Style()
-    scene = RenderScene(background=style.background)
+    scene = RenderScene(background=style.background, shading=shading_for(style))
     s = data.structure
     if s is None or len(s) == 0:
         return scene

@@ -2047,3 +2047,163 @@ def test_disordered_cif_in_the_window(window, tmp_path):
     assert not [m for m in window.graph.render_scene.meshes if m.role == "occupancy"]
     window.undo()
     assert window.actions["build.resolve_disorder"].isEnabled()
+
+
+def test_line_art_presets_and_recipes(window, h2o_file, tmp_path):
+    """G13 line art, G07 presets and G16 recipes through the window."""
+    from lumacryst.gui.recipe_dialog import RecipeDialog
+    from lumacryst.visual import recipe as recipes
+
+    assert window.open_file(h2o_file)
+    window.actions["render.outline"].trigger()
+    assert window.style_.render_mode == "line-art"
+    assert window.graph.render_scene.shading.outline > 0
+    window.actions["render.outline"].trigger()
+    assert window.style_.render_mode == "shaded"
+
+    dlg = RecipeDialog(window)
+    names = [dlg.list.item(i).text() for i in range(dlg.list.count())]
+    assert names == list(recipes.PRESETS)
+    dlg.list.setCurrentRow(names.index("Greyscale print"))
+    assert window.style_.render_mode == "line-art"
+    assert window.style_.color_scheme == "colorblind"
+    assert "colour-blind-safe" in dlg.detail.text()
+
+    dlg.name.setText("Figure 1")
+    path = dlg.save(tmp_path / "fig1")
+    assert path.exists()
+    dlg.list.setCurrentRow(names.index("Dark slide"))
+    assert window.style_.background_mode == "dark"
+    assert dlg.load(path)
+    assert window.style_.render_mode == "line-art" and dlg.name.text() == "Figure 1"
+    assert "Figure 1" in dlg.detail.text()
+
+    dlg.reject()  # Cancel puts the original look back
+    assert window.style_.render_mode == "shaded" and window.style_.color_scheme == "jmol"
+    assert not dlg.load(tmp_path / "missing.lcrecipe")
+
+
+def test_convert_grid_and_view_directions(window, chgcar_file, tmp_path):
+    """F11 grid conversion and G08 view directions through the window."""
+    from lumacryst.io.volumetric import read_volumetric
+
+    assert window.open_file(chgcar_file)
+    assert window.actions["elec.convert_grid"].isEnabled()
+    out = window.convert_grid(tmp_path / "density.cube", channel="density")
+    assert out is not None and out.exists()
+    _s, back = read_volumetric(out)
+    assert np.allclose(back[back.names[0]], window.data.volumetric["density"], atol=1e-4)
+    assert window.convert_grid(tmp_path / "spin.xsf", channel="magnetization") is not None
+    assert window.convert_grid(tmp_path / "nope.cube", channel="not-a-field") is None
+
+    from lumacryst.gui.view_dialog import ViewDirectionDialog
+
+    before = np.asarray(window.camera_state()["position"], float)
+    dlg = ViewDirectionDialog(window)  # opens on [0 0 1] as a preview
+    for value, spin in zip((1, 1, 1), dlg.spins, strict=True):
+        spin.setValue(value)
+    assert dlg.apply()
+    along_111 = np.asarray(window.camera.get_state()["position"], float)
+    assert not np.allclose(before, along_111)
+    cell = window.data.structure.cell
+    direction = along_111 / np.linalg.norm(along_111)
+    want = (np.ones(3) @ cell) / np.linalg.norm(np.ones(3) @ cell)
+    assert np.allclose(direction, want, atol=1e-3)  # looking down [1 1 1]
+
+    dlg.flip.setChecked(True)
+    flipped = np.asarray(window.camera.get_state()["position"], float)
+    assert np.allclose(flipped / np.linalg.norm(flipped), -direction, atol=1e-3)
+    dlg.plane.setChecked(True)
+    assert "(1 1 1)" in dlg.note.text()
+    for spin in dlg.spins:
+        spin.setValue(0)
+    assert not dlg.apply() and "non-zero" in dlg.note.text()
+    dlg.reject()  # Cancel puts the camera back where it was before the dialog
+    assert np.allclose(np.asarray(window.camera_state()["position"], float), before, atol=1e-6)
+
+
+def test_polyhedra_and_citation_windows(window, tmp_path):
+    """H03 polyhedron metrics and O08 "cite what I used" through the window."""
+    from ase.build import bulk
+    from ase.io import write as ase_write
+
+    from lumacryst.gui.cite_dialog import CiteDialog
+
+    path = tmp_path / "nacl.cif"
+    ase_write(path, bulk("NaCl", "rocksalt", a=5.64, cubic=True))
+    assert window.open_file(path)
+
+    poly = window.show_polyhedra_metrics()
+    assert poly.isVisible() and poly.groups.rowCount() == 1
+    assert poly.sites.rowCount() == 4
+    assert "polyhedra around <b>Na</b>" in poly.summary.text()
+    poly.sites.selectRow(0)
+    assert window.selection  # picking a row selects that site
+    assert "ECoN" in poly.copy()
+
+    # the citation list follows what was used: the polyhedra window adds its papers
+    keys = window.citations().keys
+    assert {"lumacryst", "ase", "numpy"} <= set(keys)
+    assert "robinson" in keys and "baur" in keys and "crystalnn" in keys
+    dlg = CiteDialog(window)
+    assert "LumaCryst" in dlg.methods.toPlainText()
+    assert "@software{lumacryst" in dlg.bibtex.toPlainText()
+    assert "\\cite{robinson1971}" in dlg.methods.toPlainText()
+    bib = dlg.save(tmp_path / "refs.bib")
+    assert bib.exists() and "@article{" in bib.read_text()
+    assert dlg.copy(dlg.bibtex).startswith("@software{lumacryst")
+    poly.close()
+
+
+def test_molecule_valence_and_batch_convert(window, tmp_path):
+    """B06 molecules, H04 bond valence and A06 batch conversion in the window."""
+    from ase.build import bulk
+    from ase.io import write as ase_write
+
+    from lumacryst.gui.builder_dialogs import MoleculeDialog
+    from lumacryst.gui.convert_dialog import ConvertDialog
+
+    dlg = MoleculeDialog(window)
+    dlg.query.setText("water")
+    assert dlg.list.count() == 1
+    assert "H2O" in dlg.preview.text() and "3 atoms" in dlg.preview.text()
+    dlg.vacuum.setValue(8.0)
+    assert "box" in dlg.preview.text()
+    assert window.build_new("molecule", **dlg.params())
+    assert window.data.structure.to_ase().get_chemical_formula() == "H2O"
+    assert window.actions["build.molecule"].isEnabled()
+    dlg.smiles.setText("CCO")  # ignored without RDKit, but must not crash the preview
+    dlg.query.setText("not a molecule at all")
+    assert dlg.list.count() == 0
+    assert not dlg.buttons.button(dlg.buttons.StandardButton.Ok).isEnabled() or dlg.smiles.text()
+
+    # bond valence on a crystal
+    path = tmp_path / "nacl.cif"
+    ase_write(path, bulk("NaCl", "rocksalt", a=5.64, cubic=True))
+    assert window.open_file(path)
+    valence = window.show_bond_valence()
+    assert valence.isVisible() and valence.groups.rowCount() == 2
+    assert valence.sites.rowCount() == 8
+    assert "total charge +0" in valence.summary.text()
+    assert "BVS" in valence.copy()
+    valence.sites.selectRow(0)
+    assert window.selection
+    assert "okeeffe" in window.citations().keys
+    valence.close()
+
+    # batch conversion
+    ase_write(tmp_path / "second.cif", bulk("MgO", "rocksalt", a=4.21, cubic=True))
+    out = tmp_path / "converted"
+    out.mkdir()
+    batch = ConvertDialog(window)
+    batch.add([path, tmp_path / "second.cif", path])  # the same file twice is added once
+    assert batch.files.count() == 2
+    batch.format.setCurrentIndex(batch.format.findData("vasp"))
+    batch.directory.setText(str(out))
+    results = batch.convert()
+    assert len(results) == 2 and all(r.ok for r in results)
+    assert (out / "POSCAR_nacl").is_file() and (out / "POSCAR_second").is_file()
+    assert "Converted 2 of 2" in batch.status.text()
+    batch.files.selectAll()
+    batch.remove_selected()
+    assert batch.files.count() == 0 and not batch.run.isEnabled()

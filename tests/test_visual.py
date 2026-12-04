@@ -158,3 +158,67 @@ def test_neighbour_images_bring_whole_molecules():
     ids = build_scene(d).spheres[0].ids
     sym = np.array(d.structure.symbols)[ids]
     assert (sym == "C").sum() == (sym == "O").sum()
+
+
+# ------------------------------------------- line art, presets and recipes (G13, G07, G16)
+def test_render_modes_describe_the_shading():
+    from lumacryst.visual.build import RENDER_MODES, Style, shading_for
+
+    smooth = shading_for(Style())
+    assert smooth.bands == 0 and smooth.outline == 0.0
+    art = shading_for(Style(render_mode="line-art"))
+    assert art.bands == 3 and art.outline > 0 and art.specular == 0.0
+    flat = shading_for(Style(render_mode="flat"))
+    assert flat.bands == 1 and flat.diffuse == 0.0
+    assert set(RENDER_MODES) == {"shaded", "line-art", "flat"}
+    # the outline follows the canvas, so it shows on a dark one too
+    on_dark = shading_for(Style(render_mode="line-art", background=(0.1, 0.1, 0.1, 1.0)))
+    assert on_dark.outline_color[0] > 0.5
+
+
+def test_scene_carries_the_shading():
+    from ase.build import bulk
+
+    from lumacryst.core.data import DataCollection, Structure
+    from lumacryst.visual.build import Style, build_scene
+
+    data = DataCollection(structure=Structure.from_ase(bulk("Cu", "fcc", a=3.6, cubic=True)))
+    assert build_scene(data, Style()).shading.bands == 0
+    assert build_scene(data, Style(render_mode="line-art")).shading.bands == 3
+
+
+def test_presets_and_recipes(tmp_path):
+    from lumacryst.visual import recipe as recipes
+    from lumacryst.visual.build import Style
+
+    style = Style(repeat=(2, 2, 2), show_labels=True)
+    for name in recipes.PRESETS:
+        out = recipes.apply_preset(style, name)
+        assert recipes.matches(out, name)
+        assert out.repeat == (2, 2, 2)  # a preset is a look, not a structure setting
+    assert not recipes.matches(style, "Greyscale print")
+    with pytest.raises(KeyError):
+        recipes.apply_preset(style, "No Such Preset")
+
+    grey = recipes.apply_preset(style, "Greyscale print")
+    recipe = recipes.from_style(grey, camera={"position": [1.0, 2.0, 3.0]}, name="Figure 1",
+                                preset="Greyscale print")  # fmt: skip
+    path = recipes.save(tmp_path / "fig", recipe)
+    assert path.name == "fig.lcrecipe"
+    back = recipes.load(path)
+    assert back.name == "Figure 1" and back.preset == "Greyscale print"
+    assert back.camera == {"position": [1.0, 2.0, 3.0]}
+    assert "repeat" not in back.style  # structure settings stay out
+    restored = recipes.style_from(back, Style(repeat=(3, 1, 1)))
+    assert restored.render_mode == "line-art" and restored.color_scheme == "colorblind"
+    assert restored.repeat == (3, 1, 1)  # the structure's own settings are kept
+
+    (tmp_path / "bad.lcrecipe").write_text("not json")
+    with pytest.raises(recipes.RecipeError, match="Could not read"):
+        recipes.load(tmp_path / "bad.lcrecipe")
+    (tmp_path / "other.lcrecipe").write_text('{"hello": 1}')
+    with pytest.raises(recipes.RecipeError, match="not a render recipe"):
+        recipes.load(tmp_path / "other.lcrecipe")
+    (tmp_path / "new.lcrecipe").write_text('{"format": 99, "style": {}}')
+    with pytest.raises(recipes.RecipeError, match="newer version"):
+        recipes.load(tmp_path / "new.lcrecipe")

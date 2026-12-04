@@ -62,7 +62,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | A03 | VASP outputs: vasprun.xml, OUTCAR, OSZICAR, XDATCAR, PROCAR, EIGENVAL, DOSCAR | VASPKIT | `pmg Vasprun, Outcar, Oszicar, Xdatcar, Procar, outputs.Eigenval` | Background parsing with progress | P3 | H |
 | A04 | Volumetric files: CHGCAR, LOCPOT, ELFCAR, PARCHG, AECCAR, cube, XSF grids | VESTA, VASPKIT | `pmg Chgcar, Locpot, VolumetricData`; `ASE cube` | Fast/lazy loading for large grids | P1 | H |
 | A05 | Large trajectories with frame streaming (dump, XDATCAR, extXYZ, .traj) ✅ | OVITO | `ASE iread` (slow for huge files) | **Write** indexed frame reader | P3 | H |
-| A06 | Batch format conversion | VASPKIT, VESTA | ASE / pmg | Batch dialog + CLI | P0 | H |
+| A06 | Batch format conversion ✅ | VASPKIT, VESTA | ASE / pmg | Batch dialog + CLI | P0 | H |
 | A07 | Session/project file (scene, styles, pipeline) ✅ | VESTA .vesta, OVITO .ovito | — | **Write** (JSON + NumPy archive) | P1 | H |
 | A08 | Tabs, multiple windows, recent files (tabs ✅) | VESTA | — | Qt | P0 | H |
 | A09 | Open remote files over SSH (e.g. CHGCAR on a cluster) | — | — | **Write** (differentiator) | P4 | M |
@@ -80,7 +80,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | B03 | Supercell / arbitrary transformation matrix | VESTA, VASPKIT | `ASE make_supercell`, `pmg make_supercell` | Matrix dialog with live preview | P1 | H |
 | B04 | Primitive ↔ conventional; Niggli reduction ✅ (primitive/conventional) | VASPKIT | `pmg SpacegroupAnalyzer`, `ASE niggli_reduce` | Menu actions | P2 | H |
 | B05 | Add / delete / move / substitute atoms; edit occupancy ✅ (occupancy still to do) | VESTA | ASE Atoms | Interactive editing tools + undo/redo | P2 | H |
-| B06 | Molecule library; SMILES input | ASE | `ASE molecule` (G2 set); `dep: RDKit` | Search box | P2 | M |
+| B06 | Molecule library; SMILES input ✅ | ASE | `ASE molecule` (G2 set); `dep: RDKit` | Search box | P2 | M |
 | B07 | Nanoparticles: Wulff, icosahedron, decahedron, octahedron ✅ | ASE | `ASE ase.cluster.*`, `wulff_construction` | Builder dialog | P2 | H |
 | B08 | Nanotubes, nanoribbons, 2D TMDs | ASE | `ASE nanotube, graphene_nanoribbon, mx2` | Builder dialog | P2 | M |
 | B09 | Special quasirandom structures (SQS) | — | `pmg SQSTransformation` (needs mcsqs); `dep: icet` | Wrap icet | P3 | M |
@@ -185,7 +185,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | F08 | Bader charge integration | OVITO Pro | pmg `bader_analysis_from_path` (needs bader binary) | Bundle or reimplement | P3 | M |
 | F09 | ELF display | VASPKIT | as F01 | — | P2 | H |
 | F10 | Wavefunctions / partial charge in real space from WAVECAR | VASPKIT | `pmg Wavecar` | UI | P3 | M |
-| F11 | Grid conversion (CHGCAR ↔ cube ↔ XSF) | VASPKIT | ASE / pmg | Menu action | P2 | H |
+| F11 | Grid conversion (CHGCAR ↔ cube ↔ XSF) ✅ | VASPKIT | ASE / pmg | Menu action | P2 | H |
 | F12 | Wavefunction analysis: band- and k-resolved partial charge, orbital character, inverse participation ratio (localization) | VASPKIT | `pmg Wavecar, Procar` | **Write** IPR + selector UI | P3 | M |
 | F13 | Potential analysis: electrostatic-potential alignment for defects and band offsets, site-averaged potentials | VASPKIT | `pmg Locpot` | **Write** | P3 | M |
 
@@ -199,16 +199,16 @@ This document lists every feature we intend to cover, where the idea comes from 
 | G04 | Transparent PNG; SVG/PDF for 2D plots and views | VESTA | Matplotlib for plots | **Write** | P2 | M |
 | G05 | Movies (MP4/GIF) of trajectories and rotations | OVITO | `dep: imageio-ffmpeg` | **Write** | P3 | M |
 | G06 | Cover-art mode: depth of field, ground plane with reflections, gradient/HDRI backgrounds | — | Mitsuba 3 | **Write** presets | P4 | M |
-| G07 | Journal-ready style presets; saved themes | — | — | **Write** | P2 | H |
-| G08 | Orthographic/perspective; view along [uvw] or normal to (hkl) | VESTA | — | **Write** | P1 | H |
+| G07 | Journal-ready style presets; saved themes ✅ | — | — | **Write** | P2 | H |
+| G08 | Orthographic/perspective; view along [uvw] or normal to (hkl) ✅ | VESTA | — | **Write** | P1 | H |
 | G09 | Multi-viewport layouts | OVITO | — | Qt docking | P3 | M |
 | G10 | AI denoising so path-traced images converge in seconds | — | `dep: oidn` (Intel Open Image Denoise, Apache-2.0) | Integration | P3 | H |
 | G11 | Progressive path tracing inside the viewport ("render mode" toggle) | — | — | **Write** (wgpu compute) | P4 | M |
 | G12 | Material library (matte, glossy, metallic, glass, translucent polyhedra/isosurfaces) + lighting presets (studio three-point, HDRI environments) | — | — | **Write** | P2 | H |
-| G13 | Line-art / outline mode with silhouette edges for print journals | — | — | **Write** shader | P2 | H |
+| G13 | Line-art / outline mode with silhouette edges for print journals ✅ | — | — | **Write** shader | P2 | H |
 | G14 | Colour-blind-safe and greyscale-safe palettes with a checker ✅ | — | — | **Write** | P2 | H |
 | G15 | Figure composer: multi-panel layouts, (a)(b) labels, identical scale/camera across panels, export at journal column widths and 300/600 DPI | — | — | **Write** (differentiator) | P3 | H |
-| G16 | Render recipes: save camera + style + lighting as a file to regenerate a figure exactly | — | — | **Write** | P2 | H |
+| G16 | Render recipes: save camera + style + lighting as a file to regenerate a figure exactly ✅ | — | — | **Write** | P2 | H |
 | G17 | 3D export: glTF/GLB (web, AR), OBJ/STL (3D printing), Blender and POV-Ray scenes | VESTA, ASE | `dep: trimesh, pygltflib` (MIT); ASE POV-Ray writer | **Write** | P3 | M |
 | G18 | Interactive HTML export: one self-contained web page with a rotatable 3D model, for supplementary information | — | — | **Write** (differentiator) | P3 | H |
 | G19 | Batch rendering of many structures with one style | — | — | **Write** | P3 | M |
@@ -219,8 +219,8 @@ This document lists every feature we intend to cover, where the idea comes from 
 |---|---|---|---|---|---|---|
 | H01 | Click to measure distances, angles, dihedrals ✅ | VESTA, OVITO | ASE geometry | **Write** picking | P1 | H |
 | H02 | Atom info panel (frac/cart coords, site symmetry, neighbours) | VESTA | pmg | UI | P1 | H |
-| H03 | Polyhedron metrics: volume, distortion index, quadratic elongation, bond-angle variance | VESTA | — | **Write** (published formulas) | P3 | M |
-| H04 | Bond-valence sums, oxidation-state guess | VESTA | `pmg BVAnalyzer` | UI | P3 | M |
+| H03 | Polyhedron metrics: volume, distortion index, quadratic elongation, bond-angle variance ✅ | VESTA | — | **Write** (published formulas) | P3 | M |
+| H04 | Bond-valence sums, oxidation-state guess ✅ | VESTA | `pmg BVAnalyzer` | UI | P3 | M |
 | H05 | Undo/redo with history | — | — | **Write** | P1 | H |
 | H06 | Simulated powder XRD / neutron patterns | VESTA | `pmg XRDCalculator, NDCalculator` | Interactive plot | P3 | M |
 | H07 | Coordination numbers / neighbour lists ✅ | VESTA, OVITO | `pmg CrystalNN, VoronoiNN` | Colour-by-CN | P2 | H |
@@ -323,7 +323,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | O05 | Headless CLI with chainable Atomsk-style options (`lumacryst in.cif --duplicate 2 2 1 --orient ... -o out.vasp`) and batch rendering | VESTA, OVITO, Atomsk | — | **Write** | P3 | H |
 | O06 | Jupyter widget | OVITO | — | **Write** | P4 | L |
 | O07 | Command palette (Ctrl/Cmd+K) to search every action and builder ✅ | — | — | **Write** | P1 | H |
-| O08 | **"Cite what you used"**: auto-generated BibTeX for every library/method used in a session, plus draft Methods-section text | — | — | **Write** (differentiator) | P2 | H |
+| O08 | **"Cite what you used"**: auto-generated BibTeX for every library/method used in a session, plus draft Methods-section text ✅ | — | — | **Write** (differentiator) | P2 | H |
 | O09 | Structure history with named snapshots and diffs between versions | — | — | **Write** | P3 | M |
 | O10 | Example gallery and built-in interactive tutorials | — | — | **Write** | P2 | H |
 | O11 | Light/dark themes, HiDPI, translations (i18n) (follows the desktop's light/dark theme ✅, dark canvas ✅) | — | Qt | **Write** | P1 | M |
@@ -404,6 +404,7 @@ The heaviest original work is in **E/F/G (rendering)**, **O (pipeline + console)
 | 4 Dec 2026 | **A02** partial occupancy and disorder in CIFs: mixed sites (Fe 0.6 / Ni 0.4) and partly empty ones are read with pymatgen and carried beside the structure, which keeps one atom per site with its majority element; the status bar shows the real composition (Cu0.75Fe0.6Ni0.4) and how many sites are disordered, occupancy is a per-atom property, and a warning says that exports keep the majority element · **Build → Resolve Disorder** makes an ordered copy, either keeping the majority element of each site or drawing at random from the occupancies (a random alloy, vacancies included) with a seed · **E14** those sites are drawn as pie spheres, one wedge per element with the empty fraction pale, in the viewport and in path-traced images |
 | 3 Dec 2026 | **D16** free-energy corrections from vibrational frequencies: the OUTCAR of a frequency run (IBRION = 5–8; each mode once, imaginary modes separated; structure, energy and spin from the same file), a list file or typed values; adsorbates (harmonic: ZPE, ∫Cv dT, TS, F) and gases (ideal gas, rigid rotor: ZPE, ∫Cp dT, TS, G at any pressure; geometry and symmetry number from the point group; translations and rotations dropped); optional floor for soft modes; per-mode table, entropy by kind, correction against temperature · Free-Energy Corrections window, `lumacryst thermo` — validated in `validation/thermo.py` |
 | 3 Dec 2026 | **K01** elastic constants from the stresses of strained runs (VASP folders, vasprun.xml, OUTCAR, frames with stresses): strains computed from the cells (Green–Lagrange, against the open structure or the `reference/` run, whose residual stress is subtracted), least-squares Cij, symmetrised by the point group; strained VASP inputs for bulk crystals (24 cells at ±½ and ±1 × the chosen strain, ions relaxed or clamped, `deformations.json`) · **K02** Voigt/Reuss/Hill K and G, Young's modulus, Poisson's ratio, universal anisotropy, Debye temperature, Zener ratio and Cauchy pressure (cubic), Born stability from the eigenvalues; Cij map and directional Young's modulus plot · Elastic Constants window, `lumacryst elastic`, `lumacryst elastic-inputs` — validated in `validation/elastic.py` |
+| 4 Dec 2026 | **G13** Line Art (Render → Look): flat, banded shading with a silhouette rim, the rim colour following the canvas, for printing in one colour · **G07** figure presets (Screen, Journal figure, Greyscale print, Dark slide, Poster) that set the look in one click · **G16** render recipes: the whole look and, if wanted, the camera saved as a small .lcrecipe JSON file and applied to any structure, so every figure in a paper can be made the same way (settings that belong to the structure, such as how many cells are drawn, stay out of a recipe) · **F11** grid conversion between CHGCAR/CHG/LOCPOT/ELFCAR, Gaussian cube and XCrySDen XSF, in the GUI (Electronic → Convert Grid) and as `lumacryst convert-grid`; densities are kept in e/Å³ whichever format they come from, so levels and round trips agree · **G08** Along [uvw] and Normal to (hkl): look down any lattice direction or face any lattice plane, with a live preview and Cancel putting the camera back · **O08** Cite What I Used (Home → Export): BibTeX for every library and published method the tab actually used, and a draft Methods paragraph with \cite keys · **H03** Polyhedron Metrics (Analyze → Geometry): hull volume, Baur's distortion index, quadratic elongation, bond angle variance and Hoppe's effective coordination number, per element and per site, validated against exact shapes and known crystal geometry · **H04** Bond Valence: bond-valence sums over the drawn bonds with O'Keeffe–Brese parameters, against the charge-balanced oxidation states pymatgen finds · **B06** Molecule (Build → Molecules): ASE's G2 collection plus common fragments, searchable by formula or plain name, in a box of vacuum if wanted, with SMILES through RDKit when it is installed · **A06** Batch Convert (Home → File) and `lumacryst convert`: many structure files to one format at once, every file attempted and its error reported |
 | 2 Dec 2026 | **K04** equation-of-state fits (pymatgen's seven forms) of E(V) from VASP runs (folders, vasprun.xml, OUTCAR), multi-frame files with energies or a table; per atom or per cell (primitive and conventional cells together); V0, E0, B0, B0', RMS, residual panel, a0 of the scaled reference cell; checks (points, minimum inside the range, ±range); strained VASP inputs for bulk crystals (V_0.940 …) · Equation of State window, `lumacryst eos`, `lumacryst eos-inputs` — validated in `validation/eos.py` |
 | 2 Dec 2026 | **F03** density differences: current grid + Σ weight × other files (default AB − A − B) as an undoable pipeline step, with grid/cell checks and electron counts of every term; charge displacement Δq(z); results written as CHGCAR-style files or cube; Density Difference dialog, `lumacryst density-difference` — validated in `validation/volumetric.py` |
 | 2 Dec 2026 | **F05** planar averages over the lattice planes of any axis (distances along the normal, any cell), macroscopic average (one or two boxes, default the layer spacing) · **D17** vacuum level(s) and work function of slabs, with dipole steps (two surfaces) and a flatness check; E_F from the OUTCAR or vasprun.xml next to the LOCPOT · Work Function window, `lumacryst planar-average` · spin-polarised LOCPOTs read as one potential per spin — validated in `validation/volumetric.py` |

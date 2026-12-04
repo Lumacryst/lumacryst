@@ -247,6 +247,51 @@ def _cmd_planar(args: argparse.Namespace) -> int:
     return 0
 
 
+def write_formats() -> dict[str, str]:
+    from lumacryst.io.writers import WRITE_FORMATS
+
+    return WRITE_FORMATS
+
+
+def volumetric_formats() -> tuple[str, ...]:
+    from lumacryst.io.volumetric import FORMATS
+
+    return FORMATS
+
+
+def _cmd_convert(args: argparse.Namespace) -> int:
+    """Batch structure conversion (A06)."""
+    from lumacryst.io.writers import WriteError, convert_files, summary
+
+    try:
+        results = convert_files(args.inputs, args.to, args.directory, args.suffix,
+                                overwrite=not args.no_overwrite)  # fmt: skip
+    except WriteError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    for r in results:
+        if r.ok:
+            print(f"{r.source} -> {r.output} ({r.n_atoms} atoms)")
+        else:
+            print(f"{r.source}: {r.error}", file=sys.stderr)
+    print(summary(results), file=sys.stderr)
+    return 0 if all(r.ok for r in results) else 1
+
+
+def _cmd_convert_grid(args: argparse.Namespace) -> int:
+    """Convert a volumetric file between CHGCAR, cube and XSF (F11)."""
+    from lumacryst.io.volumetric import VolumetricReadError, convert, guess_write_format
+
+    try:
+        out = convert(args.input, args.output, channel=args.channel,
+                      format=args.format, source_format=args.input_format)  # fmt: skip
+    except (VolumetricReadError, ValueError, OSError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    print(f"Wrote {out} ({args.format or guess_write_format(out)})", file=sys.stderr)
+    return 0
+
+
 def _cmd_difference(args: argparse.Namespace) -> int:
     """Density difference: base + sum of weight × other (F03)."""
     from lumacryst.analysis.difference import GridMismatch, charge_displacement, difference
@@ -822,6 +867,36 @@ def build_parser() -> argparse.ArgumentParser:
                       help="axis of the charge displacement (auto: the vacuum)")  # fmt: skip
     p_dd.set_defaults(func=_cmd_difference)
 
+    p_cv = sub.add_parser(
+        "convert",
+        help="convert structure files to another format",
+        description="Read structure files and write each one in the chosen format. "
+        "Every file is attempted; failures are reported and do not stop the rest.",
+    )
+    p_cv.add_argument("inputs", nargs="+", help="structure files to convert")
+    p_cv.add_argument("--to", required=True, choices=sorted(set(write_formats().values())),
+                      help="output format")  # fmt: skip
+    p_cv.add_argument("-d", "--directory", help="where to write (default: next to each input)")
+    p_cv.add_argument("--suffix", default="", help="text to add to each output name")
+    p_cv.add_argument("--no-overwrite", action="store_true",
+                      help="skip a file when its output already exists")  # fmt: skip
+    p_cv.set_defaults(func=_cmd_convert)
+
+    p_cg = sub.add_parser(
+        "convert-grid",
+        help="convert a volumetric file between CHGCAR, cube and XSF",
+        description="Read a grid file (CHGCAR/CHG/LOCPOT/ELFCAR, cube or XSF) and write it "
+        "in another format. The format follows the output name: .cube, .xsf, otherwise VASP.",
+    )
+    p_cg.add_argument("input", help="grid file to read")
+    p_cg.add_argument("output", help="file to write (e.g. density.cube, density.xsf, CHGCAR_x)")
+    p_cg.add_argument("--channel", help="channel to write (default: the first)")
+    p_cg.add_argument("--format", choices=("cube", "xsf", "vasp"),
+                      help="output format, if the name does not say")  # fmt: skip
+    p_cg.add_argument("--input-format", choices=volumetric_formats(),
+                      help="input format, if it cannot be guessed")  # fmt: skip
+    p_cg.set_defaults(func=_cmd_convert_grid)
+
     p_eos = sub.add_parser(
         "eos",
         help="equation-of-state fit: V0, E0, B0, B0'",
@@ -951,6 +1026,8 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+#: Names that start a subcommand rather than a file to open; kept in step with the
+#: parser by a test.
 SUBCOMMANDS = (
     "info",
     "report-bug",
@@ -959,6 +1036,8 @@ SUBCOMMANDS = (
     "magnetism",
     "planar-average",
     "density-difference",
+    "convert",
+    "convert-grid",
     "eos",
     "eos-inputs",
     "elastic",
