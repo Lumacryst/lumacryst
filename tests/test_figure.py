@@ -101,6 +101,7 @@ def test_compose_lays_panels_out(tmp_path):
 
 
 def test_render_panels_shares_camera_and_scale(structures):
+    """The renderer is injected, so this runs without the GUI extras."""
     layout = FigureLayout(columns=2, width_mm=180, dpi=72)
     panels = [Panel(source=str(structures[n])) for n in ("nacl", "mgo")]
     seen = []
@@ -127,6 +128,8 @@ def test_render_panels_shares_camera_and_scale(structures):
 
 
 def test_render_figure_end_to_end(structures, tmp_path):
+    pytest.importorskip("pygfx")  # drawing needs the GUI extras
+    pytest.importorskip("PIL")
     layout = FigureLayout(columns=3, width_mm=85, dpi=100)
     panels = [Panel(source=str(p), caption=name.upper()) for name, p in structures.items()]
     out = render_figure(panels, layout, tmp_path / "figure.png")
