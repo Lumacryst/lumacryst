@@ -17,6 +17,8 @@ frames into one array for analysis (RDF, MSD).
 
 from __future__ import annotations
 
+import atexit
+import contextlib
 import io
 import re
 import warnings
@@ -31,14 +33,62 @@ TEXT_FORMATS = ("extxyz", "vasp-xdatcar", "lammps-dump-text")
 #: How much of a file the indexers read at a time (bytes).
 INDEX_CHUNK = 8 << 20
 
+#: Compressed trajectories, by file suffix. A frame index is byte offsets into the
+#: file, which a compressed stream cannot seek to without decompressing everything
+#: before it, so the file is written out once and the offsets are into that copy.
+COMPRESSION = {".gz": "gzip", ".bz2": "bz2", ".xz": "lzma", ".lzma": "lzma"}
+
+#: How large the decompressed copy of a trajectory may be (bytes). Past this the file
+#: is refused with the reason, rather than filling the disk it is unpacked onto.
+DECOMPRESS_LIMIT = 16 << 30
+DECOMPRESS_LIMIT_SETTING = "trajectory/decompress_limit"
+#: Disk kept free beside the copy (bytes).
+DISK_MARGIN = 1 << 30
+
+
+#: Copies this session has unpacked, deleted when it ends in case a reader is still
+#: alive then (``__del__`` is not guaranteed to run at interpreter shutdown).
+_UNPACKED: set[Path] = set()
+
+
+def _forget_unpacked() -> None:
+    for path in list(_UNPACKED):
+        with contextlib.suppress(OSError):
+            path.unlink()
+    _UNPACKED.clear()
+
+
+atexit.register(_forget_unpacked)
+
+
+def decompress_limit() -> int:
+    """How large a decompressed trajectory may be, from the settings."""
+    try:
+        from lumacryst.core.settings import get
+
+        return int(get(DECOMPRESS_LIMIT_SETTING, DECOMPRESS_LIMIT))
+    except Exception:  # pragma: no cover - settings are optional
+        return DECOMPRESS_LIMIT
+
 
 class TrajectoryError(Exception):
     pass
 
 
+class TrajectoryTooLarge(TrajectoryError):
+    """A compressed trajectory that would not fit if it were unpacked. Reading it as
+    one structure instead would need the same memory, so this is reported, not
+    worked around."""
+
+
 def trajectory_format(path: Path) -> str | None:
-    """Format if the file is a kind that can hold several frames, else None."""
+    """Format if the file is a kind that can hold several frames, else None.
+
+    A compression suffix is ignored: ``md.extxyz.gz`` off a cluster is a trajectory.
+    """
     name = path.name
+    if path.suffix.lower() in COMPRESSION:
+        name = name[: -len(path.suffix)]
     low = name.lower()
     if name.upper().startswith("XDATCAR"):
         return "vasp-xdatcar"
@@ -47,7 +97,7 @@ def trajectory_format(path: Path) -> str | None:
     if low.endswith((".xyz", ".extxyz")):
         return "extxyz"
     if low.endswith(".traj"):
-        return "traj"
+        return None if path.suffix.lower() in COMPRESSION else "traj"
     return None
 
 
@@ -538,7 +588,12 @@ class TrajectoryReader:
         self._ends: list[int] = []
         self._headers: list[tuple[int, int]] = []  # XDATCAR: (start, end) of the header
         self._traj = None
+        self._unpacked: Path | None = None  # our decompressed copy, to delete after
+        #: The file the offsets are into: the trajectory itself, or a copy of it.
+        self.source = self.path
         if self.format in TEXT_FORMATS:
+            if self.path.suffix.lower() in COMPRESSION:
+                self.source = self._decompress()
             self._index()
         elif self.format == "traj":
             from ase.io.trajectory import Trajectory
@@ -551,9 +606,81 @@ class TrajectoryReader:
         if len(self) == 0:
             raise TrajectoryError(f"{self.path.name} contains no frames")
 
+    # -------------------------------------------------------------- decompressing
+    def _decompress(self) -> Path:
+        """Write the trajectory out uncompressed, and return where.
+
+        Reading frame k of a gzip means decompressing the k frames before it, so
+        scrubbing a long trajectory would decompress it once per frame. Unpacking it
+        once costs the disk the file needs and makes every frame cost the same as it
+        does for a plain file. The copy is deleted when the reader is dropped.
+        """
+        import bz2
+        import gzip
+        import lzma
+        import os
+        import shutil
+        import tempfile
+
+        openers = {
+            "gzip": lambda f: gzip.GzipFile(fileobj=f),  # its first argument is a name
+            "bz2": bz2.BZ2File,
+            "lzma": lzma.LZMAFile,
+        }
+        opener = openers[COMPRESSION[self.path.suffix.lower()]]
+        packed = self.path.stat().st_size
+        limit = decompress_limit()
+        room = shutil.disk_usage(tempfile.gettempdir()).free - DISK_MARGIN
+        inner = self.path.with_suffix("").name
+        handle, name = tempfile.mkstemp(prefix="lumacryst-", suffix=f"-{inner}")
+        copy = Path(name)
+        written = 0
+        try:
+            with (
+                open(self.path, "rb") as raw,
+                os.fdopen(handle, "wb") as out,
+                opener(raw) as stream,
+            ):
+                while chunk := stream.read(INDEX_CHUNK):
+                    written += len(chunk)
+                    if written > limit or written > room:
+                        why = (
+                            "is larger than the limit for unpacking a compressed "
+                            f"trajectory ({limit / 1e9:.0f} GB)"
+                            if written > limit
+                            else "does not fit on the disk this machine unpacks to"
+                        )
+                        raise TrajectoryTooLarge(
+                            f"{self.path.name} unpacks to more than "
+                            f"{written / 1e9:.1f} GB, which {why}. Decompress it "
+                            "yourself to read it frame by frame, or open a frame of it "
+                            "with another tool."
+                        )  # fmt: skip
+                    out.write(chunk)
+                    if self._progress is not None:
+                        self._progress(min(raw.tell(), packed), packed)
+        except BaseException:
+            copy.unlink(missing_ok=True)
+            raise
+        self._unpacked = copy
+        _UNPACKED.add(copy)
+        return copy
+
+    def close(self) -> None:
+        """Delete the decompressed copy, if this reader made one."""
+        if self._unpacked is not None:
+            with contextlib.suppress(OSError):
+                self._unpacked.unlink()
+            _UNPACKED.discard(self._unpacked)
+            self._unpacked = None
+
+    def __del__(self) -> None:  # best effort: the copy is in the temporary directory
+        with contextlib.suppress(Exception):
+            self.close()
+
     # ------------------------------------------------------------------ indexing
     def _index(self) -> None:
-        with open(self.path, "rb") as f:
+        with open(self.source, "rb") as f:
             if self.format == "extxyz":
                 self._index_xyz(f)
             elif self.format == "lammps-dump-text":
@@ -594,7 +721,7 @@ class TrajectoryReader:
         """Frames that begin with a marker line (LAMMPS dumps), found by scanning for
         the marker in large blocks rather than line by line."""
         starts: list[int] = []
-        size = self.path.stat().st_size
+        size = self.source.stat().st_size
         chunk = INDEX_CHUNK
         tail = b""
         position = 0
@@ -682,7 +809,7 @@ class TrajectoryReader:
             return self._frames[k]
         if self._traj is not None:
             return self._traj[k]
-        with open(self.path, "rb") as f:
+        with open(self.source, "rb") as f:
             if self.format == "vasp-xdatcar":
                 h0, h1 = self._headers[k]
                 f.seek(h0)

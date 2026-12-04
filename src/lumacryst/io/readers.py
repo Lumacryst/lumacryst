@@ -45,11 +45,13 @@ VASP_NAMES = ("POSCAR", "CONTCAR")
 
 FILE_FILTER = (
     "Projects, structure and volumetric files (*.lumacryst *.cif *.vasp *.poscar POSCAR* "
-    "CONTCAR* *.xyz *.extxyz *.pdb *.xsf *.cube *.traj *.lmp *.data *.in *.pwi *.gen CHGCAR* "
+    "CONTCAR* *.xyz *.extxyz *.xyz.gz *.extxyz.gz *.xyz.bz2 *.extxyz.bz2 *.xyz.xz "
+    "*.extxyz.xz *.pdb *.xsf *.cube *.traj *.lmp *.data *.in *.pwi *.gen CHGCAR* "
     "CHG PARCHG* AECCAR* XDATCAR* *.lammpstrj *.dump dump.* "
     "LOCPOT* ELFCAR* vasprun*.xml vasprun*.xml.gz OUTCAR*);;"
     "LumaCryst project (*.lumacryst);;"
-    "Trajectories (*.xyz *.extxyz XDATCAR* *.lammpstrj *.dump dump.* *.traj);;"
+    "Trajectories (*.xyz *.extxyz *.xyz.gz *.extxyz.gz *.xyz.bz2 *.extxyz.bz2 *.xyz.xz "
+    "*.extxyz.xz XDATCAR* *.lammpstrj *.lammpstrj.gz *.dump dump.* *.traj);;"
     "VASP output (vasprun*.xml vasprun*.xml.gz OUTCAR*);;"
     "Volumetric data (CHGCAR* CHG PARCHG* AECCAR* LOCPOT* ELFCAR* *.cube *.xsf);;"
     "All files (*)"
@@ -61,10 +63,15 @@ class ReadError(Exception):
 
 
 def guess_format(path: Path) -> str | None:
+    from lumacryst.io.trajectory import COMPRESSION
+
     name = path.name
     if any(name.upper().startswith(v) for v in VASP_NAMES):
         return "vasp"
-    return KNOWN_FORMATS.get(path.suffix.lower())
+    suffix = path.suffix.lower()
+    if suffix in COMPRESSION:  # ASE reads a compressed file; the format is underneath
+        suffix = Path(path.stem).suffix.lower()
+    return KNOWN_FORMATS.get(suffix)
 
 
 def _read_project(path: Path) -> DataCollection:
@@ -98,7 +105,11 @@ def _read_trajectory(path: Path, fmt: str, index: int, bonds: bool,
                      progress=None) -> DataCollection | None:  # fmt: skip
     """Multi-frame files (A05): the frame ``index`` with the whole trajectory attached;
     None for a single frame (read as a plain structure)."""
-    from lumacryst.io.trajectory import TrajectoryError, TrajectoryReader
+    from lumacryst.io.trajectory import (
+        TrajectoryError,
+        TrajectoryReader,
+        TrajectoryTooLarge,
+    )
 
     def report(done: int, total: int) -> None:
         if progress is not None:
@@ -108,6 +119,8 @@ def _read_trajectory(path: Path, fmt: str, index: int, bonds: bool,
         reader = TrajectoryReader(path, fmt, progress=report)
     except Cancelled:
         raise  # the user asked to stop: not a problem with the file
+    except TrajectoryTooLarge as e:
+        raise ReadError(str(e)) from e  # reading it whole would need the same room
     except Exception as e:  # not indexable: the plain reader tries, and reports errors
         log.warning("%s: read as a single structure (%s)", path.name, e)
         if path.stat().st_size > HUGE_FILE:
