@@ -20,12 +20,15 @@ from __future__ import annotations
 import atexit
 import contextlib
 import io
+import logging
 import re
 import warnings
 from collections import OrderedDict
 from pathlib import Path
 
 import numpy as np
+
+log = logging.getLogger(__name__)
 
 TEXT_FORMATS = ("extxyz", "vasp-xdatcar", "lammps-dump-text")
 
@@ -113,6 +116,10 @@ _SPACE, _PLUS, _MINUS, _POINT, _ZERO, _NINE, _BREAK = 0x20, 0x2B, 0x2D, 0x2E, 0x
 #: has to be a whole number a float64 can hold (2**53), and so does the power of ten
 #: it is divided by, which makes the result the same bits strtod would give.
 _MAX_DIGITS = 15
+#: How large a frame the token-by-token reader will take on (bytes). It makes a
+#: Python object per value, which costs several times the bytes it reads, so a frame
+#: past this is left to ASE rather than filling the machine's memory here.
+TOKEN_LIMIT = 128 << 20
 #: Rows converted at a time. Reading digits as float64 costs eight bytes per byte of
 #: the file, so a frame of millions of atoms is converted in slices.
 _ROW_BLOCK = 1 << 19
@@ -308,6 +315,8 @@ def _token_column(part: np.ndarray, kind: str) -> np.ndarray | None:
 def _token_table(body: bytes, count: int, columns: list[tuple[str, str, int]]):
     """The columns of a table read token by token, for a frame that does not line up
     (a trajectory written with ``%g``, or by hand)."""
+    if len(body) > TOKEN_LIMIT:
+        return None  # one Python object per value would need more memory than the file
     tokens = body.split()
     total = sum(size for _n, _k, size in columns)
     if total == 0 or len(tokens) != count * total or _rows(body) != count:
@@ -481,6 +490,7 @@ class _LineScanner:
         self._chunk = int(chunk)
         self._size = _file_size(f)
         self._base = -1  # byte offset of the block in the file
+        self._at = f.tell()  # where the file is now, so we only seek when we must
         self._block = b""
         self._breaks: np.ndarray = np.empty(0, np.int64)  # offsets of "\n" in the file
 
@@ -490,8 +500,10 @@ class _LineScanner:
             return True
         if offset >= self._size:
             return False
-        self._f.seek(offset)
+        if offset != self._at:  # a network filesystem reads ahead for a file being
+            self._f.seek(offset)  # read straight through; seeking anyway can stop it
         self._block = self._f.read(self._chunk)
+        self._at = offset + len(self._block)
         self._base = offset
         if not self._block:
             return False
@@ -542,7 +554,9 @@ class _LineScanner:
         while not (self._base <= offset and end <= self._base + len(self._block)):
             # a line that straddles two blocks: read it directly, it is one line
             self._f.seek(offset)
-            return self._f.read(end - offset)
+            line = self._f.read(end - offset)
+            self._at = offset + len(line)
+            return line
         return self._block[offset - self._base : end - self._base]
 
     def skip_blank(self, offset: int) -> int | None:
@@ -680,6 +694,19 @@ class TrajectoryReader:
 
     # ------------------------------------------------------------------ indexing
     def _index(self) -> None:
+        import time
+
+        started = time.perf_counter()
+        self._scan()
+        size = self.source.stat().st_size
+        spent = time.perf_counter() - started
+        log.info(
+            "%s: indexed %d frames of %.2f GB in %.1f s (%.0f MB/s)",
+            self.path.name, len(self._offsets), size / 1e9, spent,
+            size / 1e6 / spent if spent else 0.0,
+        )  # fmt: skip
+
+    def _scan(self) -> None:
         with open(self.source, "rb") as f:
             if self.format == "extxyz":
                 self._index_xyz(f)

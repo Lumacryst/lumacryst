@@ -14,12 +14,19 @@ exact symmetry; loose ones forgive small distortions (relaxed structures).
 
 from __future__ import annotations
 
+import json
+import logging
+import subprocess
+import sys
 import warnings
+from collections import OrderedDict
 from dataclasses import dataclass, field
 
 import numpy as np
 
 from lumacryst.core.data import Structure
+
+log = logging.getLogger(__name__)
 
 DEFAULT_SYMPREC = 0.01
 DEFAULT_ANGLE = 5.0
@@ -220,3 +227,103 @@ def symmetrize(s: Structure, symprec=DEFAULT_SYMPREC):
         refine_symmetry(atoms, symprec=symprec, verbose=False)
     d, _ = find_mic(atoms.positions - before, atoms.cell, atoms.pbc)
     return atoms, float(np.linalg.norm(d, axis=1).max()) if len(atoms) else 0.0
+
+
+# ------------------------------------------------------------------ the status bar
+#: How long the space group shown beside a structure may take to work out (seconds).
+#: Past this the answer is dropped: a cell with vacancies can keep spglib busy for
+#: half a minute, and the window is not allowed to wait for it.
+SPACEGROUP_BUDGET = 5.0
+#: Structures past this are not even tried (atoms).
+SPACEGROUP_MAX_ATOMS = 20_000
+#: How many answers are remembered.
+LABEL_CACHE = 64
+_labels: OrderedDict[tuple, str] = OrderedDict()
+
+_SCRIPT = """
+import json, sys
+import numpy as np
+import spglib
+d = json.load(sys.stdin)
+cell = (np.array(d["cell"]), np.array(d["positions"]), np.array(d["numbers"]))
+print(spglib.get_spacegroup(cell, symprec=d["symprec"]) or "")
+"""
+
+
+def fingerprint(s: Structure, symprec: float = 1e-3) -> tuple:
+    """What makes two structures the same for a space group: the cell, the elements
+    and where they are."""
+    atoms = s.to_ase()
+    return (
+        len(s),
+        float(symprec),
+        hash(np.asarray(s.cell, float).tobytes()),
+        hash(np.asarray(s.numbers, np.int64).tobytes()),
+        hash(np.ascontiguousarray(atoms.get_scaled_positions(), float).tobytes()),
+    )
+
+
+def known_spacegroup_label(s: Structure, symprec: float = 1e-3) -> str | None:
+    """The space group already worked out for this structure, or None.
+
+    Nothing is computed here, so a caller that must not block — a status bar, a
+    trajectory being played — can ask for it on every frame.
+    """
+    key = fingerprint(s, symprec)
+    if key in _labels:
+        _labels.move_to_end(key)
+        return _labels[key]
+    return None
+
+
+def remember_spacegroup_label(s: Structure, label: str, symprec: float = 1e-3) -> None:
+    key = fingerprint(s, symprec)
+    _labels[key] = label
+    _labels.move_to_end(key)
+    while len(_labels) > LABEL_CACHE:
+        _labels.popitem(last=False)
+
+
+def _can_spawn() -> bool:
+    """Whether a child interpreter can be started. In a frozen application
+    ``sys.executable`` is the application itself, which would open a second window."""
+    return not getattr(sys, "frozen", False)
+
+
+def spacegroup_label_within(s: Structure, symprec: float = 1e-3,
+                            budget: float = SPACEGROUP_BUDGET) -> str:  # fmt: skip
+    """The space group, or "" if it takes longer than ``budget`` to find.
+
+    spglib holds the interpreter lock for the whole search, so a thread cannot keep
+    the window alive through it and there is no way to interrupt it. The search runs
+    in a child interpreter instead, which can simply be given up on; the caller (a
+    worker thread) is only waiting for a process, so the window keeps painting.
+    """
+    if len(s) > SPACEGROUP_MAX_ATOMS or not s.has_cell:
+        return ""
+    known = known_spacegroup_label(s, symprec)
+    if known is not None:
+        return known
+    if not _can_spawn():  # the search would block the window: only do a small one
+        label = spacegroup_label(s, symprec) if len(s) <= 500 else ""
+        remember_spacegroup_label(s, label, symprec)
+        return label
+    atoms = s.to_ase()
+    payload = json.dumps({
+        "cell": np.asarray(s.cell, float).tolist(),
+        "positions": atoms.get_scaled_positions().tolist(),
+        "numbers": [int(z) for z in s.numbers],
+        "symprec": float(symprec),
+    })  # fmt: skip
+    label = ""
+    try:
+        done = subprocess.run([sys.executable, "-I", "-c", _SCRIPT], input=payload,
+                              capture_output=True, text=True, timeout=budget)  # fmt: skip
+        if done.returncode == 0:
+            label = done.stdout.strip()
+    except subprocess.TimeoutExpired:
+        log.info("%s atoms: the space group search took longer than %.0f s", len(s), budget)
+    except OSError as e:  # no interpreter to start, or no room to start it
+        log.info("could not look up the space group in a child process (%s)", e)
+    remember_spacegroup_label(s, label, symprec)
+    return label

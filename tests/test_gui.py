@@ -1,6 +1,7 @@
 """GUI smoke tests on an offscreen Qt platform. Skipped without PySide6 or a GPU adapter."""
 
 import os
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -2340,7 +2341,7 @@ def test_alignment_window_on_a_grid(window, chgcar_file, tmp_path):
 
 def test_theme_canvas_and_ribbon_fit(window, tmp_path, monkeypatch):
     """Items 1-3: the Dark Theme toggle, the canvas keeping its colour, and the
-    ribbon fitting the window instead of forcing it wider."""
+    ribbon showing its tool names unless it is told not to."""
     import numpy as np
 
     from lumacryst.gui import theme
@@ -2372,21 +2373,21 @@ def test_theme_canvas_and_ribbon_fit(window, tmp_path, monkeypatch):
     assert np.allclose(window.graph.render_scene.background, dark)
     window.set_dark_canvas(False)
 
-    # 3: every tab fits the window; a narrow window uses icons rather than scrolling
+    # 3: the ribbon shows the tool names, and only stops when it is asked to
     ribbon = window.ribbon
-    window.resize(1920, 900)
-    ribbon.set_labels("auto", remember=False)
-    ribbon.fit()
+    assert ribbon.labels == "text"
     window.resize(900, 900)
-    ribbon.fit()
-    assert ribbon.compact_tabs(), "a narrow window should drop the labels"
-    assert ribbon.set_labels("text", remember=False) == "text"
-    assert ribbon.compact_tabs() == []
+    assert ribbon.compact_tabs() == [], "the window being narrow must not hide names"
     assert ribbon.set_labels("icons", remember=False) == "icons"
     assert len(ribbon.compact_tabs()) == ribbon.tabs.count()
-    ribbon.set_labels("auto", remember=False)
+    assert ribbon.set_labels("text", remember=False) == "text"
+    assert ribbon.compact_tabs() == []
     with pytest.raises(ValueError):
-        ribbon.set_labels("sideways", remember=False)
+        ribbon.set_labels("auto", remember=False)  # no automatic mode any more
+
+    # the names themselves are the full ones again
+    assert window.registry["build.transform"].title == "Move / Rotate / Mirror"
+    assert window.registry["analyze.polyhedra"].title == "Polyhedron Metrics"
 
 
 def test_isosurfaces_missing_scikit_image(window, chgcar_file, monkeypatch):
@@ -2520,6 +2521,47 @@ def test_large_file_opens_in_the_background(window, tmp_path, monkeypatch):
     document, error = loader.open_in_background(window, path, failing)
     assert document is None and isinstance(error, OSError)
 
+    # byte counts past 2.1 GB do not fit Qt's int: they used to leave an exception set
+    # in shiboken, and the next Qt call then closed the window with a SystemError
+    import warnings
+
+    big = []
+
+    def huge(_p, report):
+        report(2_586_566_948, 2_586_566_948, "Reading frames")
+        report(5 << 30, 0, "Indexing frames")  # a length we do not know yet
+        big.append(True)
+        return "document"
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # shiboken reports an overflow as a warning
+        document, error = loader.open_in_background(window, path, huge)
+    assert big and document == "document" and error is None
+
+    # one error that repeats is reported once: a fault inside something that fires
+    # again and again used to bury the window under dialogs and crash files
+    from lumacryst.gui import crash
+
+    monkeypatch.setattr(crash, "_seen", {})
+    written: list[str] = []
+
+    def note(text, directory=None):
+        written.append(text)
+        return Path("crash.txt")
+
+    monkeypatch.setattr(crash, "write_crash_report", note)
+
+    def boom():
+        raise ValueError("the same thing again")
+
+    for _ in range(5):
+        try:
+            boom()
+        except ValueError:
+            crash.handle_exception(*sys.exc_info())
+    assert len(written) == 1, "only the first of a repeating error is reported"
+    assert sum(crash._seen.values()) == 5  # but every one of them is counted
+
     # a file that cannot be indexed and is far too big to read whole is refused
     from lumacryst.io.readers import HUGE_FILE, ReadError, read_structure
 
@@ -2529,3 +2571,48 @@ def test_large_file_opens_in_the_background(window, tmp_path, monkeypatch):
     with pytest.raises(ReadError, match="could not be indexed"):
         read_structure(broken)
     assert HUGE_FILE > 0
+
+
+def test_playback_does_not_wait_for_symmetry(window, tmp_path):
+    """Stepping through a trajectory must not run a symmetry search per frame.
+
+    spglib took tens of seconds on a frame of a few thousand atoms and holds the
+    interpreter lock while it does, so every step of a long run stopped the window.
+    """
+    import time
+
+    import numpy as np
+    from ase import Atoms
+    from ase.io import write as ase_write
+
+    from lumacryst.analysis import symmetry as sym
+
+    rng = np.random.default_rng(11)
+    frames = []
+    for _ in range(6):  # a cell with vacancies: spglib's slow case
+        atoms = Atoms("Cu300", positions=rng.random((300, 3)) * 18, cell=[18] * 3, pbc=True)
+        frames.append(atoms)
+    path = tmp_path / "md.extxyz"
+    ase_write(path, frames, format="extxyz")
+
+    assert window.open_file(path)
+    assert window.document.n_frames == 6
+    summary = window._describe(window.data)
+    assert "Space group" not in summary, "a trajectory frame must not be searched"
+
+    started = time.perf_counter()
+    for frame in (1, 2, 3, 4, 5):
+        window.set_frame(frame)
+    spent = time.perf_counter() - started
+    assert spent < 5.0, f"five frames took {spent:.1f} s"
+    assert window._describe(window.data).startswith("Cu300")
+
+    # a single structure still gets its space group, worked out in the background
+    from ase.build import bulk
+
+    crystal = tmp_path / "nacl.cif"
+    ase_write(crystal, bulk("NaCl", "rocksalt", a=5.64, cubic=True))
+    assert window.open_file(crystal)
+    window._spacegroup.wait(30_000)
+    assert sym.known_spacegroup_label(window.data.structure) == "Fm-3m (225)"
+    assert "Space group Fm-3m (225)" in window._describe(window.data)
