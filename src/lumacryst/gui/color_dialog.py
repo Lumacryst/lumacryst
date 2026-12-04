@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 
 from lumacryst.analysis import properties as props
 from lumacryst.gui import theme
+from lumacryst.visual.build import BACKGROUND_LABELS, resolve_background
 from lumacryst.visual.colormaps import MAPS, colors_for, gradient, limits
 from lumacryst.visual.elements import COLOR_SCHEMES, SAFE_SCHEME, element_colors
 
@@ -59,6 +60,9 @@ class ColorDialog(QDialog):
             label = {"jmol": "Jmol", "cpk": "CPK",
                      SAFE_SCHEME: "Colour-blind safe"}.get(name, name.title())  # fmt: skip
             self.scheme.addItem(label, name)
+        self.background = QComboBox()
+        for mode, label in BACKGROUND_LABELS.items():
+            self.background.addItem(label, mode)
         self.by = QComboBox()
         self.by.addItem("Element", "")
         for p in props.properties(main.data):
@@ -96,6 +100,7 @@ class ColorDialog(QDialog):
         bb.rejected.connect(self.reject)
 
         form = QFormLayout()
+        form.addRow("Canvas", self.background)
         form.addRow("Colour by", self.by)
         form.addRow("Element colours", self.scheme)
         form.addRow("Colour map", self.map)
@@ -112,16 +117,35 @@ class ColorDialog(QDialog):
         lay.addWidget(bb)
 
         style = main.style_
+        self.background.setCurrentIndex(max(0, self.background.findData(style.background_mode)))
         self.scheme.setCurrentIndex(max(0, self.scheme.findData(style.color_scheme)))
         self.by.setCurrentIndex(max(0, self.by.findData(style.color_by or "")))
         self.map.setCurrentIndex(max(0, self.map.findData(style.color_map)))
         self._syncing = False
         for w in (self.scheme, self.by, self.map):
             w.currentIndexChanged.connect(self.apply)
+        self.background.currentIndexChanged.connect(self._background_changed)
         self.auto.toggled.connect(self.apply)
         for w in (self.low, self.high):
             w.valueChanged.connect(self.apply)
         self._reset_range()
+        self.apply()
+
+    def _background_changed(self, *_):
+        """A canvas colour, or one picked by hand."""
+        mode = self.background.currentData()
+        if mode == "custom":
+            from PySide6.QtGui import QColor
+            from PySide6.QtWidgets import QColorDialog
+
+            current = QColor.fromRgbF(*self.main.style_.background)
+            chosen = QColorDialog.getColor(current, self, "Canvas Colour")
+            if not chosen.isValid():
+                self.background.setCurrentIndex(
+                    max(0, self.background.findData(self.main.style_.background_mode))
+                )
+                return
+            self._custom = tuple(chosen.getRgbF())
         self.apply()
 
     # -- state
@@ -162,9 +186,12 @@ class ColorDialog(QDialog):
         self.range_row.setEnabled(bool(by) and not self.auto.isChecked())
         self.scheme.setEnabled(not by)
         self.bar.show_map(self.map.currentData())
+        mode = self.background.currentData()
+        custom = getattr(self, "_custom", self.main.style_.background)
+        canvas = resolve_background(mode, theme.is_dark(), custom)
         self.main.set_style(color_by=by, color_map=self.map.currentData(),
-                            color_range=self.chosen_range(),
-                            color_scheme=self.scheme.currentData())  # fmt: skip
+                            color_range=self.chosen_range(), background_mode=mode,
+                            color_scheme=self.scheme.currentData(), background=canvas)  # fmt: skip
         self._describe()
         self._check()
 
@@ -216,11 +243,9 @@ class ColorDialog(QDialog):
             self.check.setText(theme.span("; ".join(str(c) for c in clashes[:4]), "warn"))
 
     # -- buttons
+    RESTORED = ("color_by", "color_map", "color_range", "color_scheme", "background",
+                "background_mode")  # fmt: skip
+
     def reject(self) -> None:
-        self.main.set_style(
-            **{
-                f: getattr(self._style, f)
-                for f in ("color_by", "color_map", "color_range", "color_scheme")
-            }
-        )
+        self.main.set_style(**{f: getattr(self._style, f) for f in self.RESTORED})
         super().reject()

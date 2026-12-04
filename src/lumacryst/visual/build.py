@@ -29,6 +29,17 @@ STYLES = ("ball-and-stick", "space-filling", "stick")
 SELECTION_COLOR = np.array([1.0, 0.62, 0.05], dtype=np.float32)
 SELECTION_MIX = 0.55
 SELECTION_SCALE = 1.08
+#: Canvas backgrounds to choose from (E09): the name the user sees and the colour.
+BACKGROUNDS: dict[str, tuple[float, float, float, float]] = {
+    "white": (1.0, 1.0, 1.0, 1.0),
+    "light": (0.93, 0.94, 0.96, 1.0),
+    "grey": (0.45, 0.46, 0.48, 1.0),
+    "dark": (0.14, 0.15, 0.17, 1.0),
+    "black": (0.0, 0.0, 0.0, 1.0),
+}
+BACKGROUND_LABELS = {"white": "White", "light": "Light grey", "grey": "Mid grey",
+                     "dark": "Dark", "black": "Black", "theme": "Follow the app theme",
+                     "custom": "Custom…"}  # fmt: skip
 #: Hydrogen bonds (E04) are drawn as dashed light-blue lines, as in VESTA.
 HYDROGEN_BOND_COLOR = (0.35, 0.60, 0.95, 1.0)
 #: Fixed atoms (selective dynamics) are drawn muted towards this grey.
@@ -45,8 +56,12 @@ class Style:
     show_bonds: bool = True
     show_cell: bool = True
     show_fixed: bool = True  # draw fixed atoms muted
-    cell_color: tuple[float, float, float, float] = (0.2, 0.2, 0.2, 1.0)
+    #: None = a colour that shows up against the background.
+    cell_color: tuple[float, float, float, float] | None = None
     background: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0)
+    #: Which background ``background`` came from: one of BACKGROUNDS, "theme" (follow
+    #: the app's light or dark theme) or "custom" (whatever ``background`` holds).
+    background_mode: str = "white"
     projection: str = "perspective"
     #: Periodic display (E03): draw atoms on cell faces/edges/corners on both sides.
     boundary: bool = True
@@ -186,6 +201,28 @@ def json_ready(v):
     return v
 
 
+def resolve_background(
+    mode: str, dark_theme: bool = False, custom=(1.0, 1.0, 1.0, 1.0)
+) -> tuple[float, float, float, float]:
+    """The canvas colour a background mode stands for."""
+    if mode == "theme":
+        return BACKGROUNDS["dark"] if dark_theme else BACKGROUNDS["white"]
+    if mode in BACKGROUNDS:
+        return BACKGROUNDS[mode]
+    return tuple(float(x) for x in custom)
+
+
+def is_dark(rgba) -> bool:
+    """True when text and lines on this background should be light."""
+    r, g, b = (float(x) for x in tuple(rgba)[:3])
+    return 0.299 * r + 0.587 * g + 0.114 * b < 0.5
+
+
+def foreground_for(background) -> tuple[float, float, float, float]:
+    """A colour for the cell edges and labels that shows up on ``background``."""
+    return (0.92, 0.93, 0.95, 1.0) if is_dark(background) else (0.12, 0.12, 0.14, 1.0)
+
+
 def atom_colors(data: DataCollection, style: Style) -> np.ndarray:
     """(N, 4) colours of the atoms: by element, or by a property when one is chosen
     (E09). A property the data does not have falls back to the element colours."""
@@ -294,7 +331,8 @@ def build_scene(
                 scene.meshes.extend(heads)
 
     if style.show_cell and s.has_cell:
-        scene.lines.append(LineSegments(cell_edges(s.cell), color=style.cell_color))
+        cell_color = style.cell_color or foreground_for(style.background)
+        scene.lines.append(LineSegments(cell_edges(s.cell), color=cell_color))
 
     _decorations(scene, data, style, disp, atom_colors(data, style))
 
@@ -364,7 +402,9 @@ def _decorations(scene: RenderScene, data: DataCollection, style: Style, disp, c
     if style.show_labels:
         idx, texts = atom_labels(s, disp.atom, disp.kind, style.label_mode)
         if len(idx):
-            scene.labels.append(LabelBatch(disp.positions[idx], texts, size=style.label_size))
+            scene.labels.append(LabelBatch(disp.positions[idx], texts,
+                                           color=foreground_for(style.background),
+                                           size=style.label_size))  # fmt: skip
     if style.show_axes:
         if s.has_cell and np.linalg.matrix_rank(s.cell) == 3:
             scene.axes = (np.asarray(s.cell, float), ("a", "b", "c"))
