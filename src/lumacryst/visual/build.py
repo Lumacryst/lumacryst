@@ -27,6 +27,8 @@ STYLES = ("ball-and-stick", "space-filling", "stick")
 SELECTION_COLOR = np.array([1.0, 0.62, 0.05], dtype=np.float32)
 SELECTION_MIX = 0.55
 SELECTION_SCALE = 1.08
+#: Hydrogen bonds (E04) are drawn as dashed light-blue lines, as in VESTA.
+HYDROGEN_BOND_COLOR = (0.35, 0.60, 0.95, 1.0)
 #: Fixed atoms (selective dynamics) are drawn muted towards this grey.
 FIXED_COLOR = np.array([0.42, 0.44, 0.48], dtype=np.float32)
 FIXED_MIX = 0.45
@@ -238,7 +240,11 @@ def build_scene(
         scene.spheres.append(markers)
 
     if draw_bonds and (len(dbonds.full) or len(dbonds.half)):
-        scene.cylinders.append(_bond_cylinders(disp, dbonds, bond_colors, style))
+        cylinders, hbonds = _bond_geometry(disp, dbonds, bond_colors, style)
+        if cylinders is not None:
+            scene.cylinders.append(cylinders)
+        if hbonds is not None:
+            scene.lines.append(hbonds)
 
     if style.show_moments:
         shown = display_moments(data)
@@ -278,17 +284,18 @@ def _without(disp, dbonds, hidden: np.ndarray):
     keep = ~np.isin(disp.atom, hidden)
     new_index = np.full(len(keep), -1)
     new_index[keep] = np.arange(int(keep.sum()))
-    full = dbonds.full
+    full, full_kind = dbonds.full, dbonds.kinds("full")
     if len(full):
         ok = keep[full[:, 0]] & keep[full[:, 1]]
-        full = new_index[full[ok]]
-    half, half_end = dbonds.half, dbonds.half_end
+        full, full_kind = new_index[full[ok]], full_kind[ok]
+    half, half_end, half_kind = dbonds.half, dbonds.half_end, dbonds.kinds("half")
     if len(half):
         ok = keep[half]
-        half, half_end = new_index[half[ok]], half_end[ok]
+        half, half_end, half_kind = new_index[half[ok]], half_end[ok], half_kind[ok]
     atoms = DisplayAtoms(disp.atom[keep], disp.offset[keep], disp.positions[keep],
                          disp.kind[keep])  # fmt: skip
-    return atoms, DisplayBonds(full.reshape(-1, 2), half, half_end.reshape(-1, 3))
+    return atoms, DisplayBonds(full.reshape(-1, 2), half, half_end.reshape(-1, 3),
+                               full_kind, half_kind)  # fmt: skip
 
 
 def _decorations(scene: RenderScene, data: DataCollection, style: Style, disp, colors) -> None:
@@ -327,22 +334,35 @@ def _decorations(scene: RenderScene, data: DataCollection, style: Style, disp, c
             scene.axes = (np.eye(3), ("x", "y", "z"))
 
 
-def _bond_cylinders(disp, dbonds, colors, style) -> CylinderBatch:
-    """Two-colour bonds between displayed atoms; half-bonds towards images that are
-    not drawn (only when boundary atoms are off, as in VESTA)."""
+def _bond_geometry(disp, dbonds, colors, style):
+    """Two-colour cylinders for covalent bonds and dashed lines for hydrogen bonds
+    (E04); half-bonds towards images that are not drawn (only when boundary atoms are
+    off, as in VESTA)."""
     pos, atom = disp.positions, disp.atom
+    full_kind, half_kind = dbonds.kinds("full"), dbonds.kinds("half")
     i, j = dbonds.full[:, 0], dbonds.full[:, 1]
-    p0, p1 = [pos[i]], [pos[j]]
-    c0, c1 = [colors[atom[i]]], [colors[atom[j]]]
+    cov = full_kind == 0
+    p0, p1 = [pos[i[cov]]], [pos[j[cov]]]
+    c0, c1 = [colors[atom[i[cov]]]], [colors[atom[j[cov]]]]
+    hydrogen = [np.stack([pos[i[~cov]], pos[j[~cov]]], axis=1).reshape(-1, 3)]
     if not style.boundary and len(dbonds.half):
-        h = dbonds.half
-        p0.append(pos[h])
-        p1.append(dbonds.half_end)
-        c0.append(colors[atom[h]])
-        c1.append(colors[atom[h]])
+        h, hc = dbonds.half, half_kind == 0
+        p0.append(pos[h[hc]])
+        p1.append(dbonds.half_end[hc])
+        c0.append(colors[atom[h[hc]]])
+        c1.append(colors[atom[h[hc]]])
+        hydrogen.append(np.stack([pos[h[~hc]], dbonds.half_end[~hc]], axis=1).reshape(-1, 3))
     p0a, p1a = np.concatenate(p0), np.concatenate(p1)
-    r = np.full(len(p0a), style.bond_radius, dtype=np.float32)
-    return CylinderBatch(p0a, p1a, r, np.concatenate(c0), np.concatenate(c1))
+    cylinders = None
+    if len(p0a):
+        r = np.full(len(p0a), style.bond_radius, dtype=np.float32)
+        cylinders = CylinderBatch(p0a, p1a, r, np.concatenate(c0), np.concatenate(c1))
+    segments = np.concatenate(hydrogen)
+    lines = None
+    if len(segments):
+        lines = LineSegments(segments.astype(np.float32), color=HYDROGEN_BOND_COLOR,
+                             width=2.0, dashed=True)  # fmt: skip
+    return cylinders, lines
 
 
 def _iso_meshes(data: DataCollection, style: Style) -> list[MeshBatch]:

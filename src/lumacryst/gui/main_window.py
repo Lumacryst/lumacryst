@@ -48,6 +48,7 @@ from lumacryst.gui import iconset, theme
 from lumacryst.gui.adsorption_panel import AdsorptionPanel
 from lumacryst.gui.bug_dialog import BugReportDialog
 from lumacryst.gui.builder_dialogs import BulkDialog, CleaveDialog, SurfaceDialog
+from lumacryst.gui.dialogs import exec_modal, window_modal
 from lumacryst.gui.isosurface_panel import IsosurfacePanel
 from lumacryst.gui.ribbon import Ribbon
 from lumacryst.gui.session import Session
@@ -110,6 +111,7 @@ class MainWindow(QMainWindow):
         self.display_dialog = None
         self.rdf_window = None
         self.coverage_window = None
+        self.coordination_window = None
         self.compare_window = None
         self.msd_window = None
         self._selection_order: list[int] = []
@@ -341,6 +343,27 @@ class MainWindow(QMainWindow):
 
     def play(self, on: bool) -> None:
         self.timeline.set_playing(on)
+
+    def bond_rules_dialog(self) -> None:
+        """Bond rules (E04): an undoable step, so later edits keep the rules."""
+        from lumacryst.gui.bond_dialog import BondRulesDialog
+
+        if self.data is None:
+            return
+        dlg = BondRulesDialog(self)
+        if exec_modal(dlg):
+            self.apply_step(dlg.step())
+
+    def show_coordination(self):
+        """Coordination window (H07)."""
+        from lumacryst.gui.coordination_window import CoordinationWindow
+
+        if self.coordination_window is None:
+            self.coordination_window = CoordinationWindow(self)
+        self.coordination_window.set_data(self.data)
+        self.coordination_window.show()
+        self.coordination_window.raise_()
+        return self.coordination_window
 
     def show_coverage(self):
         """Identify Coverage window (D08)."""
@@ -597,7 +620,7 @@ class MainWindow(QMainWindow):
         bb.accepted.connect(dlg.accept)
         bb.rejected.connect(dlg.reject)
         form.addRow(bb)
-        if dlg.exec() != QDialog.DialogCode.Accepted:
+        if not exec_modal(dlg):
             return
         path, _ = QFileDialog.getSaveFileName(
             self, "Save Image", "structure.png", "PNG image (*.png)"
@@ -649,6 +672,7 @@ class MainWindow(QMainWindow):
     def report_bug(self) -> BugReportDialog:
         dlg = BugReportDialog(self)
         dlg.load_system_info()
+        window_modal(dlg)
         dlg.open()
         return dlg
 
@@ -849,7 +873,7 @@ class MainWindow(QMainWindow):
         from lumacryst.gui.edit_dialogs import SelectExpressionDialog
 
         dlg = SelectExpressionDialog(self)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
+        if exec_modal(dlg):
             dlg.apply()
         return dlg
 
@@ -857,7 +881,7 @@ class MainWindow(QMainWindow):
         from lumacryst.gui.edit_dialogs import LayerDialog
 
         dlg = LayerDialog(self)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
+        if exec_modal(dlg):
             dlg.apply()
         return dlg
 
@@ -865,7 +889,7 @@ class MainWindow(QMainWindow):
         from lumacryst.gui.edit_dialogs import AddAtomDialog
 
         dlg = AddAtomDialog(self)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
+        if exec_modal(dlg):
             self.apply_step(dlg.step())
         return dlg
 
@@ -875,7 +899,7 @@ class MainWindow(QMainWindow):
         if not self.selection:
             return None
         dlg = TransformDialog(self)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
+        if exec_modal(dlg):
             self.apply_step(dlg.step())
         return dlg
 
@@ -907,7 +931,7 @@ class MainWindow(QMainWindow):
         if not (self.data and self.data.structure.has_cell):
             return
         dlg = SupercellDialog(len(self.data.structure), self)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
+        if exec_modal(dlg):
             self.apply_step(Supercell(dlg.repeat()))
 
     def atom_info(self) -> None:
@@ -927,6 +951,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(QLabel(self._selection_summary()))
         lay.addWidget(text)
         lay.addWidget(bb)
+        window_modal(dlg)
         dlg.open()
 
     # ------------------------------------------------------------------ adsorption
@@ -1032,7 +1057,6 @@ class MainWindow(QMainWindow):
 
     def show_difference(self) -> bool:
         """Density difference (F03): current grid ± other files, as an undoable step."""
-        from PySide6.QtWidgets import QDialog
 
         from lumacryst.gui.difference_dialog import DifferenceDialog
 
@@ -1041,14 +1065,14 @@ class MainWindow(QMainWindow):
                                     "whole system (e.g. its CHGCAR) first.")  # fmt: skip
             return False
         dialog = DifferenceDialog(self.data, self)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
+        if not exec_modal(dialog):
             return False
         return self.apply_step(dialog.step())
 
     def _sync_properties(self) -> None:
         windows = (self.eos_window, self.elastic_window, self.thermo_window,
                    self.symmetry_window, self.rdf_window, self.msd_window,
-                   self.coverage_window)  # fmt: skip
+                   self.coverage_window, self.coordination_window)  # fmt: skip
         for w in windows:
             if w is not None and w.isVisible():
                 w.set_data(self.data)
@@ -1478,21 +1502,21 @@ class MainWindow(QMainWindow):
 
     def bulk_dialog(self) -> None:
         dlg = BulkDialog(self)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
+        if exec_modal(dlg):
             self.build_new("bulk", **dlg.params())
 
     def nanoparticle_dialog(self) -> None:
         from lumacryst.gui.builder_dialogs import NanoparticleDialog
 
         dlg = NanoparticleDialog(self)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
+        if exec_modal(dlg):
             self.build_new("nanoparticle", **dlg.params())
 
     def spacegroup_dialog(self) -> None:
         from lumacryst.gui.builder_dialogs import SpaceGroupDialog
 
         dlg = SpaceGroupDialog(self)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
+        if exec_modal(dlg):
             self.build_new("spacegroup", **dlg.params())
 
     def defect_dialog(self) -> None:
@@ -1501,7 +1525,7 @@ class MainWindow(QMainWindow):
         if not self.data:
             return
         dlg = DefectDialog(self)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
+        if exec_modal(dlg):
             self.apply_defect(dlg.steps())
 
     def apply_defect(self, steps) -> bool:
@@ -1530,14 +1554,14 @@ class MainWindow(QMainWindow):
 
     def surface_dialog(self) -> None:
         dlg = SurfaceDialog(self)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
+        if exec_modal(dlg):
             self.build_new("surface", **dlg.params())
 
     def cleave_dialog(self) -> None:
         if not self.data:
             return
         dlg = CleaveDialog(self.data.structure.to_ase(), self)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
+        if exec_modal(dlg):
             self.apply_step(CleaveSlab(**dlg.params()))
 
     def vacuum_dialog(self) -> None:
@@ -1652,7 +1676,7 @@ class MainWindow(QMainWindow):
         bb.accepted.connect(dlg.accept)
         bb.rejected.connect(dlg.reject)
         form.addRow(bb)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
+        if exec_modal(dlg):
             self.set_style(repeat=tuple(sp.value() for sp in spins))
             self.reset_view()
 
@@ -1693,6 +1717,8 @@ class MainWindow(QMainWindow):
         r.bind("build.replace", self.replace_selected)
         r.bind("build.wrap", lambda: self.apply_step(Wrap()))
         r.bind("analyze.info", self.atom_info)
+        r.bind("analyze.coordination", self.show_coordination)
+        r.bind("view.bond_rules", self.bond_rules_dialog)
         r.bind("analyze.measure", self.set_measure_mode)
         for cid in ("analyze.symmetry", "build.primitive", "analyze.symmetrize"):
             r.bind(cid, self.show_symmetry)

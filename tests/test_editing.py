@@ -112,3 +112,100 @@ def test_hidden_atoms_in_scene():
     assert set(rs.spheres[0].ids) == {1, 2}
     assert rs.cylinders == []  # both O–H bonds go with it
     assert rs.labels[0].texts == ["H2", "H3"]
+
+
+# --------------------------------------------------------------- bond rules (E04)
+def test_pair_rules_override_the_covalent_rule():
+    from ase.build import bulk
+
+    from lumacryst.analysis.bonding import BondRule, PairRule, detect_bonds
+    from lumacryst.core.data import Structure
+
+    cu = Structure.from_ase(bulk("Cu", "fcc", a=3.61, cubic=True))
+    assert len(detect_bonds(cu)) == 0  # metal–metal bonds are off by default
+    assert len(detect_bonds(cu, BondRule(include_metal_metal=True))) == 24
+    assert len(detect_bonds(cu, BondRule(pairs=(PairRule("Cu", "Cu", 0.5, 2.6),)))) == 24
+    assert len(detect_bonds(cu, BondRule(pairs=(PairRule("Cu", "Cu", 2.7, 3.0),)))) == 0
+
+    nacl = Structure.from_ase(bulk("NaCl", "rocksalt", a=5.64, cubic=True))
+    assert len(detect_bonds(nacl)) == 24  # 6 per atom, counted once
+    tight = detect_bonds(nacl, BondRule(pairs=(PairRule("Na", "Cl", 0.0, 2.5),)))
+    assert len(tight) == 0  # the rule replaces the covalent criterion
+
+
+def test_hydrogen_bonds():
+    import numpy as np
+    from ase import Atoms
+
+    from lumacryst.analysis.bonding import BondRule, detect_bonds
+    from lumacryst.core.data import Structure
+
+    # two waters, the second donating a straight hydrogen bond to the first
+    ice = Structure.from_ase(Atoms(
+        "OH2OH2", positions=[[0, 0, 0], [0.76, 0.59, 0], [-0.76, 0.59, 0],
+                             [0, 0, 2.80], [0, 0, 1.83], [0, 0.76, 3.39]]))  # fmt: skip
+    assert len(detect_bonds(ice)) == 4
+    bonds = detect_bonds(ice, BondRule(hydrogen_bonds=True))
+    assert len(bonds) == 5 and int((bonds.kind == 1).sum()) == 1
+    hb = bonds.pairs[bonds.kind == 1][0]
+    assert sorted(ice.symbols[i] for i in hb) == ["H", "O"]
+    # the acceptor is the oxygen of the *other* molecule, not the H's own
+    assert set(hb.tolist()) == {0, 4}
+    assert len(detect_bonds(ice, BondRule(hydrogen_bonds=True, hydrogen_max=1.5))) == 4
+    assert len(detect_bonds(ice, BondRule(hydrogen_bonds=True, hydrogen_angle=181))) == 4
+
+    # across a periodic boundary
+    chain = Structure.from_ase(Atoms("OH2", positions=[[0, 0, 0], [0.76, 0.59, 0], [0, 0, 0.97]],
+                                     cell=[6, 6, 2.8], pbc=True))  # fmt: skip
+    hbonds = detect_bonds(chain, BondRule(hydrogen_bonds=True))
+    assert int((hbonds.kind == 1).sum()) == 1
+    assert np.any(hbonds.offsets[hbonds.kind == 1] != 0)
+
+
+def test_bond_rules_step_survives_later_edits():
+    from ase.build import bulk
+
+    from lumacryst.analysis.bonding import detect_bonds
+    from lumacryst.core.data import DataCollection, Structure
+    from lumacryst.pipeline.document import Document
+    from lumacryst.pipeline.steps import BondRules, StepError, Supercell
+
+    s = Structure.from_ase(bulk("Cu", "fcc", a=3.61, cubic=True))
+    cu = DataCollection(structure=s, bonds=detect_bonds(s))
+    doc = Document.from_data(cu)
+    doc.apply(BondRules(include_metal_metal=True))
+    assert len(doc.data.bonds) == 24
+    doc.apply(Supercell((2, 1, 1)))
+    assert len(doc.data.bonds) == 48  # the rule is kept through the edit
+    doc.undo()
+    doc.undo()
+    assert len(doc.data.bonds) == 0
+    with pytest.raises(StepError, match="shorter than"):
+        BondRules(pairs=(("Cu", "Cu", 3.0, 1.0),)).apply(cu)
+    with pytest.raises(StepError, match="positive"):
+        BondRules(factor=0).apply(cu)
+
+
+def test_coordination_numbers():
+    from ase.build import bulk, molecule
+
+    from lumacryst.analysis.bonding import BondRule, detect_bonds
+    from lumacryst.analysis.coordination import coordination
+    from lumacryst.core.data import Structure
+
+    for atoms, rule, expected in (
+        (bulk("NaCl", "rocksalt", a=5.64, cubic=True), BondRule(), 6),
+        (bulk("Si", "diamond", a=5.43, cubic=True), BondRule(), 4),
+        (bulk("Cu", "fcc", a=3.61, cubic=True), BondRule(include_metal_metal=True), 12),
+    ):
+        s = Structure.from_ase(atoms)
+        r = coordination(s, detect_bonds(s, rule))
+        assert set(r.numbers.tolist()) == {expected}
+        assert r.mean == expected
+        assert all(row.mean == expected and row.range_text == str(expected) for row in r.elements)
+
+    water = Structure.from_ase(molecule("H2O"))
+    r = coordination(water, detect_bonds(water))
+    assert r.numbers.tolist() == [2, 1, 1]
+    assert {row.element: row.environment for row in r.elements} == {"O": "H 2", "H": "O 1"}
+    assert r.atoms_with(1).tolist() == [1, 2] and r.of_element("O").tolist() == [0]

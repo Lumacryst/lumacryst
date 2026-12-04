@@ -1624,3 +1624,86 @@ def test_document_tabs(window, chgcar_file, tmp_path, monkeypatch):
     assert window.doc_tabs.count() == 0 and window.data is None
     assert not window.doc_tabs.isVisible() and window.windowTitle() == "LumaCryst"
     assert not window.iso_panel.isVisible()
+
+
+def test_bond_rules_and_coordination(window, tmp_path):
+    """E04 rules change the bonds (and survive later edits); H07 counts them."""
+    from dataclasses import replace
+
+    from ase import Atoms
+
+    from lumacryst.gui.bond_dialog import BondRulesDialog
+    from lumacryst.pipeline.steps import Supercell
+
+    ice = Atoms("OH2OH2", positions=[[0, 0, 0], [0.76, 0.59, 0], [-0.76, 0.59, 0],
+                                     [0, 0, 2.80], [0, 0, 1.83], [0, 0.76, 3.39]])  # fmt: skip
+    path = tmp_path / "ice.xyz"
+    ice.write(path)
+    assert window.open_file(path)
+    window.style_ = replace(window.style_, mode="ball-and-stick")
+    assert len(window.data.bonds) == 4 and (window.data.bonds.kind == 0).all()
+
+    dlg = BondRulesDialog(window)
+    assert "4 bonds" in dlg.note.text()
+    dlg.hydrogen.setChecked(True)
+    assert "5 bonds, 1 of them hydrogen" in dlg.note.text()
+    assert window.apply_step(dlg.step())
+    bonds = window.data.bonds
+    assert len(bonds) == 5 and int((bonds.kind == 1).sum()) == 1
+    assert window.document.undo_label.startswith("Bond rules")
+    lines = window.graph.render_scene.lines
+    assert any(getattr(line, "dashed", False) for line in lines)  # drawn dashed
+
+    w = window.show_coordination()
+    assert "mean coordination" in w.summary.text()
+    rows = {w.elements.item(r, 0).text(): w.elements.item(r, 2).text()
+            for r in range(w.elements.rowCount())}  # fmt: skip
+    assert rows == {"H": "1.00", "O": "2.00"}  # hydrogen bonds not counted
+    w.hydrogen.setChecked(True)
+    rows = {w.elements.item(r, 0).text(): w.elements.item(r, 2).text()
+            for r in range(w.elements.rowCount())}  # fmt: skip
+    assert rows["O"] == "2.50"
+    w.distribution.selectRow(0)
+    assert window.selection and len(window.selection) == w.result.atoms_with(
+        int(w.distribution.item(0, 0).text())).size  # fmt: skip
+    assert "element,atoms,mean" in w.copy()
+
+    # a pair rule, and the rules survive an edit
+    dlg = BondRulesDialog(window)
+    assert dlg.hydrogen.isChecked() and dlg.table.rowCount() == 0  # reads the current step
+    dlg.add_pair("O", "O", 0.0, 3.0)
+    assert "bonds" in dlg.note.text()
+    assert window.apply_step(dlg.step())
+    assert any(window.data.structure.symbols[i] == "O" and window.data.structure.symbols[j] == "O"
+               for i, j in window.data.bonds.pairs)  # fmt: skip
+    n = len(window.data.bonds)
+    window.apply_step(Supercell((1, 1, 1)) if window.data.structure.has_cell else dlg.step())
+    assert len(window.data.bonds) == n
+    dlg = BondRulesDialog(window)
+    dlg.reset()
+    assert window.apply_step(dlg.step()) and len(window.data.bonds) == 4
+
+
+def test_dialogs_block_their_window(window, h2o_file):
+    """A dialog must block the window it belongs to (and be above it)."""
+    from PySide6.QtCore import Qt
+
+    from lumacryst.gui.bond_dialog import BondRulesDialog
+    from lumacryst.gui.dialogs import exec_modal, window_modal
+    from lumacryst.gui.periodic_table import PeriodicTableDialog
+
+    assert window.open_file(h2o_file)
+    for dlg in (BondRulesDialog(window), PeriodicTableDialog(window)):
+        window_modal(dlg)
+        assert dlg.isModal()
+        assert dlg.windowModality() == Qt.WindowModality.WindowModal
+        assert dlg.parent() is window
+    orphan = PeriodicTableDialog()
+    window.activateWindow()
+    window_modal(orphan, window)
+    assert orphan.parent() is window and orphan.isModal()
+
+    opened = []
+    dlg = PeriodicTableDialog(window)
+    dlg.exec = lambda: opened.append(dlg.windowModality()) or dlg.DialogCode.Rejected
+    assert not exec_modal(dlg) and opened == [Qt.WindowModality.WindowModal]

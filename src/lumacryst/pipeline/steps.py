@@ -13,7 +13,7 @@ from typing import Any, ClassVar
 
 import numpy as np
 
-from lumacryst.analysis.bonding import detect_bonds
+from lumacryst.analysis.bonding import BondRule, detect_bonds, rule_of
 from lumacryst.core.data import DataCollection, Structure
 
 STEP_TYPES: dict[str, type[Step]] = {}
@@ -96,8 +96,9 @@ def _rebuild(data: DataCollection, atoms, magnetism=...) -> DataCollection:
         same = same and old_cell is not None and np.allclose(old_cell, s.cell, atol=1e-4)
         if not same:
             magnetism = None
-    return data.replace(structure=s, bonds=detect_bonds(s) if len(s) else None,
-                        volumetric=vol, electronic=elec, magnetism=magnetism)  # fmt: skip
+    bonds = detect_bonds(s, rule_of(data)) if len(s) else None
+    return data.replace(structure=s, bonds=bonds, volumetric=vol, electronic=elec,
+                        magnetism=magnetism)  # fmt: skip
 
 
 def _check_indices(indices: tuple[int, ...], n: int) -> np.ndarray:
@@ -644,3 +645,65 @@ class PointDefect(Step):
         if self.kind == "substitution":
             return f"Substitute {self.element}{times}{at}"
         return f"{self.element} interstitial{times}{at}"
+
+
+@register_step
+@dataclass(frozen=True)
+class BondRules(Step):
+    """How bonds are found (E04): covalent factor, element pairs, hydrogen bonds.
+
+    The rule is kept with the data, so later edits and other frames of a trajectory
+    use it too, and it is saved in the project.
+    """
+
+    type_name: ClassVar[str] = "bond_rules"
+    factor: float = 1.15
+    min_distance: float = 0.4
+    include_metal_metal: bool = False
+    #: (element, element, shortest, longest) in Å; these override the covalent rule.
+    pairs: tuple[tuple[str, str, float, float], ...] = ()
+    hydrogen_bonds: bool = False
+    hydrogen_max: float = 2.5
+    hydrogen_angle: float = 120.0
+
+    def __post_init__(self):
+        object.__setattr__(
+            self,
+            "pairs",
+            tuple((str(a), str(b), float(lo), float(hi)) for a, b, lo, hi in self.pairs),
+        )
+
+    def rule(self) -> BondRule:
+        from lumacryst.analysis.bonding import PairRule
+
+        if self.factor <= 0:
+            raise StepError("the covalent factor must be positive")
+        if not 0 <= self.hydrogen_angle <= 180:
+            raise StepError("the hydrogen-bond angle must be between 0° and 180°")
+        for a, b, lo, hi in self.pairs:
+            if hi < lo:
+                raise StepError(f"{a}–{b}: the longest distance is shorter than the shortest")
+        return BondRule(
+            factor=self.factor, min_distance=self.min_distance,
+            include_metal_metal=self.include_metal_metal,
+            pairs=tuple(PairRule(a, b, lo, hi) for a, b, lo, hi in self.pairs),
+            hydrogen_bonds=self.hydrogen_bonds, hydrogen_max=self.hydrogen_max,
+            hydrogen_angle=self.hydrogen_angle,
+        )  # fmt: skip
+
+    def apply(self, data):
+        rule = self.rule()
+        s = _structure(data)
+        meta = dict(data.metadata)
+        meta["bond_rule"] = rule.to_dict()
+        return data.replace(bonds=detect_bonds(s, rule), metadata=meta)
+
+    def describe(self):
+        bits = []
+        if self.pairs:
+            bits.append(_plural(len(self.pairs), "pair"))
+        if self.hydrogen_bonds:
+            bits.append("hydrogen bonds")
+        if self.include_metal_metal:
+            bits.append("metal–metal")
+        return "Bond rules" + (f" ({', '.join(bits)})" if bits else f" (×{self.factor:g})")

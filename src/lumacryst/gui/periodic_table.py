@@ -152,8 +152,10 @@ class PeriodicTableDialog(QDialog):
 def pick_element(parent=None, title: str = "Choose an Element", current: str | None = None,
                  present=(), scheme: str = "jmol", prompt: str = "") -> str | None:  # fmt: skip
     """Show the table; the chosen symbol, or None if cancelled."""
+    from lumacryst.gui.dialogs import exec_modal
+
     dlg = PeriodicTableDialog(parent, title, current, present, scheme, prompt)
-    return dlg.symbol if dlg.exec() == QDialog.DialogCode.Accepted else None
+    return dlg.symbol if exec_modal(dlg) else None
 
 
 def element_row(line_edit: QLineEdit, parent=None, present=()) -> QWidget:

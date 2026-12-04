@@ -117,13 +117,23 @@ class Bonds:
 
     pairs: np.ndarray  # (M, 2) int
     offsets: np.ndarray  # (M, 3) int
+    #: What each bond is: 0 covalent, 1 hydrogen bond (E04). None = all covalent.
+    kinds: np.ndarray | None = None
 
     def __len__(self) -> int:
         return len(self.pairs)
 
     @classmethod
     def empty(cls) -> Bonds:
-        return cls(np.zeros((0, 2), dtype=np.int64), np.zeros((0, 3), dtype=np.int64))
+        return cls(np.zeros((0, 2), dtype=np.int64), np.zeros((0, 3), dtype=np.int64),
+                   np.zeros(0, dtype=np.int8))  # fmt: skip
+
+    @property
+    def kind(self) -> np.ndarray:
+        """Kind of every bond, zeros when none were recorded."""
+        if self.kinds is None:
+            return np.zeros(len(self.pairs), dtype=np.int8)
+        return np.asarray(self.kinds, dtype=np.int8)
 
     @property
     def periodic(self) -> np.ndarray:
