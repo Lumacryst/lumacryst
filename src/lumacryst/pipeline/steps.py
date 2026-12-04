@@ -7,7 +7,7 @@ previous step.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -780,3 +780,330 @@ class RemoveProperty(Step):
 
     def describe(self):
         return f"Remove {self.name}"
+
+
+@register_step
+@dataclass(frozen=True)
+class Strain(Step):
+    """Deform the cell (B12): ``cell' = cell (I + ε)``, with the atoms carried along.
+
+    ``voigt`` is the strain tensor as fractions (not percent) in Voigt order
+    (εxx, εyy, εzz, εyz, εxz, εxy); the shear components are engineering shears.
+    """
+
+    type_name: ClassVar[str] = "strain"
+    voigt: tuple[float, float, float, float, float, float] = (0.0,) * 6
+    scale_atoms: bool = True
+
+    def __post_init__(self):
+        object.__setattr__(self, "voigt", tuple(float(v) for v in self.voigt))
+
+    def matrix(self) -> np.ndarray:
+        if len(self.voigt) != 6:
+            raise StepError("give six strain components")
+        e = np.asarray(self.voigt, float)
+        return np.array([[1 + e[0], e[5] / 2, e[4] / 2],
+                         [e[5] / 2, 1 + e[1], e[3] / 2],
+                         [e[4] / 2, e[3] / 2, 1 + e[2]]])  # fmt: skip
+
+    def apply(self, data):
+        s = _structure(data)
+        if not s.has_cell:
+            raise StepError("straining needs a unit cell")
+        f = self.matrix()
+        if np.linalg.det(f) <= 0:
+            raise StepError("this strain would turn the cell inside out")
+        atoms = s.to_ase()
+        atoms.set_cell(np.asarray(atoms.cell) @ f, scale_atoms=self.scale_atoms)
+        return _rebuild(data, atoms)
+
+    def describe(self):
+        e = np.asarray(self.voigt, float) * 100
+        if np.allclose(e[:3], e[0]) and not np.any(e[3:]):
+            return f"Strain {e[0]:+.3g} %"
+        shown = ", ".join(f"{v:+.3g}" for v in e if v) or "0"
+        return f"Strain ({shown} %)"
+
+
+@register_step
+@dataclass(frozen=True)
+class SortAtoms(Step):
+    """Put the atoms in order (B15): by element, or along an axis."""
+
+    type_name: ClassVar[str] = "sort_atoms"
+    key: str = "element"  # element | x | y | z | a | b | c
+    reverse: bool = False
+
+    KEYS: ClassVar[tuple[str, ...]] = ("element", "x", "y", "z", "a", "b", "c")
+
+    def order(self, structure) -> np.ndarray:
+        if self.key not in self.KEYS:
+            raise StepError(f"unknown order {self.key!r}; choose from {', '.join(self.KEYS)}")
+        if self.key == "element":
+            keys = (np.asarray(structure.numbers), np.arange(len(structure)))
+        elif self.key in "xyz":
+            axis = "xyz".index(self.key)
+            keys = (np.asarray(structure.positions)[:, axis], np.arange(len(structure)))
+        else:
+            if not structure.has_cell:
+                raise StepError("sorting along a, b or c needs a unit cell")
+            axis = "abc".index(self.key)
+            frac = structure.to_ase().get_scaled_positions(wrap=False)
+            keys = (frac[:, axis], np.arange(len(structure)))
+        idx = np.lexsort(keys[::-1])
+        return idx[::-1] if self.reverse else idx
+
+    def apply(self, data):
+        s = _structure(data)
+        atoms = s.to_ase()[self.order(s).tolist()]
+        return _rebuild(data, atoms)
+
+    def describe(self):
+        return f"Sort by {self.key}" + (" (reversed)" if self.reverse else "")
+
+
+@register_step
+@dataclass(frozen=True)
+class RemoveDuplicates(Step):
+    """Drop atoms that sit on top of one another (B15), periodic images included.
+
+    Of each group only the first atom is kept; with ``same_element`` only atoms of
+    the same element count as duplicates.
+    """
+
+    type_name: ClassVar[str] = "remove_duplicates"
+    tolerance: float = 0.1  # Å
+    same_element: bool = True
+
+    def duplicates(self, structure) -> np.ndarray:
+        from ase.neighborlist import neighbor_list
+
+        if self.tolerance <= 0:
+            raise StepError("the tolerance must be positive")
+        atoms = structure.to_ase()
+        if not structure.has_cell:
+            atoms.pbc = False
+        if len(atoms) < 2:
+            return np.zeros(0, dtype=np.int64)
+        i, j = neighbor_list("ij", atoms, float(self.tolerance))
+        numbers = np.asarray(structure.numbers)
+        keep_pair = i < j
+        if self.same_element:
+            keep_pair &= numbers[i] == numbers[j]
+        drop: set[int] = set()
+        for a, b in zip(i[keep_pair], j[keep_pair], strict=True):
+            if int(a) not in drop:
+                drop.add(int(b))
+        return np.array(sorted(drop), dtype=np.int64)
+
+    def apply(self, data):
+        s = _structure(data)
+        drop = self.duplicates(s)
+        if not len(drop):
+            raise StepError(f"no atoms are within {self.tolerance:g} Å of one another")
+        return DeleteAtoms(tuple(int(i) for i in drop)).apply(data)
+
+    def describe(self):
+        return f"Remove duplicates (within {self.tolerance:g} Å)"
+
+
+@register_step
+@dataclass(frozen=True)
+class OrientCrystal(Step):
+    """Cut a new cell whose vectors are the given lattice directions (B27).
+
+    Each of ``a``, ``b``, ``c`` is a direction [u v w] in the current lattice; the
+    new cell is built from the bulk, so the crystal is the same one seen along other
+    axes. ``standard_orientation`` turns it so that a lies along x and b in the xy
+    plane, which is what plane-wave codes expect.
+    """
+
+    type_name: ClassVar[str] = "orient"
+    a: tuple[float, float, float] = (1.0, 0.0, 0.0)
+    b: tuple[float, float, float] = (0.0, 1.0, 0.0)
+    c: tuple[float, float, float] = (0.0, 0.0, 1.0)
+    standard_orientation: bool = True
+    tolerance: float = 0.01
+
+    def apply(self, data):
+        from ase.build import cut
+
+        s = _structure(data)
+        if not s.has_cell:
+            raise StepError("orienting needs a unit cell")
+        vectors = np.array([self.a, self.b, self.c], float)
+        if abs(np.linalg.det(vectors)) < 1e-9:
+            raise StepError("the three directions must not lie in one plane")
+        if np.linalg.det(vectors) < 0:
+            raise StepError("the three directions are left-handed; swap two of them")
+        try:
+            atoms = cut(s.to_ase(), a=self.a, b=self.b, c=self.c, tolerance=self.tolerance)
+        except (ValueError, RuntimeError, IndexError) as e:
+            raise StepError(f"cannot cut this cell: {e}") from None
+        if not len(atoms):
+            raise StepError("the new cell came out empty; check the directions")
+        if self.standard_orientation:
+            atoms.set_cell(atoms.cell.standard_form()[0], scale_atoms=False)
+            atoms.wrap()
+        return _rebuild(data, atoms)
+
+    def describe(self):
+        def text(v):
+            return "[" + " ".join(f"{x:g}" for x in v) + "]"
+
+        return f"Orient a {text(self.a)}, b {text(self.b)}, c {text(self.c)}"
+
+
+@register_step
+@dataclass(frozen=True)
+class Rattle(Step):
+    """Displace atoms at random (B31), e.g. to break a symmetry before a relaxation."""
+
+    type_name: ClassVar[str] = "rattle"
+    amplitude: float = 0.05  # Å, standard deviation
+    seed: int = 0
+    indices: tuple[int, ...] = ()  # empty = every atom
+
+    def apply(self, data):
+        s = _structure(data)
+        if self.amplitude <= 0:
+            raise StepError("the amplitude must be positive")
+        atoms = s.to_ase()
+        rng = np.random.default_rng(int(self.seed))
+        shift = rng.normal(scale=float(self.amplitude), size=(len(atoms), 3))
+        if self.indices:
+            mask = np.zeros(len(atoms), bool)
+            mask[_check_indices(self.indices, len(atoms))] = True
+            shift[~mask] = 0.0
+        atoms.positions = atoms.positions + shift
+        return _rebuild(data, atoms)
+
+    def describe(self):
+        what = _plural(len(set(self.indices)), "atom") if self.indices else "all atoms"
+        return f"Rattle {what} by {self.amplitude:g} Å"
+
+
+@register_step
+@dataclass(frozen=True)
+class Separate(Step):
+    """Push apart atoms that are closer than ``min_distance`` (B31).
+
+    Each pair that is too close is moved apart along the line between them, a few
+    times over, which cleans up overlaps left by merging or pasting structures.
+    """
+
+    type_name: ClassVar[str] = "separate"
+    min_distance: float = 0.8  # Å
+    passes: int = 20
+
+    def apply(self, data):
+        from ase.neighborlist import neighbor_list
+
+        s = _structure(data)
+        if self.min_distance <= 0:
+            raise StepError("the distance must be positive")
+        atoms = s.to_ase()
+        if not s.has_cell:
+            atoms.pbc = False
+        fixed = s.fixed
+        moved = 0
+        for _ in range(max(1, int(self.passes))):
+            i, j, d, vec = neighbor_list("ijdD", atoms, float(self.min_distance))
+            half = i < j
+            i, j, d, vec = i[half], j[half], d[half], vec[half]
+            if not len(i):
+                break
+            push = (float(self.min_distance) - d)[:, None] * 0.55
+            direction = vec / np.maximum(d, 1e-9)[:, None]
+            shift = np.zeros_like(atoms.positions)
+            np.add.at(shift, i, -push * direction)
+            np.add.at(shift, j, push * direction)
+            shift[fixed] = 0.0
+            atoms.positions = atoms.positions + shift
+            moved = len(i)
+        del moved  # the last pass may still leave pairs close in a crowded cell
+        return _rebuild(data, atoms)
+
+    def describe(self):
+        return f"Separate atoms closer than {self.min_distance:g} Å"
+
+
+@register_step
+@dataclass(frozen=True)
+class MergeStructures(Step):
+    """Add another structure to this one (B30): stacked along an axis, or merged in.
+
+    *stack* puts the second structure on top of the first along ``axis`` with a gap
+    between them (ASE's ``stack``; the in-plane cells are averaged, so a small
+    mismatch is strained away). *merge* keeps this cell and simply adds the other
+    atoms, moved by ``offset``.
+    """
+
+    type_name: ClassVar[str] = "merge"
+    path: str = ""
+    mode: str = "stack"  # stack | merge
+    axis: int = 2
+    gap: float = 2.0  # Å between the two, when stacking
+    offset: tuple[float, float, float] = (0.0, 0.0, 0.0)  # Å, when merging
+    fractional_offset: bool = False
+    max_strain: float = 0.5  # how much mismatch to strain away when stacking
+
+    MODES: ClassVar[tuple[str, ...]] = ("stack", "merge")
+
+    def file_paths(self):
+        return (self.path,) if self.path else ()
+
+    def relocate(self, mapping):
+        return replace(self, path=mapping.get(self.path, self.path))
+
+    def other(self):
+        from lumacryst.io.readers import ReadError, read_structure
+
+        if not self.path:
+            raise StepError("choose a structure to add")
+        try:
+            return read_structure(self.path, bonds=False).structure.to_ase()
+        except (ReadError, OSError, ValueError) as e:
+            raise StepError(str(e)) from None
+
+    def apply(self, data):
+        s = _structure(data)
+        if self.mode not in self.MODES:
+            raise StepError(f"unknown mode {self.mode!r}")
+        mine, other = s.to_ase(), self.other()
+        if self.mode == "merge":
+            shift = np.asarray(self.offset, float)
+            if self.fractional_offset:
+                if not s.has_cell:
+                    raise StepError("a fractional offset needs a unit cell")
+                shift = shift @ np.asarray(s.cell, float)
+            other = other.copy()
+            other.translate(shift)
+            merged = mine + other
+            merged.set_cell(mine.cell)
+            merged.set_pbc(mine.pbc)
+            return _rebuild(data, merged)
+
+        import contextlib
+        import io
+
+        from ase.build import stack
+
+        if not (s.has_cell and other.cell.rank == 3):
+            raise StepError("stacking needs a unit cell in both structures")
+        axis = int(self.axis)
+        if axis not in (0, 1, 2):
+            raise StepError("the axis must be a, b or c")
+        try:  # ASE prints its optimiser's progress; keep it out of the log
+            with contextlib.redirect_stdout(io.StringIO()):
+                merged = stack(mine, other, axis=axis, distance=float(self.gap),
+                               maxstrain=float(self.max_strain) or None)  # fmt: skip
+        except (ValueError, RuntimeError) as e:
+            raise StepError(f"cannot stack these cells: {e}") from None
+        return _rebuild(data, merged)
+
+    def describe(self):
+        name = Path(self.path).name if self.path else "a structure"
+        if self.mode == "merge":
+            return f"Merge {name}"
+        return f"Stack {name} along {'abc'[int(self.axis) % 3]}"

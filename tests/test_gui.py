@@ -1830,3 +1830,101 @@ def test_slice_cuts_the_view(window, tmp_path):
     dlg.reject()  # Cancel puts the structure back
     assert window.style_.cut_normal is None
     assert len(window.graph.render_scene.spheres[0]) == drawn
+
+
+def test_structure_tools(window, tmp_path):
+    """B12 strain, B15 tidy up, B27 orient, B30 merge, B31 rattle."""
+    import numpy as np
+    from ase.build import bulk, fcc111
+
+    from lumacryst.gui.structure_dialogs import (
+        CleanDialog,
+        MergeDialog,
+        OrientDialog,
+        RattleDialog,
+        StrainDialog,
+    )
+
+    path = tmp_path / "cu.cif"
+    bulk("Cu", "fcc", a=3.61, cubic=True).write(path)
+    assert window.open_file(path)
+    volume = np.linalg.det(window.data.structure.cell)
+
+    # B12 strain
+    dlg = StrainDialog(window)
+    assert dlg.preset.currentData() == "hydro" and "+3.030%" in dlg.note.text()
+    dlg.amount.setValue(2.0)
+    assert [w.value() for w in dlg.components] == [2.0, 2.0, 2.0, 0.0, 0.0, 0.0]
+    assert window.apply_step(dlg.step())
+    assert np.linalg.det(window.data.structure.cell) == pytest.approx(volume * 1.02**3)
+    assert window.document.undo_label == "Strain +2 %"
+    window.undo()
+
+    # B15 tidy up: duplicates and renaming
+    dlg = CleanDialog(window)
+    dlg.action.setCurrentIndex(1)  # duplicates
+    assert "No atoms are within" in dlg.note.text() and not dlg.ok.isEnabled()
+    dlg.action.setCurrentIndex(2)  # rename
+    dlg.new.setCurrentIndex(dlg.new.findData("Ag"))
+    assert window.apply_step(dlg.step())
+    assert set(window.data.structure.symbols) == {"Ag"}
+    window.undo()
+    dlg = CleanDialog(window)
+    dlg.action.setCurrentIndex(0)  # sort
+    dlg.order.setCurrentIndex(dlg.order.findData("z"))
+    assert window.apply_step(dlg.step())
+    z = np.asarray(window.data.structure.positions)[:, 2]
+    assert np.all(np.diff(z) >= -1e-9)
+    window.undo()
+
+    # B27 orient: find an orthogonal cell with c along [1 1 1]
+    dlg = OrientDialog(window)
+    for w, v in zip(dlg.axis, (1, 1, 1), strict=True):
+        w.setValue(v)
+    assert dlg.find_orthogonal()
+    assert dlg.directions()[2] == (1.0, 1.0, 1.0)
+    assert "atoms in the new cell" in dlg.note.text()
+    assert window.apply_step(dlg.step())
+    cell = np.asarray(window.data.structure.cell)
+    angles = window.data.structure.to_ase().cell.cellpar()[3:]
+    assert np.allclose(angles, 90, atol=0.5) and len(window.data.structure) > 0
+    assert cell[2, 2] > 0
+    window.undo()
+
+    # B30 merge: stack a slab on itself
+    slab = tmp_path / "pt.vasp"
+    fcc111("Pt", (2, 2, 2), vacuum=0.0, periodic=True).write(slab, format="vasp")
+    assert window.open_file(slab)
+    n = len(window.data.structure)
+    dlg = MergeDialog(window)
+    assert not dlg.ok.isEnabled() and "Choose a structure" in dlg.path.text()
+    dlg.set_path(str(slab))
+    assert dlg.ok.isEnabled() and f"{n} atoms added" in dlg.note.text()
+    height = window.data.structure.cell[2][2]
+    assert window.apply_step(dlg.step())
+    assert len(window.data.structure) == 2 * n
+    assert window.data.structure.cell[2][2] > height
+    window.undo()
+    dlg = MergeDialog(window)
+    dlg.set_path(str(slab))
+    dlg.mode.setCurrentIndex(1)  # merge into this cell
+    dlg.offset[2].setValue(1.0)
+    assert window.apply_step(dlg.step())
+    assert len(window.data.structure) == 2 * n
+    assert window.data.structure.cell[2][2] == pytest.approx(height)
+    window.undo()
+
+    # B31 rattle, then push the atoms apart again
+    before = np.asarray(window.data.structure.positions).copy()
+    dlg = RattleDialog(window)
+    dlg.amplitude.setValue(0.1)
+    dlg.seed.setValue(3)
+    assert window.apply_step(dlg.step())
+    moved = np.asarray(window.data.structure.positions)
+    assert 0 < np.abs(moved - before).max() < 1.0
+    assert window.document.undo_label.startswith("Rattle all atoms")
+    dlg = RattleDialog(window)
+    dlg.action.setCurrentIndex(1)  # separate
+    dlg.distance.setValue(2.0)
+    assert window.apply_step(dlg.step())
+    assert window.document.undo_label.startswith("Separate atoms")
