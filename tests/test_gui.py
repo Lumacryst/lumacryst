@@ -1928,3 +1928,61 @@ def test_structure_tools(window, tmp_path):
     dlg.distance.setValue(2.0)
     assert window.apply_step(dlg.step())
     assert window.document.undo_label.startswith("Separate atoms")
+
+
+def test_dark_canvas_and_command_palette(window, h2o_file):
+    """A dark canvas (with readable cell lines and labels) and the Ctrl+K palette."""
+    from dataclasses import replace
+
+    from lumacryst.gui.color_dialog import ColorDialog
+    from lumacryst.gui.palette import CommandPalette, score
+    from lumacryst.visual.build import BACKGROUNDS, foreground_for, is_dark
+
+    assert window.open_file(h2o_file)
+    assert window.style_.background_mode == "white"
+    assert not window.actions["view.dark_canvas"].isChecked()
+
+    window.actions["view.dark_canvas"].trigger()
+    assert window.style_.background_mode == "dark"
+    assert is_dark(window.style_.background)
+    assert window.graph.render_scene.background == BACKGROUNDS["dark"]
+    window.style_ = replace(window.style_, show_labels=True, show_cell=True)
+    window.refresh()
+    labels = window.graph.render_scene.labels
+    assert labels and labels[0].color == foreground_for(BACKGROUNDS["dark"])  # light on dark
+    window.actions["view.dark_canvas"].trigger()
+    assert window.style_.background_mode == "white" and not is_dark(window.style_.background)
+
+    dlg = ColorDialog(window)
+    modes = [dlg.background.itemData(i) for i in range(dlg.background.count())]
+    assert modes == ["white", "light", "grey", "dark", "black", "theme", "custom"]
+    dlg.background.setCurrentIndex(modes.index("black"))
+    assert window.style_.background == BACKGROUNDS["black"]
+    dlg.background.setCurrentIndex(modes.index("theme"))  # the app theme is light in tests
+    assert window.style_.background_mode == "theme"
+    assert window.style_.background == BACKGROUNDS["white"]
+    window.apply_theme()  # a theme change keeps the canvas in step
+    assert window.style_.background == BACKGROUNDS["white"]
+    dlg.reject()
+    assert window.style_.background_mode == "white"
+
+    assert score("bond rules", window.registry["view.bond_rules"]) > score(
+        "bond", window.registry["view.bond_rules"])  # fmt: skip
+    assert score("nothing at all", window.registry["view.bond_rules"]) == 0
+    palette = CommandPalette(window)
+    assert palette.list.count() > 10  # everything, when nothing is typed
+    found = palette.search("bond")
+    titles = [m.command.title for m in found]
+    assert found[0].command.title in ("Bonds", "Bond Rules")
+    assert "Bond Rules" in titles and "Save" not in titles
+    unavailable = [m for m in palette.search("xrd")]
+    assert unavailable and not unavailable[0].available
+    assert "future version" in unavailable[0].reason
+    assert palette.run(palette.list.item(0)) is None  # an unavailable tool does not run
+
+    palette = CommandPalette(window)
+    palette.search("coordination")
+    assert palette.run() == "analyze.coordination"
+    assert palette.chosen == "analyze.coordination"
+    assert window.coordination_window is not None and window.coordination_window.isVisible()
+    window.coordination_window.hide()

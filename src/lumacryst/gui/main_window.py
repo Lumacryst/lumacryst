@@ -355,6 +355,21 @@ class MainWindow(QMainWindow):
         if exec_modal(dlg):
             self.apply_step(dlg.step())
 
+    def show_palette(self):
+        """Command palette (O07): find any tool by name."""
+        from lumacryst.gui.palette import CommandPalette
+
+        dlg = CommandPalette(self)
+        exec_modal(dlg)
+        return dlg
+
+    def set_dark_canvas(self, dark: bool) -> None:
+        """The quick switch; View → Colour has the other backgrounds."""
+        from lumacryst.visual.build import resolve_background
+
+        mode = "dark" if dark else "white"
+        self.set_style(background_mode=mode, background=resolve_background(mode))
+
     def color_dialog(self):
         """Colour by element or by a property (E09), with the safety check (G14)."""
         from lumacryst.gui.color_dialog import ColorDialog
@@ -631,6 +646,10 @@ class MainWindow(QMainWindow):
         if not hasattr(self, "ribbon"):
             return
         self.ribbon.apply_theme()
+        if self.style_.background_mode == "theme":
+            from lumacryst.visual.build import resolve_background
+
+            self.set_style(background=resolve_background("theme", theme.is_dark()))
         for cid, action in self.actions.items():
             action.setIcon(iconset.icon(self.registry[cid].icon))
         self.update_commands()
@@ -1764,6 +1783,8 @@ class MainWindow(QMainWindow):
         r.bind("analyze.coordination", self.show_coordination)
         r.bind("view.bond_rules", self.bond_rules_dialog)
         r.bind("view.color_property", self.color_dialog)
+        r.bind("view.dark_canvas", self.set_dark_canvas)
+        r.bind("help.palette", self.show_palette)
         r.bind("view.slice", self.cut_dialog)
         for cid, name in (("build.strain", "StrainDialog"), ("build.clean", "CleanDialog"),
                           ("build.orient", "OrientDialog"), ("build.merge", "MergeDialog"),
@@ -1887,6 +1908,9 @@ class MainWindow(QMainWindow):
         for mode in STYLES:
             self.actions[f"view.style.{mode}"].setChecked(st.mode == mode)
         self.actions["view.cell"].setChecked(st.show_cell)
+        from lumacryst.visual.build import is_dark as dark_background
+
+        self.actions["view.dark_canvas"].setChecked(dark_background(st.background))
         self.actions["view.bonds"].setChecked(st.show_bonds)
         self.actions["view.ortho"].setChecked(st.projection == "orthographic")
         self.actions["view.boundary"].setChecked(st.boundary)

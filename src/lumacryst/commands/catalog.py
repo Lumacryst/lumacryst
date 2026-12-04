@@ -102,8 +102,8 @@ def standard_commands() -> list[Command]:
           "Suggest a feature", "Q05"),
         P("help.tutorials", "Tutorials", "Home", "Help", "graduation-cap",
           "Examples and step-by-step tutorials", "O10"),
-        P("help.palette", "Find Tool", "Home", "Help", "search",
-          "Search every tool by name", "O07", shortcut="Ctrl+K"),
+        C("help.palette", "Find Tool", "Home", "Help", "search",
+          "Search every tool by name", shortcut="Ctrl+K", size="small"),
         # ================================================================ View
         C("view.style.ball-and-stick", "Ball && Stick", "View", "Style", "atom",
           "Ball-and-stick model", S, checkable=True, exclusive="style"),
@@ -165,6 +165,8 @@ def standard_commands() -> list[Command]:
           "Cut away part of the view to look inside (the structure is unchanged)", S),
         P("view.viewports", "Viewports", "View", "Window", "layout-grid",
           "Several views side by side", "G09"),
+        C("view.dark_canvas", "Dark Canvas", "View", "Colour", "moon",
+          "Draw on a dark background (View → Colour has more)", checkable=True, size="small"),
         P("view.theme", "Dark Theme", "View", "Window", "moon", "Switch light/dark", "O11"),
         # ================================================================ Build
         P("build.bulk", "Bulk Crystal", "Build", "Crystals", "box",
