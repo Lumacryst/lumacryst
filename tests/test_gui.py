@@ -1707,3 +1707,74 @@ def test_dialogs_block_their_window(window, h2o_file):
     dlg = PeriodicTableDialog(window)
     dlg.exec = lambda: opened.append(dlg.windowModality()) or dlg.DialogCode.Rejected
     assert not exec_modal(dlg) and opened == [Qt.WindowModality.WindowModal]
+
+
+def test_colour_by_property_and_safe_palette(window, tmp_path):
+    """E09 colouring by a property, A12 properties, G14 the safety check."""
+    import numpy as np
+    from ase.build import bulk
+
+    from lumacryst.analysis import properties as props
+    from lumacryst.gui.color_dialog import ColorDialog
+    from lumacryst.visual.elements import SAFE_SCHEME
+
+    atoms = bulk("NaCl", "rocksalt", a=5.64, cubic=True)
+    atoms.set_initial_charges([1.0, -1.0] * 4)
+    path = tmp_path / "nacl.xyz"
+    atoms.write(path, format="extxyz")
+    assert window.open_file(path)
+
+    dlg = ColorDialog(window)
+    names = [dlg.by.itemData(i) for i in range(dlg.by.count())]
+    assert "" in names and "coordination" in names and "charge" in names
+    element_colors = window.graph.render_scene.spheres[0].colors.copy()
+
+    dlg.by.setCurrentIndex(dlg.by.findData("charge"))
+    dlg.map.setCurrentIndex(dlg.map.findData("coolwarm"))
+    assert window.style_.color_by == "charge" and window.style_.color_map == "coolwarm"
+    coloured = window.graph.render_scene.spheres[0].colors
+    assert not np.allclose(coloured, element_colors)
+    assert "-1 … 1 e" in dlg.info.text()  # diverging map, symmetric about zero
+    assert dlg.bar.pixmap() is not None and not dlg.range_row.isEnabled()
+    dlg.auto.setChecked(False)
+    dlg.low.setValue(0.0)
+    dlg.high.setValue(1.0)
+    assert window.style_.color_range == (0.0, 1.0)
+    assert "outside the range" in dlg.info.text()
+    assert "hard to read in greyscale" in dlg.check.text()  # coolwarm is not safe
+
+    dlg.by.setCurrentIndex(dlg.by.findData(""))
+    assert window.style_.color_by is None
+    assert "Na and Cl" in dlg.check.text() or "stay distinct" in dlg.check.text()
+    dlg.scheme.setCurrentIndex(dlg.scheme.findData(SAFE_SCHEME))
+    assert window.style_.color_scheme == SAFE_SCHEME and "stay distinct" in dlg.check.text()
+    dlg.reject()  # Cancel puts the old colours back
+    assert window.style_.color_scheme == "jmol" and window.style_.color_by is None
+
+    # A12: the properties window, importing a column and setting values
+    w = window.show_properties()
+    assert "8 atoms" in w.summary.text()
+    rows = [w.table.item(r, 0).text() for r in range(w.table.rowCount())]
+    assert "charge" in rows and "coordination" in rows
+    w.table.selectRow(rows.index("charge"))
+    assert w.remove.isEnabled() and w.colour.isEnabled()
+    w.colour_by()
+    assert window.style_.color_by == "charge"
+    window.set_selection([0])
+    w._enable()
+    assert w.set_for_selection(7.5)
+    assert props.values_of(window.data, "charge")[0] == 7.5  # ASE's initial_charges
+    assert window.document.undo_label.startswith("Set initial_charges")
+
+    csv = tmp_path / "occ.csv"
+    csv.write_text("# header\n" + "\n".join(f"{i},{i * 0.1:.1f}" for i in range(8)))
+    w.set_data(window.data)
+    assert w.import_file(csv, "occupancy")
+    assert np.allclose(window.data.structure.get_property("occupancy"),
+                       np.arange(8) * 0.1)  # fmt: skip
+    w.set_data(window.data)
+    w.table.selectRow([w.table.item(r, 0).text()
+                       for r in range(w.table.rowCount())].index("occupancy"))  # fmt: skip
+    assert w.remove_property()
+    assert window.data.structure.get_property("occupancy") is None
+    window.set_style(color_by=None)

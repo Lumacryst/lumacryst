@@ -11,14 +11,31 @@ COLOR_SCHEMES: dict[str, np.ndarray] = {
     "cpk": np.asarray(cpk_colors, dtype=np.float32),
 }
 DEFAULT_SCHEME = "jmol"
+#: Colours chosen per structure so that its elements stay distinct for colour-blind
+#: readers and in greyscale (G14); not a fixed table, so it has no entry above.
+SAFE_SCHEME = "colorblind"
+SCHEMES = (*COLOR_SCHEMES, SAFE_SCHEME)
 
 _FALLBACK_COLOR = np.array([1.0, 0.0, 1.0], dtype=np.float32)  # magenta = "unknown"
 
 
+def safe_colors(numbers: np.ndarray) -> dict[int, np.ndarray]:
+    """A colour-blind-safe colour for each element present, by atomic number (G14)."""
+    from lumacryst.visual.colorblind import safe_palette
+
+    present = sorted({int(z) for z in np.asarray(numbers).ravel()})
+    palette = safe_palette(len(present))
+    return dict(zip(present, palette.astype(np.float32), strict=True))
+
+
 def element_colors(numbers: np.ndarray, scheme: str = DEFAULT_SCHEME) -> np.ndarray:
     """(N, 4) sRGBA colours for atomic numbers."""
-    table = COLOR_SCHEMES[scheme]
     numbers = np.asarray(numbers)
+    if scheme == SAFE_SCHEME:
+        lookup = safe_colors(numbers)
+        rgb = np.array([lookup[int(z)] for z in numbers], dtype=np.float32).reshape(-1, 3)
+        return np.concatenate([rgb, np.ones((len(numbers), 1), np.float32)], axis=1)
+    table = COLOR_SCHEMES[scheme]
     rgb = np.where(
         (numbers >= 0)[:, None] & (numbers < len(table))[:, None],
         table[np.clip(numbers, 0, len(table) - 1)],
