@@ -144,6 +144,11 @@ class MainWindow(QMainWindow):
         self.thermo_window = None
         self.measure_panel = None
         self.symmetry_window = None
+        from lumacryst.gui.spacegroup import SpaceGroupLookup
+
+        #: Works out space groups off the GUI thread (see :meth:`_space_group`).
+        self._spacegroup = SpaceGroupLookup(self)
+        self._spacegroup.found.connect(self._space_group_found)
         self.display_dialog = None
         self.rdf_window = None
         self.coverage_window = None
@@ -366,6 +371,11 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(warning, 10000)
         return True
 
+    def _space_group_found(self, structure, _label: str) -> None:
+        """A background search came back: show it, if that structure is still open."""
+        if self.data is not None and self.data.structure is structure:
+            self.status_label.setText(self._describe(self.data))
+
     def _describe(self, data: DataCollection) -> str:
         s = data.structure
         kind = context_for(data).kind
@@ -381,7 +391,7 @@ class MainWindow(QMainWindow):
         if n_fixed:
             parts.append(f"{n_fixed} fixed")
         if s.has_cell and len(s) <= MAX_ATOMS_FOR_SYMMETRY:
-            parts.append(self._space_group(s))
+            parts.append(self._space_group(s, playing=data.trajectory is not None))
         if data.volumetric is not None:
             g = data.volumetric
             parts.append(f"{g.kind} grid {'×'.join(map(str, g.shape))}")
@@ -392,11 +402,24 @@ class MainWindow(QMainWindow):
             parts.append("Metal" if gap.startswith("Metal") else gap.split(";")[0])
         return "   ·   ".join(p for p in parts if p)
 
-    @staticmethod
-    def _space_group(s) -> str:
-        from lumacryst.analysis.symmetry import spacegroup_label
+    def _space_group(self, s, playing: bool = False) -> str:
+        """The space group for the status bar, if we have it.
 
-        sg = spacegroup_label(s)
+        spglib holds the interpreter lock for the whole search and cannot be
+        interrupted, and a cell with vacancies — a defect supercell, an alloy — can
+        keep it busy for half a minute. So nothing is computed here: a known answer is
+        shown, and an unknown one is looked for in the background (:mod:`spacegroup`)
+        and appears when it arrives. A trajectory is not searched at all, because the
+        frame changes faster than the answer could come back and an MD snapshot has no
+        symmetry to report anyway.
+        """
+        from lumacryst.analysis.symmetry import known_spacegroup_label
+
+        sg = known_spacegroup_label(s)
+        if sg is None:
+            if not playing:
+                self._spacegroup.start(s)
+            return ""
         return f"Space group {sg}" if sg else ""
 
     def dragEnterEvent(self, event) -> None:
@@ -472,14 +495,12 @@ class MainWindow(QMainWindow):
         return dlg
 
     def tool_labels_dialog(self) -> str:
-        """How the ribbon labels its tools (item 3): fit automatically, always show the
-        names, or icons only."""
+        """Whether the ribbon shows tool names beside the icons, or icons alone."""
         from PySide6.QtWidgets import QInputDialog
 
         from lumacryst.gui.ribbon import LABEL_MODES
 
-        labels = {"auto": "Fit to the window (recommended)", "text": "Always show names",
-                  "icons": "Icons only"}  # fmt: skip
+        labels = {"text": "Names beside the icons", "icons": "Icons only"}
         current = self.ribbon.labels
         choice, ok = QInputDialog.getItem(
             self, "Tool Labels", "How should the ribbon label its tools?",

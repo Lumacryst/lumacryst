@@ -96,3 +96,43 @@ def test_steps():
     fixed.set_constraint(FixAtoms(indices=[0]))
     out = Symmetrize(0.01).apply(DataCollection(structure=Structure.from_ase(fixed)))
     assert out.structure.fixed.tolist() == [True, False, False, False]
+
+
+def test_spacegroup_label_has_a_time_budget(tmp_path):
+    """A space group must never hold the window up (spglib cannot be interrupted).
+
+    A cell with vacancies — a defect supercell, an alloy — can keep spglib busy for
+    half a minute, and it holds the interpreter lock throughout, so a thread cannot
+    keep the window painting. The search runs in a child interpreter with a budget.
+    """
+    import time
+
+    from ase.build import bulk
+
+    from lumacryst.analysis import symmetry as sym
+    from lumacryst.core.data import Structure
+
+    sym._labels.clear()  # another test in this process may have asked already
+
+    crystal = Structure.from_ase(bulk("NaCl", "rocksalt", a=5.64, cubic=True))
+    assert sym.known_spacegroup_label(crystal) is None  # nothing is computed by asking
+    assert sym.spacegroup_label_within(crystal) == sym.spacegroup_label(crystal)
+    assert sym.known_spacegroup_label(crystal) == "Fm-3m (225)"
+
+    started = time.perf_counter()
+    assert sym.spacegroup_label_within(crystal) == "Fm-3m (225)"
+    assert time.perf_counter() - started < 0.1, "a known answer is not worked out again"
+
+    # a search that runs over its budget gives up, and is not tried again
+    big = bulk("Cu", cubic=True) * (6, 6, 6)
+    holey = Structure.from_ase(big[: int(len(big) * 0.9)])  # vacancies: the slow case
+    started = time.perf_counter()
+    assert sym.spacegroup_label_within(holey, budget=0.2) == ""
+    spent = time.perf_counter() - started
+    assert spent < 5.0, f"the budget was not kept ({spent:.1f} s)"
+    assert sym.known_spacegroup_label(holey) == ""
+
+    # the same structure moved by a hair is a different question
+    moved = holey.to_ase()
+    moved.positions[0] += 0.5
+    assert sym.known_spacegroup_label(Structure.from_ase(moved)) is None

@@ -12,6 +12,7 @@ no dialog at all.
 from __future__ import annotations
 
 import logging
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QEventLoop, QObject, Qt, QThread, QTimer, Signal
@@ -25,12 +26,17 @@ log = logging.getLogger(__name__)
 SMALL_FILE = 24 << 20
 #: How long a read may take before the progress dialog appears (ms).
 DIALOG_DELAY = 400
+#: Shortest gap between two progress reports reaching the window (seconds).
+PROGRESS_INTERVAL = 0.05
 
 
 class _Worker(QObject):
     """Reads one file in a worker thread and reports what it did."""
 
-    progress = Signal(int, int, str)  # done, total, what is happening
+    # qint64, not int: Qt's int is 32 bits, and a byte count past 2.1 GB overflows it.
+    # Shiboken then leaves an exception set, which surfaces as a SystemError from the
+    # next Qt call and takes the window down with it.
+    progress = Signal("qint64", "qint64", str)  # done, total, what is happening
     finished = Signal(object, object)  # document (or None), error (or None)
 
     def __init__(self, path, opener):
@@ -38,6 +44,7 @@ class _Worker(QObject):
         self.path = Path(path)
         self._opener = opener
         self._cancel = False
+        self._last = 0.0
 
     def cancel(self) -> None:
         self._cancel = True
@@ -45,7 +52,11 @@ class _Worker(QObject):
     def run(self) -> None:
         def report(done: int, total: int, what: str = "") -> None:
             if self._cancel:
-                raise Cancelled
+                raise Cancelled  # checked every time, however often this is called
+            now = time.monotonic()
+            if now - self._last < PROGRESS_INTERVAL and 0 < done < total:
+                return  # the bar cannot show more than the screen refreshes
+            self._last = now
             self.progress.emit(int(done), int(total), what)
 
         try:
