@@ -424,3 +424,80 @@ def test_bonds_are_skipped_for_very_large_structures(tmp_path, monkeypatch):
     assert len(data.bonds or []) == 0
     assert "bonds were not worked out" in data.metadata["warning"]
     assert "100" in data.metadata["warning"]
+
+
+def test_compressed_trajectories_keep_their_frames(tmp_path, monkeypatch):
+    """A trajectory copied off a cluster is usually compressed (A05).
+
+    The frame index is byte offsets, which a compressed stream cannot seek to, so the
+    file is unpacked once and the copy is deleted with the reader.
+    """
+    import bz2
+    import gc
+    import glob
+    import gzip
+    import lzma
+    import tempfile
+
+    from ase.build import bulk
+    from ase.io import write as ase_write
+
+    from lumacryst.io.readers import ReadError, read_structure
+    from lumacryst.io.trajectory import (
+        TrajectoryReader,
+        TrajectoryTooLarge,
+        trajectory_format,
+    )
+
+    frames = []
+    for k in range(5):
+        atoms = bulk("Cu", cubic=True) * (2, 2, 2)
+        atoms.positions += 0.01 * k
+        frames.append(atoms)
+    plain = tmp_path / "md.extxyz"
+    ase_write(plain, frames, format="extxyz")
+    raw = plain.read_bytes()
+    left_behind = len(glob.glob(f"{tempfile.gettempdir()}/lumacryst-*"))
+
+    for suffix, pack in ((".gz", gzip.compress), (".bz2", bz2.compress), (".xz", lzma.compress)):
+        path = tmp_path / f"md.extxyz{suffix}"
+        path.write_bytes(pack(raw))
+        assert trajectory_format(path) == "extxyz", suffix
+
+        seen: list[tuple[int, int]] = []
+
+        def note(done: int, total: int, into: list = seen) -> None:
+            into.append((done, total))
+
+        reader = TrajectoryReader(path, progress=note)
+        assert len(reader) == 5, suffix
+        assert seen, suffix
+        copy = reader.source
+        assert copy != path and copy.is_file()
+        for k in (0, 3, 4):
+            assert np.allclose(reader[k].positions, frames[k].positions), (suffix, k)
+
+        data = read_structure(path)
+        assert data.metadata["n_frames"] == 5
+        assert len(data.trajectory) == 5
+        del data  # the copy lives as long as the reader that unpacked it
+        gc.collect()
+
+        reader.close()
+        assert not copy.exists(), suffix
+        assert len(glob.glob(f"{tempfile.gettempdir()}/lumacryst-*")) == left_behind, suffix
+
+    # unpacking what would not fit is refused, and reading it whole is not attempted
+    monkeypatch.setattr("lumacryst.io.trajectory.decompress_limit", lambda: 1000)
+    packed = tmp_path / "md.extxyz.gz"
+    with pytest.raises(TrajectoryTooLarge):
+        TrajectoryReader(packed)
+    with pytest.raises(ReadError, match="unpacks to more than"):
+        read_structure(packed)
+    assert len(glob.glob(f"{tempfile.gettempdir()}/lumacryst-*")) == left_behind
+
+    # which compressed files are trajectories at all
+    assert trajectory_format(tmp_path / "XDATCAR.gz") == "vasp-xdatcar"
+    assert trajectory_format(tmp_path / "dump.lammpstrj.bz2") == "lammps-dump-text"
+    assert trajectory_format(tmp_path / "one.cif.gz") is None
+    assert trajectory_format(tmp_path / "run.traj.gz") is None  # ASE cannot open one
