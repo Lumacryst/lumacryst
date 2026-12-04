@@ -298,3 +298,32 @@ def test_colour_maps_and_colour_blind_check():
     numbers = np.array([11, 17, 11])
     safe = element_colors(numbers, "colorblind")
     assert np.allclose(safe[0], safe[2]) and not np.allclose(safe[0], safe[1])
+
+
+def test_cut_plane_geometry():
+    """E12: which atoms a cut keeps, with and without a cell."""
+    from ase.build import bulk, molecule
+
+    from lumacryst.core.data import Structure
+    from lumacryst.visual.cut import CutPlane, from_style, keep, span, values
+
+    cu = Structure.from_ase(bulk("Cu", "fcc", a=3.6, cubic=True))
+    pos, cell = np.asarray(cu.positions), cu.cell
+    # with a cell the plane is h·f = offset, so (0 0 1) at 0.5 halves the cell
+    assert values(pos, cell, (0, 0, 1)).tolist() == [0.0, 0.5, 0.5, 0.0]
+    assert keep(pos, cell, CutPlane((0, 0, 1), 0.25)).tolist() == [False, True, True, False]
+    assert keep(pos, cell, CutPlane((0, 0, 1), 0.25, flip=True)).tolist() == [
+        True, False, False, True]  # fmt: skip
+    assert keep(pos, cell, CutPlane((0, 0, 1), 0.4, thickness=0.2)).sum() == 2
+    assert keep(pos, cell, CutPlane((0, 0, 0))).all()  # no normal: nothing is cut
+    lo, hi = span(pos, cell, (0, 0, 1))
+    assert lo < 0.0 and hi > 0.5
+
+    water = Structure.from_ase(molecule("H2O"))
+    v = values(np.asarray(water.positions), None, (0, 0, 1))  # no cell: Å along z
+    assert np.allclose(v, np.asarray(water.positions)[:, 2])
+
+    assert from_style(Style()) is None
+    cut = from_style(Style(cut_normal=(1, 1, 1), cut_offset=0.3, cut_thickness=0.1,
+                           cut_flip=True))  # fmt: skip
+    assert cut == CutPlane((1.0, 1.0, 1.0), 0.3, 0.1, True)

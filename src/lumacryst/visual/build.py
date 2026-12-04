@@ -8,6 +8,7 @@ import numpy as np
 
 from lumacryst.analysis.dimensionality import classify
 from lumacryst.core.data import DataCollection
+from lumacryst.visual import cut as cut_plane
 from lumacryst.visual.colormaps import DEFAULT_MAP
 from lumacryst.visual.elements import DEFAULT_SCHEME, covalent_radius, element_colors, vdw_radius
 from lumacryst.visual.isosurface import IsoSettings, cached_isosurfaces
@@ -82,6 +83,14 @@ class Style:
     label_size: float = 0.45
     #: Axis triad in the corner of the view (E10; not in exported images).
     show_axes: bool = True
+    #: Cut away part of the view (E12): the plane's normal as Miller indices (with a
+    #: cell) or a direction in Å, how far along it the plane sits, how thick a slab to
+    #: keep (0 = everything on one side), and which side to keep.
+    cut_normal: tuple[float, float, float] | None = None
+    cut_offset: float = 0.0
+    cut_thickness: float = 0.0
+    cut_flip: bool = False
+    cut_show_plane: bool = True
     #: Colour atoms by a per-atom property (E09) instead of by element; None = element.
     #: ``color_range`` fixes the ends of the colour map (None = the values' own range).
     color_by: str | None = None
@@ -102,7 +111,8 @@ TRANSIENT_FIELDS = ("slice_plane", "slice_repeat", "iso_full_resolution")
 #: mode, colours and labels carry over.
 STRUCTURE_FIELDS = ("repeat", "complete_bonds", "show_iso", "iso", "iso_full_resolution",
                     "slice_plane", "slice_repeat", "moment_scale", "polyhedra_centers",
-                    "planes", "color_by", "color_range")  # fmt: skip
+                    "planes", "color_by", "color_range", "cut_normal", "cut_offset",
+                    "cut_thickness", "cut_flip")  # fmt: skip
 
 
 def style_for_new_structure(style: Style) -> Style:
@@ -252,8 +262,14 @@ def build_scene(
         repeat=style.repeat,
         complete_bonds=complete,
     )
+    keep = np.ones(len(disp.atom), bool)
     if hidden:
-        disp, dbonds = _without(disp, dbonds, np.fromiter(hidden, dtype=np.int64))
+        keep &= ~np.isin(disp.atom, np.fromiter(hidden, dtype=np.int64))
+    cut = cut_plane.from_style(style)
+    if cut is not None:
+        keep &= cut_plane.keep(disp.positions, s.cell if s.has_cell else None, cut)
+    if not keep.all():
+        disp, dbonds = _without(disp, dbonds, keep)
     a = disp.atom
     scene.spheres.append(SphereBatch(disp.positions, radii[a], colors[a], a))
     if markers is not None and len(markers):
@@ -285,6 +301,9 @@ def build_scene(
     if style.show_iso and data.volumetric is not None:
         scene.meshes.extend(_iso_meshes(data, style))
 
+    if cut is not None and style.cut_show_plane and s.has_cell:
+        scene.meshes.extend(_cut_plane_meshes(s.cell, style, cut))
+
     if style.slice_plane is not None and s.has_cell:
         scene.meshes.append(_plane_mesh(s.cell, style.slice_plane, style.slice_repeat))
 
@@ -297,11 +316,10 @@ def build_scene(
     return scene
 
 
-def _without(disp, dbonds, hidden: np.ndarray):
-    """Display atoms and bonds without the hidden atoms (and bonds that touch them)."""
+def _without(disp, dbonds, keep: np.ndarray):
+    """The displayed atoms ``keep`` selects, and the bonds between them (E11, E12)."""
     from lumacryst.visual.periodic import DisplayAtoms, DisplayBonds
 
-    keep = ~np.isin(disp.atom, hidden)
     new_index = np.full(len(keep), -1)
     new_index[keep] = np.arange(int(keep.sum()))
     full, full_kind = dbonds.full, dbonds.kinds("full")
@@ -405,6 +423,18 @@ def _iso_meshes(data: DataCollection, style: Style) -> list[MeshBatch]:
 
 
 PLANE_COLOR = (0.42, 0.5, 0.68, 0.38)
+CUT_PLANE_COLOR = (0.75, 0.55, 0.2, 0.25)
+
+
+def _cut_plane_meshes(cell, style, cut) -> list[MeshBatch]:
+    """The cutting plane (and the far face of a slab) drawn translucently."""
+    from lumacryst.visual.decorations import LatticePlane, plane_meshes
+
+    offsets = [cut.offset] + ([cut.offset + cut.thickness] if cut.thickness > 0 else [])
+    planes = [LatticePlane(tuple(cut.normal), d) for d in offsets]
+    meshes, _outline = plane_meshes(cell, planes, style.repeat)
+    return [MeshBatch(m.vertices, m.faces, m.normals, CUT_PLANE_COLOR, role="cut-plane")
+            for m in meshes]  # fmt: skip
 
 
 def _plane_mesh(cell, plane, repeat) -> MeshBatch:
