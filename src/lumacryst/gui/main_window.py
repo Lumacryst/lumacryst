@@ -115,6 +115,8 @@ class MainWindow(QMainWindow):
         self.coordination_window = None
         self.polyhedra_window = None
         self.valence_window = None
+        self.alignment_window = None
+        self.wavefunction_window = None
         self.properties_window = None
         self.compare_window = None
         self.msd_window = None
@@ -436,6 +438,28 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"Saved {written.name} ({channel})", 6000)
         return written
 
+    def composer_dialog(self):
+        """Figure Composer: the open tabs as one multi-panel figure (G15)."""
+        from lumacryst.gui.composer_dialog import ComposerDialog
+
+        if self.data is None:
+            QMessageBox.information(self, "Figure Composer", "Open a structure first.")
+            return None
+        self.note_use("figure")
+        dlg = ComposerDialog(self)
+        exec_modal(dlg)
+        return dlg
+
+    def batch_render_dialog(self, paths=()):
+        """Render many structure files with one style (G19)."""
+        from lumacryst.gui.batch_render_dialog import BatchRenderDialog
+
+        dlg = BatchRenderDialog(self)
+        if paths:
+            dlg.add(paths)
+        exec_modal(dlg)
+        return dlg
+
     def recipe_dialog(self):
         """Figure presets and render recipes (G07, G16)."""
         from lumacryst.gui.recipe_dialog import RecipeDialog
@@ -547,6 +571,38 @@ class MainWindow(QMainWindow):
         self.polyhedra_window.show()
         self.polyhedra_window.raise_()
         return self.polyhedra_window
+
+    def show_wavefunction(self):
+        """Wavefunction analysis window (F12)."""
+        from lumacryst.gui.wavefunction_window import WavefunctionWindow
+
+        if self.data is None or self.data.electronic is None:
+            QMessageBox.information(self, "Wavefunction Analysis",
+                                    "Open a DFT run with bands first (vasprun.xml).")  # fmt: skip
+            return None
+        self.note_use("wavefunction")
+        if self.wavefunction_window is None:
+            self.wavefunction_window = WavefunctionWindow(self)
+        self.wavefunction_window.set_data(self.data)
+        self.wavefunction_window.show()
+        self.wavefunction_window.raise_()
+        return self.wavefunction_window
+
+    def show_alignment(self):
+        """Potential alignment window (F13)."""
+        from lumacryst.gui.alignment_window import AlignmentWindow
+
+        if self.data is None or self.data.volumetric is None:
+            QMessageBox.information(self, "Potential Alignment",
+                                    "Open the defect supercell's LOCPOT first.")  # fmt: skip
+            return None
+        self.note_use("alignment")
+        if self.alignment_window is None:
+            self.alignment_window = AlignmentWindow(self)
+        self.alignment_window.set_data(self.data)
+        self.alignment_window.show()
+        self.alignment_window.raise_()
+        return self.alignment_window
 
     def show_bond_valence(self):
         """Bond-valence window (H04)."""
@@ -1694,6 +1750,10 @@ class MainWindow(QMainWindow):
             self.polyhedra_window.set_data(data)
         if self.valence_window is not None and self.valence_window.isVisible():
             self.valence_window.set_data(data)
+        if self.alignment_window is not None and self.alignment_window.isVisible():
+            self.alignment_window.set_data(data)
+        if self.wavefunction_window is not None and self.wavefunction_window.isVisible():
+            self.wavefunction_window.set_data(data)
         if self.coordination_window is not None and self.coordination_window.isVisible():
             self.coordination_window.set_data(data)
 
@@ -1732,6 +1792,15 @@ class MainWindow(QMainWindow):
                 dlg.add([path])
         exec_modal(dlg)
         return dlg
+
+    def moire_dialog(self) -> None:
+        """Build a twisted bilayer (B23)."""
+        from lumacryst.gui.moire_dialog import MoireDialog
+
+        dlg = MoireDialog(self)
+        if exec_modal(dlg):
+            self.note_use("moire")
+            self.build_new("moire", **dlg.params())
 
     def molecule_dialog(self) -> None:
         """Build a molecule from the library or from SMILES (B06)."""
@@ -1985,6 +2054,8 @@ class MainWindow(QMainWindow):
         r.bind("analyze.coordination", self.show_coordination)
         r.bind("analyze.polyhedra", self.show_polyhedra_metrics)
         r.bind("analyze.bond_valence", self.show_bond_valence)
+        r.bind("elec.alignment", self.show_alignment)
+        r.bind("elec.wavefunction", self.show_wavefunction)
         r.bind("view.bond_rules", self.bond_rules_dialog)
         r.bind("view.color_property", self.color_dialog)
         r.bind("view.dark_canvas", self.set_dark_canvas)
@@ -1996,6 +2067,8 @@ class MainWindow(QMainWindow):
         r.bind("view.along_uvw", lambda: self.view_direction_dialog(plane=False))
         r.bind("view.normal_hkl", lambda: self.view_direction_dialog(plane=True))
         r.bind("render.recipe", self.recipe_dialog)
+        r.bind("render.composer", self.composer_dialog)
+        r.bind("render.batch", self.batch_render_dialog)
         r.bind("render.outline", self.set_line_art)
         for cid, name in (("build.strain", "StrainDialog"), ("build.clean", "CleanDialog"),
                           ("build.orient", "OrientDialog"), ("build.merge", "MergeDialog"),
@@ -2017,6 +2090,7 @@ class MainWindow(QMainWindow):
         r.bind("build.nanoparticle", self.nanoparticle_dialog)
         r.bind("build.spacegroup", self.spacegroup_dialog)
         r.bind("build.molecule", self.molecule_dialog)
+        r.bind("build.moire", self.moire_dialog)
         r.bind("file.batch_convert", self.batch_convert_dialog)
         r.bind("build.defect", self.defect_dialog)
         r.bind("analyze.compare", self.show_compare)
@@ -2059,6 +2133,8 @@ class MainWindow(QMainWindow):
         "analyze.coordination": ("coordination",), "view.polyhedra": ("polyhedra",),
         "analyze.polyhedra": ("polyhedra", "coordination"),
         "analyze.bond_valence": ("bond_valence",),
+        "elec.alignment": ("alignment", "volumetric"),
+        "elec.wavefunction": ("wavefunction", "bands"),
         "analyze.symmetry": ("symmetry",), "analyze.symmetrize": ("symmetry",),
         "build.spacegroup": ("space_group",), "build.nanoparticle": ("nanoparticle",),
         "elec.eos": ("eos", "plots"), "elec.elastic": ("elastic", "plots"),

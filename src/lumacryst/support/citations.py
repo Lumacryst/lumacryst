@@ -309,6 +309,46 @@ REFERENCES: dict[str, Reference] = {
         "bond-valence parameters R0 came from the bond-valence radii of O'Keeffe and Brese",
         doi="10.1021/ja00009a002",
     ),
+    "thouless": _ref(
+        "thouless1974",
+        "Inverse participation ratio",
+        """
+@article{thouless1974,
+  title = {Electrons in disordered systems and the theory of localization},
+  author = {Thouless, D. J.},
+  journal = {Physics Reports}, volume = {13}, number = {3}, pages = {93--142},
+  year = {1974}, doi = {10.1016/0370-1573(74)90029-5}
+}""",
+        "localisation was measured by the inverse participation ratio",
+        doi="10.1016/0370-1573(74)90029-5",
+    ),
+    "lany": _ref(
+        "lany2008",
+        "Potential alignment for charged defects",
+        """
+@article{lany2008,
+  title = {Assessment of correction methods for the band-gap problem and for finite-size
+           effects in supercell defect calculations},
+  author = {Lany, Stephan and Zunger, Alex},
+  journal = {Physical Review B}, volume = {78}, number = {23}, pages = {235104},
+  year = {2008}, doi = {10.1103/PhysRevB.78.235104}
+}""",
+        "charged-defect energies were aligned with the potential far from the defect",
+        doi="10.1103/PhysRevB.78.235104",
+    ),
+    "vandewalle": _ref(
+        "vandewalle1987",
+        "Band offsets from the potential lineup",
+        """
+@article{vandewalle1987,
+  title = {Theoretical calculations of heterojunction discontinuities in the Si/Ge system},
+  author = {Van de Walle, Chris G. and Martin, Richard M.},
+  journal = {Physical Review B}, volume = {35}, number = {15}, pages = {8154--8165},
+  year = {1987}, doi = {10.1103/PhysRevB.35.8154}
+}""",
+        "band offsets were obtained from the macroscopic potential lineup",
+        doi="10.1103/PhysRevB.35.8154",
+    ),
     "crystalnn": _ref(
         "pan2021",
         "CrystalNN coordination numbers",
@@ -354,6 +394,9 @@ BY_FEATURE: dict[str, tuple[str, ...]] = {
     "coordination": ("crystalnn", "pymatgen"),
     "polyhedra": ("robinson", "baur"),
     "bond_valence": ("brown", "okeeffe", "pymatgen"),
+    "alignment": ("lany", "vandewalle"),
+    "wavefunction": ("thouless", "pymatgen"),
+    "figure": ("matplotlib",),
     "molecule": ("ase",),
     "kpath": ("pymatgen", "spglib"),
     "bands": ("pymatgen",),

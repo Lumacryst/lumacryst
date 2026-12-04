@@ -183,6 +183,72 @@ def projections() -> bool:
     return ok
 
 
+def localisation_checks() -> bool:
+    """Inverse participation ratio (F12) against its exact values and real runs."""
+    from lumacryst.analysis.wavefunction import (
+        character,
+        inverse_participation_ratio,
+        localisation,
+        request_for,
+    )
+
+    ok = True
+    # exact values: spread evenly over N atoms -> 1/N; all on one atom -> 1
+    for n in (1, 2, 8, 64):
+        even = inverse_participation_ratio(np.full(n, 1.0 / n))
+        ok &= check(f"IPR of a state spread over {n} atoms", f"1/{n} = {1 / n:.4f}",
+                    f"{even:.6f}", abs(even - 1 / n) < 1e-12)  # fmt: skip
+    one = np.zeros(32)
+    one[7] = 0.9
+    ok &= check("IPR of a state on one atom", "1", f"{inverse_participation_ratio(one):.6f}",
+                abs(inverse_participation_ratio(one) - 1.0) < 1e-12)  # fmt: skip
+    half = np.zeros(32)
+    half[:2] = 0.5
+    ok &= check("IPR of a state shared by two atoms", "0.5",
+                f"{inverse_participation_ratio(half):.6f}",
+                abs(inverse_participation_ratio(half) - 0.5) < 1e-12)  # fmt: skip
+    ok &= check("IPR does not depend on the normalisation", "same for w and 10w",
+                f"{inverse_participation_ratio(10 * half):.6f}",
+                abs(inverse_participation_ratio(10 * half) - 0.5) < 1e-12)  # fmt: skip
+    ok &= check("IPR of a state with no weight", "0", f"{inverse_participation_ratio(np.zeros(4))}",
+                inverse_participation_ratio(np.zeros(4)) == 0.0)  # fmt: skip
+
+    # real runs: every IPR lies between 1/natoms and 1, and the LiFePO4 states at the
+    # top of the valence band are Fe d, as the Mott-insulator picture says
+    for case, natoms in (("si_bands", 2), ("lifepo4_spin", 28)):
+        _s, es = read_vasprun(DATA / case / "vasprun.xml.gz")
+        loc = localisation(es)
+        inside = loc.values[loc.reliable()]
+        lower = float(inside.min())
+        upper = float(inside.max())
+        ok &= check(f"IPR within [1/N, 1]: {case}", f"N = {es.bands.site_projections.shape[-1]}",
+                    f"{lower:.4f} … {upper:.4f}",
+                    lower >= 1.0 / es.bands.site_projections.shape[-1] - 1e-9
+                    and upper <= 1.0 + 1e-9)  # fmt: skip
+        difference = _projection_difference(es)
+        ok &= check(f"site projections sum to the fat bands: {case}", "equal",
+                    f"max |Δ| {difference:.1e}", difference < 1e-5)  # fmt: skip
+        _ = natoms
+
+    _s, es = read_vasprun(DATA / "lifepo4_spin" / "vasprun.xml.gz")
+    top = localisation(es).most_localised(5)
+    state = character(es, *top[0][:3])
+    ok &= check("LiFePO4: the most localised state", "mostly Fe d, on ~1 atom",
+                f"{state.main_character()}, {state.participation:.2f} atoms",
+                "Fe d" in state.main_character() and state.participation < 2.0)  # fmt: skip
+    request = request_for([state])
+    ok &= check("PARCHG request counts from 1 (VASP)", f"band {state.band + 1}",
+                f"IBAND {request.bands[0]}", request.bands[0] == state.band + 1)  # fmt: skip
+    return ok
+
+
+def _projection_difference(es) -> float:
+    """Site projections summed over atoms should equal the element fat bands."""
+    sites = np.asarray(es.bands.site_projections, float).sum(axis=-1)
+    elements = sum(v for k, v in es.bands.projections.items() if " " not in k)
+    return float(np.max(np.abs(sites - np.asarray(elements, float))))
+
+
 def _parabolic_es(mass_e: float, mass_h: float, step: float, offset: float = 0.0,
                   kane_alpha: float = 0.0):  # fmt: skip
     """Two-band model along Γ→X: conduction minimum at ``offset`` (Å⁻¹ from Γ), valence
@@ -375,6 +441,7 @@ def magnetism() -> bool:
 
 def main() -> int:
     ok = electron_counts() & dos_array() & gaps() & silicon_physics() & projections()
+    ok &= localisation_checks()
     ok &= magnetism()
     ok &= masses() & zones()
     w = max(len(r[0]) for r in rows)

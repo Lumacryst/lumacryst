@@ -124,9 +124,10 @@ def _bands(run, pmg, path: Path, kpoints_file) -> Bands:
         distances, breaks = _path_geometry(cart)
         labels = _labels(kpts, path, kpoints_file, line_mode, pmg)
 
-    projections = {}
+    projections, site_projections = {}, None
     if run.projected_eigenvalues is not None:
         projections = _band_projections(run, spins, keep, pmg)
+        site_projections = _site_projections(run, spins, keep)
     return Bands(
         kpoints=kpts,
         eigenvalues=eig,
@@ -137,6 +138,7 @@ def _bands(run, pmg, path: Path, kpoints_file) -> Bands:
         labels=labels,
         breaks=breaks,
         projections=projections,
+        site_projections=site_projections,
     )
 
 
@@ -242,6 +244,18 @@ def _band_projections(run, spins, keep, pmg) -> dict[str, np.ndarray]:
             if w.max() > 1e-6:
                 out[f"{el} {orb}"] = w
     return out
+
+
+def _site_projections(run, spins, keep) -> np.ndarray | None:
+    """Weight on each atom, summed over orbitals: (nspin, nk, nbands, natoms). This is
+    what localisation (F12) is measured from."""
+    try:
+        data = [np.asarray(run.projected_eigenvalues[s])[keep] for s in spins]
+    except (KeyError, IndexError, TypeError):
+        return None
+    if not data or data[0].ndim != 4:
+        return None
+    return np.stack([d.sum(axis=-1) for d in data])  # (ns, nk, nb, nion)
 
 
 # --------------------------------------------------------------------------- DOS

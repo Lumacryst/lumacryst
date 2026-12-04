@@ -247,6 +247,9 @@ def _cmd_planar(args: argparse.Namespace) -> int:
     return 0
 
 
+FIGURE_LABEL_STYLES = ("(a)", "a", "a.", "(A)", "A", "none")
+
+
 def write_formats() -> dict[str, str]:
     from lumacryst.io.writers import WRITE_FORMATS
 
@@ -257,6 +260,101 @@ def volumetric_formats() -> tuple[str, ...]:
     from lumacryst.io.volumetric import FORMATS
 
     return FORMATS
+
+
+def _cmd_figure(args: argparse.Namespace) -> int:
+    """Multi-panel journal figure (G15)."""
+    from lumacryst.render.export.figure import (
+        JOURNAL_WIDTHS,
+        FigureError,
+        FigureLayout,
+        FigureSpec,
+        Panel,
+        read_spec,
+        render_figure,
+        write_spec,
+    )
+
+    try:
+        if args.spec:
+            spec = read_spec(args.spec)
+            panels, layout = list(spec.panels), spec.layout
+        else:
+            captions = args.captions or []
+            panels = [Panel(source=f, caption=captions[k] if k < len(captions) else "")
+                      for k, f in enumerate(args.inputs)]  # fmt: skip
+            named = {"single": 85.0, "1.5": 114.0, "double": 180.0, "page": 190.0}
+            width = named[args.width] if args.width in named else float(args.width)
+            layout = FigureLayout(
+                columns=args.columns, width_mm=float(width), dpi=args.dpi,
+                panel_aspect=args.aspect, label_style=args.labels,
+                transparent=args.transparent, share_camera=not args.free_cameras,
+                share_scale=not args.free_scale,
+            )  # fmt: skip
+        if not panels:
+            print("error: give at least one structure file", file=sys.stderr)
+            return 1
+        out = render_figure(panels, layout, args.output, recipe=args.recipe or "",
+                            safe_mode=args.safe_mode)  # fmt: skip
+        if args.save_spec:
+            write_spec(args.save_spec, FigureSpec(tuple(panels), layout))
+    except (FigureError, OSError, ValueError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    rows = layout.rows(len(panels))
+    w, h = layout.figure_mm(len(panels), any(p.caption for p in panels))
+    print(f"Saved {out} ({len(panels)} panels, {rows}x{layout.columns}, "
+          f"{w:.0f}x{h:.0f} mm at {layout.dpi} dpi)", file=sys.stderr)  # fmt: skip
+    _ = JOURNAL_WIDTHS
+    return 0
+
+
+def _cmd_batch_render(args: argparse.Namespace) -> int:
+    """Render many structures with one style (G19)."""
+    from lumacryst.io.readers import ReadError, read_structure
+    from lumacryst.visual import recipe as recipes
+    from lumacryst.visual.build import Style, build_scene
+
+    try:
+        from PIL import Image
+
+        from lumacryst.render.realtime.view import render_image
+    except ImportError:
+        print("error: rendering needs the GUI extras: pip install 'lumacryst[gui]'",
+              file=sys.stderr)  # fmt: skip
+        return 1
+    style = Style()
+    camera = None
+    if args.recipe:
+        try:
+            recipe = recipes.load(args.recipe)
+        except recipes.RecipeError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 1
+        style = recipes.style_from(recipe, style)
+        camera = recipe.camera if not args.free_camera else None
+    folder = Path(args.directory) if args.directory else None
+    if folder:
+        folder.mkdir(parents=True, exist_ok=True)
+    failed = 0
+    for source in args.inputs:
+        path = Path(source)
+        target = (folder or path.parent) / f"{path.stem}{args.suffix}.png"
+        try:
+            data = read_structure(source)
+            img = render_image(build_scene(data, style), size=args.size,
+                               camera_state=camera, transparent=args.transparent,
+                               safe_mode=args.safe_mode)  # fmt: skip
+            Image.fromarray(img).save(target)
+        except (ReadError, OSError, ValueError) as e:
+            print(f"{source}: {e}", file=sys.stderr)
+            failed += 1
+            continue
+        print(f"{source} -> {target}")
+    done = len(args.inputs) - failed
+    print(f"Rendered {done} of {len(args.inputs)} structures"
+          + (f"; {failed} failed." if failed else "."), file=sys.stderr)  # fmt: skip
+    return 0 if not failed else 1
 
 
 def _cmd_convert(args: argparse.Namespace) -> int:
@@ -867,6 +965,50 @@ def build_parser() -> argparse.ArgumentParser:
                       help="axis of the charge displacement (auto: the vacuum)")  # fmt: skip
     p_dd.set_defaults(func=_cmd_difference)
 
+    p_fig = sub.add_parser(
+        "figure",
+        help="multi-panel journal figure from several structures",
+        description="Render each structure into one panel of a figure, with (a) (b) labels, "
+        "at a real journal column width. PNG, PDF, SVG, TIFF and EPS.",
+    )
+    p_fig.add_argument("inputs", nargs="*", help="structure or project files, one per panel")
+    p_fig.add_argument("-o", "--output", required=True, help="figure file (.png .pdf .svg .tif)")
+    p_fig.add_argument("--columns", type=int, default=2)
+    p_fig.add_argument("--width", default="double",
+                       help="column width: single, 1.5, double, page, or millimetres")  # fmt: skip
+    p_fig.add_argument("--dpi", type=int, default=300)
+    p_fig.add_argument("--aspect", type=float, default=4 / 3, help="panel width / height")
+    p_fig.add_argument("--labels", default="(a)", choices=sorted(FIGURE_LABEL_STYLES),
+                       help="how panels are labelled")  # fmt: skip
+    p_fig.add_argument("--captions", nargs="+", help="caption under each panel")
+    p_fig.add_argument("--recipe", help="a .lcrecipe applied to every panel")
+    p_fig.add_argument("--transparent", action="store_true")
+    p_fig.add_argument("--free-cameras", action="store_true",
+                       help="let each panel keep its own camera")  # fmt: skip
+    p_fig.add_argument("--free-scale", action="store_true",
+                       help="let each panel use its own scale")  # fmt: skip
+    p_fig.add_argument("--spec", help="a saved .lcfigure plan to render")
+    p_fig.add_argument("--save-spec", help="write the plan to a .lcfigure file")
+    p_fig.add_argument("--safe-mode", action="store_true")
+    p_fig.set_defaults(func=_cmd_figure)
+
+    p_br = sub.add_parser(
+        "batch-render",
+        help="render many structures with one style",
+        description="Render every structure the same way: same style, same camera if a "
+        "recipe carries one. One PNG per input.",
+    )
+    p_br.add_argument("inputs", nargs="+", help="structure files")
+    p_br.add_argument("-d", "--directory", help="where to write (default: next to each input)")
+    p_br.add_argument("--suffix", default="", help="text added to each output name")
+    p_br.add_argument("--recipe", help="a .lcrecipe with the style and camera to use")
+    free_camera_help = "frame each structure on its own, not with the recipe's camera"
+    p_br.add_argument("--free-camera", action="store_true", help=free_camera_help)
+    p_br.add_argument("--size", type=_size, default=(1200, 900), metavar="WxH")
+    p_br.add_argument("--transparent", action="store_true")
+    p_br.add_argument("--safe-mode", action="store_true")
+    p_br.set_defaults(func=_cmd_batch_render)
+
     p_cv = sub.add_parser(
         "convert",
         help="convert structure files to another format",
@@ -1036,6 +1178,8 @@ SUBCOMMANDS = (
     "magnetism",
     "planar-average",
     "density-difference",
+    "figure",
+    "batch-render",
     "convert",
     "convert-grid",
     "eos",

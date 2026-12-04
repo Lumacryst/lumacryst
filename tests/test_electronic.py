@@ -236,3 +236,92 @@ def test_hybrid_run_path_and_labels(tmp_path):
     labels = [lab for _k, lab in b.labels]
     assert labels[0] == "Γ" and "X" in labels and "K" in labels and "U" in labels
     assert len(b.breaks) == 1  # K|U
+
+
+# --------------------------------------------- wavefunction analysis (F12)
+def test_inverse_participation_ratio_exact_cases():
+    from lumacryst.analysis.wavefunction import inverse_participation_ratio
+
+    assert inverse_participation_ratio(np.full(10, 0.1)) == pytest.approx(0.1)
+    assert inverse_participation_ratio([1.0, 0, 0, 0]) == pytest.approx(1.0)
+    assert inverse_participation_ratio([0.5, 0.5]) == pytest.approx(0.5)
+    assert inverse_participation_ratio([5.0, 5.0]) == pytest.approx(0.5)  # scale-free
+    assert inverse_participation_ratio(np.zeros(4)) == 0.0
+    assert inverse_participation_ratio([1.0, -0.2, 0.0]) == pytest.approx(1.0)  # negatives drop
+
+
+def test_state_character_and_localisation():
+    from lumacryst.analysis.wavefunction import (
+        WavefunctionError,
+        character,
+        localisation,
+        projected_weight,
+        request_for,
+        states_near,
+    )
+    from lumacryst.io.electronic import read_vasprun
+
+    _s, es = read_vasprun(DATA / "lifepo4_spin" / "vasprun.xml.gz")
+    assert es.bands.site_projections is not None
+    loc = localisation(es)
+    assert loc.values.shape == es.bands.eigenvalues.shape
+    assert loc.values.min() >= 0 and loc.values.max() <= 1
+    assert loc.reliable().any()
+    top = loc.most_localised(3)
+    assert len(top) == 3 and top[0][4] >= top[-1][4]
+
+    state = character(es, *top[0][:3])
+    assert "Fe d" in state.main_character()
+    assert 0 < state.ipr <= 1 and state.participation >= 1
+    assert state.localised  # an Fe d state in a big cell
+    assert state.sites is not None and state.sites.sum() == pytest.approx(1.0)
+    assert state.top_atoms(2)[0][1] >= state.top_atoms(2)[1][1]
+    assert projected_weight(es.bands, *top[0][:3]) > 0
+
+    near = states_near(es, window=0.5, limit=20)
+    assert near and all(abs(c.energy - es.efermi) <= 0.5 for c in near)
+    assert near[0].ipr >= near[-1].ipr  # most localised first
+
+    request = request_for([state], separate_kpoints=True)
+    assert request.bands == (state.band + 1,) and request.separate_kpoints
+    lines = dict((tag, value) for tag, value, _c in request.incar_lines())
+    assert lines["LPARD"] is True and lines["ISTART"] == 1
+    assert lines["IBAND"] == str(state.band + 1) and lines["LSEPK"] is True
+    assert "bands" in request.text
+
+    window = request_for([]).incar_lines()
+    assert not any(tag == "IBAND" for tag, _v, _c in window)
+    from lumacryst.analysis.wavefunction import PartialChargeRequest
+
+    energy = PartialChargeRequest(energy_window=(-0.5, 0.5))
+    tags = dict((tag, value) for tag, value, _c in energy.incar_lines())
+    assert tags["NBMOD"] == -3 and tags["EINT"] == "-0.5 0.5"
+    assert "E_F" in energy.text
+
+    with pytest.raises(WavefunctionError, match="no such state"):
+        character(es, 0, 0, 10_000)
+    _s2, plain = read_vasprun(DATA / "li_no_projected" / "vasprun.xml.gz")
+    with pytest.raises(WavefunctionError, match="LORBIT"):
+        localisation(plain)
+
+
+def test_partial_charge_incar(tmp_path):
+    from ase.build import bulk
+
+    from lumacryst.analysis.wavefunction import PartialChargeRequest
+    from lumacryst.core.data import Structure
+    from lumacryst.io.vasp_inputs import TASKS, VaspSettings, build_incar
+
+    assert "parchg" in TASKS
+    s = Structure.from_ase(bulk("Si", "diamond", a=5.43, cubic=True))
+    request = PartialChargeRequest(bands=(5, 6), kpoints=(1, 2))
+    incar, notes = build_incar(s, VaspSettings(task="parchg", partial_charge=request), [])
+    text = incar.text() if hasattr(incar, "text") else str(incar)
+    assert "LPARD = .TRUE." in text and "IBAND = 5 6" in text and "KPUSE = 1 2" in text
+    assert "ISTART = 1" in text
+    assert any("WAVECAR" in n for n in notes)
+    # without a request, every occupied state is written and the notes say so
+    plain, plain_notes = build_incar(s, VaspSettings(task="parchg"), [])
+    plain_text = plain.text() if hasattr(plain, "text") else str(plain)
+    assert "LPARD" in plain_text and "IBAND" not in plain_text
+    assert any("every occupied state" in n for n in plain_notes)

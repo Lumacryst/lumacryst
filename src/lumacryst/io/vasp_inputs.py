@@ -34,6 +34,7 @@ TASKS = {
     "static": "Static (self-consistent) run",
     "bands": "Band structure (SCF + non-SCF on a k-path)",
     "dos": "Density of states (non-SCF, dense mesh)",
+    "parchg": "Partial charge of chosen bands and k-points (needs a WAVECAR)",
 }
 FUNCTIONALS = {
     "PBE": "PBE (GGA)",
@@ -60,6 +61,8 @@ class VaspSettings:
     potcars: dict[str, str] = field(default_factory=dict)  # element -> symbol overrides
     potcar_set: str | None = None  # library set; None: newest PBE set
     line_divisions: int = 40
+    #: Which states a partial-charge run writes out (F12); see analysis.wavefunction.
+    partial_charge: object | None = None
     hybrid_divisions: int = 12  # path points per segment for hybrids (each one costs)
     magnetic_order: MagneticOrder | None = None  # None: ferromagnetic (or the file's moments)
 
@@ -240,7 +243,7 @@ def build_incar(structure: Structure, s: VaspSettings, potcars: list[PotcarInfo]
             "of your POTCARs (1.3 x the largest is safe for cell relaxations)."
         )
     inc.set("PREC", "Accurate", "accurate forces and stresses")
-    static_like = task in ("static", "scf", "bands", "dos")
+    static_like = task in ("static", "scf", "bands", "dos", "parchg")
     inc.set("EDIFF", 1e-6 if static_like else 1e-5, "electronic convergence (eV)")
     inc.set("NELM", 120, "maximum electronic steps")
     inc.set("ALGO", "Normal" if s.functional != "HSE06" else "Damped",
@@ -335,6 +338,19 @@ def build_incar(structure: Structure, s: VaspSettings, potcars: list[PotcarInfo]
         inc.set("LORBIT", 11, "site- and orbital-projected DOS and bands (PROCAR)")
         if task == "dos":
             inc.set("NEDOS", 3001, "fine DOS energy grid")
+
+    if task == "parchg":
+        request = s.partial_charge
+        if request is None:
+            from lumacryst.analysis.wavefunction import PartialChargeRequest
+
+            request = PartialChargeRequest()
+            notes.append("No states were chosen: every occupied state is written out.")
+        inc.section("Partial charge (F12)")
+        for tag, value, comment in request.incar_lines():
+            inc.set(tag, value, comment)
+        notes.append("Run this in the folder of the finished run, with its WAVECAR "
+                     "(and CHGCAR) in place: VASP reads them and writes PARCHG files.")  # fmt: skip
 
     dipole = s.dipole == "on" or (s.dipole == "auto" and kind == "slab")
     if dipole and kind == "slab":
