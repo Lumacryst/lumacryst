@@ -1778,3 +1778,55 @@ def test_colour_by_property_and_safe_palette(window, tmp_path):
     assert w.remove_property()
     assert window.data.structure.get_property("occupancy") is None
     window.set_style(color_by=None)
+
+
+def test_slice_cuts_the_view(window, tmp_path):
+    """E12: a cut plane hides atoms without changing the structure."""
+    from ase.build import fcc111
+
+    from lumacryst.gui.cut_dialog import CutDialog
+
+    slab = fcc111("Pt", (3, 3, 4), vacuum=8.0)
+    path = tmp_path / "POSCAR"
+    slab.write(path, format="vasp")
+    assert window.open_file(path)
+    drawn = len(window.graph.render_scene.spheres[0])
+
+    dlg = CutDialog(window)
+    assert [dlg.direction.itemData(i) for i in range(dlg.direction.count())][:3] == [
+        (1.0, 0.0, 0.0),
+        (0.0, 1.0, 0.0),
+        (0.0, 0.0, 1.0),
+    ]  # Miller, the cell is there
+    dlg.enabled.setChecked(True)
+    dlg.direction.setCurrentIndex(2)  # (0 0 1): cut along c
+    assert window.style_.cut_normal == (0.0, 0.0, 1.0)
+    half = len(window.graph.render_scene.spheres[0])
+    assert 0 < half < drawn and len(window.data.structure) == 36  # the structure is intact
+    assert "atoms are left" in dlg.note.text()
+    assert any(m.role == "cut-plane" for m in window.graph.render_scene.meshes)
+
+    dlg.flip.setChecked(True)
+    other = len(window.graph.render_scene.spheres[0])
+    assert other == drawn - half
+    dlg.flip.setChecked(False)
+    dlg.thickness.setValue((dlg._hi - dlg._lo) / 4)
+    assert 0 < len(window.graph.render_scene.spheres[0]) <= half
+    dlg.show_plane.setChecked(False)
+    assert not any(m.role == "cut-plane" for m in window.graph.render_scene.meshes)
+
+    dlg.slider.setValue(0)  # the whole slab is on the far side of a plane below it
+    assert dlg.offset.value() == pytest.approx(dlg._lo, abs=1e-3)  # the box rounds
+    dlg.enabled.setChecked(False)
+    assert window.style_.cut_normal is None
+    assert len(window.graph.render_scene.spheres[0]) == drawn
+
+    dlg.enabled.setChecked(True)
+    dlg.direction.setCurrentIndex(dlg.direction.count() - 1)  # custom
+    dlg.h.setValue(1.0)
+    dlg.k.setValue(1.0)
+    dlg.l.setValue(0.0)
+    assert window.style_.cut_normal == (1.0, 1.0, 0.0)
+    dlg.reject()  # Cancel puts the structure back
+    assert window.style_.cut_normal is None
+    assert len(window.graph.render_scene.spheres[0]) == drawn

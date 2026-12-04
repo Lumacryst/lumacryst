@@ -365,6 +365,16 @@ class MainWindow(QMainWindow):
         exec_modal(dlg)  # it applies as you go; Cancel puts the old colours back
         return dlg
 
+    def cut_dialog(self):
+        """Slice (E12): hide what is on one side of a plane; display only."""
+        from lumacryst.gui.cut_dialog import CutDialog
+
+        if self.data is None:
+            return None
+        dlg = CutDialog(self)
+        exec_modal(dlg)
+        return dlg
+
     def show_properties(self):
         """Per-atom properties (A12)."""
         from lumacryst.gui.properties_window import PropertiesWindow
@@ -1743,6 +1753,7 @@ class MainWindow(QMainWindow):
         r.bind("analyze.coordination", self.show_coordination)
         r.bind("view.bond_rules", self.bond_rules_dialog)
         r.bind("view.color_property", self.color_dialog)
+        r.bind("view.slice", self.cut_dialog)
         r.bind("view.properties", self.show_properties)
         r.bind("analyze.measure", self.set_measure_mode)
         for cid in ("analyze.symmetry", "build.primitive", "analyze.symmetrize"):
