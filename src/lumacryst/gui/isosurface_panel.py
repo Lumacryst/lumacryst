@@ -130,6 +130,23 @@ class IsosurfacePanel(QDockWidget):
         channel, level, signed = resolve(grid, replace(self._settings, channel=name,
                                                         level=None, signed=None))  # fmt: skip
         self._settings = replace(self._settings, channel=channel, level=level, signed=signed)
+        self._sync_widgets()
+
+    def restore(self, grid: VolumetricGrid | None, settings: IsoSettings, shown: bool) -> None:
+        """Show ``grid`` with earlier settings (a document tab coming back) instead of
+        the defaults; settings that do not fit the grid fall back to the defaults."""
+        if grid is not self.grid:
+            self.set_grid(grid)
+        if grid is not None and settings.channel in grid.names and settings.level is not None:
+            self._settings = settings
+            self._sync_widgets()
+        self.show_box.blockSignals(True)
+        self.show_box.setChecked(shown)
+        self.show_box.blockSignals(False)
+
+    def _sync_widgets(self) -> None:
+        grid, s = self.grid, self._settings
+        channel, level, signed = s.channel, s.level, s.signed
         self._lo, self._hi = level_range(grid, channel)
         self._log = self._lo > 0 and self._hi / self._lo > 50
         self._syncing = True
@@ -140,9 +157,9 @@ class IsosurfacePanel(QDockWidget):
             self.value.setSingleStep(span / 200)
             self.value.setValue(level)
             self.slider.setValue(self._to_slider(level))
-            self.signed.setChecked(signed)
+            self.signed.setChecked(bool(signed))
             self.signed.setEnabled(is_signed(grid[channel]))
-            self.opacity.setValue(round(self._settings.opacity * 100))
+            self.opacity.setValue(round(s.opacity * 100))
             self._paint_buttons()
         finally:
             self._syncing = False

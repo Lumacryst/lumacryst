@@ -1,0 +1,40 @@
+"""One document tab (A08): everything the main window shows for one structure.
+
+The main window keeps the active tab's state in its own attributes (``document``,
+``style_``, ``selection`` …), so the rest of the GUI code works on "the current
+structure" as before; switching tabs stores those attributes into the old
+``Session`` and loads them from the new one.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from lumacryst.pipeline.document import Document
+from lumacryst.visual.build import Style
+
+
+@dataclass(eq=False)
+class Session:
+    document: Document | None
+    title: str
+    style: Style = field(default_factory=Style)
+    project_path: Path | None = None
+    selection: set[int] = field(default_factory=set)
+    selection_order: list[int] = field(default_factory=list)
+    hidden: set[int] = field(default_factory=set)
+    clean: tuple | None = None  # (pipeline state, style) when last saved or opened
+    camera: dict[str, Any] | None = None
+    ribbon_tab: str | None = None
+
+    @property
+    def is_modified(self) -> bool:
+        if self.document is None:
+            return False
+        return self.clean != (self.document.state, self.style)
+
+    @property
+    def name(self) -> str:
+        return self.project_path.name if self.project_path else self.title

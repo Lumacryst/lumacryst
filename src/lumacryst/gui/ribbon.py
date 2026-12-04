@@ -186,6 +186,9 @@ class Ribbon(QWidget):
         self.pages.setVisible(not collapsed)
         self.collapsedChanged.emit(collapsed)
 
+    def current_tab(self) -> str:
+        return self.tabs.tabText(self.tabs.currentIndex())
+
     def select_tab(self, name: str) -> None:
         for i in range(self.tabs.count()):
             if self.tabs.tabText(i) == name:

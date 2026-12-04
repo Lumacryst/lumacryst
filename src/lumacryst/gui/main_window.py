@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QSpinBox,
+    QTabBar,
     QVBoxLayout,
     QWidget,
 )
@@ -49,6 +50,7 @@ from lumacryst.gui.bug_dialog import BugReportDialog
 from lumacryst.gui.builder_dialogs import BulkDialog, CleaveDialog, SurfaceDialog
 from lumacryst.gui.isosurface_panel import IsosurfacePanel
 from lumacryst.gui.ribbon import Ribbon
+from lumacryst.gui.session import Session
 from lumacryst.io.readers import FILE_FILTER, ReadError
 from lumacryst.io.writers import SAVE_FILTER, WriteError, guess_write_format, write_structure
 from lumacryst.pipeline.document import Document
@@ -114,6 +116,8 @@ class MainWindow(QMainWindow):
         #: Atoms not drawn (E11); display only, forgotten when the atom count changes.
         self.hidden: set[int] = set()
         self._pathtrace = None
+        #: The active document tab (None when no structure is open).
+        self._session: Session | None = None
 
         # --- commands -------------------------------------------------------------
         self.registry = build_registry()
@@ -128,6 +132,8 @@ class MainWindow(QMainWindow):
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(0)
         col.addWidget(self.ribbon)
+        self.doc_tabs = self._build_doc_tabs(central)
+        col.addWidget(self.doc_tabs)
         col.addWidget(self.canvas, 1)
         from lumacryst.gui.md_windows import Timeline
 
@@ -163,12 +169,12 @@ class MainWindow(QMainWindow):
 
     @data.setter
     def data(self, value: DataCollection | None) -> None:
-        self.document = Document.from_data(value) if value is not None else None
-        self.selection.clear()
-        self.project_path = None
-        self._mark_clean()
-        if hasattr(self, "timeline"):
-            self._sync_timeline()
+        """Scripts: show ``value`` in the current tab (None closes every tab)."""
+        if value is None:
+            self.close_all_tabs()
+            return
+        self.activate(Document.from_data(value), value.structure.formula if value.structure
+                      else "structure", new_tab=self._session is None)  # fmt: skip
 
     @property
     def _n_atoms(self) -> int:
@@ -259,8 +265,6 @@ class MainWindow(QMainWindow):
 
         if is_project(path):
             return self.open_project(path)
-        if not self.maybe_discard():
-            return False
         try:
             document = Document.open(path)
         except ReadError as e:
@@ -304,10 +308,9 @@ class MainWindow(QMainWindow):
             event.acceptProposedAction()
 
     def dropEvent(self, event) -> None:
-        for url in event.mimeData().urls():
+        for url in event.mimeData().urls():  # each file in its own tab
             if url.isLocalFile():
                 self.open_file(url.toLocalFile())
-                break
 
     # ------------------------------------------------------------------ trajectories
     def set_frame(self, frame: int) -> None:
@@ -455,10 +458,17 @@ class MainWindow(QMainWindow):
 
     def _update_title(self) -> None:
         name = self.project_path.name if self.project_path else self._title
-        if not name:
+        if not name or self.document is None:
             self.setWindowTitle("LumaCryst")
             return
-        self.setWindowTitle(f"{name}{' *' if self.is_modified else ''} — LumaCryst")
+        star = " *" if self.is_modified else ""
+        self.setWindowTitle(f"{name}{star} — LumaCryst")
+        i = self._tab_index(self._session)
+        if i >= 0:
+            self.doc_tabs.setTabText(i, f"{name}{star}")
+            source = self.document.state.source
+            path = getattr(source, "path", None) or self.project_path
+            self.doc_tabs.setTabToolTip(i, redact_home(str(path)) if path else name)
 
     def maybe_discard(self) -> bool:
         """True if the current work may be replaced: nothing unsaved, or the user saved
@@ -525,8 +535,6 @@ class MainWindow(QMainWindow):
         from lumacryst.pipeline.steps import StepError
         from lumacryst.visual.build import style_from_dict
 
-        if not self.maybe_discard():
-            return False
         try:
             proj = project.load(path)
             document = Document.from_state(proj.state)
@@ -562,7 +570,7 @@ class MainWindow(QMainWindow):
         self.update_commands()
 
     def closeEvent(self, event) -> None:
-        if self.maybe_discard():
+        if self.maybe_discard_all():
             event.accept()
         else:
             event.ignore()
@@ -1148,12 +1156,12 @@ class MainWindow(QMainWindow):
         if es is None:
             w.set_data(None)
             w.hide()
-        elif w.base is not es:
+        elif w.base is not es and w.isVisible():
             self.show_electronic()
 
     def _sync_volumetric(self) -> None:
-        """Keep the panel and the style in step with the current grid. New data resets
-        the isosurface to the defaults for that data."""
+        """Keep the panel and the style in step with the current grid. A new structure
+        gets the defaults for its data; edits and tab switches keep the settings."""
         grid = self.data.volumetric if self.data is not None else None
         if grid is not None and self.iso_panel is None:
             self.show_iso_panel()  # opening volumetric data shows its controls
@@ -1161,7 +1169,9 @@ class MainWindow(QMainWindow):
         if grid is None and self.iso_panel is not None and self.iso_panel.isVisible():
             self.iso_panel.hide()  # e.g. a step that changed the cell dropped the grid
         if self.iso_panel is not None and self.iso_panel.grid is not grid:
-            self.iso_panel.set_grid(grid)
+            # keep the settings when they fit the new grid (an edit such as a supercell,
+            # or a tab coming back); a new structure's style has none, so it gets defaults
+            self.iso_panel.restore(grid, self.style_.iso, self.style_.show_iso)
             self.style_ = replace(
                 self.style_, iso=self.iso_panel.settings(), show_iso=self.iso_panel.shown()
             )
@@ -1211,27 +1221,42 @@ class MainWindow(QMainWindow):
         self.activate(document, title)
 
     def activate(self, document: Document, title: str, *, project_path: Path | None = None,
-                 style=None, frame: int = 0, camera: dict | None = None) -> None:  # fmt: skip
-        """Show a new document. Everything that belonged to the previous structure
-        (selection, hidden atoms, measurements, its isosurface and slice settings,
-        panels and windows that do not apply to the new data) is reset."""
+                 style=None, frame: int = 0, camera: dict | None = None,
+                 new_tab: bool = True) -> None:  # fmt: skip
+        """Show a document, in a new tab by default (A08). The new tab starts clean:
+        no selection, hidden atoms or measurements, the per-structure display
+        settings at their defaults (drawing preferences carry over), and only the
+        panels and windows that apply to its data."""
         from lumacryst.visual.build import style_for_new_structure
 
+        base = self.style_
+        if new_tab or self._session is None:
+            self._store_session()
+            session = Session(document, title)
+            self._session = session
+            self.doc_tabs.blockSignals(True)
+            i = self.doc_tabs.addTab(title)
+            self.doc_tabs.setTabData(i, session)
+            self.doc_tabs.setCurrentIndex(i)
+            self.doc_tabs.blockSignals(False)
+            self.doc_tabs.setVisible(True)
+        self.timeline.set_playing(False)
         self.document = document
-        self.selection.clear()
+        self.selection = set()
         self._selection_order = []
-        self.hidden.clear()
+        self.hidden = set()
         self.project_path = project_path
         self._title = title
-        self.style_ = style if style is not None else style_for_new_structure(self.style_)
+        self.style_ = style if style is not None else style_for_new_structure(base)
         if frame and document.n_frames > 1:
             document.set_frame(frame)
         self._forget_picks()
         self._reset_panels()
-        self._mark_clean()
+        self._clean = None
         self._sync_timeline()
         self._update_adsorption_sites()
         self.refresh(reset_camera=True)
+        self._mark_clean()  # after the isosurface panel has set up the new grid
         if camera:
             try:
                 self.camera.set_state({k: np.asarray(v) if isinstance(v, list) else v
@@ -1239,17 +1264,175 @@ class MainWindow(QMainWindow):
             except (TypeError, ValueError, KeyError):
                 log.warning("could not restore the camera of %s", title)
             self.canvas.request_draw()
+        tab = self._ribbon_tab_for(document.data)
+        if tab:
+            self.ribbon.select_tab(tab)
         self.status_label.setText(self._describe(document.data))
         self.update_commands()
         if document.data.electronic is not None:
             self.show_electronic()  # opening DFT output shows its bands and DOS
         else:
             self._sync_electronic()
+        self._sync_data_windows()
+
+    def _sync_data_windows(self) -> None:
         self._sync_slices()
         self._sync_magnetism()
         self._sync_potential()
         self._sync_properties()
         self._sync_other_windows()
+
+    @staticmethod
+    def _ribbon_tab_for(data: DataCollection | None) -> str | None:
+        """The ribbon tab whose tools a new file of this kind needs (None: keep)."""
+        if data is None:
+            return None
+        if data.trajectory is not None and len(data.trajectory) > 1:
+            return "Dynamics"
+        if data.electronic is not None or data.volumetric is not None:
+            return "Electronic"
+        if context_for(data).kind in ("slab", "cluster"):
+            return "Surface"
+        return None
+
+    # ------------------------------------------------------------------ tabs (A08)
+    def _build_doc_tabs(self, parent) -> QTabBar:
+        bar = QTabBar(parent)
+        bar.setTabsClosable(True)
+        bar.setMovable(True)
+        bar.setDocumentMode(True)
+        bar.setExpanding(False)
+        bar.setElideMode(Qt.TextElideMode.ElideMiddle)
+        bar.setUsesScrollButtons(True)
+        bar.setVisible(False)
+        bar.currentChanged.connect(self._switch_to)
+        bar.tabCloseRequested.connect(self.close_tab)
+        return bar
+
+    @property
+    def sessions(self) -> list[Session]:
+        """Open tabs, in their order on the tab bar."""
+        self._store_session()
+        return [self.doc_tabs.tabData(i) for i in range(self.doc_tabs.count())]
+
+    def _tab_index(self, session: Session | None) -> int:
+        for i in range(self.doc_tabs.count()):
+            if self.doc_tabs.tabData(i) is session:
+                return i
+        return -1
+
+    def _store_session(self) -> None:
+        """Copy the window's live state into the active tab."""
+        s = self._session
+        if s is None:
+            return
+        s.document, s.title, s.project_path = self.document, self._title, self.project_path
+        s.style, s.clean = self.style_, self._clean
+        s.selection, s.selection_order = set(self.selection), list(self._selection_order)
+        s.hidden = set(self.hidden)
+        s.ribbon_tab = self.ribbon.current_tab()
+        try:
+            s.camera = self.camera.get_state()
+        except Exception:  # pygfx camera state is best effort
+            s.camera = None
+
+    def _switch_to(self, index: int) -> None:
+        """Show tab ``index``: its structure, selection, style, camera and ribbon tab."""
+        session = self.doc_tabs.tabData(index) if index >= 0 else None
+        if session is None:
+            self._session = None
+            if self.document is not None or self.doc_tabs.isVisible():
+                self._show_nothing()
+            return
+        if session is self._session:
+            return
+        self._store_session()
+        self.timeline.set_playing(False)
+        self._session = session
+        self.document, self._title = session.document, session.title
+        self.project_path, self.style_, self._clean = (session.project_path, session.style,
+                                                       session.clean)  # fmt: skip
+        self.selection, self._selection_order = set(session.selection), list(
+            session.selection_order)  # fmt: skip
+        self.hidden = set(session.hidden)
+        self._forget_picks()
+        self._reset_panels()
+        self._sync_timeline()
+        self._update_adsorption_sites()
+        self.refresh(reset_camera=session.camera is None)
+        if session.camera is not None:
+            try:
+                self.camera.set_state(session.camera)
+            except Exception:
+                self.refresh(reset_camera=True)
+            self.canvas.request_draw()
+        if session.ribbon_tab:
+            self.ribbon.select_tab(session.ribbon_tab)
+        self._update_title()
+        self.status_label.setText(self._describe(self.document.data))
+        self.selection_label.setText(self._selection_summary())
+        self.update_commands()
+        self._sync_electronic()
+        self._sync_data_windows()
+
+    def _show_nothing(self) -> None:
+        """No tab left: an empty view and tools that need a structure greyed out."""
+        from lumacryst.visual.scene import RenderScene
+
+        self.document = None
+        self.selection, self._selection_order, self.hidden = set(), [], set()
+        self.project_path, self._title, self._clean = None, "", None
+        self._forget_picks()
+        self._reset_panels()
+        self._sync_timeline()
+        self.graph.set_scene(RenderScene())
+        self.canvas.request_draw()
+        self.doc_tabs.setVisible(False)
+        self._update_title()
+        self.status_label.setText("Open a structure file (Ctrl+O) or drop one here.")
+        self.selection_label.setText(self._selection_summary())
+        self.update_commands()
+        self._sync_electronic()
+        self._sync_data_windows()
+
+    def close_tab(self, index: int | None = None) -> bool:
+        """Close a tab (the current one by default), asking about unsaved changes."""
+        if index is None:
+            index = self.doc_tabs.currentIndex()
+        if index < 0:
+            return False
+        if index != self.doc_tabs.currentIndex():
+            self.doc_tabs.setCurrentIndex(index)  # so the question shows that structure
+        if not self.maybe_discard():
+            return False
+        self._session = None  # nothing to store from the tab being closed
+        self.doc_tabs.blockSignals(True)
+        self.doc_tabs.removeTab(index)
+        self.doc_tabs.blockSignals(False)
+        self._switch_to(self.doc_tabs.currentIndex())  # -1 when it was the last tab
+        return True
+
+    def close_all_tabs(self) -> bool:
+        while self.doc_tabs.count():
+            if not self.close_tab(self.doc_tabs.count() - 1):
+                return False
+        return True
+
+    def maybe_discard_all(self) -> bool:
+        """Before quitting: ask about every tab with unsaved changes."""
+        if not self.confirm_discard:
+            return True
+        for s in self.sessions:
+            if s.is_modified:
+                self.doc_tabs.setCurrentIndex(self._tab_index(s))
+                if not self.maybe_discard():
+                    return False
+        return True
+
+    def next_tab(self, step: int = 1) -> None:
+        n = self.doc_tabs.count()
+        if n > 1:
+            self.doc_tabs.setCurrentIndex((self.doc_tabs.currentIndex() + step) % n)
 
     def _reset_panels(self) -> None:
         """Side panels for a new document: close those that do not apply to it."""
@@ -1285,8 +1468,6 @@ class MainWindow(QMainWindow):
             self.vasp_window.set_data(data)
 
     def build_new(self, builder: str, **params) -> bool:
-        if not self.maybe_discard():
-            return False
         try:
             doc = Document.build(builder, **params)
         except BuildError as e:
@@ -1479,6 +1660,7 @@ class MainWindow(QMainWindow):
     def _bind_handlers(self) -> None:
         r = self.registry
         r.bind("file.open", self.open_dialog)
+        r.bind("file.close", self.close_tab)
         r.bind("file.save", self.save_project)
         r.bind("file.save_as", self.save_project_as)
         r.bind("file.export_image", self.export_dialog)
@@ -1656,6 +1838,7 @@ class MainWindow(QMainWindow):
         m.addActions(
             [
                 A["file.open"],
+                A["file.close"],
                 A["file.save"],
                 A["file.save_as"],
                 A["file.export_structure"],
@@ -1663,6 +1846,11 @@ class MainWindow(QMainWindow):
                 A["render.pathtrace"],
             ]
         )
+        m.addSeparator()
+        m.addAction(self._plain_action("Next Tab", lambda: self.next_tab(1),
+                                       QKeySequence("Ctrl+Tab")))  # fmt: skip
+        m.addAction(self._plain_action("Previous Tab", lambda: self.next_tab(-1),
+                                       QKeySequence("Ctrl+Shift+Tab")))  # fmt: skip
         m.addSeparator()
         m.addAction(self._plain_action("&Quit", self.close, QKeySequence.StandardKey.Quit))
 
