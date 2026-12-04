@@ -211,7 +211,7 @@ def test_index_is_fast_and_exact(tmp_path):
     reader = TrajectoryReader(path)
     elapsed = time.perf_counter() - start
     assert len(reader) == 60
-    assert elapsed < 2.0  # a readline loop over this file took far longer
+    assert elapsed < 2.0  # the readline loop it replaces was several times slower
     # every frame matches what ASE reads sequentially
     for k in (0, 1, 30, 59):
         ours, theirs = reader[k], ase_read(path, index=k, format="extxyz")
@@ -234,46 +234,168 @@ def test_index_is_fast_and_exact(tmp_path):
         TrajectoryReader(path, progress=stop)
 
 
-def test_fast_xyz_parser_matches_ase(tmp_path):
-    from ase.build import bulk, molecule
-    from ase.io import read as ase_read
-    from ase.io import write as ase_write
+def _assert_same_frame(ours, theirs, label=""):
+    """Every part of a frame ASE would have given us, to the bit."""
+    assert ours.get_chemical_symbols() == theirs.get_chemical_symbols(), label
+    assert np.array_equal(ours.positions, theirs.positions), label
+    assert np.array_equal(ours.cell.array, theirs.cell.array), label
+    assert tuple(ours.pbc) == tuple(theirs.pbc), label
+    assert set(ours.arrays) == set(theirs.arrays), label
+    for key, mine in ours.arrays.items():
+        yours = theirs.arrays[key]
+        assert mine.dtype.kind == yours.dtype.kind, (label, key, mine.dtype, yours.dtype)
+        if mine.dtype.kind in "OU":
+            assert [str(v) for v in mine.ravel()] == [str(v) for v in yours.ravel()]
+        else:
+            assert np.array_equal(mine, yours), (label, key)
+    assert set(ours.info) == set(theirs.info), label
+    for key, mine in ours.info.items():
+        assert np.array_equal(np.asarray(mine), np.asarray(theirs.info[key])), (label, key)
+    mine = ours.calc.results if ours.calc is not None else {}
+    yours = theirs.calc.results if theirs.calc is not None else {}
+    assert set(mine) == set(yours), label
+    for key in mine:
+        assert np.array_equal(mine[key], yours[key]), (label, key)
+    assert [repr(c) for c in ours.constraints] == [repr(c) for c in theirs.constraints], label
 
-    from lumacryst.io.trajectory import _fast_xyz_frame
+
+def _hpc_frames():
+    """Frames of the kind a run on a cluster writes, as (label, Atoms) pairs."""
+    from ase import Atoms
+    from ase.build import bulk, fcc111, molecule
+    from ase.calculators.singlepoint import SinglePointCalculator
+    from ase.constraints import FixAtoms, FixCartesian
+
+    rng = np.random.default_rng(4)
+    out = []
 
     crystal = bulk("NaCl", "rocksalt", a=5.64, cubic=True) * (2, 2, 2)
     crystal.set_initial_charges(np.linspace(-1, 1, len(crystal)))
     crystal.set_tags(np.arange(len(crystal)) % 3)
     crystal.info["time"] = 12.5
-    water = molecule("H2O")
+    out.append(("crystal", crystal))
+    out.append(("water", molecule("H2O")))
+
     plate = bulk("Si", "diamond", a=5.43)
     plate.pbc = (True, True, False)
+    out.append(("plate", plate))
 
-    for name, atoms in (("crystal", crystal), ("water", water), ("plate", plate)):
-        path = tmp_path / f"{name}.xyz"
+    # an ionic relaxation step: energy, forces and stress on a calculator
+    relaxed = bulk("Ti", "hcp", a=2.95, c=4.68) * (2, 2, 1)
+    relaxed.calc = SinglePointCalculator(relaxed, energy=-123.456,
+                                         forces=rng.normal(size=(len(relaxed), 3)),
+                                         stress=rng.normal(size=6))  # fmt: skip
+    out.append(("relaxation step", relaxed))
+
+    # a slab with its bottom layers held, as ASE writes constraints (move_mask)
+    slab = fcc111("Pt", size=(2, 2, 4), vacuum=8.0)
+    slab.info.pop("adsorbate_info", None)  # ASE cannot write it and says so
+    slab.set_constraint(FixAtoms(indices=[0, 1, 2, 3]))
+    slab.calc = SinglePointCalculator(slab, energy=-50.0, forces=np.zeros((len(slab), 3)))
+    out.append(("slab, fixed layers", slab))
+
+    sideways = slab.copy()
+    sideways.set_constraint([FixCartesian(0, mask=(1, 0, 1))])
+    out.append(("slab, one atom in a plane", sideways))
+
+    # a training set: per-atom energies, and the columns LAMMPS dumps carry
+    dataset = bulk("Cu") * (2, 2, 2)
+    dataset.set_array("energies", np.linspace(-1, -2, len(dataset)))
+    dataset.set_array("id", np.arange(1, len(dataset) + 1))
+    dataset.set_array("type", np.ones(len(dataset), int))
+    dataset.set_array("label", np.array([f"A{k}" for k in range(len(dataset))], dtype=object))
+    dataset.set_momenta(rng.normal(size=(len(dataset), 3)))
+    dataset.set_masses(dataset.get_masses() * 1.01)
+    dataset.set_initial_magnetic_moments(rng.normal(size=len(dataset)))
+    out.append(("training set", dataset))
+
+    wide = Atoms("CO", positions=[[1000.5, -2000.25, 0.0], [0.0, 0.0, 1.1]],
+                 cell=[4000, 4000, 12], pbc=[True, False, True])  # fmt: skip
+    out.append(("mixed pbc, wide coordinates", wide))
+    return out
+
+
+def test_fast_xyz_parser_matches_ase(tmp_path):
+    """A frame read by the fast path is the frame ASE would have read, to the bit.
+
+    The columns an HPC run writes — forces, per-atom energies, LAMMPS ids, the
+    move_mask of a constrained slab — go through the fast path, and what they carry
+    (a calculator, an array, a constraint) lands where ASE puts it.
+    """
+    from ase.io import read as ase_read
+    from ase.io import write as ase_write
+
+    from lumacryst.io.trajectory import _fast_xyz_frame
+
+    for label, atoms in _hpc_frames():
+        path = tmp_path / f"{label.replace(' ', '_').replace(',', '')}.xyz"
         ase_write(path, atoms, format="extxyz")
-        theirs = ase_read(path, index=0, format="extxyz")
-        ours = _fast_xyz_frame(path.read_bytes())
-        assert ours is not None, name
-        assert ours.get_chemical_symbols() == theirs.get_chemical_symbols()
-        assert np.allclose(ours.positions, theirs.positions, atol=1e-10)
-        assert np.allclose(ours.cell.array, theirs.cell.array, atol=1e-12)
-        assert tuple(ours.pbc) == tuple(theirs.pbc)
-        for key in ("initial_charges", "tags"):
-            if key in theirs.arrays:
-                assert np.allclose(ours.arrays[key], theirs.arrays[key]), (name, key)
-    assert _fast_xyz_frame(path.read_bytes()).info.get("time", None) is None  # plate has none
-    with_time = _fast_xyz_frame((tmp_path / "crystal.xyz").read_bytes())
-    assert with_time.info["time"] == pytest.approx(12.5)
+        block = path.read_bytes()
+        ours = _fast_xyz_frame(block)
+        assert ours is not None, f"{label} fell back to ASE"
+        _assert_same_frame(ours, ase_read(path, index=0, format="extxyz"), label)
 
-    # anything the fast path does not understand falls back to ASE
-    odd = tmp_path / "odd.xyz"
-    odd.write_text("2\nProperties=species:S:1:pos:R:3:label:S:1\nCu 0 0 0 a\nCu 1 1 1 b\n")
-    assert _fast_xyz_frame(odd.read_bytes()) is None
-    assert _fast_xyz_frame(b"not a frame") is None
-    short = tmp_path / "short.xyz"
-    short.write_text("3\ncomment\nCu 0 0 0\nCu 1 1 1\n")
-    assert _fast_xyz_frame(short.read_bytes()) is None
+    # the parts of a frame that used to be dropped on the way through
+    step = tmp_path / "relaxation_step.xyz"
+    assert _fast_xyz_frame(step.read_bytes()).get_potential_energy() == pytest.approx(-123.456)
+    assert _fast_xyz_frame(step.read_bytes()).get_forces().shape == (8, 3)
+    held = _fast_xyz_frame((tmp_path / "slab_fixed_layers.xyz").read_bytes())
+    assert sorted(held.constraints[0].get_indices()) == [0, 1, 2, 3]
+    assert _fast_xyz_frame((tmp_path / "crystal.xyz").read_bytes()).info["time"] == 12.5
+    assert "time" not in _fast_xyz_frame((tmp_path / "plate.xyz").read_bytes()).info
+
+
+def test_fast_xyz_parser_reads_aligned_columns(tmp_path):
+    """Columns that line up are read as columns; anything else still reads correctly."""
+
+    from lumacryst.io.trajectory import _aligned_table, _fast_xyz_frame
+
+    head = ('2\nLattice="6.0 0.0 0.0 0.0 6.0 0.0 0.0 0.0 6.0" '
+            'Properties=species:S:1:pos:R:3 pbc="T T T"\n')  # fmt: skip
+    aligned = head + (
+        "Si      1.00000000     -2.00000000      3.50000000\n"
+        "Si      1.50000000      0.25000000      4.00000000\n"
+    )
+    columns = [("symbols", "S", 1), ("positions", "R", 3)]
+    body = aligned.encode().split(b"\n", 2)[2]
+    assert _aligned_table(body, 2, columns) is not None
+    frame = _fast_xyz_frame(aligned.encode())
+    assert np.array_equal(frame.positions[:, 1], [-2.0, 0.25])
+
+    # the generic path: ragged widths, exponents, a decimal point that moves
+    for body_text in (
+        "Si 1.0 -2.0 3.5\nSi 1.5 0.25 4.0\n",
+        "Si 1.0e0 -2.0e0 3.5e0\nSi 1.5e0 2.5e-1 4.0e0\n",
+    ):
+        text = head + body_text
+        raw = text.encode().split(b"\n", 2)[2]
+        assert _aligned_table(raw, 2, columns) is None  # does not line up
+        frame = _fast_xyz_frame(text.encode())
+        assert frame is not None
+        assert np.array_equal(frame.positions, [[1.0, -2.0, 3.5], [1.5, 0.25, 4.0]])
+
+
+def test_fast_xyz_parser_leaves_the_unusual_to_ase(tmp_path):
+    """Anything the specification does not describe is read by ASE, as before."""
+    from lumacryst.io.trajectory import _fast_xyz_frame
+
+    head = "2\nProperties=species:S:1:pos:R:3\n"
+    odd = {
+        "not a frame": b"not a frame",
+        "cut short": b"3\ncomment\nCu 0 0 0\nCu 1 1 1\n",
+        "a blank line in the table": (head + "Cu 0 0 0\n\nCu 1 1 1\n").encode(),
+        "a decimal comma": (head + "Cu 0,5 0 0\nCu 1 1 1\n").encode(),
+        "a sign after a digit": (head + "Cu 1-5 0 0\nCu 1 1 1\n").encode(),
+        "two decimal points": (head + "Cu 1.0.5 0 0\nCu 1 1 1\n").encode(),
+        "text where a number belongs": (head + "Cu x 0 0\nCu 1 1 1\n").encode(),
+        "an unknown column kind": (
+            b"2\nProperties=species:S:1:pos:R:3:flag:Q:1\nCu 0 0 0 1\nCu 1 1 1 0\n"
+        ),
+        "an element that is not one": (head + "Xx 0 0 0\nCu 1 1 1\n").encode(),
+        "an atom count that is not one": b"two\ncomment\nCu 0 0 0\nCu 1 1 1\n",
+    }
+    for label, block in odd.items():
+        assert _fast_xyz_frame(block) is None, label
 
 
 def test_bonds_are_skipped_for_very_large_structures(tmp_path, monkeypatch):

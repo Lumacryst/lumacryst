@@ -51,145 +51,363 @@ def trajectory_format(path: Path) -> str | None:
     return None
 
 
-#: Columns the fast XYZ parser knows how to read, as extxyz's Properties names them.
-_FAST_COLUMNS = {
-    "species": ("symbols", 1),
-    "pos": ("positions", 3),
-    "forces": ("forces", 3),
-    "momenta": ("momenta", 3),
-    "velocities": ("velocities", 3),
-    "charge": ("initial_charges", 1),
-    "initial_charges": ("initial_charges", 1),
-    "magmom": ("initial_magmoms", 1),
-    "magmoms": ("initial_magmoms", 1),
-    "initial_magmoms": ("initial_magmoms", 1),
-    "tags": ("tags", 1),
-    "masses": ("masses", 1),
-}
-_PROPERTIES = re.compile(rb'Properties=("[^"]*"|\S+)')
-_LATTICE = re.compile(rb'Lattice="([^"]*)"')
-_PBC = re.compile(rb'pbc="([^"]*)"')
+#: The column kinds of the extended-XYZ specification (real, integer, string,
+#: logical). Anything else in a Properties line is left to ASE.
+_COLUMN_KINDS = ("R", "I", "S", "L")
+_TRUE = (b"T", b"True", b"TRUE", b"true")
+_FALSE = (b"F", b"False", b"FALSE", b"false")
+_DEFAULT_PROPERTIES = "species:S:1:pos:R:3"
+
+_SPACE, _PLUS, _MINUS, _POINT, _ZERO, _NINE, _BREAK = 0x20, 0x2B, 0x2D, 0x2E, 0x30, 0x39, 0x0A
+#: Digits a decimal field may hold and still convert exactly: the integer it spells
+#: has to be a whole number a float64 can hold (2**53), and so does the power of ten
+#: it is divided by, which makes the result the same bits strtod would give.
+_MAX_DIGITS = 15
+#: Rows converted at a time. Reading digits as float64 costs eight bytes per byte of
+#: the file, so a frame of millions of atoms is converted in slices.
+_ROW_BLOCK = 1 << 19
+
+_UNSET = object()
+_HELPERS: object = _UNSET
+
+
+def _extxyz_helpers():
+    """ASE's own extended-XYZ header reader, or None if this ASE does not have it.
+
+    The fast path replaces only the part that costs per *atom* — the table of columns.
+    The comment line, the property name map and the post-processing that decides what
+    becomes an array, a constraint or a calculator result are ASE's own functions, so
+    a frame read here carries exactly what ASE would have given it and there is one
+    convention to go wrong rather than two.
+    """
+    global _HELPERS
+    if _HELPERS is _UNSET:
+        try:
+            from ase.io.extxyz import (
+                REV_PROPERTY_NAME_MAP,
+                key_val_str_to_dict,
+                set_calc_and_arrays,
+            )
+
+            _HELPERS = (key_val_str_to_dict, REV_PROPERTY_NAME_MAP, set_calc_and_arrays)
+        except ImportError:  # pragma: no cover - a much older or newer ASE
+            _HELPERS = None
+    return _HELPERS
+
+
+# --------------------------------------------------------------- aligned columns
+def _spans(rows: np.ndarray) -> list[tuple[int, int]]:
+    """Byte range of every field of a table whose columns line up.
+
+    A column of the block that is blank in every row separates two fields; a run of
+    columns that is not is one field.
+    """
+    gap = rows.max(axis=0) <= _SPACE
+    out: list[tuple[int, int]] = []
+    width = rows.shape[1]
+    at = 0
+    while at < width:
+        if gap[at]:
+            at += 1
+            continue
+        end = at
+        while end < width and not gap[end]:
+            end += 1
+        out.append((at, end))
+        at = end
+    return out
+
+
+def _padded(field: np.ndarray) -> bool:
+    """Whether every row of a field is a right-aligned number: blanks and a sign,
+    then digits. ``12 34`` or ``1-2`` are not, and are left to ASE."""
+    pad = (field <= _SPACE) | (field == _MINUS) | (field == _PLUS)
+    return not bool(np.any(pad[:, 1:] & ~pad[:, :-1]))
+
+
+def _whole(field: np.ndarray, digits: np.ndarray) -> np.ndarray:
+    """The integer each row of a digit field spells, as an exact float64.
+
+    Blanks count as leading zeros, which is what a right-aligned field means.
+    """
+    return digits @ (10.0 ** np.arange(field.shape[1] - 1, -1, -1))
+
+
+def _digits(field: np.ndarray) -> np.ndarray:
+    """A field's bytes as digit values, with blanks and signs as zero."""
+    return np.maximum(field.astype(np.float64) - _ZERO, 0.0)
+
+
+def _fixed_floats(field: np.ndarray) -> np.ndarray | None:
+    """A column of decimal numbers in one fixed format, or None for anything else
+    (an exponent, a moving decimal point, more digits than float64 holds exactly)."""
+    at = np.flatnonzero(field[0] == _POINT)
+    if len(at) != 1 or not np.all(field[:, at[0]] == _POINT):
+        return None
+    cut = int(at[0])
+    places = field.shape[1] - cut - 1
+    if cut < 1 or places < 1 or cut + places > _MAX_DIGITS:
+        return None
+    scale = float(10**places)
+    out = np.empty(len(field), np.float64)
+    for lo in range(0, len(field), _ROW_BLOCK):
+        part = field[lo : lo + _ROW_BLOCK]
+        head, tail = part[:, :cut], part[:, cut + 1 :]
+        if np.any(part > _NINE) or np.any(tail < _ZERO) or not _padded(head):
+            return None
+        if np.any((head < _ZERO) & (head > _SPACE) & (head != _MINUS) & (head != _PLUS)):
+            return None
+        digits = _digits(part)
+        value = (_whole(head, digits[:, :cut]) * scale + _whole(tail, digits[:, cut + 1 :])) / scale
+        out[lo : lo + _ROW_BLOCK] = np.where((head == _MINUS).any(axis=1), -value, value)
+    return out
+
+
+def _fixed_ints(field: np.ndarray) -> np.ndarray | None:
+    """A column of whole numbers in one fixed format, or None for anything else."""
+    if field.shape[1] > _MAX_DIGITS:
+        return None
+    out = np.empty(len(field), np.int64)
+    for lo in range(0, len(field), _ROW_BLOCK):
+        part = field[lo : lo + _ROW_BLOCK]
+        if np.any(part > _NINE) or not _padded(part):
+            return None
+        if np.any((part < _ZERO) & (part > _SPACE) & (part != _MINUS) & (part != _PLUS)):
+            return None
+        value = _whole(part, _digits(part))
+        out[lo : lo + _ROW_BLOCK] = np.where((part == _MINUS).any(axis=1), -value, value)
+    if out.min() < np.iinfo(np.int32).min or out.max() > np.iinfo(np.int32).max:
+        return None  # ASE reads these columns as 32-bit: let it say so
+    return out.astype(np.int32)
+
+
+def _text(field: np.ndarray) -> np.ndarray:
+    """A column of text as the bytes of each row, without its padding."""
+    width = field.shape[1]
+    view = np.ascontiguousarray(field).view(f"S{width}").reshape(len(field))
+    return np.char.strip(view)
+
+
+def _fixed_logicals(field: np.ndarray) -> np.ndarray | None:
+    text = _text(field)
+    true = np.isin(text, _TRUE)
+    if not np.all(true | np.isin(text, _FALSE)):
+        return None
+    return true
+
+
+def _aligned_table(body: bytes, count: int, columns: list[tuple[str, str, int]]):
+    """The columns of a table whose fields line up, or None if they do not.
+
+    Simulation codes write one format string per atom, so every row of a frame is the
+    same width and each field sits in the same bytes of it. That turns reading the
+    frame into arithmetic on whole columns of digits, which NumPy does at several
+    hundred megabytes a second — where converting one token at a time, as ASE and the
+    generic path below both do, manages about fifty.
+    """
+    raw = np.frombuffer(body, np.uint8)
+    width = len(raw) // count if count else 0
+    if width < 2 or width * count != len(raw):
+        return None  # rows of different lengths: nothing lines up
+    rows = raw.reshape(count, width)
+    if not np.all(rows[:, -1] == _BREAK):
+        return None
+    spans = _spans(rows)
+    if len(spans) != sum(size for _n, _k, size in columns):
+        return None  # a field has run into its neighbour, or is missing
+    out: dict[str, np.ndarray] = {}
+    at = 0
+    for name, kind, size in columns:
+        parts = []
+        for start, end in spans[at : at + size]:
+            field = rows[:, start:end]
+            if kind == "R":
+                values = _fixed_floats(field)
+            elif kind == "I":
+                values = _fixed_ints(field)
+            elif kind == "L":
+                values = _fixed_logicals(field)
+            else:
+                values = _text(field)
+            if values is None:
+                return None
+            parts.append(values)
+        at += size
+        out[name] = parts[0] if size == 1 else np.column_stack(parts)
+    return out
+
+
+# ------------------------------------------------------------------ token columns
+def _token_column(part: np.ndarray, kind: str) -> np.ndarray | None:
+    """One property column converted from its tokens, or None if it does not."""
+    try:
+        if kind == "R":
+            return part.astype(np.float64)
+        if kind == "I":
+            return part.astype(np.int32)
+        if kind == "S":
+            return part
+        true = np.isin(part, _TRUE)
+        if not np.all(true | np.isin(part, _FALSE)):
+            return None  # a logical column that is not T or F: ASE knows better
+        return true
+    except (ValueError, UnicodeDecodeError, TypeError):
+        return None
+
+
+def _token_table(body: bytes, count: int, columns: list[tuple[str, str, int]]):
+    """The columns of a table read token by token, for a frame that does not line up
+    (a trajectory written with ``%g``, or by hand)."""
+    tokens = body.split()
+    total = sum(size for _n, _k, size in columns)
+    if total == 0 or len(tokens) != count * total or _rows(body) != count:
+        return None  # not a plain table (blank lines, wrapped rows): ASE knows better
+    table = np.array(tokens).reshape(count, total)
+    out: dict[str, np.ndarray] = {}
+    at = 0
+    for name, kind, size in columns:
+        values = _token_column(table[:, at : at + size], kind)
+        at += size
+        if values is None:
+            return None
+        out[name] = values[:, 0] if size == 1 else values
+    return out
+
+
+def _rows(body: bytes) -> int:
+    """How many lines the atom table has, ignoring blank lines after it.
+
+    A body whose token count fits but whose line count does not is not a table — a
+    wrapped row, or a blank line in the middle — and ASE reads it (and reports it).
+    """
+    end = len(body)
+    while end and body[end - 1] in b"\n\r\t ":
+        end -= 1
+    return body.count(b"\n", 0, end) + 1 if end else 0
+
+
+def _atomic_numbers(symbols: np.ndarray) -> np.ndarray | None:
+    """Atomic numbers for a column of chemical symbols, or None if one is not a
+    symbol. The symbols of a frame come from a handful of elements, so the lookup is
+    done once per element rather than once per atom."""
+    from ase.data import atomic_numbers
+
+    kinds, index = np.unique(symbols, return_inverse=True)
+    out = np.empty(len(kinds), np.int32)
+    for k, kind in enumerate(kinds):
+        name = kind.decode("utf-8", "replace") if isinstance(kind, bytes) else str(kind)
+        number = atomic_numbers.get(name.strip().capitalize())
+        if number is None:
+            return None
+        out[k] = number
+    return out[index.reshape(-1)]
 
 
 def _fast_xyz_frame(block: bytes):
     """One extended-XYZ frame, parsed with NumPy, or None to let ASE do it.
 
-    ASE's reader builds the frame line by line in Python, which costs about a third of
-    a second per twenty thousand atoms — minutes for a large trajectory. Splitting the
-    block into tokens and converting the columns with NumPy does the same work about
-    twenty times faster. Anything unusual in the header (an unknown column, a per-atom
-    string property, a quoted value we do not recognise) returns None, and ASE reads
-    that frame as before, so no file is read less carefully than it was.
+    ASE's reader converts every value of every atom on its own in Python, which runs
+    at about fifty megabytes a second — minutes for a large trajectory, and a visible
+    wait for a frame of a hundred thousand atoms. Reading whole columns with NumPy
+    gives the same frame, to the bit, several times faster. Every column kind of the
+    specification is handled, so the frames an HPC run writes (forces, per-atom
+    energies, LAMMPS ids, the move_mask of a constrained slab) are read here too;
+    anything the specification does not describe — a column that is not a number
+    where it says it is, a body that is not a plain table, a frame cut short —
+    returns None, and ASE reads that frame as before, so no file is read less
+    carefully than it was.
     """
     from ase import Atoms
 
+    helpers = _extxyz_helpers()
+    if helpers is None:  # pragma: no cover - ASE without its extxyz internals
+        return None
+    read_comment, names, set_calc_and_arrays = helpers
     try:
         first = block.index(b"\n")
         count = int(block[:first].split()[0])
         second = block.index(b"\n", first + 1)
     except (ValueError, IndexError):
         return None
-    comment = block[first + 1 : second]
-    properties = _PROPERTIES.search(comment)
-    names: list[tuple[str, int]] = [("symbols", 1), ("positions", 3)]
-    if properties is not None:
-        spec = properties.group(1).strip(b'"').decode("utf-8", "replace").split(":")
-        if len(spec) % 3 != 0:
-            return None
-        names = []
-        for name, kind, width in zip(spec[0::3], spec[1::3], spec[2::3], strict=True):
-            known = _FAST_COLUMNS.get(name)
-            if known is None or kind not in ("S", "R", "I") or int(width) != known[1]:
-                return None  # something we do not handle: let ASE read it
-            names.append((known[0], int(width)))
-    columns = sum(width for _n, width in names)
-
-    tokens = block[second + 1 :].split()
-    if len(tokens) != count * columns:
-        return None  # not a plain table (blank lines, wrapped rows): ASE knows better
-    table = np.array(tokens).reshape(count, columns)
-    fields: dict[str, np.ndarray] = {}
-    at = 0
-    for name, width in names:
-        part = table[:, at : at + width]
-        at += width
-        if name == "symbols":
-            fields[name] = np.char.decode(part[:, 0].astype("S8"))
-        else:
-            try:
-                values = part.astype(np.float64)
-            except ValueError:
-                return None
-            fields[name] = values[:, 0] if width == 1 else values
-    if "symbols" not in fields or "positions" not in fields:
+    if count < 1:
         return None
 
-    cell = None
-    lattice = _LATTICE.search(comment)
-    if lattice is not None:
+    comment = block[first + 1 : second].decode("utf-8", "replace").strip()
+    try:
+        info = read_comment(comment) if comment else {}
+    except Exception:
+        return None  # an info value we do not understand: ASE reports it
+
+    spec = str(info.pop("Properties", _DEFAULT_PROPERTIES)).split(":")
+    if not spec or len(spec) % 3 != 0:
+        return None
+    columns: list[tuple[str, str, int]] = []
+    for name, kind, size in zip(spec[0::3], spec[1::3], spec[2::3], strict=True):
+        if kind not in _COLUMN_KINDS or not name:
+            return None
         try:
-            cell = np.array(lattice.group(1).split(), float).reshape(3, 3)
+            size = int(size)
         except ValueError:
             return None
-    pbc = cell is not None
-    found = _PBC.search(comment)
-    if found is not None:
-        pbc = [v.upper().startswith(b"T") for v in found.group(1).split()]
-        if len(pbc) != 3:
+        if size < 1:
             return None
-    try:
-        atoms = Atoms(symbols=list(fields["symbols"]), positions=fields["positions"],
-                      cell=cell, pbc=pbc)  # fmt: skip
-    except (ValueError, KeyError):
+        columns.append((names.get(name, name), kind, size))
+
+    body = block[second + 1 :]
+    arrays = _aligned_table(body, count, columns)
+    if arrays is None:
+        arrays = _token_table(body, count, columns)
+    if arrays is None:
         return None
-    atoms.info.update(_comment_info(comment))
-    for name, values in fields.items():
-        if name in ("symbols", "positions"):
-            continue
-        if name in ("forces", "velocities"):
-            continue  # calculator results, not arrays: ASE's reader attaches those
-        if name == "tags":
-            atoms.set_tags(values.astype(int))
-        elif name == "masses":
-            atoms.set_masses(values)
-        else:
-            atoms.set_array(name, values)
+
+    pbc = info.pop("pbc", None)
+    cell = info.pop("Lattice", None)
+    if cell is not None:
+        try:
+            # an extended-XYZ lattice is the transpose of an ASE cell
+            cell = np.array(cell, float).reshape(3, 3).T
+        except (ValueError, TypeError):
+            return None
+        if pbc is None:
+            pbc = [True, True, True]
+
+    numbers = arrays.pop("numbers", None)
+    symbols = arrays.pop("symbols", None)
+    if numbers is None and symbols is not None:
+        numbers = _atomic_numbers(symbols)
+    if numbers is None or "positions" not in arrays:
+        return None
+    for name, values in list(arrays.items()):
+        if values.dtype.kind == "S":  # the text columns ASE keeps as python strings
+            arrays[name] = np.char.decode(values).astype(object)
+    try:
+        atoms = Atoms(numbers=numbers, positions=arrays.pop("positions"),
+                      charges=arrays.pop("initial_charges", None),
+                      cell=cell, pbc=pbc, info=info)  # fmt: skip
+    except Exception:
+        return None
+
+    mask = arrays.pop("move_mask", None)
+    if mask is not None and not _constrain(atoms, np.asarray(mask, bool), count):
+        return None
+    try:
+        set_calc_and_arrays(atoms, arrays)
+    except Exception:
+        return None
     return atoms
 
 
-def _comment_info(comment: bytes) -> dict:
-    """The ``key=value`` pairs of an extended-XYZ comment line, as ASE keeps them in
-    ``atoms.info`` — the frame time of an MD run lives here."""
-    import shlex
+def _constrain(atoms, mask: np.ndarray, count: int) -> bool:
+    """Apply an extended-XYZ ``move_mask`` as ASE's reader does. False to let ASE."""
+    from ase.constraints import FixAtoms, FixCartesian
 
-    out: dict[str, object] = {}
-    try:
-        parts = shlex.split(comment.decode("utf-8", "replace"))
-    except ValueError:
-        return out
-    for part in parts:
-        if "=" not in part:
-            continue
-        key, _, raw = part.partition("=")
-        if key in ("Lattice", "Properties", "pbc") or not key:
-            continue
-        out[key] = _value(raw)
-    return out
-
-
-def _value(raw: str):
-    """A comment value as a number, a boolean or the string itself."""
-    try:
-        return int(raw)
-    except ValueError:
-        pass
-    try:
-        return float(raw)
-    except ValueError:
-        pass
-    if raw in ("T", "F"):
-        return raw == "T"
-    return raw
+    if mask.ndim == 1:
+        atoms.set_constraint(FixAtoms(mask=~mask))
+    elif mask.ndim == 2 and mask.shape[1] == 3:
+        atoms.set_constraint([FixCartesian(a, mask=~mask[a, :]) for a in range(count)])
+    else:
+        return False
+    return True
 
 
 def _byte_at(data: bytes, index: int, base: int) -> int:
