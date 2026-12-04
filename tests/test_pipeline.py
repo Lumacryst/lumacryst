@@ -22,6 +22,7 @@ from lumacryst.pipeline.steps import (
     Rattle,
     RemoveDuplicates,
     RemoveProperty,
+    ResolveDisorder,
     Separate,
     SetElement,
     SetProperty,
@@ -191,6 +192,7 @@ def test_every_step_type_roundtrips():
         "orient": OrientCrystal((1.0, -1.0, 0.0), (1.0, 1.0, -2.0), (1.0, 1.0, 1.0), True, 0.02),
         "rattle": Rattle(0.03, 7, (0, 2)),
         "separate": Separate(0.9, 10),
+        "resolve_disorder": ResolveDisorder("random", 4),
         "merge": MergeStructures("other.cif", "stack", 1, 1.5, (0.0, 0.0, 0.0), False, 0.3),
     }
     assert set(examples) == set(STEP_TYPES)

@@ -566,3 +566,125 @@ def test_script_from_a_builder_and_the_pipeline_flavour(tmp_path):
     assert "Document.build('bulk'" in pipeline and "document.apply(Supercell(" in pipeline
     _run_script(pipeline, tmp_path, "pipe.py")
     assert len(read(tmp_path / "pipe.xyz")) == len(doc.data.structure)
+
+
+# ------------------------------------------------- partial occupancy (A02, E14)
+DISORDERED_CIF = """\
+data_test
+_cell_length_a 3.6
+_cell_length_b 3.6
+_cell_length_c 3.6
+_cell_angle_alpha 90
+_cell_angle_beta 90
+_cell_angle_gamma 90
+_symmetry_space_group_name_H-M 'P 1'
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+_atom_site_occupancy
+Fe1 Fe 0.0 0.0 0.0 0.6
+Ni1 Ni 0.0 0.0 0.0 0.4
+Cu1 Cu 0.5 0.5 0.5 0.75
+"""
+
+
+@pytest.fixture
+def disordered(tmp_path):
+    path = tmp_path / "disorder.cif"
+    path.write_text(DISORDERED_CIF)
+    return path
+
+
+def test_reads_partial_occupancy(disordered):
+    from lumacryst.io.occupancy import formula, sites_from, summary
+    from lumacryst.io.readers import read_structure
+
+    data = read_structure(disordered)
+    assert len(data.structure) == 2  # one atom per site, the majority element
+    assert list(data.structure.symbols) == ["Fe", "Cu"]
+    sites = sites_from(data.metadata)
+    assert set(sites) == {0, 1}
+    assert sites[0].species == (("Fe", 0.6), ("Ni", 0.4))
+    assert sites[0].is_mixed and not sites[0].is_partial and sites[0].majority == "Fe"
+    assert sites[1].is_partial and not sites[1].is_mixed
+    assert sites[1].label == "Cu 0.75, vacancy 0.25"
+    assert summary(sites) == "1 mixed site and 1 partly empty site"
+    assert formula(data.structure, sites) == "Cu0.75Fe0.6Ni0.4"
+    assert "majority element" in data.metadata["warning"]
+
+
+def test_ordered_files_have_no_occupancy(tmp_path):
+    from ase.build import bulk
+
+    from lumacryst.io.occupancy import sites_from
+    from lumacryst.io.readers import read_structure
+
+    path = tmp_path / "cu.cif"
+    bulk("Cu", "fcc", a=3.6, cubic=True).write(path)
+    data = read_structure(path)
+    assert not sites_from(data.metadata) and "warning" not in data.metadata
+    assert len(data.structure) == 4
+
+
+def test_resolve_disorder(disordered):
+    from lumacryst.io.occupancy import sites_from
+    from lumacryst.io.readers import read_structure
+    from lumacryst.pipeline.steps import ResolveDisorder, StepError
+
+    data = read_structure(disordered)
+    kept = ResolveDisorder("majority").apply(data)
+    assert list(kept.structure.symbols) == ["Fe", "Cu"]
+    assert not sites_from(kept.metadata) and "warning" not in kept.metadata
+
+    seen = set()
+    for seed in range(12):
+        out = ResolveDisorder("random", seed).apply(data)
+        seen.add(tuple(out.structure.symbols))
+        assert all(sym in ("Fe", "Ni", "Cu") for sym in out.structure.symbols)
+        assert len(out.structure) in (1, 2)  # the Cu site can come out empty
+    assert ("Fe", "Cu") in seen and ("Ni", "Cu") in seen  # both elements turn up
+    assert any(len(s) == 1 for s in seen)  # and the vacancy does too
+    repeated = ResolveDisorder("random", 3).apply(data).structure.symbols
+    assert list(repeated) == list(ResolveDisorder("random", 3).apply(data).structure.symbols)
+
+    with pytest.raises(StepError, match="unknown way"):
+        ResolveDisorder("guess").apply(data)
+    ordered = DataCollection(structure=Structure.from_ase(bulk("Cu", "fcc", a=3.6)))
+    with pytest.raises(StepError, match="no partly occupied"):
+        ResolveDisorder().apply(ordered)
+
+
+def test_pie_spheres_for_disordered_sites(disordered):
+    from lumacryst.io.readers import read_structure
+    from lumacryst.visual.build import Style, build_scene
+    from lumacryst.visual.occupancy import VACANCY_COLOR, wedge
+
+    data = read_structure(disordered)
+    scene = build_scene(data, Style())
+    pies = [m for m in scene.meshes if m.role == "occupancy"]
+    assert len(pies) == 4  # Fe, Ni, Cu and the vacancy
+    assert any(np.allclose(m.color, VACANCY_COLOR) for m in pies)
+    assert sum(len(b) for b in scene.spheres) == 0  # both sites are drawn as pies
+    plain = build_scene(data, Style(show_occupancy=False))
+    assert not [m for m in plain.meshes if m.role == "occupancy"]
+    assert sum(len(b) for b in plain.spheres) >= 2  # boundary images are drawn too
+
+    v, f, n = wedge((1.0, 2.0, 3.0), 2.0, 0.0, np.pi)
+    assert np.allclose(np.linalg.norm(v - (1.0, 2.0, 3.0), axis=1).max(), 2.0, atol=1e-6)
+    assert (v[:, 1] >= 2.0 - 1e-6).all()  # the half with positive y
+    assert len(f) and f.max() < len(v)
+    assert np.allclose(np.linalg.norm(n, axis=1), 1.0, atol=1e-6)
+
+
+def test_occupancy_is_a_property(disordered):
+    from lumacryst.analysis import properties as props
+    from lumacryst.io.readers import read_structure
+
+    data = read_structure(disordered)
+    assert "occupancy" in props.names(data)
+    assert np.allclose(props.values_of(data, "occupancy"), [1.0, 0.75])
+    assert props.values_of(DataCollection(
+        structure=Structure.from_ase(bulk("Cu", "fcc", a=3.6))), "occupancy") is None  # fmt: skip

@@ -14,6 +14,7 @@ from lumacryst.commands.registry import (
     Command,
     CommandRegistry,
     needs_cell,
+    needs_disorder,
     needs_electronic,
     needs_kind,
     needs_magnetism,
@@ -30,6 +31,7 @@ SLAB_OR_CLUSTER = (needs_kind("slab", "cluster"),)
 BULK = (needs_kind("bulk"),)
 SEL = (needs_selection(1),)
 TRAJ = (needs_trajectory,)
+DISORDER = (needs_structure, needs_disorder)
 VOL = (needs_volumetric,)
 ELEC = (needs_electronic,)
 MAG = (needs_magnetism,)
@@ -225,6 +227,9 @@ def standard_commands() -> list[Command]:
           "Stack another structure on this one, or merge it in", S, size="small"),
         C("build.rattle", "Rattle", "Build", "Edit", "waves",
           "Displace atoms at random, or push apart atoms that are too close", S,
+          size="small"),
+        C("build.resolve_disorder", "Resolve Disorder", "Build", "Edit", "dices",
+          "Turn partly occupied or mixed sites into ordinary atoms", DISORDER,
           size="small"),
         C("build.clean", "Tidy Up", "Build", "Edit", "list-ordered",
           "Sort the atoms, remove duplicates, rename an element", S, size="small"),

@@ -76,6 +76,9 @@ def properties(data: DataCollection) -> list[Property]:
         frac = np.asarray(s.to_ase().get_scaled_positions(wrap=False))
         out += [Property(f"fractional {axis}", frac[:, k]) for k, axis in enumerate("abc")]
     out.append(Property("distance from centre", _from_centre(s), "Å"))
+    occupancies = _occupancies(data)
+    if occupancies is not None:
+        out.append(Property("occupancy", occupancies))
     if data.magnetism is not None:
         moments = np.asarray(getattr(data.magnetism, "moments", np.zeros((len(s), 3))))
         out.append(Property("magnetic moment", _collinear(moments), "μB"))
@@ -153,6 +156,20 @@ def _coordination(data: DataCollection) -> np.ndarray:
         return coordination(data).numbers.astype(float)
     except ValueError:
         return np.zeros(len(data.structure))
+
+
+def _occupancies(data: DataCollection) -> np.ndarray | None:
+    """How full each site is (A02); None when the file said nothing about it."""
+    from lumacryst.io.occupancy import sites_from
+
+    sites = sites_from(data.metadata)
+    if not sites:
+        return None
+    values = np.ones(len(data.structure))
+    for i, site in sites.items():
+        if 0 <= i < len(values):
+            values[i] = site.total
+    return values
 
 
 def _from_centre(s) -> np.ndarray:

@@ -1187,3 +1187,63 @@ class MergeStructures(Step):
         if self.mode == "merge":
             return f"Merge {name}"
         return f"Stack {name} along {'abc'[int(self.axis) % 3]}"
+
+
+@register_step
+@dataclass(frozen=True)
+class ResolveDisorder(Step):
+    """Turn partly occupied or mixed sites into ordinary atoms (A02).
+
+    *majority* keeps the commonest element of each site and every atom; *random*
+    draws an element for each site with the occupancies as probabilities, so a site
+    that is 25 % empty has a one-in-four chance of losing its atom — a quick random
+    alloy. Either way the structure afterwards is ordered and can be written out for
+    a calculation.
+    """
+
+    type_name: ClassVar[str] = "resolve_disorder"
+    mode: str = "majority"  # majority | random
+    seed: int = 0
+
+    MODES: ClassVar[tuple[str, ...]] = ("majority", "random")
+
+    def apply(self, data):
+        from lumacryst.io.occupancy import sites_from
+
+        if self.mode not in self.MODES:
+            raise StepError(f"unknown way to resolve disorder: {self.mode!r}")
+        s = _structure(data)
+        sites = sites_from(data.metadata)
+        if not sites:
+            raise StepError("this structure has no partly occupied or mixed sites")
+        atoms = s.to_ase()
+        symbols = list(atoms.symbols)
+        drop = []
+        if self.mode == "random":
+            rng = np.random.default_rng(int(self.seed))
+            for i, site in sorted(sites.items()):
+                if i >= len(atoms):
+                    continue
+                names = [sym for sym, _ in site.species] + ["vacancy"]
+                weights = [frac for _, frac in site.species] + [max(0.0, 1 - site.total)]
+                total = sum(weights)
+                chosen = rng.choice(names, p=[w / total for w in weights])
+                if chosen == "vacancy":
+                    drop.append(i)
+                else:
+                    symbols[i] = chosen
+        else:
+            for i, site in sorted(sites.items()):
+                if i < len(atoms):
+                    symbols[i] = site.majority
+        atoms.symbols = symbols
+        if drop:
+            del atoms[drop]
+        meta = dict(data.metadata)
+        meta.pop("occupancy", None)
+        meta.pop("warning", None)
+        return _rebuild(data.replace(metadata=meta), atoms)
+
+    def describe(self):
+        return ("Resolve disorder (majority)" if self.mode == "majority"
+                else f"Resolve disorder (random, seed {self.seed})")  # fmt: skip

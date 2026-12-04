@@ -2018,3 +2018,32 @@ def test_python_script_dialog(window, tmp_path):
     saved = dlg.save(tmp_path / "rebuild.py")
     assert saved.exists() and saved.read_text().startswith('"""Written by LumaCryst')
     assert window.actions["file.export_python"].isEnabled()
+
+
+def test_disordered_cif_in_the_window(window, tmp_path):
+    """A02/E14 through the app: the warning, the status line, the tool and the pies."""
+    from lumacryst.analysis import properties as props
+
+    path = tmp_path / "alloy.cif"
+    path.write_text(
+        "data_t\n_cell_length_a 3.6\n_cell_length_b 3.6\n_cell_length_c 3.6\n"
+        "_cell_angle_alpha 90\n_cell_angle_beta 90\n_cell_angle_gamma 90\n"
+        "_symmetry_space_group_name_H-M 'P 1'\nloop_\n_atom_site_label\n"
+        "_atom_site_type_symbol\n_atom_site_fract_x\n_atom_site_fract_y\n"
+        "_atom_site_fract_z\n_atom_site_occupancy\n"
+        "Fe1 Fe 0.0 0.0 0.0 0.6\nNi1 Ni 0.0 0.0 0.0 0.4\nCu1 Cu 0.5 0.5 0.5 0.75\n"
+    )
+    assert window.open_file(path)
+    assert "disordered site" in window.status_label.text()
+    assert "Fe0.6" in window.status_label.text() and "Cu0.75" in window.status_label.text()
+    assert [m.role for m in window.graph.render_scene.meshes].count("occupancy") == 4
+    assert window.actions["build.resolve_disorder"].isEnabled()
+    assert "occupancy" in props.names(window.data)
+
+    window.apply_step(__import__("lumacryst.pipeline.steps", fromlist=["ResolveDisorder"])
+                      .ResolveDisorder("majority"))  # fmt: skip
+    assert not window.actions["build.resolve_disorder"].isEnabled()
+    assert "disordered" not in window.status_label.text()
+    assert not [m for m in window.graph.render_scene.meshes if m.role == "occupancy"]
+    window.undo()
+    assert window.actions["build.resolve_disorder"].isEnabled()

@@ -25,6 +25,7 @@ class Context:
     has_electronic: bool = False
     has_magnetism: bool = False
     n_selected: int = 0
+    has_disorder: bool = False  # partly occupied or mixed sites (A02)
 
     @property
     def has_structure(self) -> bool:
@@ -47,4 +48,5 @@ def context_for(data: DataCollection | None, n_selected: int = 0) -> Context:
         has_electronic=data.electronic is not None,
         has_magnetism=data.magnetism is not None,
         n_selected=n_selected,
+        has_disorder=bool(md.get("occupancy")),
     )
