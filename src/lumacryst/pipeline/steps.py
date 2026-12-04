@@ -41,6 +41,18 @@ class Step:
         """Short label used for undo/redo, e.g. 'Delete 3 atoms'."""
         return self.type_name
 
+    def python(self) -> list[str] | None:
+        """Plain ASE code for this step (O03), working on a variable ``atoms``; None
+        when the step has no short equivalent and the script should call it instead."""
+        return None
+
+    def apply_to(self, atoms):
+        """Run this step on plain ``ase.Atoms`` and return ``ase.Atoms`` (O03 scripts)."""
+        from lumacryst.core.data import DataCollection, Structure
+
+        data = DataCollection(structure=Structure.from_ase(atoms))
+        return self.apply(data).structure.to_ase()
+
     def file_paths(self) -> tuple[str, ...]:
         """Data files this step reads (project files embed them, A07)."""
         return ()
@@ -133,6 +145,9 @@ class DeleteAtoms(Step):
             mag = mag.take(np.setdiff1d(np.arange(len(s)), idx))
         return _rebuild(data, atoms, magnetism=mag)
 
+    def python(self):
+        return [f"del atoms[{sorted(set(int(i) for i in self.indices))}]"]
+
     def describe(self):
         return f"Delete {_plural(len(set(self.indices)), 'atom')}"
 
@@ -159,6 +174,10 @@ class SetElement(Step):
         atoms.numbers = numbers
         return _rebuild(data, atoms)
 
+    def python(self):
+        indices = sorted(set(int(i) for i in self.indices))
+        return [f"atoms.symbols[{indices}] = {self.symbol!r}"]
+
     def describe(self):
         return f"Replace {_plural(len(set(self.indices)), 'atom')} with {self.symbol}"
 
@@ -183,6 +202,9 @@ class Supercell(Step):
         mag = None if data.magnetism is None else data.magnetism.tile(int(np.prod(repeat)))
         return _rebuild(data, s.to_ase().repeat(repeat), magnetism=mag)
 
+    def python(self):
+        return [f"atoms = atoms.repeat({tuple(int(r) for r in self.repeat)})"]
+
     def describe(self):
         a, b, c = self.repeat
         return f"Supercell {a}×{b}×{c}"
@@ -202,6 +224,9 @@ class Wrap(Step):
         atoms = s.to_ase()
         atoms.wrap()
         return _rebuild(data, atoms)
+
+    def python(self):
+        return ["atoms.wrap()"]
 
     def describe(self):
         return "Wrap atoms into cell"
@@ -307,6 +332,9 @@ class SetVacuum(Step):
         atoms = s.to_ase()
         atoms.center(vacuum=self.vacuum / 2, axis=2)
         return _rebuild(data, atoms)
+
+    def python(self):  # the gap is split between the two sides, as in apply()
+        return [f"atoms.center(vacuum={float(self.vacuum) / 2!r}, axis=2)"]
 
     def describe(self):
         return f"Set vacuum to {self.vacuum:g} Å"
@@ -514,6 +542,13 @@ class AddAtoms(Step):
         for sym, p in zip(self.symbols, pos, strict=True):
             atoms.append(Atom(sym, p))
         return _rebuild(data, atoms, magnetism=None)  # the new atoms' moments are unknown
+
+    def python(self):
+        if self.fractional:
+            return None  # the positions depend on the cell
+        return ["from ase import Atoms",
+                f"atoms += Atoms({list(self.symbols)!r}, positions="
+                f"{[list(p) for p in self.positions]!r})"]  # fmt: skip
 
     def describe(self):
         if len(set(self.symbols)) == 1:
@@ -817,6 +852,12 @@ class Strain(Step):
         atoms.set_cell(np.asarray(atoms.cell) @ f, scale_atoms=self.scale_atoms)
         return _rebuild(data, atoms)
 
+    def python(self):
+        return ["import numpy as np",
+                f"strain = np.array({self.matrix().round(10).tolist()})",
+                f"atoms.set_cell(np.asarray(atoms.cell) @ strain, "
+                f"scale_atoms={self.scale_atoms})"]  # fmt: skip
+
     def describe(self):
         e = np.asarray(self.voigt, float) * 100
         if np.allclose(e[:3], e[0]) and not np.any(e[3:]):
@@ -857,6 +898,13 @@ class SortAtoms(Step):
         s = _structure(data)
         atoms = s.to_ase()[self.order(s).tolist()]
         return _rebuild(data, atoms)
+
+    def python(self):
+        if self.key != "element":
+            return None  # the order depends on the positions; keep it ours
+        return ["import numpy as np",
+                f"atoms = atoms[np.argsort(atoms.numbers, kind='stable')"
+                f"{'[::-1]' if self.reverse else ''}]"]  # fmt: skip
 
     def describe(self):
         return f"Sort by {self.key}" + (" (reversed)" if self.reverse else "")
@@ -947,6 +995,17 @@ class OrientCrystal(Step):
             atoms.wrap()
         return _rebuild(data, atoms)
 
+    def python(self):
+        lines = ["from ase.build import cut",
+                 f"atoms = cut(atoms, a={self.a}, b={self.b}, c={self.c}, "
+                 f"tolerance={self.tolerance!r})"]  # fmt: skip
+        if self.standard_orientation:
+            lines += [
+                "atoms.set_cell(atoms.cell.standard_form()[0], scale_atoms=False)",
+                "atoms.wrap()",
+            ]
+        return lines
+
     def describe(self):
         def text(v):
             return "[" + " ".join(f"{x:g}" for x in v) + "]"
@@ -977,6 +1036,11 @@ class Rattle(Step):
             shift[~mask] = 0.0
         atoms.positions = atoms.positions + shift
         return _rebuild(data, atoms)
+
+    def python(self):
+        if self.indices:
+            return None  # ASE rattles every atom
+        return [f"atoms.rattle(stdev={self.amplitude!r}, seed={int(self.seed)})"]
 
     def describe(self):
         what = _plural(len(set(self.indices)), "atom") if self.indices else "all atoms"
@@ -1101,6 +1165,22 @@ class MergeStructures(Step):
         except (ValueError, RuntimeError) as e:
             raise StepError(f"cannot stack these cells: {e}") from None
         return _rebuild(data, merged)
+
+    def python(self):
+        read = f"other = read({self.path!r})"
+        if self.mode == "merge":
+            if self.fractional_offset:
+                return None  # the offset depends on the cell
+            return ["from ase.io import read", read,
+                    f"other.translate({tuple(float(x) for x in self.offset)})",
+                    "atoms = atoms + other"]  # fmt: skip
+        return [
+            "from ase.build import stack",
+            "from ase.io import read",
+            read,
+            f"atoms = stack(atoms, other, axis={int(self.axis)}, "
+            f"distance={float(self.gap)!r}, maxstrain={float(self.max_strain) or None!r})",
+        ]
 
     def describe(self):
         name = Path(self.path).name if self.path else "a structure"

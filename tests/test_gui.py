@@ -1986,3 +1986,35 @@ def test_dark_canvas_and_command_palette(window, h2o_file):
     assert palette.chosen == "analyze.coordination"
     assert window.coordination_window is not None and window.coordination_window.isVisible()
     window.coordination_window.hide()
+
+
+def test_python_script_dialog(window, tmp_path):
+    """O03: the dialog writes a script that rebuilds what is open."""
+    from ase.build import bulk
+
+    from lumacryst.gui.code_dialog import CodeDialog
+    from lumacryst.pipeline.steps import Supercell
+
+    path = tmp_path / "cu.cif"
+    bulk("Cu", "fcc", a=3.61, cubic=True).write(path)
+    assert window.open_file(path)
+    window.apply_step(Supercell((2, 1, 1)))
+
+    dlg = CodeDialog(window)
+    code = dlg.text.toPlainText()
+    assert "read(" in code and "atoms.repeat((2, 1, 1))" in code
+    assert "write('structure.cif', atoms)" in code
+    dlg.write.setChecked(False)
+    assert "write(" not in dlg.text.toPlainText()
+    dlg.write.setChecked(True)
+    dlg.output.setText("out.xyz")
+    assert "write('out.xyz', atoms)" in dlg.text.toPlainText()
+
+    dlg.flavour.setCurrentIndex(1)  # the pipeline as the app ran it
+    assert "Document.open(" in dlg.text.toPlainText()
+    dlg.flavour.setCurrentIndex(0)
+
+    assert dlg.copy() == dlg.code()
+    saved = dlg.save(tmp_path / "rebuild.py")
+    assert saved.exists() and saved.read_text().startswith('"""Written by LumaCryst')
+    assert window.actions["file.export_python"].isEnabled()
