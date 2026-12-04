@@ -17,7 +17,7 @@ bonds to images that are not displayed become half-bonds.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -42,6 +42,15 @@ class DisplayBonds:
     full: np.ndarray  # (F, 2) pairs of display indices
     half: np.ndarray  # (H,) display index of the atom with a half-bond
     half_end: np.ndarray  # (H, 3) where the half-bond ends (the bond midpoint)
+    #: Kind of each drawn bond (0 covalent, 1 hydrogen bond); empty = all covalent.
+    full_kind: np.ndarray = field(default_factory=lambda: np.zeros(0, np.int8))
+    half_kind: np.ndarray = field(default_factory=lambda: np.zeros(0, np.int8))
+
+    def kinds(self, which: str) -> np.ndarray:
+        """``full_kind`` or ``half_kind``, zeros when they were not recorded."""
+        n = len(self.full) if which == "full" else len(self.half)
+        k = self.full_kind if which == "full" else self.half_kind
+        return np.asarray(k, np.int8) if len(k) == n else np.zeros(n, np.int8)
 
 
 def _wrap_shift(structure: Structure) -> tuple[np.ndarray, np.ndarray]:
@@ -67,26 +76,27 @@ def _directed_bonds(bonds: Bonds | None, n_atoms: int):
     """Both directions of every bond, grouped by source atom (CSR layout)."""
     if bonds is None or len(bonds) == 0:
         z = np.zeros(0, np.int64)
-        return z, z, np.zeros((0, 3), np.int64), np.zeros(n_atoms + 1, np.int64)
+        return z, z, np.zeros((0, 3), np.int64), np.zeros(n_atoms + 1, np.int64), z
     i, j = bonds.pairs[:, 0], bonds.pairs[:, 1]
     src = np.concatenate([i, j])
     dst = np.concatenate([j, i])
     shift = np.concatenate([bonds.offsets, -bonds.offsets])
+    which = np.tile(np.arange(len(i)), 2)
     order = np.argsort(src, kind="stable")
-    src, dst, shift = src[order], dst[order], shift[order]
+    src, dst, shift, which = src[order], dst[order], shift[order], which[order]
     starts = np.zeros(n_atoms + 1, np.int64)
     np.cumsum(np.bincount(src, minlength=n_atoms), out=starts[1:])
-    return src, dst, shift, starts
+    return src, dst, shift, starts, which
 
 
-def _edges(inst_atom, inst_off, w, dst, shift, starts):
+def _edges(inst_atom, inst_off, w, dst, shift, starts, which):
     """For every displayed instance, every bond: (source instance, partner atom,
-    partner offset)."""
+    partner offset, index of the bond it comes from)."""
     counts = starts[inst_atom + 1] - starts[inst_atom]
     total = int(counts.sum())
     if total == 0:
         z = np.zeros(0, np.int64)
-        return z, z, np.zeros((0, 3), np.int64)
+        return z, z, np.zeros((0, 3), np.int64), z
     src_inst = np.repeat(np.arange(len(inst_atom)), counts)
     first = np.repeat(starts[inst_atom], counts)
     pos_in_list = np.arange(total) - np.repeat(np.cumsum(counts) - counts, counts)
@@ -94,7 +104,7 @@ def _edges(inst_atom, inst_off, w, dst, shift, starts):
     partner = dst[b]
     a = inst_atom[src_inst]
     partner_off = shift[b] + w[a] + inst_off[src_inst] - w[partner]
-    return src_inst, partner, partner_off
+    return src_inst, partner, partner_off, which[b]
 
 
 def periodic_display(
@@ -132,7 +142,7 @@ def periodic_display(
     order = np.lexsort((inst_atom, inst_kind))
     inst_atom, inst_off, inst_kind = inst_atom[order], inst_off[order], inst_kind[order]
 
-    _src, dst, shift, starts = _directed_bonds(bonds, n)
+    _src, dst, shift, starts, which = _directed_bonds(bonds, n)
 
     # --- bonded neighbours across the boundary: one shell, then whole molecules
     # (keep following bonds between two non-metal atoms, e.g. C–O in CO), without
@@ -142,7 +152,9 @@ def periodic_display(
         frontier = np.ones(len(inst_atom), bool)  # instances whose bonds to follow
         for shell in range(64):
             keys = _encode(inst_atom, inst_off)
-            s_inst, p_atom, p_off = _edges(inst_atom, inst_off, w, dst, shift, starts)
+            s_inst, p_atom, p_off, b_index = _edges(
+                inst_atom, inst_off, w, dst, shift, starts, which
+            )
             follow = frontier[s_inst]
             if shell > 0:  # beyond the first shell only molecule-internal bonds
                 follow &= nonmetal[inst_atom[s_inst]] & nonmetal[p_atom]
@@ -162,7 +174,7 @@ def periodic_display(
     # --- bonds between displayed instances
     keys = _encode(inst_atom, inst_off)
     sorter = np.argsort(keys)
-    s_inst, p_atom, p_off = _edges(inst_atom, inst_off, w, dst, shift, starts)
+    s_inst, p_atom, p_off, b_index = _edges(inst_atom, inst_off, w, dst, shift, starts, which)
     if len(s_inst) == 0:
         empty = np.zeros((0, 2), np.int64)
         return display, DisplayBonds(empty, np.zeros(0, np.int64), np.zeros((0, 3)))
@@ -174,6 +186,7 @@ def periodic_display(
 
     full_mask = found & (s_inst < p_inst)
     full = np.stack([s_inst[full_mask], p_inst[full_mask]], axis=1)
+    kind = bonds.kind if bonds is not None else np.zeros(0, np.int8)
     # Half-bonds for partners not drawn (neighbour-shell atoms get none, to avoid stubs).
     half_mask = ~found & (inst_kind[s_inst] != NEIGHBOUR)
     half = s_inst[half_mask]
@@ -181,4 +194,5 @@ def periodic_display(
         structure.positions[p_atom[half_mask]] + (w[p_atom[half_mask]] + p_off[half_mask]) @ cell
     )
     half_end = (positions[half] + partner_pos) / 2
-    return display, DisplayBonds(full, half, half_end)
+    return display, DisplayBonds(full, half, half_end, kind[b_index[full_mask]],
+                                 kind[b_index[half_mask]])  # fmt: skip

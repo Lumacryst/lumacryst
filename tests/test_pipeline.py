@@ -10,6 +10,7 @@ from lumacryst.pipeline.steps import (
     STEP_TYPES,
     AddAdsorbate,
     AddAtoms,
+    BondRules,
     CleaveSlab,
     DeleteAtoms,
     DensityDifference,
@@ -172,6 +173,7 @@ def test_every_step_type_roundtrips():
             (0, 2), (0, -1, 0, 1, 0, 0, 0, 0, 1), (1, 2, 3), (0.5, 0, 0), "Rotate 90° about z"
         ),
         "point_defect": PointDefect("interstitial", (), "Li", ((1.0, 2.0, 3.0),), "octahedral"),
+        "bond_rules": BondRules(1.2, 0.3, True, (("Si", "O", 1.0, 1.9),), True, 2.4, 130.0),
     }
     assert set(examples) == set(STEP_TYPES)
     for step in examples.values():

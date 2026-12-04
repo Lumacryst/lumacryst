@@ -1,11 +1,21 @@
-"""Bond detection from covalent radii (periodic-aware, vectorized)."""
+"""Bond detection (E04): covalent radii, per-pair ranges and hydrogen bonds.
+
+Bonds are found once per structure and carried in the data, so the viewport, the
+polyhedra (E05) and the coordination numbers (H07) all agree. A bond exists when
+
+* an explicit rule for that element pair gives a distance range it falls in, or
+* otherwise ``d < factor × (r_cov_i + r_cov_j)``.
+
+Hydrogen bonds (D–H···A, with D and A among N, O, F) are found separately and
+marked, so the viewport can draw them dashed.
+"""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
 
 import numpy as np
-from ase.data import covalent_radii
+from ase.data import atomic_numbers, covalent_radii
 from ase.neighborlist import neighbor_list
 
 from lumacryst.core.data import Bonds, Structure
@@ -16,15 +26,74 @@ from lumacryst.core.data import Bonds, Structure
 NON_METALS = frozenset(
     {1, 2, 5, 6, 7, 8, 9, 10, 14, 15, 16, 17, 18, 32, 33, 34, 35, 36, 51, 52, 53, 54, 85, 86}
 )
+#: Elements that donate or accept a hydrogen bond.
+HYDROGEN_PARTNERS = (7, 8, 9)  # N, O, F
+
+COVALENT = 0
+HYDROGEN = 1
+
+
+@dataclass(frozen=True)
+class PairRule:
+    """An explicit distance range for one element pair, in Å."""
+
+    a: str
+    b: str
+    min_distance: float = 0.0
+    max_distance: float = 2.0
+
+    def matches(self, sym_i: np.ndarray, sym_j: np.ndarray) -> np.ndarray:
+        return ((sym_i == self.a) & (sym_j == self.b)) | ((sym_i == self.b) & (sym_j == self.a))
 
 
 @dataclass(frozen=True)
 class BondRule:
-    """Default bond criterion: ``d < factor * (r_cov_i + r_cov_j)``."""
+    """How bonds are found. ``pairs`` override the covalent-radius rule."""
 
     factor: float = 1.15
     min_distance: float = 0.4
     include_metal_metal: bool = False
+    pairs: tuple[PairRule, ...] = ()
+    hydrogen_bonds: bool = False
+    hydrogen_max: float = 2.5  # H···acceptor distance, Å
+    hydrogen_angle: float = 120.0  # smallest D–H···A angle, degrees
+
+    def to_dict(self) -> dict:
+        d = asdict(self)
+        d["pairs"] = [[p.a, p.b, p.min_distance, p.max_distance] for p in self.pairs]
+        return d
+
+    @classmethod
+    def from_dict(cls, d: dict | None) -> BondRule:
+        """Tolerant of missing or odd entries, so old projects still open."""
+        if not d:
+            return cls()
+        rule = cls()
+        known = {f: d[f] for f in ("factor", "min_distance", "include_metal_metal",
+                                   "hydrogen_bonds", "hydrogen_max", "hydrogen_angle")
+                 if f in d}  # fmt: skip
+        pairs = []
+        for p in d.get("pairs", ()) or ():
+            try:
+                a, b, lo, hi = p[0], p[1], float(p[2]), float(p[3])
+            except (TypeError, ValueError, IndexError, KeyError):
+                continue
+            if a in atomic_numbers and b in atomic_numbers:
+                pairs.append(PairRule(str(a), str(b), lo, hi))
+        try:
+            return replace(rule, pairs=tuple(pairs), **known)
+        except (TypeError, ValueError):
+            return cls(pairs=tuple(pairs))
+
+    @property
+    def is_default(self) -> bool:
+        return self == BondRule()
+
+
+def rule_of(data) -> BondRule:
+    """The rule stored with a data collection (BondRules step), else the default."""
+    meta = getattr(data, "metadata", None) or {}
+    return BondRule.from_dict(meta.get("bond_rule"))
 
 
 def detect_bonds(structure: Structure, rule: BondRule | None = None) -> Bonds:
@@ -37,19 +106,102 @@ def detect_bonds(structure: Structure, rule: BondRule | None = None) -> Bonds:
     if not structure.has_cell:
         # neighbor_list needs a cell; a free-standing molecule gets a dummy one.
         atoms.pbc = False
-    radii = covalent_radii[atoms.numbers] * rule.factor
-    i, j, d, S = neighbor_list("ijdS", atoms, radii, self_interaction=False)
+    numbers = atoms.numbers
+    symbols = np.array(atoms.get_chemical_symbols())
+    radii = covalent_radii[numbers] * rule.factor
+    cuts = _cutoffs(radii, symbols, numbers, rule)
+    i, j, d, S = neighbor_list("ijdS", atoms, cuts, self_interaction=False)
 
     # Each bond appears twice (i→j and j→i); keep one copy.
     keep = (i < j) | ((i == j) & _lexpos(S))
     keep &= d > rule.min_distance
+    i, j, d, S = i[keep], j[keep], d[keep], S[keep]
+
+    covalent = d < radii[i] + radii[j]
     if not rule.include_metal_metal:
-        nm = np.isin(atoms.numbers, list(NON_METALS))
-        keep &= nm[i] | nm[j]
-    pairs = np.stack([i[keep], j[keep]], axis=1).astype(np.int64)
-    offsets = S[keep].astype(np.int64)
-    order = np.lexsort((pairs[:, 1], pairs[:, 0]))
-    return Bonds(pairs[order], offsets[order])
+        nm = np.isin(numbers, list(NON_METALS))
+        covalent &= nm[i] | nm[j]
+    for p in rule.pairs:
+        m = p.matches(symbols[i], symbols[j])
+        covalent = np.where(m, m & (d >= p.min_distance) & (d <= p.max_distance), covalent)
+
+    pairs = np.stack([i[covalent], j[covalent]], axis=1).astype(np.int64)
+    offsets = S[covalent].astype(np.int64)
+    kinds = np.full(len(pairs), COVALENT, np.int8)
+    if rule.hydrogen_bonds:
+        hb, hb_off = _hydrogen_bonds(structure, numbers, pairs, offsets, i, j, d, S, covalent,
+                                     rule)  # fmt: skip
+        if len(hb):
+            pairs = np.concatenate([pairs, hb])
+            offsets = np.concatenate([offsets, hb_off])
+            kinds = np.concatenate([kinds, np.full(len(hb), HYDROGEN, np.int8)])
+    order = np.lexsort((pairs[:, 1], pairs[:, 0])) if len(pairs) else np.zeros(0, int)
+    return Bonds(pairs[order], offsets[order], kinds[order])
+
+
+def _cutoffs(radii: np.ndarray, symbols: np.ndarray, numbers: np.ndarray,
+             rule: BondRule) -> np.ndarray:  # fmt: skip
+    """Per-atom search radii: ASE pairs atoms when ``d < cut_i + cut_j``."""
+    cuts = radii.copy()
+    for p in rule.pairs:
+        half = p.max_distance / 2
+        cuts = np.where((symbols == p.a) | (symbols == p.b), np.maximum(cuts, half), cuts)
+    if rule.hydrogen_bonds:
+        half = rule.hydrogen_max / 2
+        touched = (numbers == 1) | np.isin(numbers, HYDROGEN_PARTNERS)
+        cuts = np.where(touched, np.maximum(cuts, half), cuts)
+    return cuts
+
+
+def _hydrogen_bonds(structure, numbers, pairs, offsets, i, j, d, S, covalent, rule):
+    """D–H···A contacts: H covalently bound to N/O/F, an acceptor within
+    ``hydrogen_max``, and a D–H···A angle of at least ``hydrogen_angle``."""
+    cell = np.asarray(structure.cell, float)
+    pos = np.asarray(structure.positions, float)
+    donor = _donor_vectors(numbers, pairs, offsets, pos, cell)
+    is_h = numbers == 1
+    acceptor = np.isin(numbers, HYDROGEN_PARTNERS)
+    cand = ~covalent & (d <= rule.hydrogen_max)
+    cand &= (is_h[i] & acceptor[j]) | (is_h[j] & acceptor[i])
+    if not cand.any():
+        return np.zeros((0, 2), np.int64), np.zeros((0, 3), np.int64)
+    ci, cj, cs = i[cand], j[cand], S[cand]
+    flip = is_h[cj]
+    h = np.where(flip, cj, ci)
+    a = np.where(flip, ci, cj)
+    shift = np.where(flip[:, None], -cs, cs)  # acceptor image, seen from the hydrogen
+    ok = ~np.isnan(donor[h]).any(axis=1)
+    if not ok.any():
+        return np.zeros((0, 2), np.int64), np.zeros((0, 3), np.int64)
+    to_a = pos[a] + shift @ cell - pos[h]
+    with np.errstate(invalid="ignore"):
+        cos = np.einsum("ij,ij->i", donor[h], to_a) / (
+            np.linalg.norm(donor[h], axis=1) * np.linalg.norm(to_a, axis=1)
+        )
+    ok &= np.degrees(np.arccos(np.clip(cos, -1, 1))) >= rule.hydrogen_angle
+    hb = np.stack([h[ok], a[ok]], axis=1).astype(np.int64)
+    hb_off = shift[ok].astype(np.int64)
+    swap = hb[:, 0] > hb[:, 1]
+    hb[swap] = hb[swap][:, ::-1]
+    hb_off[swap] = -hb_off[swap]
+    return hb, hb_off
+
+
+def _donor_vectors(numbers, pairs, offsets, pos, cell) -> np.ndarray:
+    """For every hydrogen, the vector to the N, O or F it is bonded to (NaN if none)."""
+    out = np.full((len(numbers), 3), np.nan)
+    if not len(pairs):
+        return out
+    is_h = numbers == 1
+    partner_ok = np.isin(numbers, HYDROGEN_PARTNERS)
+    a, b = pairs[:, 0], pairs[:, 1]
+    for h_side, other, sign in ((a, b, 1.0), (b, a, -1.0)):
+        m = is_h[h_side] & partner_ok[other]
+        if not m.any():
+            continue
+        vec = pos[other[m]] + sign * offsets[m] @ cell - pos[h_side[m]]
+        out[h_side[m]] = vec
+    return out
 
 
 def _lexpos(S: np.ndarray) -> np.ndarray:
