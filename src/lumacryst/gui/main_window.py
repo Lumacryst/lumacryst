@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from dataclasses import replace
 from pathlib import Path
+from typing import ClassVar
 
 import numpy as np
 import pygfx as gfx
@@ -112,6 +113,8 @@ class MainWindow(QMainWindow):
         self.rdf_window = None
         self.coverage_window = None
         self.coordination_window = None
+        self.polyhedra_window = None
+        self.valence_window = None
         self.properties_window = None
         self.compare_window = None
         self.msd_window = None
@@ -397,6 +400,76 @@ class MainWindow(QMainWindow):
         exec_modal(dlg)  # it applies as you go; Cancel puts the old colours back
         return dlg
 
+    def convert_grid(self, path: str | Path = "", channel: str = "") -> Path | None:
+        """Write the open grid as CHGCAR, cube or XSF (F11)."""
+        from lumacryst.io.volumetric import write_volumetric
+
+        if self.data is None or self.data.volumetric is None:
+            QMessageBox.information(self, "Convert Grid",
+                                    "Open volumetric data (CHGCAR, cube, XSF) first.")  # fmt: skip
+            return None
+        grid = self.data.volumetric
+        if channel and channel not in grid.names:
+            QMessageBox.warning(self, "Convert Grid",
+                                f"This grid has no field called {channel}.")  # fmt: skip
+            return None
+        if not channel:
+            channel = grid.names[0]
+            if len(grid.names) > 1:
+                channel, ok = QInputDialog.getItem(self, "Convert Grid", "Which field?",
+                                                   list(grid.names), 0, False)  # fmt: skip
+                if not ok:
+                    return None
+        if not path:
+            stem = Path(self.title or "grid").stem or "grid"
+            path, _ = QFileDialog.getSaveFileName(
+                self, "Convert Grid", f"{stem}.cube",
+                "Gaussian cube (*.cube);;XCrySDen (*.xsf);;VASP (CHGCAR* CHG* LOCPOT* ELFCAR*)",
+            )  # fmt: skip
+            if not path:
+                return None
+        try:
+            written = write_volumetric(path, self.data.structure, grid, channel)
+        except (ValueError, OSError) as e:
+            QMessageBox.warning(self, "Convert Grid", str(e))
+            return None
+        self.statusBar().showMessage(f"Saved {written.name} ({channel})", 6000)
+        return written
+
+    def recipe_dialog(self):
+        """Figure presets and render recipes (G07, G16)."""
+        from lumacryst.gui.recipe_dialog import RecipeDialog
+
+        if self.data is None:
+            return None
+        dlg = RecipeDialog(self)
+        exec_modal(dlg)
+        return dlg
+
+    def set_line_art(self, on: bool) -> None:
+        """Flat shading with outlines (G13), for printing in one colour."""
+        self.set_style(render_mode="line-art" if on else "shaded")
+
+    def camera_state(self) -> dict:
+        """A snapshot of where the camera is, safe to keep (the live state is a view
+        onto the camera and changes as it moves) and safe to write to a file."""
+        from lumacryst.visual.build import json_ready
+
+        return json_ready(dict(self.camera.get_state()))
+
+    def restore_camera(self, state) -> bool:
+        """Put the camera back where a project or a recipe says."""
+        import numpy as np
+
+        try:
+            self.camera.set_state({k: np.asarray(v) if isinstance(v, list) else v
+                                   for k, v in dict(state).items()})  # fmt: skip
+        except (TypeError, ValueError, KeyError):
+            log.warning("could not restore the camera")
+            return False
+        self.canvas.request_draw()
+        return True
+
     def resolve_disorder(self) -> bool:
         """Make an ordered copy of a disordered structure (A02)."""
         from PySide6.QtWidgets import QInputDialog
@@ -455,12 +528,37 @@ class MainWindow(QMainWindow):
         """Coordination window (H07)."""
         from lumacryst.gui.coordination_window import CoordinationWindow
 
+        self.note_use("coordination")
         if self.coordination_window is None:
             self.coordination_window = CoordinationWindow(self)
         self.coordination_window.set_data(self.data)
         self.coordination_window.show()
         self.coordination_window.raise_()
         return self.coordination_window
+
+    def show_polyhedra_metrics(self):
+        """Polyhedron metrics window (H03)."""
+        from lumacryst.gui.polyhedra_window import PolyhedraWindow
+
+        self.note_use("polyhedra", "coordination")
+        if self.polyhedra_window is None:
+            self.polyhedra_window = PolyhedraWindow(self)
+        self.polyhedra_window.set_data(self.data)
+        self.polyhedra_window.show()
+        self.polyhedra_window.raise_()
+        return self.polyhedra_window
+
+    def show_bond_valence(self):
+        """Bond-valence window (H04)."""
+        from lumacryst.gui.valence_window import ValenceWindow
+
+        self.note_use("bond_valence")
+        if self.valence_window is None:
+            self.valence_window = ValenceWindow(self)
+        self.valence_window.set_data(self.data)
+        self.valence_window.show()
+        self.valence_window.raise_()
+        return self.valence_window
 
     def show_coverage(self):
         """Identify Coverage window (D08)."""
@@ -606,10 +704,10 @@ class MainWindow(QMainWindow):
         return answer == QMessageBox.StandardButton.Discard
 
     def view_state(self) -> dict:
-        from lumacryst.visual.build import json_ready, style_to_dict
+        from lumacryst.visual.build import style_to_dict
 
         return {"style": style_to_dict(self.style_),
-                "camera": json_ready(dict(self.camera.get_state())),
+                "camera": self.camera_state(),
                 "frame": self.document.frame if self.document else 0}  # fmt: skip
 
     def save_project(self, path: str | Path | None = None, embed: bool | None = None) -> bool:
@@ -1458,7 +1556,7 @@ class MainWindow(QMainWindow):
         s.hidden = set(self.hidden)
         s.ribbon_tab = self.ribbon.current_tab()
         try:
-            s.camera = self.camera.get_state()
+            s.camera = self.camera_state()
         except Exception:  # pygfx camera state is best effort
             s.camera = None
 
@@ -1592,6 +1690,12 @@ class MainWindow(QMainWindow):
             self.brillouin_window.set_data(data)
         if self.vasp_window is not None and self.vasp_window.isVisible():
             self.vasp_window.set_data(data)
+        if self.polyhedra_window is not None and self.polyhedra_window.isVisible():
+            self.polyhedra_window.set_data(data)
+        if self.valence_window is not None and self.valence_window.isVisible():
+            self.valence_window.set_data(data)
+        if self.coordination_window is not None and self.coordination_window.isVisible():
+            self.coordination_window.set_data(data)
 
     def build_new(self, builder: str, **params) -> bool:
         try:
@@ -1613,6 +1717,29 @@ class MainWindow(QMainWindow):
         dlg = NanoparticleDialog(self)
         if exec_modal(dlg):
             self.build_new("nanoparticle", **dlg.params())
+
+    def batch_convert_dialog(self, paths=()):
+        """Convert many structure files to one format (A06)."""
+        from lumacryst.gui.convert_dialog import ConvertDialog
+
+        dlg = ConvertDialog(self)
+        if paths:
+            dlg.add(paths)
+        elif self.project_path or self._title:
+            source = self.document.state.source if self.document is not None else None
+            path = getattr(source, "path", None)
+            if path:
+                dlg.add([path])
+        exec_modal(dlg)
+        return dlg
+
+    def molecule_dialog(self) -> None:
+        """Build a molecule from the library or from SMILES (B06)."""
+        from lumacryst.gui.builder_dialogs import MoleculeDialog
+
+        dlg = MoleculeDialog(self)
+        if exec_modal(dlg):
+            self.build_new("molecule", **dlg.params())
 
     def spacegroup_dialog(self) -> None:
         from lumacryst.gui.builder_dialogs import SpaceGroupDialog
@@ -1748,14 +1875,50 @@ class MainWindow(QMainWindow):
         """Look along lattice vector a (0), b (1) or c (2), with that axis pointing at you."""
         if self.data is None or not self.data.structure.has_cell:
             return
-        rs = build_scene(self.data, self.style_)
         cell = self.data.structure.cell
-        direction = -cell[axis] / np.linalg.norm(cell[axis])
-        up_vec = cell[2] if axis != 2 else cell[1]
-        up = up_vec / np.linalg.norm(up_vec)
-        spec = replace(rs.camera, view_dir=tuple(direction), up=tuple(up))
+        self.look_towards(cell[axis], up=cell[2] if axis != 2 else cell[1])
+
+    def look_towards(self, direction, up=None) -> bool:
+        """Point the camera at the structure from along ``direction`` (a Cartesian vector
+        that points from the structure towards the viewer). ``up`` is a hint; the lattice
+        vector least parallel to the view is used when it is not given (G08)."""
+        if self.data is None:
+            return False
+        direction = np.asarray(direction, float)
+        if np.linalg.norm(direction) < 1e-9:
+            return False
+        direction = direction / np.linalg.norm(direction)
+        if up is None:
+            cell = self.data.structure.cell
+            if self.data.structure.has_cell:
+                lengths = np.linalg.norm(cell, axis=1)
+                dots = np.abs(cell @ direction) / np.maximum(lengths, 1e-12)
+                up = cell[int(np.argmin(dots))]
+            else:
+                up = (0.0, 0.0, 1.0)
+        up = np.asarray(up, float)
+        up = up - direction * float(up @ direction)  # keep it perpendicular to the view
+        if np.linalg.norm(up) < 1e-6:
+            up = np.cross(direction, (1.0, 0.0, 0.0))
+            if np.linalg.norm(up) < 1e-6:
+                up = np.cross(direction, (0.0, 1.0, 0.0))
+        rs = build_scene(self.data, self.style_)
+        spec = replace(rs.camera, view_dir=tuple(-direction),
+                       up=tuple(up / np.linalg.norm(up)))  # fmt: skip
         fit_camera(self.camera, spec)
         self.canvas.request_draw()
+        return True
+
+    def view_direction_dialog(self, plane: bool = False):
+        """Look along a lattice direction [uvw], or normal to a plane (hkl) (G08)."""
+        from lumacryst.gui.view_dialog import ViewDirectionDialog
+
+        if self.data is None or not self.data.structure.has_cell:
+            QMessageBox.information(self, "View Direction", "Open a structure with a cell first.")
+            return None
+        dlg = ViewDirectionDialog(self, plane=plane)
+        exec_modal(dlg)
+        return dlg
 
     def repeat_dialog(self) -> None:
         dlg = QDialog(self)
@@ -1820,6 +1983,8 @@ class MainWindow(QMainWindow):
         r.bind("build.wrap", lambda: self.apply_step(Wrap()))
         r.bind("analyze.info", self.atom_info)
         r.bind("analyze.coordination", self.show_coordination)
+        r.bind("analyze.polyhedra", self.show_polyhedra_metrics)
+        r.bind("analyze.bond_valence", self.show_bond_valence)
         r.bind("view.bond_rules", self.bond_rules_dialog)
         r.bind("view.color_property", self.color_dialog)
         r.bind("view.dark_canvas", self.set_dark_canvas)
@@ -1827,6 +1992,11 @@ class MainWindow(QMainWindow):
         r.bind("file.export_python", self.code_dialog)
         r.bind("view.slice", self.cut_dialog)
         r.bind("build.resolve_disorder", self.resolve_disorder)
+        r.bind("elec.convert_grid", self.convert_grid)
+        r.bind("view.along_uvw", lambda: self.view_direction_dialog(plane=False))
+        r.bind("view.normal_hkl", lambda: self.view_direction_dialog(plane=True))
+        r.bind("render.recipe", self.recipe_dialog)
+        r.bind("render.outline", self.set_line_art)
         for cid, name in (("build.strain", "StrainDialog"), ("build.clean", "CleanDialog"),
                           ("build.orient", "OrientDialog"), ("build.merge", "MergeDialog"),
                           ("build.rattle", "RattleDialog")):  # fmt: skip
@@ -1846,6 +2016,8 @@ class MainWindow(QMainWindow):
         r.bind("view.display_options", self.display_options)
         r.bind("build.nanoparticle", self.nanoparticle_dialog)
         r.bind("build.spacegroup", self.spacegroup_dialog)
+        r.bind("build.molecule", self.molecule_dialog)
+        r.bind("file.batch_convert", self.batch_convert_dialog)
         r.bind("build.defect", self.defect_dialog)
         r.bind("analyze.compare", self.show_compare)
         r.bind("surface.identify", self.show_coverage)
@@ -1879,6 +2051,79 @@ class MainWindow(QMainWindow):
         r.bind("elec.magmom", lambda: self.show_vasp_inputs("magnetism"))
         r.bind("render.materials", lambda: self.pathtrace_dialog("material"))
         r.bind("render.lighting", lambda: self.pathtrace_dialog("lighting"))
+        r.bind("export.cite", self.cite_dialog)
+        self._record_citations(r)
+
+    #: Which command means which reference, for "Cite what I used" (O08).
+    CITED: ClassVar[dict[str, tuple[str, ...]]] = {
+        "analyze.coordination": ("coordination",), "view.polyhedra": ("polyhedra",),
+        "analyze.polyhedra": ("polyhedra", "coordination"),
+        "analyze.bond_valence": ("bond_valence",),
+        "analyze.symmetry": ("symmetry",), "analyze.symmetrize": ("symmetry",),
+        "build.spacegroup": ("space_group",), "build.nanoparticle": ("nanoparticle",),
+        "elec.eos": ("eos", "plots"), "elec.elastic": ("elastic", "plots"),
+        "surface.free_energy": ("thermo", "plots"), "elec.bader": ("bader",),
+        "elec.bands": ("bands", "kpath", "plots"), "elec.dos": ("dos", "plots"),
+        "elec.bz": ("kpath",), "elec.kpoints": ("vasp_inputs", "kpath"),
+        "elec.vasp_inputs": ("vasp_inputs",), "elec.magmom": ("vasp_inputs",),
+        "elec.slices": ("volumetric", "plots"), "elec.difference": ("volumetric",),
+        "elec.work_function": ("volumetric", "plots"), "elec.charge": ("volumetric",),
+        "elec.effective_mass": ("bands", "plots"), "render.pathtrace": ("pathtrace",),
+        "render.materials": ("pathtrace",), "render.lighting": ("pathtrace",),
+        "surface.sites": ("nanoparticle",), "surface.place": ("nanoparticle",),
+        "dyn.rdf": ("plots",), "dyn.msd": ("plots",),
+    }  # fmt: skip
+
+    def _record_citations(self, r) -> None:
+        """Note which references a command brings in when the user runs it (O08)."""
+
+        def wrap(handler, features):
+            def run(*args, **kwargs):
+                self.note_use(*features)
+                return handler(*args, **kwargs)
+
+            return run
+
+        for command_id, features in self.CITED.items():
+            try:
+                cmd = r[command_id]
+            except KeyError:
+                continue
+            if cmd.handler is not None:
+                cmd.handler = wrap(cmd.handler, features)
+
+    def note_use(self, *features: str) -> None:
+        """Remember that this tab used something worth citing (O08)."""
+        if self._session is not None:
+            self._session.used.update(features)
+
+    def citations(self):
+        """What this tab should cite: its steps, the features used and its data (O08)."""
+        from lumacryst.support import citations as cite
+
+        steps = list(self.document.state.steps) if self.document is not None else []
+        used = set(self._session.used) if self._session is not None else set()
+        data = self.data
+        if data is not None:
+            if data.volumetric is not None:
+                used.add("volumetric")
+            if getattr(data, "electronic", None) is not None:
+                used.add("bands")
+            if self.style_.show_polyhedra:
+                used.add("polyhedra")
+        metadata = data.metadata if data is not None else {}
+        return cite.collect(steps, used, metadata)
+
+    def cite_dialog(self):
+        """BibTeX and a draft Methods paragraph for this session (O08)."""
+        from lumacryst.gui.cite_dialog import CiteDialog
+
+        if self.data is None:
+            QMessageBox.information(self, "Cite What I Used", "Open a structure first.")
+            return None
+        dlg = CiteDialog(self)
+        exec_modal(dlg)
+        return dlg
 
     def _build_command_actions(self) -> None:
         self.actions: dict[str, QAction] = {}
@@ -1952,6 +2197,7 @@ class MainWindow(QMainWindow):
         from lumacryst.visual.build import is_dark as dark_background
 
         self.actions["view.dark_canvas"].setChecked(dark_background(st.background))
+        self.actions["render.outline"].setChecked(st.render_mode == "line-art")
         self.actions["view.bonds"].setChecked(st.show_bonds)
         self.actions["view.ortho"].setChecked(st.projection == "orthographic")
         self.actions["view.boundary"].setChecked(st.boundary)

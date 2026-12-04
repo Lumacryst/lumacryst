@@ -349,7 +349,7 @@ def check_difference(rows) -> bool:
     from pymatgen.io.vasp.outputs import Chgcar
 
     from lumacryst.analysis.difference import GridMismatch, charge_displacement, difference
-    from lumacryst.io.volumetric import BOHR, read_volumetric, write_volumetric
+    from lumacryst.io.volumetric import read_volumetric, write_volumetric
 
     ok = True
     slab = fcc111("Pt", (2, 2, 3), a=3.92, vacuum=7.0)
@@ -429,7 +429,8 @@ def check_difference(rows) -> bool:
         _s, back = read_volumetric(Path(tmp) / "CHGCAR_diff")
         _s, cube = read_volumetric(Path(tmp) / "diff.cube")
         e1 = float(np.abs(back[back.names[0]] - diff).max() / np.abs(diff).max())
-        e2 = float(np.abs(cube["value"] / BOHR**3 - diff).max() / np.abs(diff).max())
+        # a cube is written in e/Bohr³ and read back in e/Å³, so the numbers survive
+        e2 = float(np.abs(cube["value"] - diff).max() / np.abs(diff).max())
         good = e1 < 1e-5 and e2 < 1e-4
         ok &= good
         rows.append(("difference written and read back", "CHGCAR_diff, cube",

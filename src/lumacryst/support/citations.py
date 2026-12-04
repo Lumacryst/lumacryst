@@ -1,0 +1,430 @@
+""" "Cite what you used" (O08).
+
+Every library we wrap and every published method we implement has a reference. This
+module keeps them in one place, works out which ones a session actually used (from the
+pipeline steps, the files read and the analyses opened), and writes out BibTeX plus a
+draft Methods paragraph. Nothing here touches the network: the entries are stored.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class Reference:
+    """One thing to cite."""
+
+    key: str
+    title: str
+    bibtex: str
+    note: str = ""  # what it was used for, in a Methods sentence
+    doi: str = ""
+    url: str = ""
+    version_of: str = ""  # import name whose version is worth recording
+
+    def with_version(self, version: str) -> str:
+        """The BibTeX entry, with a version note when we know one."""
+        if not version or "version" in self.bibtex.lower():
+            return self.bibtex
+        return self.bibtex.replace("\n}", f",\n  note = {{version {version}}}\n}}")
+
+
+def _ref(key, title, bibtex, note="", doi="", url="", version_of="") -> Reference:
+    return Reference(key, title, bibtex.strip(), note, doi, url, version_of)
+
+
+REFERENCES: dict[str, Reference] = {
+    "lumacryst": _ref(
+        "lumacryst",
+        "LumaCryst",
+        """
+@software{lumacryst,
+  title = {LumaCryst: building, visualising and analysing crystal structures},
+  author = {{The LumaCryst developers}},
+  url = {https://github.com/Lumacryst/lumacryst}
+}""",
+        "Structures were built, visualised and analysed with LumaCryst",
+        url="https://github.com/Lumacryst/lumacryst",
+        version_of="lumacryst",
+    ),
+    "ase": _ref(
+        "ase2017",
+        "Atomic Simulation Environment (ASE)",
+        """
+@article{ase2017,
+  title = {The atomic simulation environment---a Python library for working with atoms},
+  author = {Larsen, Ask Hjorth and Mortensen, Jens J{\\o}rgen and Blomqvist, Jakob and
+            others},
+  journal = {Journal of Physics: Condensed Matter},
+  volume = {29}, number = {27}, pages = {273002}, year = {2017},
+  doi = {10.1088/1361-648X/aa680e}
+}""",
+        "structures were read, written and manipulated with ASE",
+        doi="10.1088/1361-648X/aa680e",
+        version_of="ase",
+    ),
+    "pymatgen": _ref(
+        "pymatgen2013",
+        "Python Materials Genomics (pymatgen)",
+        """
+@article{pymatgen2013,
+  title = {Python Materials Genomics (pymatgen): A robust, open-source python library
+           for materials analysis},
+  author = {Ong, Shyue Ping and Richards, William Davidson and Jain, Anubhav and others},
+  journal = {Computational Materials Science},
+  volume = {68}, pages = {314--319}, year = {2013},
+  doi = {10.1016/j.commatsci.2012.10.028}
+}""",
+        "crystallographic data were handled with pymatgen",
+        doi="10.1016/j.commatsci.2012.10.028",
+        version_of="pymatgen",
+    ),
+    "spglib": _ref(
+        "spglib",
+        "spglib",
+        """
+@article{spglib,
+  title = {Spglib: a software library for crystal symmetry search},
+  author = {Togo, Atsushi and Tanaka, Isao},
+  journal = {arXiv preprint arXiv:1808.01590}, year = {2018}
+}""",
+        "symmetry was determined with spglib",
+        url="https://spglib.readthedocs.io",
+        version_of="spglib",
+    ),
+    "acat": _ref(
+        "acat",
+        "ACAT (Alloy Catalysis Automated Toolkit)",
+        """
+@software{acat,
+  title = {ACAT: Alloy Catalysis Automated Toolkit},
+  author = {Han, Shuang},
+  url = {https://gitlab.com/asm-dtu/acat}
+}""",
+        "adsorption sites were enumerated with ACAT",
+        url="https://gitlab.com/asm-dtu/acat",
+        version_of="acat",
+    ),
+    "numpy": _ref(
+        "numpy2020",
+        "NumPy",
+        """
+@article{numpy2020,
+  title = {Array programming with NumPy},
+  author = {Harris, Charles R. and Millman, K. Jarrod and van der Walt, St{\\'e}fan J.
+            and others},
+  journal = {Nature}, volume = {585}, pages = {357--362}, year = {2020},
+  doi = {10.1038/s41586-020-2649-2}
+}""",
+        doi="10.1038/s41586-020-2649-2",
+        version_of="numpy",
+    ),
+    "scipy": _ref(
+        "scipy2020",
+        "SciPy",
+        """
+@article{scipy2020,
+  title = {SciPy 1.0: fundamental algorithms for scientific computing in Python},
+  author = {Virtanen, Pauli and Gommers, Ralf and Oliphant, Travis E. and others},
+  journal = {Nature Methods}, volume = {17}, pages = {261--272}, year = {2020},
+  doi = {10.1038/s41592-019-0686-2}
+}""",
+        "fits and interpolation used SciPy",
+        doi="10.1038/s41592-019-0686-2",
+        version_of="scipy",
+    ),
+    "matplotlib": _ref(
+        "matplotlib2007",
+        "Matplotlib",
+        """
+@article{matplotlib2007,
+  title = {Matplotlib: A 2D graphics environment},
+  author = {Hunter, John D.},
+  journal = {Computing in Science \\& Engineering},
+  volume = {9}, number = {3}, pages = {90--95}, year = {2007},
+  doi = {10.1109/MCSE.2007.55}
+}""",
+        "plots were drawn with Matplotlib",
+        doi="10.1109/MCSE.2007.55",
+        version_of="matplotlib",
+    ),
+    "mitsuba": _ref(
+        "mitsuba3",
+        "Mitsuba 3",
+        """
+@software{mitsuba3,
+  title = {Mitsuba 3 renderer},
+  author = {Jakob, Wenzel and Speierer, S{\\'e}bastien and Roussel, Nicolas and others},
+  year = {2022}, url = {https://mitsuba-renderer.org}
+}""",
+        "publication figures were path-traced with Mitsuba 3",
+        url="https://mitsuba-renderer.org",
+        version_of="mitsuba",
+    ),
+    "vasp": _ref(
+        "vasp1996",
+        "VASP",
+        """
+@article{vasp1996,
+  title = {Efficient iterative schemes for ab initio total-energy calculations using a
+           plane-wave basis set},
+  author = {Kresse, G. and Furthm{\\"u}ller, J.},
+  journal = {Physical Review B}, volume = {54}, number = {16}, pages = {11169--11186},
+  year = {1996}, doi = {10.1103/PhysRevB.54.11169}
+}""",
+        "inputs were prepared for VASP",
+        doi="10.1103/PhysRevB.54.11169",
+    ),
+    "paw": _ref(
+        "paw1999",
+        "PAW method as implemented in VASP",
+        """
+@article{paw1999,
+  title = {From ultrasoft pseudopotentials to the projector augmented-wave method},
+  author = {Kresse, G. and Joubert, D.},
+  journal = {Physical Review B}, volume = {59}, number = {3}, pages = {1758--1775},
+  year = {1999}, doi = {10.1103/PhysRevB.59.1758}
+}""",
+        doi="10.1103/PhysRevB.59.1758",
+    ),
+    "birch": _ref(
+        "birch1947",
+        "Birch--Murnaghan equation of state",
+        """
+@article{birch1947,
+  title = {Finite elastic strain of cubic crystals},
+  author = {Birch, Francis},
+  journal = {Physical Review}, volume = {71}, number = {11}, pages = {809--824},
+  year = {1947}, doi = {10.1103/PhysRev.71.809}
+}""",
+        "the equation of state was fitted with the Birch--Murnaghan form",
+        doi="10.1103/PhysRev.71.809",
+    ),
+    "murnaghan": _ref(
+        "murnaghan1944",
+        "Murnaghan equation of state",
+        """
+@article{murnaghan1944,
+  title = {The compressibility of media under extreme pressures},
+  author = {Murnaghan, F. D.},
+  journal = {Proceedings of the National Academy of Sciences},
+  volume = {30}, number = {9}, pages = {244--247}, year = {1944},
+  doi = {10.1073/pnas.30.9.244}
+}""",
+        doi="10.1073/pnas.30.9.244",
+    ),
+    "debye": _ref(
+        "blanco2004",
+        "Quasi-harmonic Debye model",
+        """
+@article{blanco2004,
+  title = {GIBBS: isothermal-isobaric thermodynamics of solids from energy curves using
+           a quasi-harmonic Debye model},
+  author = {Blanco, M. A. and Francisco, E. and Lua{\\~n}a, V.},
+  journal = {Computer Physics Communications}, volume = {158}, number = {1},
+  pages = {57--72}, year = {2004}, doi = {10.1016/j.comphy.2003.12.001}
+}""",
+        "thermodynamic properties came from a quasi-harmonic Debye model",
+        doi="10.1016/j.comphy.2003.12.001",
+    ),
+    "wulff": _ref(
+        "wulff1901",
+        "Wulff construction",
+        """
+@article{wulff1901,
+  title = {Zur Frage der Geschwindigkeit des Wachstums und der Aufl{\\"o}sung der
+           Krystallfl{\\"a}chen},
+  author = {Wulff, G.},
+  journal = {Zeitschrift f{\\"u}r Krystallographie und Mineralogie},
+  volume = {34}, pages = {449--530}, year = {1901}
+}""",
+        "nanoparticle shapes came from a Wulff construction",
+    ),
+    "bader": _ref(
+        "henkelman2006",
+        "Grid-based Bader analysis",
+        """
+@article{henkelman2006,
+  title = {A fast and robust algorithm for Bader decomposition of charge density},
+  author = {Henkelman, Graeme and Arnaldsson, Andri and J{\\'o}nsson, Hannes},
+  journal = {Computational Materials Science}, volume = {36}, number = {3},
+  pages = {354--360}, year = {2006}, doi = {10.1016/j.commatsci.2005.04.010}
+}""",
+        "charges were partitioned with a grid-based Bader analysis",
+        doi="10.1016/j.commatsci.2005.04.010",
+    ),
+    "robinson": _ref(
+        "robinson1971",
+        "Quadratic elongation and bond angle variance",
+        """
+@article{robinson1971,
+  title = {Quadratic elongation: a quantitative measure of distortion in coordination
+           polyhedra},
+  author = {Robinson, Keith and Gibbs, G. V. and Ribbe, P. H.},
+  journal = {Science}, volume = {172}, number = {3983}, pages = {567--570},
+  year = {1971}, doi = {10.1126/science.172.3983.567}
+}""",
+        "polyhedral distortion was measured by quadratic elongation and bond angle variance",
+        doi="10.1126/science.172.3983.567",
+    ),
+    "baur": _ref(
+        "baur1974",
+        "Distortion index",
+        """
+@article{baur1974,
+  title = {The geometry of polyhedral distortions. Predictive relationships for the
+           phosphate group},
+  author = {Baur, W. H.},
+  journal = {Acta Crystallographica Section B}, volume = {30}, number = {6},
+  pages = {1195--1215}, year = {1974}, doi = {10.1107/S0567740874004560}
+}""",
+        "bond-length distortion was measured with Baur's distortion index",
+        doi="10.1107/S0567740874004560",
+    ),
+    "brown": _ref(
+        "brown1985",
+        "Bond-valence parameters",
+        """
+@article{brown1985,
+  title = {Bond-valence parameters obtained from a systematic analysis of the inorganic
+           crystal structure database},
+  author = {Brown, I. D. and Altermatt, D.},
+  journal = {Acta Crystallographica Section B}, volume = {41}, number = {4},
+  pages = {244--247}, year = {1985}, doi = {10.1107/S0108768185002063}
+}""",
+        "bond-valence sums were computed with b = 0.37 {\\AA}",
+        doi="10.1107/S0108768185002063",
+    ),
+    "okeeffe": _ref(
+        "okeeffe1991",
+        "Bond-valence radii",
+        """
+@article{okeeffe1991,
+  title = {Atom sizes and bond lengths in molecules and crystals},
+  author = {O'Keeffe, M. and Brese, N. E.},
+  journal = {Journal of the American Chemical Society}, volume = {113}, number = {9},
+  pages = {3226--3229}, year = {1991}, doi = {10.1021/ja00009a002}
+}""",
+        "bond-valence parameters R0 came from the bond-valence radii of O'Keeffe and Brese",
+        doi="10.1021/ja00009a002",
+    ),
+    "crystalnn": _ref(
+        "pan2021",
+        "CrystalNN coordination numbers",
+        """
+@article{pan2021,
+  title = {Benchmarking Coordination Number Prediction Algorithms on Inorganic Crystal
+           Structures},
+  author = {Pan, Hillary and Ganose, Alex M. and Horton, Matthew and others},
+  journal = {Inorganic Chemistry}, volume = {60}, number = {3}, pages = {1590--1603},
+  year = {2021}, doi = {10.1021/acs.inorgchem.0c02996}
+}""",
+        "coordination numbers were assigned with CrystalNN",
+        doi="10.1021/acs.inorgchem.0c02996",
+    ),
+}
+
+#: Always cite these.
+ALWAYS = ("lumacryst", "ase", "numpy")
+
+#: Which references a pipeline step brings in, by its ``type_name``.
+BY_STEP: dict[str, tuple[str, ...]] = {
+    "add_adsorbate": ("acat",),
+    "cleave_slab": ("pymatgen",),
+    "point_defect": ("pymatgen",),
+    "standard_cell": ("spglib", "pymatgen"),
+    "symmetrize": ("spglib", "pymatgen"),
+    "orient": ("pymatgen",),
+    "resolve_disorder": ("pymatgen",),
+    "merge": ("pymatgen",),
+    "density_difference": ("pymatgen",),
+}
+
+#: Which references an analysis or tool brings in, by a short name we pass around.
+BY_FEATURE: dict[str, tuple[str, ...]] = {
+    "symmetry": ("spglib",),
+    "space_group": ("spglib",),
+    "wulff": ("wulff", "pymatgen"),
+    "nanoparticle": ("wulff", "acat"),
+    "eos": ("birch", "murnaghan", "scipy"),
+    "thermo": ("debye", "scipy"),
+    "elastic": ("pymatgen", "scipy"),
+    "bader": ("bader",),
+    "coordination": ("crystalnn", "pymatgen"),
+    "polyhedra": ("robinson", "baur"),
+    "bond_valence": ("brown", "okeeffe", "pymatgen"),
+    "molecule": ("ase",),
+    "kpath": ("pymatgen", "spglib"),
+    "bands": ("pymatgen",),
+    "dos": ("pymatgen",),
+    "vasp_inputs": ("vasp", "paw"),
+    "pathtrace": ("mitsuba",),
+    "plots": ("matplotlib",),
+    "volumetric": ("pymatgen",),
+    "cif": ("pymatgen",),
+    "partial_occupancy": ("pymatgen",),
+}
+
+
+@dataclass(frozen=True)
+class Citations:
+    """What a session used, ready to paste into a manuscript."""
+
+    keys: tuple[str, ...] = ()
+    versions: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def references(self) -> list[Reference]:
+        return [REFERENCES[k] for k in self.keys if k in REFERENCES]
+
+    def bibtex(self) -> str:
+        entries = [r.with_version(self.versions.get(r.version_of, "")) for r in self.references]
+        return "\n\n".join(entries) + "\n"
+
+    def methods(self) -> str:
+        """A draft Methods paragraph. The numbers are the author's to check."""
+        pairs = [(r.note, r.key) for r in self.references if r.note]
+        if not pairs:
+            return ""
+        head = f"{pairs[0][0]} \\cite{{{pairs[0][1]}}}."
+        rest = [f"{n[0].upper()}{n[1:]} \\cite{{{k}}}." for n, k in pairs[1:]]
+        body = " ".join([head, *rest])
+        return (body + "\n\nPlease check this draft against what you actually did, and "
+                "cite the codes that produced the data as well.")  # fmt: skip
+
+    def text(self) -> str:
+        return f"{self.methods()}\n\n{self.bibtex()}" if self.keys else ""
+
+
+def _versions(keys) -> dict[str, str]:
+    from importlib.metadata import PackageNotFoundError, version
+
+    out = {}
+    for key in keys:
+        name = REFERENCES[key].version_of
+        if not name:
+            continue
+        try:
+            out[name] = version(name)
+        except PackageNotFoundError:
+            continue
+    return out
+
+
+def collect(steps=(), features=(), metadata=None) -> Citations:
+    """Work out what to cite from the steps applied, the features used and a structure's
+    metadata (a CIF with partial occupancy, say). Order follows :data:`REFERENCES`."""
+    keys = set(ALWAYS)
+    for step in steps:
+        name = getattr(step, "type_name", step)
+        keys.update(BY_STEP.get(str(name), ()))
+    for feature in features:
+        keys.update(BY_FEATURE.get(str(feature), ()))
+    meta = metadata or {}
+    if meta.get("occupancy"):
+        keys.update(BY_FEATURE["partial_occupancy"])
+    if str(meta.get("format", "")).lower() == "cif":
+        keys.update(BY_FEATURE["cif"])
+    ordered = tuple(k for k in REFERENCES if k in keys)
+    return Citations(ordered, _versions(ordered))

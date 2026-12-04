@@ -31,6 +31,9 @@ class ImpostorMaterial(gfx.Material):
         specular="f4",
         shininess="f4",
         edge_darkening="f4",
+        bands="f4",
+        outline="f4",
+        outline_color="3xf4",
     )
 
     def __init__(
@@ -41,17 +44,30 @@ class ImpostorMaterial(gfx.Material):
         specular: float = 0.35,
         shininess: float = 48.0,
         edge_darkening: float = 0.35,
+        bands: int = 0,
+        outline: float = 0.0,
+        outline_color: tuple[float, float, float] = (0.1, 0.1, 0.12),
         **kwargs,
     ):
         kwargs.setdefault("alpha_mode", "solid")
         super().__init__(**kwargs)
-        self.set_shading(ambient, diffuse, specular, shininess, edge_darkening)
+        self.set_shading(ambient, diffuse, specular, shininess, edge_darkening, bands,
+                         outline, outline_color)  # fmt: skip
 
-    def set_shading(self, ambient, diffuse, specular, shininess, edge_darkening):
+    def set_shading(self, ambient, diffuse, specular, shininess, edge_darkening,
+                    bands=0, outline=0.0, outline_color=(0.1, 0.1, 0.12)):  # fmt: skip
         d = self.uniform_buffer.data
         d["ambient"], d["diffuse"], d["specular"] = ambient, diffuse, specular
         d["shininess"], d["edge_darkening"] = shininess, edge_darkening
+        d["bands"], d["outline"] = float(bands), float(outline)
+        d["outline_color"] = tuple(float(c) for c in outline_color)
         self.uniform_buffer.update_full()
+
+    def apply(self, shading) -> None:
+        """Take every setting from a :class:`~lumacryst.visual.scene.Shading`."""
+        self.set_shading(shading.ambient, shading.diffuse, shading.specular,
+                         shading.shininess, shading.edge_darkening, shading.bands,
+                         shading.outline, shading.outline_color)  # fmt: skip
 
     def _wgpu_get_pick_info(self, pick_value):
         values = unpack_bitfield(pick_value, wobject_id=20, index=32)
@@ -139,8 +155,18 @@ fn shade(base_srgb: vec3<f32>, world_normal: vec3<f32>) -> vec3<f32> {
     let diff = u_material.diffuse * (max(dot(n, key), 0.0) + 0.3 * max(dot(n, fill), 0.0));
     let h = normalize(key + v);
     let spec = u_material.specular * pow(max(dot(n, h), 0.0), u_material.shininess);
-    let edge = pow(1.0 - max(dot(n, v), 0.0), 2.5);
-    let lit = base * (u_material.ambient + diff) + vec3<f32>(spec);
+    let facing = max(dot(n, v), 0.0);
+    if (u_material.outline > 0.0 && facing < u_material.outline) {
+        return srgb2physical(u_material.outline_color);  // silhouette rim (G13)
+    }
+    var shaded = diff;
+    if (u_material.bands >= 1.0) {  // flat steps instead of a smooth gradient
+        shaded = ceil(diff / u_material.diffuse * u_material.bands)
+                 / u_material.bands * u_material.diffuse;
+    }
+    let spec_term = select(spec, 0.0, u_material.bands >= 1.0);
+    let edge = pow(1.0 - facing, 2.5);
+    let lit = base * (u_material.ambient + shaded) + vec3<f32>(spec_term);
     return lit * (1.0 - u_material.edge_darkening * edge);
 }
 """

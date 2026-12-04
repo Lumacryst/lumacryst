@@ -147,8 +147,12 @@ def fit(pairs: list[StrainStress], structure=None, eq_stress=None) -> ElasticRes
     c = 0.5 * (c + c.T)
     c_sym = None
     debye = None
+    pmg = None
     if structure is not None:
         pmg = structure.to_pymatgen() if hasattr(structure, "to_pymatgen") else structure
+        if not hasattr(pmg, "lattice"):
+            pmg = None  # a molecule has no crystal symmetry to fit to
+    if pmg is not None:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             sym = ElasticTensor.from_voigt(c).fit_to_structure(pmg)
@@ -165,7 +169,7 @@ def fit(pairs: list[StrainStress], structure=None, eq_stress=None) -> ElasticRes
         young = 9 * k_h * g_h / (3 * k_h + g_h)
         poisson = (3 * k_h - 2 * g_h) / (2 * (3 * k_h + g_h))
         anis = 5 * g_v / g_r + k_v / k_r - 6
-        if structure is not None:
+        if pmg is not None:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
                 try:

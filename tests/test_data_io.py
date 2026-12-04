@@ -106,3 +106,43 @@ def test_read_errors(tmp_path):
     bad.write_text("this is not a cif file")
     with pytest.raises(ReadError):
         read_structure(bad)
+
+
+# ---------------------------------------------- batch conversion (A06)
+def test_batch_convert_many_files(tmp_path):
+    from pathlib import Path
+
+    from ase.build import bulk, molecule
+    from ase.io import write as ase_write
+
+    from lumacryst.io.writers import convert_files, output_path, summary
+
+    ase_write(tmp_path / "nacl.cif", bulk("NaCl", "rocksalt", a=5.64, cubic=True))
+    ase_write(tmp_path / "mgo.cif", bulk("MgO", "rocksalt", a=4.21, cubic=True))
+    ase_write(tmp_path / "water.xyz", molecule("H2O"))
+    (tmp_path / "broken.cif").write_text("not a cif")
+    out = tmp_path / "out"
+    out.mkdir()
+
+    seen = []
+    sources = [*sorted(tmp_path.glob("*.cif")), tmp_path / "water.xyz"]
+    results = convert_files(sources, "vasp", out,
+                            progress=lambda i, n, p: seen.append(p.name))  # fmt: skip
+    by_name = {r.source.name: r for r in results}
+    assert by_name["nacl.cif"].ok and by_name["nacl.cif"].n_atoms == 8
+    assert by_name["mgo.cif"].ok
+    assert not by_name["broken.cif"].ok and by_name["broken.cif"].output is None
+    assert "needs a cell" in by_name["water.xyz"].error  # a molecule is not a POSCAR
+    assert (out / "POSCAR_nacl").is_file() and (out / "POSCAR_mgo").is_file()
+    assert len(seen) == 4 and summary(results) == "Converted 2 of 4 files; 2 failed."
+
+    # names, suffixes and the no-overwrite guard
+    assert output_path("a/b.cif", None, "cif") == Path("a/b.cif")
+    assert output_path("a/b.cif", "out", "extxyz", "_x") == Path("out/b_x.xyz")
+    assert output_path("a/b.cif", "out", "vasp") == Path("out/POSCAR_b")
+    again = convert_files([tmp_path / "nacl.cif"], "vasp", out, overwrite=False)
+    assert not again[0].ok and "already there" in again[0].error
+    # converting a file onto itself is refused
+    same = convert_files([tmp_path / "nacl.cif"], "cif", tmp_path)
+    assert not same[0].ok and "overwrite" in same[0].error
+    assert summary([]) == "Nothing to convert."

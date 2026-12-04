@@ -139,3 +139,37 @@ def _mitsuba_installed() -> bool:
     import importlib.util
 
     return importlib.util.find_spec("mitsuba") is not None
+
+
+def test_subcommands_match_the_parser():
+    """``lumacryst <name>`` must reach the subcommand, not the GUI (A06, F11)."""
+    from lumacryst.cli.main import SUBCOMMANDS, build_parser
+
+    actions = [a for a in build_parser()._actions if getattr(a, "choices", None)
+               and "gui" in (a.choices or {})]  # fmt: skip
+    assert actions, "the parser should have subcommands"
+    assert set(actions[0].choices) == set(SUBCOMMANDS)
+
+
+def test_convert_structures_in_batch(tmp_path, capsys):
+    from ase.build import bulk, molecule
+    from ase.io import write as ase_write
+
+    from lumacryst.cli.main import main
+
+    ase_write(tmp_path / "nacl.cif", bulk("NaCl", "rocksalt", a=5.64, cubic=True))
+    ase_write(tmp_path / "water.xyz", molecule("H2O"))
+    (tmp_path / "broken.cif").write_text("not a cif at all")
+    out = tmp_path / "out"
+    out.mkdir()
+    code = main(["convert", str(tmp_path / "nacl.cif"), str(tmp_path / "water.xyz"),
+                 str(tmp_path / "broken.cif"), "--to", "vasp", "-d", str(out)])  # fmt: skip
+    assert code == 1  # two files could not be converted, the crystal still was
+    assert (out / "POSCAR_nacl").is_file() and not (out / "POSCAR_water").exists()
+    text = capsys.readouterr()
+    assert "Converted 1 of 3 files" in text.err and "broken.cif" in text.err
+    assert "needs a cell" in text.err  # a molecule cannot become a POSCAR
+
+    code = main(["convert", str(tmp_path / "nacl.cif"), "--to", "cif", "-d", str(out),
+                 "--suffix", "_conv"])  # fmt: skip
+    assert code == 0 and (out / "nacl_conv.cif").is_file()

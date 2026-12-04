@@ -93,6 +93,8 @@ class BuildSource:
             return f"{p.get('symbol')} {p.get('surface')}"
         if self.builder == "nanoparticle":
             return f"{p.get('symbol')} {p.get('shape')}"
+        if self.builder == "molecule":
+            return str(p.get("name") or p.get("smiles") or "molecule")
         if self.builder == "spacegroup":
             from lumacryst.builders.spacegroup import symbol
 
@@ -130,6 +132,12 @@ def _nanoparticle(**p):
     return build_nanoparticle(**p)
 
 
+def _molecule(**p):
+    from lumacryst.builders.molecules import build_molecule
+
+    return build_molecule(**p)
+
+
 def _spacegroup(**p):
     from lumacryst.builders.spacegroup import build_from_spacegroup
 
@@ -137,7 +145,7 @@ def _spacegroup(**p):
 
 
 BUILDERS = {"bulk": _bulk, "surface": _surface, "nanoparticle": _nanoparticle,
-            "spacegroup": _spacegroup}  # fmt: skip
+            "spacegroup": _spacegroup, "molecule": _molecule}  # fmt: skip
 
 Source = FileSource | MemorySource | BuildSource
 

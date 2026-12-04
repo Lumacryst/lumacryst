@@ -170,3 +170,66 @@ def test_pipeline_keeps_tiles_or_drops_the_grid(tmp_path, nacl):
     assert not context_for(doc.data).has_volumetric
     doc.undo()
     assert doc.data.volumetric is not None
+
+
+# ------------------------------------------------------- grid conversion (F11)
+def _test_grid(kind="charge"):
+    from ase.build import bulk
+
+    from lumacryst.core.data import Structure, VolumetricGrid
+
+    s = Structure.from_ase(bulk("Si", "diamond", a=5.43, cubic=True))
+    f = np.arange(8) / 8
+    x, _y, _z = np.meshgrid(f, f, f, indexing="ij")
+    values = (np.sin(2 * np.pi * x) + 2.0).astype(np.float32)
+    unit = "e/Å³" if kind == "charge" else "eV"
+    return s, VolumetricGrid({"value": values}, s.cell, kind=kind, units={"value": unit})
+
+
+@pytest.mark.parametrize("kind", ["charge", "potential", "elf"])
+def test_every_grid_format_round_trips(tmp_path, kind):
+    """CHGCAR, cube and XSF all come back with the same numbers (F11)."""
+    from lumacryst.io.volumetric import read_volumetric, write_volumetric
+
+    s, grid = _test_grid(kind)
+    vasp_name = {"charge": "CHGCAR_t", "potential": "LOCPOT_t", "elf": "ELFCAR_t"}[kind]
+    for name in (vasp_name, "field.cube", "field.xsf"):
+        path = write_volumetric(tmp_path / name, s, grid)
+        back_s, back = read_volumetric(path)
+        assert back.channels, name
+        assert np.allclose(back[back.names[0]], grid["value"], atol=1e-5), name
+        assert back.periodic and np.allclose(back.cell, grid.cell, atol=1e-4), name
+        assert back_s.to_ase().get_chemical_formula() == s.to_ase().get_chemical_formula()
+
+
+def test_convert_grid_between_formats(tmp_path):
+    from lumacryst.io.volumetric import VolumetricReadError, convert, read_volumetric
+    from lumacryst.io.volumetric import write_volumetric as write
+
+    s, grid = _test_grid()
+    start = write(tmp_path / "CHGCAR", s, grid)
+    chain = convert(start, tmp_path / "a.cube")
+    chain = convert(chain, tmp_path / "b.xsf")
+    chain = convert(chain, tmp_path / "CHGCAR_back")
+    _s, back = read_volumetric(chain)
+    assert np.allclose(back[back.names[0]], grid["value"], atol=1e-5)
+    # the format can be named instead of being read from the suffix
+    named = convert(start, tmp_path / "plain", format="xsf")
+    assert "BEGIN_DATAGRID_3D" in named.read_text()
+    with pytest.raises(VolumetricReadError):
+        convert(tmp_path / "nothing-here", tmp_path / "x.cube")
+
+
+def test_xsf_file_looks_like_xcrysden(tmp_path):
+    from lumacryst.io.volumetric import guess_volumetric_format, write_volumetric
+
+    s, grid = _test_grid()
+    path = write_volumetric(tmp_path / "field.xsf", s, grid)
+    text = path.read_text()
+    assert text.startswith("CRYSTAL") and "PRIMVEC" in text and "PRIMCOORD" in text
+    assert text.count("BEGIN_BLOCK_DATAGRID_3D") == 1 and "END_BLOCK_DATAGRID_3D" in text
+    assert " 9 9 9" in text  # a periodic grid repeats the first plane
+    assert guess_volumetric_format(path) == "xsf"
+    # an explicit suffix wins over a VASP-looking name
+    vasp_named = write_volumetric(tmp_path / "CHGCAR_x.cube", s, grid)
+    assert guess_volumetric_format(vasp_named) == "cube"
