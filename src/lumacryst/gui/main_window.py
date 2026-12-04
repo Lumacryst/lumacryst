@@ -112,6 +112,7 @@ class MainWindow(QMainWindow):
         self.rdf_window = None
         self.coverage_window = None
         self.coordination_window = None
+        self.properties_window = None
         self.compare_window = None
         self.msd_window = None
         self._selection_order: list[int] = []
@@ -353,6 +354,27 @@ class MainWindow(QMainWindow):
         dlg = BondRulesDialog(self)
         if exec_modal(dlg):
             self.apply_step(dlg.step())
+
+    def color_dialog(self):
+        """Colour by element or by a property (E09), with the safety check (G14)."""
+        from lumacryst.gui.color_dialog import ColorDialog
+
+        if self.data is None:
+            return None
+        dlg = ColorDialog(self)
+        exec_modal(dlg)  # it applies as you go; Cancel puts the old colours back
+        return dlg
+
+    def show_properties(self):
+        """Per-atom properties (A12)."""
+        from lumacryst.gui.properties_window import PropertiesWindow
+
+        if self.properties_window is None:
+            self.properties_window = PropertiesWindow(self)
+        self.properties_window.set_data(self.data)
+        self.properties_window.show()
+        self.properties_window.raise_()
+        return self.properties_window
 
     def show_coordination(self):
         """Coordination window (H07)."""
@@ -1072,7 +1094,8 @@ class MainWindow(QMainWindow):
     def _sync_properties(self) -> None:
         windows = (self.eos_window, self.elastic_window, self.thermo_window,
                    self.symmetry_window, self.rdf_window, self.msd_window,
-                   self.coverage_window, self.coordination_window)  # fmt: skip
+                   self.coverage_window, self.coordination_window,
+                   self.properties_window)  # fmt: skip
         for w in windows:
             if w is not None and w.isVisible():
                 w.set_data(self.data)
@@ -1719,6 +1742,8 @@ class MainWindow(QMainWindow):
         r.bind("analyze.info", self.atom_info)
         r.bind("analyze.coordination", self.show_coordination)
         r.bind("view.bond_rules", self.bond_rules_dialog)
+        r.bind("view.color_property", self.color_dialog)
+        r.bind("view.properties", self.show_properties)
         r.bind("analyze.measure", self.set_measure_mode)
         for cid in ("analyze.symmetry", "build.primitive", "analyze.symmetrize"):
             r.bind(cid, self.show_symmetry)

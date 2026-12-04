@@ -17,7 +17,9 @@ from lumacryst.pipeline.steps import (
     FixAtoms,
     FixLayers,
     PointDefect,
+    RemoveProperty,
     SetElement,
+    SetProperty,
     SetVacuum,
     StandardCell,
     Step,
@@ -174,6 +176,8 @@ def test_every_step_type_roundtrips():
         ),
         "point_defect": PointDefect("interstitial", (), "Li", ((1.0, 2.0, 3.0),), "octahedral"),
         "bond_rules": BondRules(1.2, 0.3, True, (("Si", "O", 1.0, 1.9),), True, 2.4, 130.0),
+        "set_property": SetProperty("charge", (0.5, -0.5), (1, 3), "e"),
+        "remove_property": RemoveProperty("charge"),
     }
     assert set(examples) == set(STEP_TYPES)
     for step in examples.values():

@@ -209,3 +209,92 @@ def test_coordination_numbers():
     assert r.numbers.tolist() == [2, 1, 1]
     assert {row.element: row.environment for row in r.elements} == {"O": "H 2", "H": "O 1"}
     assert r.atoms_with(1).tolist() == [1, 2] and r.of_element("O").tolist() == [0]
+
+
+# ------------------------------------------------- properties and colours (A12, E09, G14)
+def test_property_steps():
+    from ase.build import bulk
+
+    from lumacryst.analysis import properties as props
+    from lumacryst.core.data import DataCollection, Structure
+    from lumacryst.pipeline.steps import RemoveProperty, SetProperty, StepError, Supercell
+
+    data = DataCollection(structure=Structure.from_ase(
+        bulk("NaCl", "rocksalt", a=5.64, cubic=True)))  # fmt: skip
+    charged = SetProperty("charge", tuple([1.0, -1.0] * 4), unit="e").apply(data)
+    assert np.allclose(charged.structure.get_property("charge"), [1, -1] * 4)
+    some = SetProperty("charge", (5.0,), (0, 2)).apply(charged)
+    assert some.structure.get_property("charge").tolist() == [5, -1, 5, -1, 1, -1, 1, -1]
+    bigger = Supercell((2, 1, 1)).apply(some)  # properties are tiled with the atoms
+    assert len(bigger.structure) == 16
+    assert np.allclose(bigger.structure.get_property("charge")[:4], [5, -1, 5, -1])
+    assert props.values_of(bigger, "charge") is not None
+    gone = RemoveProperty("charge").apply(bigger)
+    assert gone.structure.get_property("charge") is None
+    for bad, message in ((SetProperty("", (1.0,)), "name"),
+                         (SetProperty("q", ()), "at least one"),
+                         (SetProperty("q", (1.0, 2.0)), "one value per atom"),
+                         (SetProperty("positions", (1.0,) * 8), "structure itself"),
+                         (RemoveProperty("q"), "no property")):  # fmt: skip
+        with pytest.raises(StepError, match=message):
+            bad.apply(data)
+
+
+def test_properties_listed_and_computed():
+    from ase.build import bulk
+
+    from lumacryst.analysis import properties as props
+    from lumacryst.analysis.bonding import detect_bonds
+    from lumacryst.core.data import DataCollection, Structure
+
+    atoms = bulk("NaCl", "rocksalt", a=5.64, cubic=True)
+    atoms.set_initial_charges([1.0, -1.0] * 4)
+    atoms.arrays["forces"] = np.zeros((8, 3))
+    atoms.arrays["forces"][0] = (3.0, 4.0, 0.0)
+    s = Structure.from_ase(atoms)
+    data = DataCollection(structure=s, bonds=detect_bonds(s))
+    names = props.names(data)
+    for expected in ("coordination", "z", "fractional a", "distance from centre",
+                     "charge", "|forces|", "forces x"):  # fmt: skip
+        assert expected in names, expected
+    assert props.values_of(data, "coordination").tolist() == [6.0] * 8
+    assert props.get(data, "|forces|").values[0] == 5.0
+    assert props.get(data, "charge").unit == "e"
+    assert props.array_name(data, "charge") == "initial_charges"
+    assert props.array_name(data, "coordination") is None
+    assert props.values_of(data, "nothing") is None
+    assert props.get(data, "z").range() == (0.0, 2.82)
+
+
+def test_colour_maps_and_colour_blind_check():
+    from lumacryst.visual import colormaps as cm
+    from lumacryst.visual.colorblind import KINDS, check, difference, safe_palette, simulate
+    from lumacryst.visual.elements import element_colors
+
+    values = np.array([-2.0, 0.0, 2.0, np.nan])
+    rgba = cm.colors_for(values, "coolwarm")
+    assert rgba.shape == (4, 4)
+    assert np.allclose(rgba[3, :3], 0.6)  # missing values are grey
+    assert cm.limits(np.array([-1.0, 3.0]), "coolwarm") == (-3.0, 3.0)  # symmetric
+    assert cm.limits(np.array([-1.0, 3.0]), "viridis") == (-1.0, 3.0)
+    assert cm.limits(np.array([1.0, 1.0]), "viridis") == (1.0, 2.0)
+    assert cm.limits(np.array([0.0, 1.0]), "viridis", (2.0, 5.0)) == (2.0, 5.0)
+    assert cm.gradient("viridis").shape == (256, 4)
+    assert cm.colormap("no such map").name == cm.colormap("viridis").name
+
+    red, green = np.array([1.0, 0.0, 0.0]), np.array([0.0, 0.8, 0.0])
+    assert difference(red, green) > 50  # obvious to most readers
+    assert difference(red, green, "deuteranopia") < 25  # but not to a deuteranope
+    assert np.allclose(simulate(np.array([[0.5, 0.5, 0.5]]), "greyscale")[0, 0], 0.5, atol=1e-6)
+    for kind in KINDS:
+        assert simulate(np.array([[0.2, 0.4, 0.6]]), kind).shape == (1, 3)
+    with pytest.raises(ValueError, match="unknown kind"):
+        simulate(np.array([[0.0, 0.0, 0.0]]), "nonsense")
+
+    assert check(["a", "b"], np.array([[1.0, 0, 0], [1.0, 0, 0]]))  # identical: a clash
+    for n in (2, 4, 6):
+        assert not check([str(i) for i in range(n)], safe_palette(n))
+    assert len(safe_palette(30)) == 30  # more elements than the palette still works
+    numbers = np.array([11, 17, 11])
+    safe = element_colors(numbers, "colorblind")
+    assert np.allclose(safe[0], safe[2]) and not np.allclose(safe[0], safe[1])

@@ -707,3 +707,76 @@ class BondRules(Step):
         if self.include_metal_metal:
             bits.append("metal–metal")
         return "Bond rules" + (f" ({', '.join(bits)})" if bits else f" (×{self.factor:g})")
+
+
+@register_step
+@dataclass(frozen=True)
+class SetProperty(Step):
+    """Give the atoms a per-atom property (A12): one value for the chosen atoms, or a
+    whole column imported from a file."""
+
+    type_name: ClassVar[str] = "set_property"
+    name: str = ""
+    values: tuple[float, ...] = ()
+    indices: tuple[int, ...] = ()  # empty = every atom
+    unit: str = ""
+
+    RESERVED: ClassVar[tuple[str, ...]] = ("positions", "numbers", "momenta")
+    MAX_ATOMS: ClassVar[int] = 200_000  # the values are stored in the project file
+
+    def __post_init__(self):
+        object.__setattr__(self, "values", tuple(float(v) for v in self.values))
+        object.__setattr__(self, "indices", tuple(int(i) for i in self.indices))
+
+    def apply(self, data):
+        s = _structure(data)
+        name = self.name.strip()
+        if not name:
+            raise StepError("give the property a name")
+        if name in self.RESERVED:
+            raise StepError(f"{name!r} is part of the structure itself; use another name")
+        if not self.values:
+            raise StepError("give at least one value")
+        if len(s) > self.MAX_ATOMS:
+            raise StepError(f"too many atoms for a stored property (over {self.MAX_ATOMS})")
+        atoms = s.to_ase()
+        current = atoms.arrays.get(name)
+        column = (np.array(current, float).reshape(len(s), -1)[:, 0] if current is not None
+                  else np.zeros(len(s)))  # fmt: skip
+        values = np.array(self.values, float)
+        if self.indices:
+            idx = _check_indices(self.indices, len(s))
+            if len(values) not in (1, len(idx)):
+                raise StepError(f"give one value or {len(idx)} of them")
+            column[idx] = values
+        else:
+            if len(values) != len(s):
+                raise StepError(f"give one value per atom ({len(s)}), got {len(values)}")
+            column = values
+        atoms.set_array(name, column, float)
+        return _rebuild(data, atoms)
+
+    def describe(self):
+        if self.indices:
+            return f"Set {self.name} on {_plural(len(set(self.indices)), 'atom')}"
+        return f"Property {self.name} for {_plural(len(self.values), 'atom')}"
+
+
+@register_step
+@dataclass(frozen=True)
+class RemoveProperty(Step):
+    """Drop a per-atom property (A12)."""
+
+    type_name: ClassVar[str] = "remove_property"
+    name: str = ""
+
+    def apply(self, data):
+        s = _structure(data)
+        atoms = s.to_ase()
+        if self.name not in atoms.arrays:
+            raise StepError(f"this structure has no property {self.name!r}")
+        del atoms.arrays[self.name]
+        return _rebuild(data, atoms)
+
+    def describe(self):
+        return f"Remove {self.name}"

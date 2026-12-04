@@ -8,6 +8,7 @@ import numpy as np
 
 from lumacryst.analysis.dimensionality import classify
 from lumacryst.core.data import DataCollection
+from lumacryst.visual.colormaps import DEFAULT_MAP
 from lumacryst.visual.elements import DEFAULT_SCHEME, covalent_radius, element_colors, vdw_radius
 from lumacryst.visual.isosurface import IsoSettings, cached_isosurfaces
 from lumacryst.visual.moments import arrows, display_moments
@@ -81,6 +82,11 @@ class Style:
     label_size: float = 0.45
     #: Axis triad in the corner of the view (E10; not in exported images).
     show_axes: bool = True
+    #: Colour atoms by a per-atom property (E09) instead of by element; None = element.
+    #: ``color_range`` fixes the ends of the colour map (None = the values' own range).
+    color_by: str | None = None
+    color_map: str = DEFAULT_MAP
+    color_range: tuple[float, float] | None = None
 
     def __post_init__(self):
         if self.mode not in STYLES:
@@ -96,7 +102,7 @@ TRANSIENT_FIELDS = ("slice_plane", "slice_repeat", "iso_full_resolution")
 #: mode, colours and labels carry over.
 STRUCTURE_FIELDS = ("repeat", "complete_bonds", "show_iso", "iso", "iso_full_resolution",
                     "slice_plane", "slice_repeat", "moment_scale", "polyhedra_centers",
-                    "planes")  # fmt: skip
+                    "planes", "color_by", "color_range")  # fmt: skip
 
 
 def style_for_new_structure(style: Style) -> Style:
@@ -170,6 +176,20 @@ def json_ready(v):
     return v
 
 
+def atom_colors(data: DataCollection, style: Style) -> np.ndarray:
+    """(N, 4) colours of the atoms: by element, or by a property when one is chosen
+    (E09). A property the data does not have falls back to the element colours."""
+    numbers = np.asarray(data.structure.numbers)
+    if style.color_by:
+        from lumacryst.analysis.properties import values_of
+        from lumacryst.visual.colormaps import colors_for
+
+        values = values_of(data, style.color_by)
+        if values is not None and len(values) == len(numbers):
+            return colors_for(values, style.color_map, style.color_range)
+    return element_colors(numbers, style.color_scheme)
+
+
 def atom_radii(numbers: np.ndarray, style: Style) -> np.ndarray:
     if style.mode == "space-filling":
         return vdw_radius(numbers)
@@ -208,7 +228,7 @@ def build_scene(
         return scene
 
     numbers = np.asarray(s.numbers)
-    colors = element_colors(numbers, style.color_scheme)
+    colors = atom_colors(data, style)
     radii = atom_radii(numbers, style)
     fixed = s.fixed
     if style.show_fixed and fixed.any():
@@ -260,7 +280,7 @@ def build_scene(
     if style.show_cell and s.has_cell:
         scene.lines.append(LineSegments(cell_edges(s.cell), color=style.cell_color))
 
-    _decorations(scene, data, style, disp, element_colors(numbers, style.color_scheme))
+    _decorations(scene, data, style, disp, atom_colors(data, style))
 
     if style.show_iso and data.volumetric is not None:
         scene.meshes.extend(_iso_meshes(data, style))
