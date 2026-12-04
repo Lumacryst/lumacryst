@@ -57,12 +57,18 @@ def test_catalog_is_valid_and_covers_all_tabs():
     assert len(shortcuts) == len(set(shortcuts)), "duplicate shortcuts"
 
 
-def test_planned_commands_follow_context_rules():
+def test_planned_commands_are_disabled_with_their_feature_id():
+    """A tool that is not built yet keeps its place in the ribbon but cannot be
+    clicked, and says which feature it belongs to."""
     reg = build_registry()
     sites = reg["surface.sites"]
     assert sites.planned == "D04" and sites.handler is None
-    assert sites.availability(Context(kind="slab", n_atoms=10)) == (True, "")
-    ok, reason = sites.availability(Context(kind="bulk", n_atoms=8, has_cell=True))
+    ok, reason = sites.availability(Context(kind="slab", n_atoms=10))
+    assert not ok and "future version" in reason and "D04" in reason
+    # once a handler is bound it follows the context rules like any other tool
+    reg.bind("surface.sites", lambda: None)
+    assert reg["surface.sites"].availability(Context(kind="slab", n_atoms=10)) == (True, "")
+    ok, reason = reg["surface.sites"].availability(Context(kind="bulk", n_atoms=8, has_cell=True))
     assert not ok and "slab or cluster" in reason
 
 

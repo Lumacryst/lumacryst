@@ -22,8 +22,15 @@ from PySide6.QtWidgets import (
 
 LARGE_ICON = QSize(28, 28)
 SMALL_ICON = QSize(16, 16)
-SMALL_PER_COLUMN = 3
-RIBBON_HEIGHT = 108
+#: Small buttons stacked in one column before a new column is started.
+SMALL_PER_COLUMN = 4
+RIBBON_HEIGHT = 112
+#: How the ribbon labels its small buttons. "auto" drops the text when the tab would
+#: not fit the window, which keeps the window from having to be dragged wider.
+LABEL_MODES = ("auto", "text", "icons")
+LABEL_SETTING = "ribbon_labels"
+#: Width kept free for the tab bar and margins when deciding whether a tab fits.
+FIT_MARGIN = 24
 
 
 def style_sheet(c=None) -> str:
@@ -56,24 +63,44 @@ def style_sheet(c=None) -> str:
 
 
 class RibbonGroup(QWidget):
-    """A labelled group: large buttons side by side, small ones stacked in columns."""
+    """A labelled group: large buttons side by side, small ones stacked in columns.
+
+    Small buttons can drop their text (:meth:`set_compact`), which is how a crowded
+    tab is made to fit a normal window; the text is still in the tooltip.
+    """
 
     def __init__(self, title: str, parent: QWidget | None = None):
         super().__init__(parent)
         self.buttons: list[QToolButton] = []
+        self._compact = False
+        #: Which buttons start a new column (used by :meth:`text_width`).
+        self._starts: dict[QToolButton, bool] = {}
         self._row = QHBoxLayout()
         self._row.setSpacing(2)
         self._row.setContentsMargins(0, 0, 0, 0)
         self._column: QVBoxLayout | None = None
         self._column_count = 0
-        label = QLabel(title.replace("&&", "&"))
+        self.title = title.replace("&&", "&")
+        label = QLabel(self.title)
         label.setObjectName("RibbonGroupTitle")
         label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        label.setToolTip(self.title)
+        # the group's name must never decide how wide the group is: a long name such as
+        # "Simulated Experiments" would hold the whole ribbon open
+        label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        label.setMinimumWidth(0)
+        self._label = label
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 2)
         layout.setSpacing(2)
         layout.addLayout(self._row, 1)
         layout.addWidget(label)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        metrics = self._label.fontMetrics()
+        room = max(0, self._label.width())
+        self._label.setText(metrics.elidedText(self.title, Qt.TextElideMode.ElideRight, room))
 
     def add_action(self, action: QAction, size: str = "large") -> QToolButton:
         b = QToolButton(self)
@@ -81,11 +108,10 @@ class RibbonGroup(QWidget):
         b.setAutoRaise(True)
         b.setProperty("ribbonSize", size)
         if size == "small":
-            b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
             b.setIconSize(SMALL_ICON)
             b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-            text_w = b.fontMetrics().horizontalAdvance(action.text().replace("&&", "&"))
-            b.setMinimumWidth(text_w + SMALL_ICON.width() + 22)
+            _apply_label_style(b, self._compact)
+            self._starts[b] = self._column is None or self._column_count >= SMALL_PER_COLUMN
             if self._column is None or self._column_count >= SMALL_PER_COLUMN:
                 holder = QWidget(self)
                 self._column = QVBoxLayout(holder)
@@ -103,9 +129,56 @@ class RibbonGroup(QWidget):
             b.setMinimumWidth(max(56, text_w + 18))
             b.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
             self._row.addWidget(b)
+            self._starts[b] = True
             self._column = None  # small buttons after a large one start a new column
         self.buttons.append(b)
         return b
+
+    @property
+    def compact(self) -> bool:
+        """True when this group's small buttons show icons only."""
+        return self._compact
+
+    def set_compact(self, compact: bool) -> None:
+        """Show small buttons as icons only (compact) or with their text."""
+        if compact == self._compact:
+            return
+        self._compact = compact
+        for b in self.buttons:
+            if b.property("ribbonSize") == "small":
+                _apply_label_style(b, compact)
+
+    def text_width(self) -> int:
+        """How wide this group needs to be with every label showing.
+
+        Worked out from the text itself rather than from Qt's size hints, which are
+        only right after a layout pass; the ribbon has to decide before that.
+        """
+        columns: list[int] = []
+        for b in self.buttons:
+            text = b.defaultAction().text().replace("&&", "&") if b.defaultAction() else ""
+            advance = b.fontMetrics().horizontalAdvance(text)
+            if b.property("ribbonSize") == "small":
+                width = advance + SMALL_ICON.width() + 22
+                if self._starts[b]:
+                    columns.append(width)
+                elif columns:
+                    columns[-1] = max(columns[-1], width)
+            else:
+                columns.append(max(56, advance + 18))
+        return sum(columns) + 2 * max(0, len(columns) - 1) + 8
+
+
+def _apply_label_style(button: QToolButton, compact: bool) -> None:
+    """Icon-only or icon-and-text, with a minimum width that fits either way."""
+    if compact:
+        button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        button.setMinimumWidth(SMALL_ICON.width() + 14)
+        return
+    button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+    text = button.defaultAction().text().replace("&&", "&") if button.defaultAction() else ""
+    width = button.fontMetrics().horizontalAdvance(text)
+    button.setMinimumWidth(width + SMALL_ICON.width() + 22)
 
 
 class Ribbon(QWidget):
@@ -124,6 +197,9 @@ class Ribbon(QWidget):
         self._groups: dict[tuple[str, str], RibbonGroup] = {}
         self._collapsed = False
         self._page_layouts: dict[str, QHBoxLayout] = {}
+        self._tab_groups: dict[str, list[RibbonGroup]] = {}
+        self._labels = label_mode()
+        self._compact = False
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(6, 2, 6, 2)
@@ -169,12 +245,89 @@ class Ribbon(QWidget):
                 sep.setFrameShape(QFrame.Shape.VLine)
                 row.insertWidget(row.count() - 1, sep)
             g = RibbonGroup(title)
+            g.set_compact(self._compact)
             row.insertWidget(row.count() - 1, g)
             self._groups[key] = g
+            self._tab_groups.setdefault(tab, []).append(g)
         return self._groups[key]
 
     def add_action(self, tab: str, group: str, action: QAction, size: str = "large") -> QToolButton:
-        return self.group(tab, group).add_action(action, size)
+        button = self.group(tab, group).add_action(action, size)
+        self.fit()
+        return button
+
+    # --------------------------------------------------------------- fitting
+    @property
+    def labels(self) -> str:
+        """How small buttons are labelled: "auto", "text" or "icons"."""
+        return self._labels
+
+    def set_labels(self, mode: str, remember: bool = True) -> str:
+        """Choose how small buttons are labelled; "auto" fits them to the window."""
+        if mode not in LABEL_MODES:
+            raise ValueError(f"unknown label mode {mode!r}")
+        self._labels = mode
+        if remember:
+            import contextlib
+
+            from lumacryst.core import settings
+
+            # a read-only config directory must not break the ribbon
+            with contextlib.suppress(OSError):
+                settings.set(LABEL_SETTING, mode)
+        self.fit()
+        return mode
+
+    def natural_width(self, tab: str | None = None) -> int:
+        """How wide a tab wants to be with the text showing."""
+        name = tab or self.current_tab()
+        groups = self._tab_groups.get(name, [])
+        if not groups:
+            return 0
+        was = [g.compact for g in groups]
+        for g in groups:
+            g.set_compact(False)
+        width = sum(g.sizeHint().width() + 10 for g in groups)
+        for g, state in zip(groups, was, strict=True):
+            g.set_compact(state)
+        return int(width)
+
+    def fit(self) -> bool:
+        """Drop the small buttons' text on any tab that would not fit the window.
+
+        A ribbon wider than the window either forces the window wider or hides tools
+        behind a scrollbar; icons with tooltips keep every tool in sight. Each tab is
+        decided on its own, so a short tab keeps its labels.
+        """
+        available = self.width() - FIT_MARGIN
+        any_compact = False
+        for groups in self._tab_groups.values():
+            if not groups:
+                continue
+            was = groups[0].compact
+            if self._labels == "text":
+                compact = False
+            elif self._labels == "icons":
+                compact = True
+            elif available <= 0:
+                compact = was
+            else:
+                needed = sum(g.text_width() for g in groups) + 12 * (len(groups) - 1)
+                # hysteresis, so a slow drag does not flicker between the two
+                compact = needed > available if not was else needed > available - 60
+            for g in groups:
+                g.set_compact(compact)
+            any_compact = any_compact or compact
+        self._compact = any_compact
+        return any_compact
+
+    def compact_tabs(self) -> list[str]:
+        """Which tabs are showing icons only."""
+        return [t for t, gs in self._tab_groups.items() if gs and gs[0].compact]
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.fit()
 
     # --------------------------------------------------------------- state
     @property
@@ -201,3 +354,12 @@ class Ribbon(QWidget):
 
     def _on_tab(self, index: int) -> None:
         self.pages.setCurrentIndex(index)
+        self.fit()
+
+
+def label_mode() -> str:
+    """The label mode the user chose, or "auto"."""
+    from lumacryst.core import settings
+
+    value = str(settings.get(LABEL_SETTING, "auto"))
+    return value if value in LABEL_MODES else "auto"

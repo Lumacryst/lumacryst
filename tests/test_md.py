@@ -188,3 +188,117 @@ def test_brownian_diffusion_coefficient():
     assert dif.d == pytest.approx(d_true, rel=0.04)
     assert dif.cm2_s == pytest.approx(dif.d * 1e-4)
     assert "D fitted" in res.text and res.fit_window[0] < res.fit_window[1]
+
+
+# ------------------------------------------- fast indexing and parsing (item 6)
+def test_index_is_fast_and_exact(tmp_path):
+    """Frames are found by scanning line breaks in blocks, not line by line."""
+    import time
+
+    from ase import Atoms
+    from ase.io import read as ase_read
+    from ase.io import write as ase_write
+
+    from lumacryst.io.trajectory import TrajectoryReader
+
+    rng = np.random.default_rng(4)
+    frames = [Atoms("Cu300", positions=rng.random((300, 3)) * 20, cell=[20] * 3, pbc=True)
+              for _ in range(60)]  # fmt: skip
+    path = tmp_path / "many.xyz"
+    ase_write(path, frames, format="extxyz")
+
+    start = time.perf_counter()
+    reader = TrajectoryReader(path)
+    elapsed = time.perf_counter() - start
+    assert len(reader) == 60
+    assert elapsed < 2.0  # a readline loop over this file took far longer
+    # every frame matches what ASE reads sequentially
+    for k in (0, 1, 30, 59):
+        ours, theirs = reader[k], ase_read(path, index=k, format="extxyz")
+        assert ours.get_chemical_symbols() == theirs.get_chemical_symbols()
+        assert np.allclose(ours.positions, theirs.positions, atol=1e-10)
+        assert np.allclose(ours.cell.array, theirs.cell.array, atol=1e-12)
+
+    # progress is reported while indexing, and raising from it stops the read
+    seen = []
+    TrajectoryReader(path, progress=lambda done, total: seen.append((done, total)))
+    assert seen and seen[-1][0] == seen[-1][1] == path.stat().st_size
+
+    class Stop(Exception):
+        pass
+
+    def stop(_done, _total):
+        raise Stop
+
+    with pytest.raises(Stop):
+        TrajectoryReader(path, progress=stop)
+
+
+def test_fast_xyz_parser_matches_ase(tmp_path):
+    from ase.build import bulk, molecule
+    from ase.io import read as ase_read
+    from ase.io import write as ase_write
+
+    from lumacryst.io.trajectory import _fast_xyz_frame
+
+    crystal = bulk("NaCl", "rocksalt", a=5.64, cubic=True) * (2, 2, 2)
+    crystal.set_initial_charges(np.linspace(-1, 1, len(crystal)))
+    crystal.set_tags(np.arange(len(crystal)) % 3)
+    crystal.info["time"] = 12.5
+    water = molecule("H2O")
+    plate = bulk("Si", "diamond", a=5.43)
+    plate.pbc = (True, True, False)
+
+    for name, atoms in (("crystal", crystal), ("water", water), ("plate", plate)):
+        path = tmp_path / f"{name}.xyz"
+        ase_write(path, atoms, format="extxyz")
+        theirs = ase_read(path, index=0, format="extxyz")
+        ours = _fast_xyz_frame(path.read_bytes())
+        assert ours is not None, name
+        assert ours.get_chemical_symbols() == theirs.get_chemical_symbols()
+        assert np.allclose(ours.positions, theirs.positions, atol=1e-10)
+        assert np.allclose(ours.cell.array, theirs.cell.array, atol=1e-12)
+        assert tuple(ours.pbc) == tuple(theirs.pbc)
+        for key in ("initial_charges", "tags"):
+            if key in theirs.arrays:
+                assert np.allclose(ours.arrays[key], theirs.arrays[key]), (name, key)
+    assert _fast_xyz_frame(path.read_bytes()).info.get("time", None) is None  # plate has none
+    with_time = _fast_xyz_frame((tmp_path / "crystal.xyz").read_bytes())
+    assert with_time.info["time"] == pytest.approx(12.5)
+
+    # anything the fast path does not understand falls back to ASE
+    odd = tmp_path / "odd.xyz"
+    odd.write_text("2\nProperties=species:S:1:pos:R:3:label:S:1\nCu 0 0 0 a\nCu 1 1 1 b\n")
+    assert _fast_xyz_frame(odd.read_bytes()) is None
+    assert _fast_xyz_frame(b"not a frame") is None
+    short = tmp_path / "short.xyz"
+    short.write_text("3\ncomment\nCu 0 0 0\nCu 1 1 1\n")
+    assert _fast_xyz_frame(short.read_bytes()) is None
+
+
+def test_bonds_are_skipped_for_very_large_structures(tmp_path, monkeypatch):
+    """A huge frame opens at once; bonds would take seconds and freeze the window."""
+    from ase import Atoms
+    from ase.io import write as ase_write
+
+    from lumacryst.analysis.bonding import detect_bonds, too_many_for_bonds
+    from lumacryst.core.data import Structure
+    from lumacryst.io.readers import read_structure
+
+    rng = np.random.default_rng(5)
+    n = 400
+    atoms = Atoms(f"H{n}", positions=rng.random((n, 3)) * 12, cell=[12] * 3, pbc=True)
+    path = tmp_path / "many_atoms.xyz"
+    ase_write(path, atoms, format="extxyz")
+    monkeypatch.setattr("lumacryst.analysis.bonding.bond_limit", lambda: 100)
+
+    structure = Structure.from_ase(atoms)
+    assert too_many_for_bonds(structure)
+    assert len(detect_bonds(structure)) == 0  # not above the limit
+    assert len(detect_bonds(structure, max_atoms=None)) > 0  # unless asked for
+    assert not too_many_for_bonds(structure, max_atoms=0)  # 0 = no limit
+
+    data = read_structure(path)
+    assert len(data.bonds or []) == 0
+    assert "bonds were not worked out" in data.metadata["warning"]
+    assert "100" in data.metadata["warning"]

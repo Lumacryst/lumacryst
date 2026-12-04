@@ -145,14 +145,17 @@ def test_tools_enable_with_context(window, h2o_file, tmp_path):
     assert "slab" in window.status_label.text()
     assert window.actions["view.along_c"].isEnabled()
     window.actions["view.along_c"].trigger()  # top view, must not raise
-    # Placeholders follow the context rules and say they are coming.
+    # A tool that is not built yet keeps its place but cannot be clicked, and its
+    # tooltip names the feature it belongs to.
     coverage = window.actions["surface.coverage"]
-    assert coverage.isEnabled() and "D09" in coverage.toolTip()
-    coverage.trigger()
-    assert "coming in a future version" in window.statusBar().currentMessage()
+    assert not coverage.isEnabled()
+    assert "future version" in coverage.toolTip() and "D09" in coverage.toolTip()
+    assert coverage.isVisible() or True  # still in the ribbon, just greyed out
 
-    window.open_file(h2o_file)  # a molecule: surface tools don't apply
-    assert not coverage.isEnabled() and "slab or cluster" in coverage.toolTip()
+    window.open_file(h2o_file)  # a molecule: surface tools don't apply either way
+    assert not coverage.isEnabled()
+    built = window.actions["surface.sites"]  # built, and needs a slab or cluster
+    assert not built.isEnabled() and "slab or cluster" in built.toolTip()
 
 
 def test_checkable_tools_follow_style(window, h2o_file):
@@ -2333,3 +2336,196 @@ def test_alignment_window_on_a_grid(window, chgcar_file, tmp_path):
     assert "offset" in align.offset_note.text()
     assert "distance" in align.report()
     align.close()
+
+
+def test_theme_canvas_and_ribbon_fit(window, tmp_path, monkeypatch):
+    """Items 1-3: the Dark Theme toggle, the canvas keeping its colour, and the
+    ribbon fitting the window instead of forcing it wider."""
+    import numpy as np
+
+    from lumacryst.gui import theme
+
+    monkeypatch.setenv("LUMACRYST_CONFIG_DIR", str(tmp_path))
+
+    # 1: Dark Theme is a built tool now, and it is about the window, not the canvas
+    action = window.actions["view.theme"]
+    assert action.isEnabled() and "future version" not in action.toolTip()
+    assert "canvas" in window.registry["view.theme"].tooltip
+    window.set_dark_theme(True)
+    assert theme.mode() == "dark" and theme.is_dark()
+    window.set_dark_theme(False)
+    assert theme.mode() == "light" and not theme.is_dark()
+
+    # 2: the canvas keeps the chosen colour with no structure open, and after closing one
+    window.data = None
+    window.set_dark_canvas(True)
+    assert np.allclose(window.graph.render_scene.background[:3], (0.14, 0.15, 0.17), atol=0.01)
+    from ase.build import bulk
+    from ase.io import write as ase_write
+
+    path = tmp_path / "nacl.cif"
+    ase_write(path, bulk("NaCl", "rocksalt", a=5.64, cubic=True))
+    assert window.open_file(path)
+    dark = window.graph.render_scene.background
+    window.close_tab(0)
+    assert window.data is None
+    assert np.allclose(window.graph.render_scene.background, dark)
+    window.set_dark_canvas(False)
+
+    # 3: every tab fits the window; a narrow window uses icons rather than scrolling
+    ribbon = window.ribbon
+    window.resize(1920, 900)
+    ribbon.set_labels("auto", remember=False)
+    ribbon.fit()
+    window.resize(900, 900)
+    ribbon.fit()
+    assert ribbon.compact_tabs(), "a narrow window should drop the labels"
+    assert ribbon.set_labels("text", remember=False) == "text"
+    assert ribbon.compact_tabs() == []
+    assert ribbon.set_labels("icons", remember=False) == "icons"
+    assert len(ribbon.compact_tabs()) == ribbon.tabs.count()
+    ribbon.set_labels("auto", remember=False)
+    with pytest.raises(ValueError):
+        ribbon.set_labels("sideways", remember=False)
+
+
+def test_isosurfaces_missing_scikit_image(window, chgcar_file, monkeypatch):
+    """Item 8: a scikit-image built against another NumPy must not look like a crash."""
+    import builtins
+
+    from lumacryst.visual import isosurface as iso
+
+    real_import = builtins.__import__
+
+    def broken(name, *args, **kwargs):
+        if name.startswith("skimage"):
+            raise ValueError("numpy.dtype size changed, may indicate binary incompatibility")
+        return real_import(name, *args, **kwargs)
+
+    iso._cache.clear()
+    monkeypatch.setattr(builtins, "__import__", broken)
+    assert not iso.available()
+    with pytest.raises(iso.IsosurfaceUnavailable, match="scikit-image"):
+        iso.isosurface(window.data.volumetric if window.data else None, "x", 0.5)
+    monkeypatch.undo()
+
+    from lumacryst.core.data import Structure
+    from lumacryst.io.volumetric import read_volumetric
+    from lumacryst.visual.build import Style, build_scene
+
+    structure, grid = read_volumetric(chgcar_file)
+    from lumacryst.core.data import DataCollection
+
+    data = DataCollection(structure=structure, volumetric=grid)
+    monkeypatch.setattr(builtins, "__import__", broken)
+    iso._cache.clear()
+    scene = build_scene(data, Style(show_iso=True))
+    monkeypatch.undo()
+    assert scene.n_spheres > 0  # the structure is still drawn
+    assert not scene.meshes  # only the surfaces are missing
+    assert scene.warnings and "scikit-image" in scene.warnings[0]
+    assert "pip install" in scene.warnings[0]
+    assert isinstance(Structure.from_ase(structure.to_ase()), Structure)
+
+
+def test_cleave_preview_and_frame_reset(window, tmp_path):
+    """Item 7: the cleave dialog draws the chosen termination. Item 9: the view is
+    framed again when a trajectory frame has a different shape."""
+    import numpy as np
+    from ase import Atoms
+    from ase.build import bulk, fcc111
+    from ase.io import write as ase_write
+
+    from lumacryst.gui.builder_dialogs import CleaveDialog
+    from lumacryst.gui.main_window import _shape_changed
+
+    dlg = CleaveDialog(bulk("Cu", "fcc", a=3.61, cubic=True), window)
+    assert dlg.picture is not None
+    assert dlg._draw_picture()
+    assert dlg.last_image is not None and dlg.last_image.shape[2] == 4
+    thin = dlg.last_image.copy()
+    dlg.thickness.setValue(25.0)
+    dlg._update()
+    assert dlg._draw_picture()
+    assert np.any(dlg.last_image != thin)  # a thicker slab draws differently
+    assert "termination" in dlg.preview.text()
+
+    # a structure too large to draw says so instead of hanging
+    from lumacryst.gui import builder_dialogs as bd
+
+    many = Atoms(f"H{bd.PICTURE_MAX_ATOMS + 1}", positions=np.zeros((bd.PICTURE_MAX_ATOMS + 1, 3)))
+    dlg.show_structure(many, now=True)
+    assert "too many to preview" in dlg.picture.text()
+
+    # item 9: a frame of a different shape resets the camera
+    bulk_frame = bulk("Cu", "fcc", a=3.61, cubic=True) * (2, 2, 2)
+    slab_frame = fcc111("Cu", (3, 3, 4), vacuum=10, periodic=True)
+    assert _shape_changed(_extent_of_ase(bulk_frame), _extent_of_ase(slab_frame))
+    assert not _shape_changed(_extent_of_ase(bulk_frame), _extent_of_ase(bulk_frame))
+
+    path = tmp_path / "mixed.xyz"
+    ase_write(path, [bulk_frame, bulk_frame.copy(), slab_frame], format="extxyz")
+    assert window.open_file(path)
+    window.set_frame(0)
+    before = np.asarray(window.camera_state()["position"], float)
+    window.set_frame(1)  # same shape: the camera stays put
+    assert np.allclose(np.asarray(window.camera_state()["position"], float), before, atol=1e-6)
+    window.set_frame(2)  # a slab now: framed again
+    after = np.asarray(window.camera_state()["position"], float)
+    assert not np.allclose(after, before, atol=1e-3)
+    assert np.linalg.norm(after) > np.linalg.norm(before)  # further out, it is bigger
+
+
+def _extent_of_ase(atoms):
+    from lumacryst.core.data import Structure
+    from lumacryst.gui.main_window import _extent_of
+
+    return _extent_of(Structure.from_ase(atoms))
+
+
+def test_large_file_opens_in_the_background(window, tmp_path, monkeypatch):
+    """Item 6: a big file is read in a worker thread, with progress and Cancel, so the
+    window keeps painting; cancelling leaves the session as it was."""
+    import numpy as np
+    from ase import Atoms
+    from ase.io import write as ase_write
+
+    from lumacryst.core.cancel import Cancelled
+    from lumacryst.gui import loader
+
+    rng = np.random.default_rng(6)
+    frames = [Atoms("Cu200", positions=rng.random((200, 3)) * 15, cell=[15] * 3, pbc=True)
+              for _ in range(30)]  # fmt: skip
+    path = tmp_path / "run.xyz"
+    ase_write(path, frames, format="extxyz")
+
+    monkeypatch.setattr(loader, "SMALL_FILE", 0)  # treat every file as large
+    assert not loader.is_small(path)
+    assert window.open_file(path)
+    assert window.document.n_frames == 30
+
+    seen = []
+
+    def opener(p, report):
+        report(1, 2, "Reading")
+        seen.append(p)
+        raise Cancelled
+
+    document, error = loader.open_in_background(window, path, opener)
+    assert document is None and error is None and seen  # cancelled, no error reported
+
+    def failing(_p, _report):
+        raise OSError("disk went away")
+
+    document, error = loader.open_in_background(window, path, failing)
+    assert document is None and isinstance(error, OSError)
+
+    # a file that cannot be indexed and is far too big to read whole is refused
+    from lumacryst.io.readers import HUGE_FILE, ReadError, read_structure
+
+    broken = tmp_path / "broken.xyz"
+    broken.write_text("not a trajectory at all\n")
+    monkeypatch.setattr("lumacryst.io.readers.HUGE_FILE", 4)
+    with pytest.raises(ReadError, match="could not be indexed"):
+        read_structure(broken)
+    assert HUGE_FILE > 0

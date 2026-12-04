@@ -23,11 +23,14 @@ FORMAT_VERSION = 1
 class FileSource:
     path: str
     format: str | None = None
+    #: Called with (done, total, what) while a long file is read; not part of the
+    #: source's identity, so two sources that differ only here are the same source.
+    progress: Any = field(default=None, compare=False, hash=False, repr=False)
 
     def load(self) -> DataCollection:
         from lumacryst.io.readers import read_structure
 
-        return read_structure(self.path, format=self.format)
+        return read_structure(self.path, format=self.format, progress=self.progress)
 
     def describe(self) -> str:
         return Path(self.path).name
@@ -257,8 +260,10 @@ class Document:
         self.data = self.evaluator.evaluate(self.state)  # raises if the source is bad
 
     @classmethod
-    def open(cls, path: str | Path, format: str | None = None) -> Document:
-        return cls(FileSource(str(path), format))
+    def open(cls, path: str | Path, format: str | None = None, progress=None) -> Document:
+        """Open a file. ``progress(done, total, what)`` is called while a long file is
+        indexed, so a caller on a worker thread can show progress and cancel."""
+        return cls(FileSource(str(path), format, progress))
 
     @classmethod
     def build(cls, builder: str, **params) -> Document:

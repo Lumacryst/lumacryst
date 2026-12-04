@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QDoubleSpinBox,
     QFormLayout,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -56,10 +57,35 @@ def _ispin(lo, hi, value) -> QSpinBox:
     return s
 
 
+def _as_ase(atoms):
+    """An ``ase.Atoms``, from either an ASE or a pymatgen structure."""
+    if atoms is None or hasattr(atoms, "get_positions"):
+        return atoms
+    try:
+        from pymatgen.io.ase import AseAtomsAdaptor
+
+        return AseAtomsAdaptor.get_atoms(atoms)
+    except Exception:
+        return None
+
+
+#: Size of the picture shown beside a builder's settings.
+PICTURE_SIZE = (340, 280)
+#: How long to wait after the last change before drawing the picture (ms).
+PICTURE_DELAY = 180
+#: Structures larger than this are not drawn in the preview (it would be slow and
+#: the picture would be a blur anyway).
+PICTURE_MAX_ATOMS = 4000
+
+
 class _BuilderDialog(QDialog):
-    def __init__(self, title: str, parent=None):
+    """Settings on the left, a short summary underneath, and — when ``picture`` is on —
+    a drawing of what will be built on the right, so a choice can be seen before OK."""
+
+    def __init__(self, title: str, parent=None, picture: bool = False):
         super().__init__(parent)
         self.setWindowTitle(title)
+        self.main = parent
         self.form = QFormLayout()
         self.preview = QLabel()
         self.preview.setWordWrap(True)
@@ -68,14 +94,87 @@ class _BuilderDialog(QDialog):
         )
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
+        self.picture: QLabel | None = None
+        self._pending = None
+        self._timer = None
+        #: The last picture drawn, as pixels (handy for tests and for saving it).
+        self.last_image = None
+        left = QVBoxLayout()
+        left.addLayout(self.form)
+        left.addWidget(self.preview)
+        left.addStretch(1)
         lay = QVBoxLayout(self)
-        lay.addLayout(self.form)
-        lay.addWidget(self.preview)
+        if picture:
+            from PySide6.QtCore import QTimer
+
+            self.picture = QLabel()
+            self.picture.setFixedSize(*PICTURE_SIZE)
+            self.picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.picture.setFrameShape(QFrame.Shape.StyledPanel)
+            self.picture.setText(theme.span("Preview"))
+            self._timer = QTimer(self)
+            self._timer.setSingleShot(True)
+            self._timer.setInterval(PICTURE_DELAY)
+            self._timer.timeout.connect(self._draw_picture)
+            body = QHBoxLayout()
+            body.addLayout(left, 3)
+            body.addWidget(self.picture, 2)
+            lay.addLayout(body)
+        else:
+            lay.addLayout(left)
         lay.addWidget(self.buttons)
 
     def _show(self, ok: bool, text: str) -> None:
         self.preview.setText(text if ok else theme.span(text, "error"))
         self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(ok)
+
+    # ----------------------------------------------------------------- the picture
+    def show_structure(self, atoms, now: bool = False) -> None:
+        """Draw ``atoms`` in the picture panel, a moment after the last change.
+
+        ``atoms`` may be an ``ase.Atoms`` or a pymatgen structure (what the slab
+        generator hands back), so builders can pass whatever they already have.
+        """
+        if self.picture is None:
+            return
+        self._pending = _as_ase(atoms)
+        if now or self._timer is None:
+            self._draw_picture()
+        else:
+            self._timer.start()
+
+    def _draw_picture(self) -> bool:
+        atoms = self._pending
+        if self.picture is None:
+            return False
+        if atoms is None or len(atoms) == 0:
+            self.picture.setText(theme.span("Nothing to draw"))
+            return False
+        if len(atoms) > PICTURE_MAX_ATOMS:
+            self.picture.setText(theme.span(f"{len(atoms)} atoms: too many to preview"))
+            return False
+        from PySide6.QtGui import QImage, QPixmap
+
+        from lumacryst.core.data import DataCollection, Structure
+        from lumacryst.visual.build import Style, build_scene
+        from lumacryst.visual.build import style_for_new_structure as fresh
+
+        style = fresh(self.main.style_) if hasattr(self.main, "style_") else Style()
+        try:
+            from lumacryst.analysis.bonding import detect_bonds
+            from lumacryst.render.realtime.view import render_image
+
+            structure = Structure.from_ase(atoms)
+            data = DataCollection(structure=structure, bonds=detect_bonds(structure))
+            image = render_image(build_scene(data, style), size=PICTURE_SIZE)
+        except Exception as e:
+            self.picture.setText(theme.span(f"Cannot draw this yet: {e}", "error"))
+            return False
+        self.last_image = image
+        h, w = image.shape[:2]
+        qimage = QImage(bytes(image), w, h, 4 * w, QImage.Format.Format_RGBA8888)
+        self.picture.setPixmap(QPixmap.fromImage(qimage))
+        return True
 
 
 # ------------------------------------------------------------------------- bulk (B01)
@@ -189,7 +288,7 @@ class SurfaceDialog(_BuilderDialog):
 # ------------------------------------------------------------------------- cleave (D01, D03)
 class CleaveDialog(_BuilderDialog):
     def __init__(self, bulk_atoms, parent=None):
-        super().__init__("Cleave Slab", parent)
+        super().__init__("Cleave Slab", parent, picture=True)
         self.bulk = bulk_atoms
         self.h, self.k, self.l = _ispin(-9, 9, 1), _ispin(-9, 9, 1), _ispin(-9, 9, 1)
         miller = QWidget()
@@ -262,12 +361,16 @@ class CleaveDialog(_BuilderDialog):
 
     def _count(self, *_):
         if not self._terms:
+            self.show_structure(None)
             return
         k = max(self.terminations.currentRow(), 0)
-        term = self._terms[k][0]
+        term, slab = self._terms[k]
         n = term.n_atoms * self.nx.value() * self.ny.value()
         warn = " · <b>polar</b>" if term.polar else ""
         self._show(True, f"{len(self._terms)} termination(s) · selected: {n} atoms{warn}")
+        # the picture shows one cell of the chosen termination: the repeats do not
+        # change where the surface is cut, and one cell draws quickly
+        self.show_structure(slab)
 
 
 # ------------------------------------------------------------------------- nanoparticles (B07)

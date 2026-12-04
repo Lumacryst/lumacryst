@@ -6,7 +6,8 @@ import logging
 import warnings
 from pathlib import Path
 
-from lumacryst.analysis.bonding import detect_bonds
+from lumacryst.analysis.bonding import bond_limit, detect_bonds, too_many_for_bonds
+from lumacryst.core.cancel import Cancelled
 from lumacryst.core.data import DataCollection, Structure
 from lumacryst.io.electronic import ElectronicReadError, is_vasprun, read_vasprun
 from lumacryst.io.magnetism import MagnetismReadError, is_outcar, outcar_next_to, read_moments
@@ -79,15 +80,42 @@ def _read_project(path: Path) -> DataCollection:
         raise ReadError(str(e)) from e
 
 
-def _read_trajectory(path: Path, fmt: str, index: int, bonds: bool) -> DataCollection | None:
+def bond_note(structure) -> str:
+    """A note for the metadata when a structure is too large for automatic bonds."""
+    if not too_many_for_bonds(structure):
+        return ""
+    return (f"{len(structure)} atoms: bonds were not worked out automatically (the limit "
+            f"is {bond_limit()}). Build \u2192 Bond Rules can find them anyway, which "
+            "takes a few seconds per 100,000 atoms.")  # fmt: skip
+
+
+#: Above this size a file must be readable frame by frame; reading it whole would
+#: exhaust memory (A05, item 6).
+HUGE_FILE = 256 << 20
+
+
+def _read_trajectory(path: Path, fmt: str, index: int, bonds: bool,
+                     progress=None) -> DataCollection | None:  # fmt: skip
     """Multi-frame files (A05): the frame ``index`` with the whole trajectory attached;
     None for a single frame (read as a plain structure)."""
     from lumacryst.io.trajectory import TrajectoryError, TrajectoryReader
 
+    def report(done: int, total: int) -> None:
+        if progress is not None:
+            progress(done, total, "Indexing frames")
+
     try:
-        reader = TrajectoryReader(path, fmt)
+        reader = TrajectoryReader(path, fmt, progress=report)
+    except Cancelled:
+        raise  # the user asked to stop: not a problem with the file
     except Exception as e:  # not indexable: the plain reader tries, and reports errors
         log.warning("%s: read as a single structure (%s)", path.name, e)
+        if path.stat().st_size > HUGE_FILE:
+            raise ReadError(
+                f"{path.name} is {path.stat().st_size / 1e9:.1f} GB and its frames could "
+                f"not be indexed ({e}). Reading it in one piece would need more memory "
+                "than most machines have; check the file, or split it first."
+            ) from e
         return None
     if len(reader) < 2:
         return None
@@ -108,6 +136,7 @@ def _read_trajectory(path: Path, fmt: str, index: int, bonds: bool) -> DataColle
             "n_frames": n,
             "frame": int(index),
             "timestep_fs": reader.timestep_fs,
+            **({"warning": note} if (note := bond_note(structure)) else {}),
         },
         trajectory=reader,
     )
@@ -118,6 +147,7 @@ def read_structure(
     format: str | None = None,
     index: int = 0,
     bonds: bool = True,
+    progress=None,
 ) -> DataCollection:
     """Read one frame of a structure file.
 
@@ -149,7 +179,7 @@ def read_structure(
         else (format if format in ("extxyz", "vasp-xdatcar", "lammps-dump-text", "traj") else None)
     )
     if traj_fmt is not None:
-        data = _read_trajectory(path, traj_fmt, index, bonds)
+        data = _read_trajectory(path, traj_fmt, index, bonds, progress)
         if data is not None:
             return data
     fmt = format or guess_format(path)
@@ -190,6 +220,10 @@ def read_structure(
 
     structure = Structure.from_ase(atoms)
     log.info("Read %s: %s (format %s)", path.name, structure.formula, fmt or "auto")
+    note = bond_note(structure) if bonds else ""
+    if note:
+        metadata["warning"] = note
+        log.info("%s: %s", path.name, note)
     return DataCollection(
         structure=structure,
         bonds=detect_bonds(structure) if bonds else None,
@@ -207,7 +241,7 @@ def _read_volumetric(path: Path, fmt: str, bonds: bool) -> DataCollection:
         structure=structure,
         bonds=detect_bonds(structure) if bonds else None,
         source=str(path),
-        metadata={"format": fmt},
+        metadata={"format": fmt, **({"warning": note} if (note := bond_note(structure)) else {})},
         volumetric=grid,
     )
 

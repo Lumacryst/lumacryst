@@ -42,11 +42,14 @@ class Command:
     def availability(self, ctx: Context) -> tuple[bool, str]:
         """(enabled, reason). The reason explains a disabled command.
 
-        Planned commands follow the same context rules as built ones, so the ribbon
-        already behaves like the finished application; running one only reports
-        that it is coming.
+        A tool that is not built yet stays visible in its place — so the ribbon shows
+        where it will be — but is disabled, with the feature it belongs to in the
+        reason. Clicking a tool should always do something, so nothing that cannot
+        act is left clickable.
         """
-        if self.handler is None and not self.planned:
+        if self.handler is None:
+            if self.planned:
+                return False, f"Coming in a future version (feature {self.planned})."
             return False, "Not available."
         for req in self.requires:
             reason = req(ctx)
