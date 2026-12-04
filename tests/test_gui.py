@@ -1017,18 +1017,22 @@ def test_save_and_open_project(window, tmp_path, monkeypatch):
     assert window.document.can_undo  # the supercell step can be undone after opening
     assert "each can be undone" in window.statusBar().currentMessage()
 
-    # unsaved changes: Cancel keeps them, Discard drops them
+    # unsaved changes are asked about when their tab closes: Cancel keeps the tab,
+    # Save saves it first, Discard drops it
     window.confirm_discard = True
     try:
         window.apply_step(Supercell((1, 1, 2)))
+        tabs = window.doc_tabs.count()
         monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Cancel)
-        assert not window.open_file(cif) and len(window.data.structure) == 16
+        assert not window.close_tab() and window.doc_tabs.count() == tabs
+        assert len(window.data.structure) == 16
         monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Save)
-        assert window.open_file(cif)  # saved to session.lumacryst first
-        assert window.open_file(target) and len(window.data.structure) == 16
+        assert window.close_tab() and window.doc_tabs.count() == tabs - 1
+        assert window.open_file(target) and len(window.data.structure) == 16  # was saved
         window.apply_step(Supercell((1, 1, 2)))
         monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Discard)
-        assert window.open_file(cif) and len(window.data.structure) == 4
+        assert window.close_tab()
+        assert window.open_file(target) and len(window.data.structure) == 16  # not saved
     finally:
         window.confirm_discard = False
     (tmp_path / "broken.lumacryst").write_text("not a zip")
@@ -1548,3 +1552,75 @@ def test_dark_desktop_theme(window):
         qapp.setPalette(original)
         qapp.processEvents()
     assert window.ribbon.styleSheet() == style_sheet(theme.LIGHT)
+
+
+def test_document_tabs(window, chgcar_file, tmp_path, monkeypatch):
+    """Each file opens in its own tab with its own structure, selection, style,
+    isosurface, undo history and ribbon tab; the tools follow the active tab."""
+    from dataclasses import replace
+
+    from ase.build import add_adsorbate, fcc111
+    from PySide6.QtWidgets import QMessageBox
+
+    from lumacryst.pipeline.steps import Supercell
+
+    window.close_all_tabs()
+    assert window.doc_tabs.count() == 0 and window.data is None
+    assert not window.actions["file.export_image"].isEnabled()
+
+    assert window.open_file(chgcar_file)  # tab 1: volumetric data
+    assert window.doc_tabs.count() == 1 and window.doc_tabs.tabText(0) == "CHGCAR"
+    assert window.ribbon.current_tab() == "Electronic" and window.iso_panel.isVisible()
+    level = window.iso_panel.settings().level
+    window.iso_panel.value.setValue(level * 0.5)
+    window._iso_changed()
+    chosen = window.style_.iso.level
+    window.set_selection([0, 1])
+    window.style_ = replace(window.style_, mode="space-filling")
+    window.apply_step(Supercell((2, 1, 1)))
+    window.set_selection([3])
+
+    slab = fcc111("Pt", (2, 2, 3), vacuum=8.0)
+    add_adsorbate(slab, "O", 1.5, "fcc")
+    path = tmp_path / "POSCAR"
+    slab.write(path, format="vasp")
+    assert window.open_file(path)  # tab 2: a slab
+    assert window.doc_tabs.count() == 2 and window.doc_tabs.currentIndex() == 1
+    assert window.ribbon.current_tab() == "Surface" and not window.iso_panel.isVisible()
+    assert window.selection == set() and len(window.data.structure) == 13
+    assert window.actions["surface.sites"].isEnabled()
+    assert not window.actions["elec.charge"].isEnabled()
+    assert not window.document.can_undo
+    window.ribbon.select_tab("Build")
+
+    window.doc_tabs.setCurrentIndex(0)  # back to the CHGCAR tab: everything as it was
+    assert len(window.data.structure) == 16 and window.selection == {3}
+    assert window.style_.mode == "space-filling" and window.document.can_undo
+    assert window.iso_panel.isVisible() and window.style_.iso.level == pytest.approx(chosen)
+    assert window.iso_panel.settings().level == pytest.approx(chosen)
+    assert window.ribbon.current_tab() == "Electronic"
+    assert window.actions["elec.charge"].isEnabled()
+    assert window.doc_tabs.tabText(0) == "CHGCAR *" and window.is_modified
+    assert "CHGCAR *" in window.windowTitle()
+
+    window.next_tab()
+    assert window.doc_tabs.currentIndex() == 1 and window.ribbon.current_tab() == "Build"
+    assert window.style_.mode == "space-filling"  # a new tab took the drawing preferences
+
+    # closing: the slab tab goes, the CHGCAR tab is shown; quitting asks about it
+    window.actions["file.close"].trigger()
+    assert window.doc_tabs.count() == 1 and len(window.data.structure) == 16
+    asked = []
+    window.confirm_discard = True
+    try:
+        monkeypatch.setattr(
+            QMessageBox, "exec", lambda self: asked.append(1) or QMessageBox.StandardButton.Cancel
+        )
+        assert not window.maybe_discard_all() and asked == [1]
+        monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Discard)
+        assert window.close_all_tabs()
+    finally:
+        window.confirm_discard = False
+    assert window.doc_tabs.count() == 0 and window.data is None
+    assert not window.doc_tabs.isVisible() and window.windowTitle() == "LumaCryst"
+    assert not window.iso_panel.isVisible()
