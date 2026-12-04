@@ -60,6 +60,8 @@ def standard_commands() -> list[Command]:
           "A07", S, shortcut="Ctrl+Shift+S"),
         C("file.close", "Close Tab", "Home", "File", "x", "Close the current tab", S,
           shortcut="Ctrl+W", size="small"),
+        C("file.export_python", "Python Script", "Home", "File", "file-code",
+          "The steps so far as a script you can run (O03)", S, size="small"),
         P("file.import_db", "From Database", "Home", "File", "database",
           "Materials Project, COD, OPTIMADE", "P01"),
         P("file.export_structure", "Export Structure", "Home", "File", "file-output",

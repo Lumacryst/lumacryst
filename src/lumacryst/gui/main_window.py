@@ -355,6 +355,16 @@ class MainWindow(QMainWindow):
         if exec_modal(dlg):
             self.apply_step(dlg.step())
 
+    def code_dialog(self):
+        """The pipeline as a Python script (O03)."""
+        from lumacryst.gui.code_dialog import CodeDialog
+
+        if self.document is None:
+            return None
+        dlg = CodeDialog(self)
+        exec_modal(dlg)
+        return dlg
+
     def show_palette(self):
         """Command palette (O07): find any tool by name."""
         from lumacryst.gui.palette import CommandPalette
@@ -1785,6 +1795,7 @@ class MainWindow(QMainWindow):
         r.bind("view.color_property", self.color_dialog)
         r.bind("view.dark_canvas", self.set_dark_canvas)
         r.bind("help.palette", self.show_palette)
+        r.bind("file.export_python", self.code_dialog)
         r.bind("view.slice", self.cut_dialog)
         for cid, name in (("build.strain", "StrainDialog"), ("build.clean", "CleanDialog"),
                           ("build.orient", "OrientDialog"), ("build.merge", "MergeDialog"),
@@ -1943,6 +1954,7 @@ class MainWindow(QMainWindow):
                 A["file.save"],
                 A["file.save_as"],
                 A["file.export_structure"],
+                A["file.export_python"],
                 A["file.export_image"],
                 A["render.pathtrace"],
             ]

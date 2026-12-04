@@ -468,3 +468,101 @@ def test_rattle_and_separate():
     assert np.allclose((p[0] + p[1]) / 2, [0.15, 0, 0], atol=1e-6)  # the centre stays put
     with pytest.raises(StepError, match="distance"):
         Separate(0.0).apply(data)
+
+
+# ------------------------------------------------------------- python export (O03)
+def _run_script(code: str, tmp_path, name="script.py"):
+    """Run a generated script in a fresh process and return what it wrote."""
+    import os
+    import subprocess
+    import sys
+
+    path = tmp_path / name
+    path.write_text(code, encoding="utf-8")
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    r = subprocess.run([sys.executable, str(path)], capture_output=True, text=True,
+                       cwd=tmp_path, timeout=300, env=env)  # fmt: skip
+    assert r.returncode == 0, r.stderr[-2000:]
+    return r
+
+
+def test_generated_script_reproduces_the_structure(tmp_path):
+    from ase.build import bulk
+    from ase.io import read
+
+    from lumacryst.pipeline.codegen import script
+    from lumacryst.pipeline.document import Document
+    from lumacryst.pipeline.steps import (
+        DeleteAtoms,
+        SetElement,
+        SetVacuum,
+        Strain,
+        Supercell,
+        Wrap,
+    )
+
+    source = tmp_path / "cu.cif"
+    bulk("Cu", "fcc", a=3.61, cubic=True).write(source)
+    doc = Document.open(source)
+    for step in (Supercell((2, 2, 1)), DeleteAtoms((0,)), SetElement((1,), "Ag"),
+                 Strain((0.01, 0.01, 0.0, 0.0, 0.0, 0.0)), SetVacuum(12.0), Wrap()):  # fmt: skip
+        doc.apply(step)
+    expected = doc.data.structure.to_ase()
+
+    code = script(doc.state, output="out.vasp")
+    assert "every step below is plain ASE" in code
+    assert "LumaCryst" not in code.split('"""')[2]  # no fallbacks in the body
+    _run_script(code, tmp_path)
+    got = read(tmp_path / "out.vasp")
+    assert got.get_chemical_symbols() == expected.get_chemical_symbols()
+    assert np.allclose(got.positions, expected.positions, atol=1e-6)
+    assert np.allclose(got.cell[:], expected.cell[:], atol=1e-6)
+
+
+def test_generated_script_falls_back_to_lumacryst(tmp_path):
+    from ase.build import bulk
+    from ase.io import read
+
+    from lumacryst.pipeline.codegen import call, script
+    from lumacryst.pipeline.document import Document
+    from lumacryst.pipeline.steps import BondRules, StandardCell, Supercell
+
+    source = tmp_path / "nacl.cif"
+    bulk("NaCl", "rocksalt", a=5.64, cubic=True).write(source)
+    doc = Document.open(source)
+    doc.apply(StandardCell("conventional"))  # no short ASE equivalent
+    doc.apply(Supercell((2, 1, 1)))
+    doc.apply(BondRules(include_metal_metal=True))
+    expected = doc.data.structure.to_ase()
+
+    code = script(doc.state, output="out.cif")
+    assert "StandardCell(kind='conventional').apply_to(atoms)  # LumaCryst" in code
+    assert "pip install lumacryst" in code
+    assert code.count("from lumacryst.pipeline.steps import") == 1  # imports are merged
+    _run_script(code, tmp_path)
+    got = read(tmp_path / "out.cif")
+    assert len(got) == len(expected)
+    assert np.allclose(sorted(got.get_atomic_numbers()), sorted(expected.get_atomic_numbers()))
+
+    assert call(Supercell((2, 1, 1))) == "Supercell(repeat=(2, 1, 1))"
+    assert call(BondRules()) == "BondRules()"  # defaults are left out
+
+
+def test_script_from_a_builder_and_the_pipeline_flavour(tmp_path):
+    from ase.io import read
+
+    from lumacryst.pipeline.codegen import script
+    from lumacryst.pipeline.document import Document
+    from lumacryst.pipeline.steps import Supercell
+
+    doc = Document.build("bulk", name="Cu", crystalstructure="fcc", a=3.61, cubic=True)
+    doc.apply(Supercell((2, 1, 1)))
+    code = script(doc.state, output="built.xyz")
+    assert "build_bulk(" in code and "atoms.repeat((2, 1, 1))" in code
+    _run_script(code, tmp_path, "built.py")
+    assert len(read(tmp_path / "built.xyz")) == len(doc.data.structure)
+
+    pipeline = script(doc.state, output="pipe.xyz", flavour="lumacryst")
+    assert "Document.build('bulk'" in pipeline and "document.apply(Supercell(" in pipeline
+    _run_script(pipeline, tmp_path, "pipe.py")
+    assert len(read(tmp_path / "pipe.xyz")) == len(doc.data.structure)
