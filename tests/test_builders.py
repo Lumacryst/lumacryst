@@ -202,3 +202,77 @@ def test_writer_errors(tmp_path):
     with pytest.raises(WriteError):
         write_structure(d.data, tmp_path / "x.unknown")
     assert guess_write_format(tmp_path / "POSCAR_final") == "vasp"
+
+
+# ------------------------------------------------- twisted bilayers (B23)
+def test_commensurate_angles_of_a_hexagonal_layer():
+    from lumacryst.builders.moire import (
+        commensurate_angles,
+        graphene_layer,
+        in_plane,
+        nearest_commensurate,
+        rotation,
+    )
+
+    layer = graphene_layer()
+    options = commensurate_angles(layer.cell.array, max_index=6, max_cells=200, max_angle=59.0)
+    by_angle = {round(c.angle, 4): c for c in options}
+    assert 21.7868 in by_angle and by_angle[21.7868].n_cells == 7
+    assert 13.1736 in by_angle and by_angle[13.1736].n_cells == 19
+    assert by_angle[21.7868].atoms(len(layer)) == 28
+    assert "21.78" in by_angle[21.7868].text
+
+    # both layers land on the same cell
+    plane = in_plane(layer.cell.array)
+    option = by_angle[13.1736]
+    bottom = np.asarray(option.first, float) @ plane
+    top = np.asarray(option.second, float) @ (rotation(option.angle) @ plane.T).T
+    assert np.allclose(bottom, top, atol=1e-9)
+
+    # the nearest angle, and the smallest cell within a tolerance
+    assert nearest_commensurate(layer.cell.array, 21.8).angle == pytest.approx(21.7868, abs=1e-3)
+    small = nearest_commensurate(layer.cell.array, 20.0, tolerance=2.0)
+    assert small.n_cells == 7 and small.angle == pytest.approx(21.7868, abs=1e-3)
+
+
+def test_build_twisted_bilayer():
+    from lumacryst.builders.crystals import BuildError
+    from lumacryst.builders.moire import LAYERS, build_moire, graphene_layer, standard_layer
+
+    layer = graphene_layer()
+    atoms, report = build_moire(layer, 21.7868, spacing=3.4, vacuum=16.0)
+    assert len(atoms) == 28 and atoms.get_chemical_formula() == "C28"
+    assert report.angle == pytest.approx(21.7868, abs=1e-3)
+    assert report.n_cells == 7 and report.strain < 1e-9
+    assert report.a == pytest.approx(2.46 / (2 * np.sin(np.radians(report.angle / 2))), abs=0.01)
+    assert "no strain" in report.text
+    distances = atoms.get_all_distances(mic=True)
+    np.fill_diagonal(distances, 9e9)
+    assert distances.min() == pytest.approx(1.4203, abs=1e-3)  # bonds are untouched
+    assert atoms.pbc.all()
+
+    # the two layers sit the right distance apart, inside the vacuum
+    heights = np.unique(np.round(atoms.positions[:, 2], 6))
+    assert len(heights) == 2 and heights[1] - heights[0] == pytest.approx(3.4)
+    assert atoms.cell.array[2, 2] == pytest.approx(3.4 + 16.0)
+
+    assert set(LAYERS) >= {"graphene", "hBN", "MoS2"}
+    bn, _r = build_moire(standard_layer("hBN"), 21.7868, max_cells=100)
+    assert bn.get_chemical_formula() == "B14N14"
+    with pytest.raises(BuildError, match="unknown layer"):
+        standard_layer("unobtainium")
+    # a small angle needs a huge cell: with a cap, the nearest angle that fits is used
+    # and the report says how far it had to move
+    coarse, note = build_moire(layer, 1.0, max_cells=50)
+    assert note.angle > 1.0 and note.n_cells <= 50 and len(coarse) == 2 * 2 * note.n_cells
+    assert "from the angle asked for" in note.text
+
+
+def test_moire_is_a_saveable_builder():
+    from lumacryst.pipeline.document import Document, source_from_dict
+
+    doc = Document.build("moire", layer="graphene", angle=13.1736, spacing=3.35)
+    assert len(doc.data.structure) == 76
+    assert "13.17" in doc.state.source.describe()
+    again = source_from_dict(doc.state.source.to_dict())
+    assert again == doc.state.source and len(again.load().structure) == 76

@@ -37,6 +37,9 @@ class Bands:
     #: Fat-band weights per element ("Fe") and element + orbital ("Fe d"),
     #: each (nspin, nk, nbands), summed over the atoms of that element.
     projections: dict[str, np.ndarray] = field(default_factory=dict)
+    #: Weight on each atom, (nspin, nk, nbands, natoms), summed over orbitals; this is
+    #: what the inverse participation ratio of F12 is computed from.
+    site_projections: np.ndarray | None = None
 
     @property
     def nspin(self) -> int:

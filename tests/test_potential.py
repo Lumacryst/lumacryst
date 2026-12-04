@@ -118,3 +118,94 @@ def test_cli(tmp_path, capsys):
     assert "Φ = 2.243 eV" in text and (tmp_path / "w.png").stat().st_size > 10_000
     assert main(["planar-average", str(DY / "LOCPOT.gz"), "-o", str(tmp_path / "w.csv")]) == 0
     assert main(["planar-average", str(DY / "LOCPOT.gz"), "--channel", "x"]) == 1
+
+
+# ------------------------------------------------- potential alignment (F13)
+def _cell_and_field(values, structure):
+    from lumacryst.core.data import VolumetricGrid
+
+    return VolumetricGrid({"potential": np.asarray(values, np.float32)}, structure.cell,
+                          kind="potential", units={"potential": "eV"})  # fmt: skip
+
+
+def test_site_potentials_average_around_each_atom():
+    from ase.build import bulk
+
+    from lumacryst.analysis.alignment import AlignmentError, site_potentials
+    from lumacryst.core.data import Structure
+
+    s = Structure.from_ase(bulk("Si", "diamond", a=5.43, cubic=True) * (2, 2, 2))
+    flat = np.full((32, 32, 32), 2.75)
+    sites = site_potentials(s, _cell_and_field(flat, s))
+    assert len(sites.values) == len(s)
+    assert sites.values == pytest.approx(2.75, abs=1e-5)
+    assert sites.mean == pytest.approx(2.75, abs=1e-5)
+    assert sites.counts[0] > 1 and sites.radius == 1.0 and sites.channel == "potential"
+    # a bigger sphere holds more points
+    assert site_potentials(s, _cell_and_field(flat, s), radius=1.5).counts[0] > sites.counts[0]
+
+    with pytest.raises(AlignmentError, match="no field called"):
+        site_potentials(s, _cell_and_field(flat, s), channel="nope")
+    with pytest.raises(AlignmentError, match="radius"):
+        site_potentials(s, _cell_and_field(flat, s), radius=0.0)
+    with pytest.raises(AlignmentError, match="no potential grid"):
+        site_potentials(s, None)
+
+
+def test_defect_alignment_recovers_a_known_shift():
+    from ase.build import bulk
+
+    from lumacryst.analysis.alignment import AlignmentError, defect_alignment
+    from lumacryst.core.data import Structure
+
+    atoms = bulk("Si", "diamond", a=5.43, cubic=True) * (2, 2, 2)
+    perfect = Structure.from_ase(atoms)
+    with_vacancy = atoms.copy()
+    del with_vacancy[0]
+    defect = Structure.from_ase(with_vacancy)
+    base = np.full((32, 32, 32), 1.25)
+    shift = 0.482
+    result = defect_alignment(defect, _cell_and_field(base + shift, defect), perfect,
+                              _cell_and_field(base, perfect))  # fmt: skip
+    assert result.shift == pytest.approx(shift, abs=1e-4)
+    assert result.spread < 1e-5
+    assert result.unmatched == 0 and result.far.sum() >= 2
+    assert len(result.differences) == len(defect)
+    assert result.correction(-2) == pytest.approx(-2 * shift, abs=1e-4)
+    assert "Potential alignment" in result.text and "spread" in result.text
+
+    # the vacancy's neighbours are the nearest sites; distances run out to the cell
+    assert result.distances.min() == pytest.approx(5.43 * np.sqrt(3) / 4, abs=0.01)
+    assert result.distances.max() > 2 * result.distances.min()
+
+    bigger = Structure.from_ase(bulk("Si", "diamond", a=5.43, cubic=True) * (3, 3, 3))
+    with pytest.raises(AlignmentError, match="cells differ"):
+        defect_alignment(defect, _cell_and_field(base, defect), bigger,
+                         _cell_and_field(np.zeros((32, 32, 32)), bigger))  # fmt: skip
+    molecule = Structure.from_ase(bulk("Si", "diamond", a=5.43, cubic=True))
+    molecule_atoms = molecule.to_ase()
+    molecule_atoms.cell = None
+    with pytest.raises(AlignmentError, match="periodic cells"):
+        defect_alignment(Structure.from_ase(molecule_atoms), _cell_and_field(base, perfect),
+                         perfect, _cell_and_field(base, perfect))  # fmt: skip
+
+
+def test_band_offsets_follow_the_lineup():
+    from lumacryst.analysis.alignment import band_offset, plateau_level
+
+    offset = band_offset(a_edge=-0.2, a_reference=-5.0, b_edge=-1.1, b_reference=-4.0,
+                         lineup=0.3)  # fmt: skip
+    assert offset.offset == pytest.approx(2.2)
+    assert offset.a_edge == pytest.approx(4.8) and offset.b_edge == pytest.approx(2.9)
+    assert offset.kind == "valence" and "offset" in offset.text
+    flipped = band_offset(-1.1, -4.0, -0.2, -5.0, -0.3)
+    assert flipped.offset == pytest.approx(-offset.offset)
+
+    z = np.linspace(0, 10, 101)
+    values = np.where(z < 5, 1.0, 3.0)
+    assert plateau_level((z, values), 0.0, 4.0) == pytest.approx(1.0)
+    assert plateau_level((z, values), 6.0, 10.0) == pytest.approx(3.0)
+    from lumacryst.analysis.alignment import AlignmentError
+
+    with pytest.raises(AlignmentError, match="no points"):
+        plateau_level((z, values), 20.0, 30.0)

@@ -57,6 +57,10 @@ jobs:
         run: python validation/editing.py
       - name: Polyhedron metrics vs exact shapes and known crystal geometry
         run: python validation/polyhedra.py
+      - name: Potential alignment and band offsets vs analytic fields and formulas
+        run: python validation/alignment.py
+      - name: Twisted bilayers vs the closed-form commensurate series
+        run: python validation/moire.py
 
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})

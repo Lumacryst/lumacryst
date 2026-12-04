@@ -2207,3 +2207,129 @@ def test_molecule_valence_and_batch_convert(window, tmp_path):
     batch.files.selectAll()
     batch.remove_selected()
     assert batch.files.count() == 0 and not batch.run.isEnabled()
+
+
+def test_figure_composer_and_batch_render(window, tmp_path):
+    """G15 composer and G19 batch render through the window."""
+    from ase.build import bulk
+    from ase.io import write as ase_write
+    from PySide6.QtCore import Qt
+
+    from lumacryst.gui.batch_render_dialog import BatchRenderDialog
+    from lumacryst.gui.composer_dialog import ComposerDialog
+
+    files = []
+    for name, atoms in (("nacl", bulk("NaCl", "rocksalt", a=5.64, cubic=True)),
+                        ("si", bulk("Si", "diamond", a=5.43, cubic=True))):  # fmt: skip
+        path = tmp_path / f"{name}.cif"
+        ase_write(path, atoms)
+        files.append(path)
+        assert window.open_file(path)
+    assert len(window.sessions) >= 2
+
+    dlg = ComposerDialog(window)
+    assert dlg.panels.count() == len(window.sessions)
+    assert len(dlg.chosen()) == dlg.panels.count()
+    assert dlg.refresh() and "dpi" in dlg.size_note.text()
+    assert dlg.layout_for().width_mm == 180.0
+    sources = [p.source for p in dlg.panel_list()]
+    assert str(files[0]) in sources and str(files[1]) in sources
+
+    figure = dlg.save(tmp_path / "figure.png")
+    assert figure is not None and figure.exists()
+    plan = dlg.save_spec_dialog.__self__ is dlg  # the button exists; the dialog is modal
+    assert plan
+
+    # unticking a panel takes it out of the figure
+    dlg.panels.item(0).setCheckState(Qt.CheckState.Unchecked)
+    assert len(dlg.chosen()) == dlg.panels.count() - 1
+    for i in range(dlg.panels.count()):
+        dlg.panels.item(i).setCheckState(Qt.CheckState.Unchecked)
+    assert not dlg.refresh() and "at least one" in dlg.preview.text()
+    assert dlg.save(tmp_path / "nothing.png") is None
+
+    batch = BatchRenderDialog(window)
+    batch.add([*files, tmp_path / "missing.cif"])
+    assert batch.files.count() == 3
+    out = tmp_path / "renders"
+    batch.directory.setText(str(out))
+    batch.size.setCurrentIndex(0)
+    results = batch.render()
+    assert len(results) == 3
+    assert (out / "nacl.png").is_file() and (out / "si.png").is_file()
+    assert sum(1 for _s, target, _e in results if target is None) == 1
+    assert "Rendered 2 of 3" in batch.status.text()
+
+
+def test_moire_alignment_and_wavefunction_windows(window, tmp_path):
+    """B23 bilayer builder, F13 alignment and F12 wavefunction windows."""
+    from PySide6.QtCore import Qt
+
+    from lumacryst.gui.moire_dialog import MoireDialog
+
+    data = Path(__file__).parent / "data" / "vasp"
+
+    dlg = MoireDialog(window)
+    assert dlg.angles.count() > 3
+    angles = [dlg.angles.item(i).data(Qt.ItemDataRole.UserRole)
+              for i in range(dlg.angles.count())]  # fmt: skip
+    assert any(abs(a - 21.7868) < 1e-3 for a in angles)
+    dlg.angles.setCurrentRow(angles.index(min(angles, key=lambda a: abs(a - 21.7868))))
+    assert "Twist 21.78" in dlg.preview.text()
+    assert window.build_new("moire", **dlg.params())
+    assert len(window.data.structure) == 28
+    dlg.layer.setCurrentIndex(1)  # hBN
+    assert dlg.angles.count() > 3 and "B" in dlg.preview.text()
+
+    # F12: a run with projections
+    assert window.open_file(data / "lifepo4_spin" / "vasprun.xml.gz")
+    waves = window.show_wavefunction()
+    assert waves.isVisible() and waves.table.rowCount() > 0
+    assert "states" in waves.summary.text()
+    first = waves.table.item(0, 7).text()
+    assert "%" in first  # the character column
+    waves.table.selectRow(0)
+    assert window.selection
+    incar = waves.write_parchg(tmp_path / "INCAR.parchg")
+    assert "LPARD = .TRUE." in incar.read_text() and "IBAND" in incar.read_text()
+    assert "IPR" in waves.copy()
+    waves.close()
+
+    # F13: alignment needs volumetric data
+    assert window.show_alignment() is None  # this tab has no grid
+
+
+def test_alignment_window_on_a_grid(window, chgcar_file, tmp_path):
+    """F13 through the window: a defect cell against a perfect one."""
+    import numpy as np
+    from pymatgen.io.ase import AseAtomsAdaptor
+    from pymatgen.io.vasp.outputs import VolumetricData
+
+    assert window.open_file(chgcar_file)
+    align = window.show_alignment()
+    assert align is not None and align.isVisible()
+    assert "perfect supercell" in align.summary.toPlainText()
+
+    # a perfect cell whose potential is the same grid shifted by a constant
+    structure = window.data.structure
+    grid = window.data.volumetric
+    values = np.asarray(grid[grid.names[0]], float) - 0.25
+    reference = tmp_path / "LOCPOT_perfect"
+    pmg = AseAtomsAdaptor.get_structure(structure.to_ase())
+    VolumetricData(pmg, {"total": values}).write_file(str(reference))
+    assert align.load_reference(reference)
+    assert align.result is not None
+    assert "Potential alignment" in align.summary.toPlainText()
+    align.charge.setValue(2.0)
+    assert "qΔV" in align.summary.toPlainText()
+    assert align.redraw() is None and align.figure.axes  # the plot was drawn
+
+    align.a_edge.setValue(-0.2)
+    align.a_reference.setValue(-5.0)
+    align.b_edge.setValue(-1.1)
+    align.b_reference.setValue(-4.0)
+    align.lineup.setValue(0.3)
+    assert align.recompute_offset() == pytest.approx(2.2)
+    assert "offset" in align.offset_note.text()
+    assert "distance" in align.report()
+    align.close()
