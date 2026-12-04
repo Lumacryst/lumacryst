@@ -71,12 +71,46 @@ from lumacryst.pipeline.steps import (
 )
 from lumacryst.render.realtime import gpu
 from lumacryst.render.realtime.view import SceneGraph, fit_camera, render_image
-from lumacryst.visual.build import STYLES, Style, build_scene
+from lumacryst.visual.build import (
+    REMEMBERED_FIELDS,
+    STYLES,
+    Style,
+    build_scene,
+    remembered,
+    style_from_settings,
+)
 from lumacryst.visual.elements import COLOR_SCHEMES
 
 log = logging.getLogger(__name__)
 
 MAX_ATOMS_FOR_SYMMETRY = 3000
+#: How much a frame's size may change before the camera frames it again (M01).
+RESHAPE_TOLERANCE = 0.25
+
+
+def _open_document(path, report):
+    """Read a file for the background loader, reporting progress while it indexes."""
+    report(0, 0, "Opening")
+    return Document.open(path, progress=report)
+
+
+def _extent_of(structure) -> np.ndarray | None:
+    """The size of a structure along x, y and z (its cell when it has one)."""
+    if structure is None or len(structure) == 0:
+        return None
+    if structure.has_cell:
+        return np.abs(np.asarray(structure.cell, float)).sum(axis=0)
+    positions = np.asarray(structure.positions, float)
+    return positions.max(axis=0) - positions.min(axis=0)
+
+
+def _shape_changed(before, after, tolerance: float = RESHAPE_TOLERANCE) -> bool:
+    """True when a frame is a different enough size that the view should be reset."""
+    if before is None or after is None:
+        return before is not after
+    before, after = np.asarray(before, float), np.asarray(after, float)
+    scale = np.maximum(np.maximum(before, after), 1e-6)
+    return bool(np.any(np.abs(after - before) / scale > tolerance))
 
 
 class MainWindow(QMainWindow):
@@ -88,7 +122,8 @@ class MainWindow(QMainWindow):
 
         self.document: Document | None = None
         self.selection: set[int] = set()
-        self.style_ = Style()
+        self.style_ = style_from_settings()
+        self._warned: set[str] = set()  # scene warnings already shown
         #: Project file (A07) the session was opened from or saved to, and what it held.
         self.project_path: Path | None = None
         self._clean: tuple | None = None  # (pipeline state, style) when last saved/opened
@@ -169,6 +204,7 @@ class MainWindow(QMainWindow):
         if gpu.is_safe_mode():
             self.statusBar().addPermanentWidget(QLabel("Safe mode"))
         self.update_commands()
+        self._draw_empty()  # the canvas starts in the colour the user chose
 
     # ------------------------------------------------------------------ document
     @property
@@ -240,6 +276,7 @@ class MainWindow(QMainWindow):
 
     def refresh(self, reset_camera: bool = False) -> None:
         if self.data is None:
+            self._draw_empty()
             return
         self._sync_volumetric()
         markers = None
@@ -252,11 +289,38 @@ class MainWindow(QMainWindow):
         if overlay is not None:
             rs.lines.append(overlay)
         self._update_title()
+        self._show_scene_warnings(rs)
         self.graph.set_scene(rs)
         if reset_camera and rs.camera:
             fit_camera(self.camera, rs.camera)
         elif rs.camera:
             self.camera.fov = rs.camera.fov if self.style_.projection == "perspective" else 0
+        self.canvas.request_draw()
+
+    def _show_scene_warnings(self, rs) -> None:
+        """Tell the user once about a part of the scene that could not be drawn (for
+        instance isosurfaces when scikit-image does not match the installed NumPy).
+        The structure itself is open and everything else works, so this is a message in
+        the status bar, not an error dialog."""
+        for text in getattr(rs, "warnings", ()):
+            if text in self._warned:
+                continue
+            self._warned.add(text)
+            first = text.splitlines()[0]
+            self.statusBar().showMessage(first, 15000)
+            QMessageBox.information(self, "Isosurfaces", text)
+
+    def _draw_empty(self) -> None:
+        """Clear the canvas to the chosen background when no structure is open, so the
+        window looks the same before the first file as after it."""
+        from lumacryst.visual.scene import RenderScene
+
+        background = self.style_.background
+        if self.style_.background_mode == "theme":
+            from lumacryst.visual.build import resolve_background
+
+            background = resolve_background("theme", theme.is_dark())
+        self.graph.set_scene(RenderScene(background=background))
         self.canvas.request_draw()
 
     def reset_view(self) -> None:
@@ -269,15 +333,32 @@ class MainWindow(QMainWindow):
             self.open_file(path)
 
     def open_file(self, path: str | Path) -> bool:
+        """Open a structure, trajectory, grid or DFT output in a new tab.
+
+        A large file is read in a worker thread with a progress dialog that can be
+        cancelled, so the window never stops responding (item 6): the operating system
+        offers to kill an application whose window has not repainted for a few seconds,
+        which looks like a crash even though the read is going fine.
+        """
+        from lumacryst.gui import loader
         from lumacryst.io.project import is_project
 
         if is_project(path):
             return self.open_project(path)
-        try:
-            document = Document.open(path)
-        except ReadError as e:
-            QMessageBox.warning(self, "Could not open file", str(e))
-            return False
+        if loader.is_small(path):
+            try:
+                document = Document.open(path)
+            except ReadError as e:
+                QMessageBox.warning(self, "Could not open file", str(e))
+                return False
+        else:
+            document, error = loader.open_in_background(self, path, _open_document)
+            if document is None:
+                if error is not None:
+                    QMessageBox.warning(self, "Could not open file", str(error))
+                else:
+                    self.statusBar().showMessage(f"Stopped reading {Path(path).name}", 6000)
+                return False
         self.activate(document, Path(path).name)
         data = document.data
         warning = data.metadata.get("warning")
@@ -332,7 +413,9 @@ class MainWindow(QMainWindow):
         """Show frame ``frame`` of the trajectory (M01); the steps apply to every frame."""
         if self.document is None or self.document.n_frames < 2:
             return
-        n_atoms = len(self.data.structure)
+        before = self.data.structure
+        n_atoms = len(before)
+        extent = _extent_of(before)
         try:
             self.document.set_frame(frame)
         except Exception as e:  # a broken frame: say so, stay where we were
@@ -346,7 +429,10 @@ class MainWindow(QMainWindow):
             self.timeline.blockSignals(True)
             self.timeline.set_frame(self.document.frame)
             self.timeline.blockSignals(False)
-        self.refresh()
+        # A trajectory can hold structures of different shapes and sizes (a bulk cell
+        # and then a slab, say). When the frame is a different size, frame it again so
+        # it stays in the middle of the view instead of drifting off the screen.
+        self.refresh(reset_camera=_shape_changed(extent, _extent_of(self.data.structure)))
         self.status_label.setText(self._describe(self.data))
 
     def _sync_timeline(self) -> None:
@@ -384,6 +470,34 @@ class MainWindow(QMainWindow):
         dlg = CommandPalette(self)
         exec_modal(dlg)
         return dlg
+
+    def tool_labels_dialog(self) -> str:
+        """How the ribbon labels its tools (item 3): fit automatically, always show the
+        names, or icons only."""
+        from PySide6.QtWidgets import QInputDialog
+
+        from lumacryst.gui.ribbon import LABEL_MODES
+
+        labels = {"auto": "Fit to the window (recommended)", "text": "Always show names",
+                  "icons": "Icons only"}  # fmt: skip
+        current = self.ribbon.labels
+        choice, ok = QInputDialog.getItem(
+            self, "Tool Labels", "How should the ribbon label its tools?",
+            [labels[m] for m in LABEL_MODES], LABEL_MODES.index(current), False,
+        )  # fmt: skip
+        if not ok:
+            return current
+        mode = next(m for m, text in labels.items() if text == choice)
+        self.ribbon.set_labels(mode)
+        self.statusBar().showMessage(f"Tool labels: {labels[mode]}", 4000)
+        return mode
+
+    def set_dark_theme(self, dark: bool) -> None:
+        """Dark window chrome (O11): menus, panels and dialogs, saved for next time.
+        The canvas has its own switch, because a figure's background is a choice of
+        its own and most journals want it white."""
+        theme.set_mode("dark" if dark else "light")
+        self.apply_theme()
 
     def set_dark_canvas(self, dark: bool) -> None:
         """The quick switch; View → Colour has the other backgrounds."""
@@ -1657,16 +1771,13 @@ class MainWindow(QMainWindow):
 
     def _show_nothing(self) -> None:
         """No tab left: an empty view and tools that need a structure greyed out."""
-        from lumacryst.visual.scene import RenderScene
-
         self.document = None
         self.selection, self._selection_order, self.hidden = set(), [], set()
         self.project_path, self._title, self._clean = None, "", None
         self._forget_picks()
         self._reset_panels()
         self._sync_timeline()
-        self.graph.set_scene(RenderScene())
-        self.canvas.request_draw()
+        self._draw_empty()  # the canvas keeps the colour the user chose
         self.doc_tabs.setVisible(False)
         self._update_title()
         self.status_label.setText("Open a structure file (Ctrl+O) or drop one here.")
@@ -1939,6 +2050,17 @@ class MainWindow(QMainWindow):
         self.style_ = Style(**fields)
         self.refresh()
         self._sync_checks()
+        if any(k in REMEMBERED_FIELDS for k in changes):
+            self.remember_style()
+
+    def remember_style(self) -> None:
+        """Save how the user likes the canvas, so the next session opens that way."""
+        from lumacryst.core import settings
+
+        try:
+            settings.set("style", remembered(self.style_))
+        except OSError as e:  # a read-only config directory must not break the app
+            log.warning("could not save the display settings: %s", e)
 
     def view_along(self, axis: int) -> None:
         """Look along lattice vector a (0), b (1) or c (2), with that axis pointing at you."""
@@ -2059,6 +2181,8 @@ class MainWindow(QMainWindow):
         r.bind("view.bond_rules", self.bond_rules_dialog)
         r.bind("view.color_property", self.color_dialog)
         r.bind("view.dark_canvas", self.set_dark_canvas)
+        r.bind("view.theme", self.set_dark_theme)
+        r.bind("view.tool_labels", self.tool_labels_dialog)
         r.bind("help.palette", self.show_palette)
         r.bind("file.export_python", self.code_dialog)
         r.bind("view.slice", self.cut_dialog)
@@ -2274,6 +2398,8 @@ class MainWindow(QMainWindow):
 
         self.actions["view.dark_canvas"].setChecked(dark_background(st.background))
         self.actions["render.outline"].setChecked(st.render_mode == "line-art")
+        if "view.theme" in self.actions:
+            self.actions["view.theme"].setChecked(theme.is_dark())
         self.actions["view.bonds"].setChecked(st.show_bonds)
         self.actions["view.ortho"].setChecked(st.projection == "orthographic")
         self.actions["view.boundary"].setChecked(st.boundary)

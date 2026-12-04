@@ -96,10 +96,45 @@ def rule_of(data) -> BondRule:
     return BondRule.from_dict(meta.get("bond_rule"))
 
 
-def detect_bonds(structure: Structure, rule: BondRule | None = None) -> Bonds:
+#: Bonds are not worked out automatically above this many atoms. Finding neighbours
+#: costs a few seconds per 100k atoms, and that time is spent before the window can
+#: repaint, which makes the application look hung on a large file. Bond Rules can
+#: still ask for them (``max_atoms=None``), and the limit is a setting.
+AUTO_BOND_LIMIT = 50_000
+BOND_LIMIT_SETTING = "bond_limit"
+
+
+def bond_limit() -> int:
+    """How many atoms bonds are detected for automatically (0 = no limit)."""
+    from lumacryst.core import settings
+
+    try:
+        value = int(settings.get(BOND_LIMIT_SETTING, AUTO_BOND_LIMIT))
+    except (TypeError, ValueError):
+        return AUTO_BOND_LIMIT
+    return max(0, value)
+
+
+def too_many_for_bonds(structure: Structure, max_atoms: int | None = -1) -> bool:
+    """True when a structure is too large for bonds to be found automatically."""
+    limit = bond_limit() if max_atoms == -1 else max_atoms
+    return bool(limit and structure is not None and len(structure) > limit)
+
+
+def detect_bonds(structure: Structure, rule: BondRule | None = None,
+                 max_atoms: int | None = -1) -> Bonds:  # fmt: skip
+    """Bonds of a structure (E04).
+
+    ``max_atoms`` caps the size this is done for: -1 uses the user's limit (see
+    :func:`bond_limit`), None means no limit (the user asked for bonds explicitly),
+    and a number sets one for this call. Above the cap no bonds are returned, which
+    keeps a million-atom frame opening in a moment instead of freezing the window.
+    """
     rule = rule or BondRule()
     n = len(structure)
     if n < 2:
+        return Bonds.empty()
+    if too_many_for_bonds(structure, max_atoms):
         return Bonds.empty()
 
     atoms = structure.to_ase()

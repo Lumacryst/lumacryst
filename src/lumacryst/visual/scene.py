@@ -180,6 +180,9 @@ class RenderScene:
     #: Direction of the axis triad drawn in a corner of the view (E10): rows a, b, c
     #: (or x, y, z), with their names; None = no triad.
     axes: tuple[np.ndarray, tuple[str, str, str]] | None = None
+    #: Things the viewer should be told about this scene, such as a part that could
+    #: not be drawn. The structure itself is always complete.
+    warnings: list[str] = field(default_factory=list)
 
     @property
     def n_spheres(self) -> int:

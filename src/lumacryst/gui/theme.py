@@ -58,6 +58,85 @@ def is_dark() -> bool:
     return app.palette().color(QPalette.ColorRole.Window).lightness() < 128
 
 
+#: How the window chrome is coloured (O11). "system" follows the desktop.
+MODES = ("system", "light", "dark")
+SETTING = "theme"
+
+
+def mode() -> str:
+    """The theme the user chose: "system", "light" or "dark"."""
+    from lumacryst.core import settings
+
+    value = str(settings.get(SETTING, "system"))
+    return value if value in MODES else "system"
+
+
+def set_mode(value: str) -> str:
+    """Remember a theme choice and apply it (O11)."""
+    from lumacryst.core import settings
+
+    if value not in MODES:
+        raise ValueError(f"unknown theme {value!r}")
+    settings.set(SETTING, value)
+    apply_mode(value)
+    return value
+
+
+def apply_mode(value: str | None = None) -> str:
+    """Put the chosen palette on the application. Returns the mode applied."""
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    value = value or mode()
+    if app is None:
+        return value
+    if value == "system":
+        if _SYSTEM["palette"] is not None:
+            app.setPalette(_SYSTEM["palette"])
+        return value
+    if _SYSTEM["palette"] is None:  # remember the desktop's own colours once
+        _SYSTEM["palette"] = app.palette()
+    app.setPalette(dark_palette() if value == "dark" else light_palette())
+    return value
+
+
+_SYSTEM: dict[str, object] = {"palette": None}
+
+
+def _palette(window, base, text, highlight, disabled):
+    from PySide6.QtGui import QColor, QPalette
+
+    role = QPalette.ColorRole
+    group = QPalette.ColorGroup
+    p = QPalette()
+    for which, colour in (
+        (role.Window, window), (role.Base, base), (role.AlternateBase, window),
+        (role.Button, window), (role.ToolTipBase, base), (role.ToolTipText, text),
+        (role.WindowText, text), (role.Text, text), (role.ButtonText, text),
+        (role.BrightText, "#ff5555"), (role.Highlight, highlight),
+        (role.HighlightedText, base if _light(highlight) is False else text),
+        (role.Link, highlight), (role.PlaceholderText, disabled),
+    ):  # fmt: skip
+        p.setColor(which, QColor(colour))
+    for which in (role.WindowText, role.Text, role.ButtonText):
+        p.setColor(group.Disabled, which, QColor(disabled))
+    return p
+
+
+def _light(colour: str) -> bool:
+    return _luminance(colour) > 0.5
+
+
+def dark_palette():
+    """A dark window palette, used when the user asks for dark on a light desktop."""
+    return _palette("#232529", "#1b1d20", "#e6e9ee", "#3b74c4", "#7a808a")
+
+
+def light_palette():
+    """A light window palette, used when the user asks for light on a dark desktop."""
+    return _palette("#f2f3f5", "#ffffff", "#17191c", "#2f6fd0", "#9aa0aa")
+
+
 def colours() -> Colours:
     return DARK if is_dark() else LIGHT
 

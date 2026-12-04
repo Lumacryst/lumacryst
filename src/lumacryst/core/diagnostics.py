@@ -56,6 +56,8 @@ class SystemInfo:
     machine: str
     packages: dict[str, str | None] = field(default_factory=dict)
     gpu: dict = field(default_factory=dict)
+    #: Compiled packages that cannot run with the installed NumPy, with the error.
+    binary_problems: dict[str, str] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -95,6 +97,30 @@ def probe_gpu(timeout: float = 15.0) -> dict:
     return {"ok": False, "error": "GPU probe produced no result"}
 
 
+#: Compiled packages worth checking: mixing conda and pip can leave one of them built
+#: against a different NumPy, which only fails when it is first imported.
+COMPILED_PACKAGES = ("skimage", "scipy", "spglib", "pymatgen.optimization.neighbors")
+
+
+def binary_problems(names: tuple[str, ...] = COMPILED_PACKAGES) -> dict[str, str]:
+    """Which compiled packages fail to import here, and why (Q03).
+
+    A "numpy.dtype size changed" ValueError means the package was built against
+    another NumPy; the fix is to reinstall it, not to change the structure file.
+    """
+    import importlib
+
+    out: dict[str, str] = {}
+    for name in names:
+        try:
+            importlib.import_module(name)
+        except ImportError:
+            continue  # simply not installed; package_versions already reports that
+        except Exception as e:
+            out[name] = f"{type(e).__name__}: {e}"
+    return out
+
+
 def collect(include_gpu: bool = True, gpu_timeout: float = 15.0) -> SystemInfo:
     return SystemInfo(
         lumacryst_version=lumacryst.__version__,
@@ -104,6 +130,7 @@ def collect(include_gpu: bool = True, gpu_timeout: float = 15.0) -> SystemInfo:
         machine=platform.machine(),
         packages=package_versions(),
         gpu=probe_gpu(gpu_timeout) if include_gpu else {"ok": False, "error": "not probed"},
+        binary_problems=binary_problems(),
     )
 
 
@@ -131,4 +158,8 @@ def format_markdown(info: SystemInfo) -> str:
             )
     else:
         lines.append(f"- GPU: {gpu.get('error', 'unknown')}")
+    if info.binary_problems:
+        lines.append("- Packages that cannot run with this NumPy (reinstall them):")
+        for name, error in info.binary_problems.items():
+            lines.append(f"  - {name}: {error}")
     return "\n".join(lines)

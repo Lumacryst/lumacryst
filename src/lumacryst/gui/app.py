@@ -16,10 +16,11 @@ def create_window(files=(), safe_mode: bool = False):
     app.setApplicationName("LumaCryst")
     app.setOrganizationName("LumaCryst")
 
-    from lumacryst.gui import crash
+    from lumacryst.gui import crash, theme
     from lumacryst.render.realtime import gpu
 
     crash.install()
+    theme.apply_mode()  # the light or dark window chrome the user chose (O11)
     active = gpu.configure(safe_mode)
     log.info("Starting GUI (safe mode: %s)", active)
 

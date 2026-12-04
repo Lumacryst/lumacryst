@@ -190,6 +190,15 @@ class BondRulesDialog(QDialog):
         if s is None:
             self.note.setText("")
             return
+        from lumacryst.analysis.bonding import too_many_for_bonds
+
+        if too_many_for_bonds(s):
+            # finding neighbours for a very large structure takes seconds; say so and
+            # let the user decide, rather than freezing the dialog on every keystroke
+            self.note.setText(theme.span(
+                f"{len(s)} atoms: bonds are not previewed above the automatic limit. "
+                "Press OK to work them out — a few seconds per 100,000 atoms."))  # fmt: skip
+            return
         bonds = detect_bonds(s, rule)
         n_h = int((bonds.kind == 1).sum())
         text = f"{len(bonds)} bonds"

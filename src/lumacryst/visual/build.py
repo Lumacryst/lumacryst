@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -12,7 +13,7 @@ from lumacryst.io.occupancy import sites_from
 from lumacryst.visual import cut as cut_plane
 from lumacryst.visual.colormaps import DEFAULT_MAP
 from lumacryst.visual.elements import DEFAULT_SCHEME, covalent_radius, element_colors, vdw_radius
-from lumacryst.visual.isosurface import IsoSettings, cached_isosurfaces
+from lumacryst.visual.isosurface import IsoSettings, IsosurfaceUnavailable, cached_isosurfaces
 from lumacryst.visual.moments import arrows, display_moments
 from lumacryst.visual.periodic import periodic_display
 from lumacryst.visual.scene import (
@@ -31,6 +32,8 @@ STYLES = ("ball-and-stick", "space-filling", "stick")
 SELECTION_COLOR = np.array([1.0, 0.62, 0.05], dtype=np.float32)
 SELECTION_MIX = 0.55
 SELECTION_SCALE = 1.08
+log = logging.getLogger(__name__)
+
 #: Canvas backgrounds to choose from (E09): the name the user sees and the colour.
 BACKGROUNDS: dict[str, tuple[float, float, float, float]] = {
     "white": (1.0, 1.0, 1.0, 1.0),
@@ -135,6 +138,28 @@ STRUCTURE_FIELDS = ("repeat", "complete_bonds", "show_iso", "iso", "iso_full_res
                     "slice_plane", "slice_repeat", "moment_scale", "polyhedra_centers",
                     "planes", "color_by", "color_range", "cut_normal", "cut_offset",
                     "cut_thickness", "cut_flip")  # fmt: skip
+
+
+#: Settings remembered between sessions (O11): how the user likes the canvas to look.
+REMEMBERED_FIELDS = ("background_mode", "background", "mode", "color_scheme", "show_axes",
+                     "render_mode", "projection", "atom_scale", "bond_radius")  # fmt: skip
+
+
+def remembered(style: Style) -> dict:
+    """The settings worth saving between sessions, as plain JSON values."""
+    whole = style_to_dict(style)
+    return {k: v for k, v in whole.items() if k in REMEMBERED_FIELDS}
+
+
+def style_from_settings(style: Style | None = None) -> Style:
+    """``style`` (or the defaults) with the user's remembered canvas settings."""
+    from lumacryst.core import settings
+
+    saved = settings.get("style", {})
+    base = style if style is not None else Style()
+    if not isinstance(saved, dict) or not saved:
+        return base
+    return style_from_dict({k: v for k, v in saved.items() if k in REMEMBERED_FIELDS}, base)
 
 
 def style_for_new_structure(style: Style) -> Style:
@@ -408,7 +433,7 @@ def build_scene(
     _decorations(scene, data, style, disp, atom_colors(data, style))
 
     if style.show_iso and data.volumetric is not None:
-        scene.meshes.extend(_iso_meshes(data, style))
+        scene.meshes.extend(_iso_meshes(data, style, scene.warnings))
 
     if cut is not None and style.cut_show_plane and s.has_cell:
         scene.meshes.extend(_cut_plane_meshes(s.cell, style, cut))
@@ -514,10 +539,19 @@ def _bond_geometry(disp, dbonds, colors, style):
     return cylinders, lines
 
 
-def _iso_meshes(data: DataCollection, style: Style) -> list[MeshBatch]:
-    """Isosurfaces in the home cell, copied to every repeated cell."""
+def _iso_meshes(data: DataCollection, style: Style,
+                warnings: list[str] | None = None) -> list[MeshBatch]:  # fmt: skip
+    """Isosurfaces in the home cell, copied to every repeated cell. When scikit-image
+    cannot run in this installation the surfaces are skipped and the reason is added to
+    ``warnings``: the structure and the grid themselves are fine."""
     grid = data.volumetric
-    surfaces = cached_isosurfaces(grid, style.iso, style.iso_full_resolution)
+    try:
+        surfaces = cached_isosurfaces(grid, style.iso, style.iso_full_resolution)
+    except IsosurfaceUnavailable as e:
+        log.warning("%s", str(e).splitlines()[0])
+        if warnings is not None:
+            warnings.append(str(e))
+        return []
     shifts = [np.zeros(3)]
     if grid.periodic:
         ra, rb, rc = (max(1, int(r)) for r in style.repeat)

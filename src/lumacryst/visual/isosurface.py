@@ -103,10 +103,52 @@ def sampling_step(shape: tuple[int, int, int], max_points: int) -> int:
     return max(1, int(np.ceil((n / max_points) ** (1 / 3))))
 
 
+class IsosurfaceUnavailable(RuntimeError):
+    """scikit-image cannot be used in this installation (see :func:`_marching_cubes`)."""
+
+
+_HELP = (
+    "Isosurfaces need scikit-image, and the copy installed here cannot run with this "
+    "version of NumPy (it was built against another one). Everything else works.\n\n"
+    "To fix it, in the environment that runs LumaCryst:\n"
+    "    pip install --force-reinstall --no-cache-dir scikit-image\n"
+    "or, if you installed with conda:\n"
+    "    conda install -c conda-forge scikit-image numpy"
+)
+
+
+def _marching_cubes():
+    """skimage's marching cubes, or a clear message about how to fix the install.
+
+    Mixing conda and pip often leaves a scikit-image compiled against a different
+    NumPy, which fails with "numpy.dtype size changed" the first time it is imported.
+    That is not a bug in the structure or the file, so it must not look like one.
+    """
+    try:
+        from skimage.measure import marching_cubes
+    except ImportError as e:
+        raise IsosurfaceUnavailable(
+            "Isosurfaces need scikit-image, which is not installed here:\n\n"
+            "    pip install scikit-image"
+        ) from e
+    except ValueError as e:  # the NumPy ABI mismatch above
+        raise IsosurfaceUnavailable(_HELP) from e
+    return marching_cubes
+
+
+def available() -> bool:
+    """True when isosurfaces can be built in this installation."""
+    try:
+        _marching_cubes()
+    except IsosurfaceUnavailable:
+        return False
+    return True
+
+
 def isosurface(grid: VolumetricGrid, channel: str, level: float, step: int = 1) -> IsoMesh:
     """Triangle mesh of ``channel == level``. Normals point towards lower values for a
     positive level and towards higher values for a negative one, i.e. out of the lobe."""
-    from skimage.measure import marching_cubes
+    marching_cubes = _marching_cubes()
 
     data = np.asarray(grid[channel], np.float32)
     n = np.asarray(data.shape)
@@ -121,7 +163,13 @@ def isosurface(grid: VolumetricGrid, channel: str, level: float, step: int = 1) 
 
     with warnings.catch_warnings():  # skimage 0.26 sets array.shape (deprecated in NumPy 2.5)
         warnings.simplefilter("ignore", DeprecationWarning)
-        verts, faces, normals, _ = marching_cubes(data, level=level, allow_degenerate=False)
+        try:
+            verts, faces, normals, _ = marching_cubes(data, level=level,
+                                                      allow_degenerate=False)  # fmt: skip
+        except ValueError as e:
+            if "dtype size changed" in str(e) or "binary incompatibility" in str(e):
+                raise IsosurfaceUnavailable(_HELP) from e
+            raise
 
     # Sampled index -> original grid index. With a step that does not divide the grid,
     # the last (wrapped) interval is shorter; map it piecewise so the surface still

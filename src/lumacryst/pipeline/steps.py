@@ -731,7 +731,8 @@ class BondRules(Step):
         s = _structure(data)
         meta = dict(data.metadata)
         meta["bond_rule"] = rule.to_dict()
-        return data.replace(bonds=detect_bonds(s, rule), metadata=meta)
+        # the user asked for these bonds, so the automatic size limit does not apply
+        return data.replace(bonds=detect_bonds(s, rule, max_atoms=None), metadata=meta)
 
     def describe(self):
         bits = []
