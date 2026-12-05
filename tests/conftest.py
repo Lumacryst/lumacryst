@@ -15,6 +15,27 @@ def isolated_settings(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("LUMACRYST_CACHE_DIR", str(tmp_path_factory.mktemp("cache")))
 
 
+@pytest.fixture(autouse=True)
+def no_modal_message_boxes(monkeypatch):
+    """No test may open a modal message box.
+
+    On the offscreen platform a modal box waits forever for a click that never comes,
+    so the test does not fail — it hangs, and takes the whole run with it. This has
+    cost two ten-minute runs to diagnose, so the guard lives here rather than in one
+    test file: every test gets it, and a test that wants to assert a box appeared can
+    still patch ``QMessageBox`` itself and read its own list.
+
+    Returns the list of boxes that would have been shown, as ``(name, args)``.
+    """
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QMessageBox
+
+    shown: list[tuple] = []
+    for name in ("warning", "information", "critical", "question", "about"):
+        monkeypatch.setattr(QMessageBox, name, lambda *a, _n=name, **k: shown.append((_n, a)))
+    return shown
+
+
 def pytest_sessionfinish(session, exitstatus):
     _status["code"] = int(exitstatus)
 

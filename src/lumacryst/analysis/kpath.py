@@ -8,6 +8,9 @@ it came from:
   symmetry), in the calculation's own cell;
 * ``"setyawan_curtarolo"`` - Setyawan & Curtarolo, Comput. Mater. Sci. 49, 299 (2010),
   via pymatgen's HighSymmKpath, in the standard primitive cell;
+* ``"latimer_munro"`` - Latimer, Munro et al., npj Comput. Mater. 7, 72 (2021),
+  which works in whichever cell it is given rather than standardising one first, so
+  the path applies to the structure as it stands,
 * ``"hinuma"`` - Hinuma et al., Comput. Mater. Sci. 128, 140 (2017), via seekpath,
   in seekpath's standardised primitive cell.
 
@@ -27,6 +30,7 @@ from lumacryst.core.data import Structure
 CONVENTIONS = {
     "setyawan_curtarolo": "Setyawan–Curtarolo (2010)",
     "hinuma": "Hinuma et al. (2017), seekpath",
+    "latimer_munro": "Latimer–Munro (2021), this cell as it is",
 }
 
 
@@ -114,6 +118,8 @@ def standard_kpath(structure: Structure, convention: str = "setyawan_curtarolo")
         return _setyawan_curtarolo(structure)
     if convention == "hinuma":
         return _hinuma(structure)
+    if convention == "latimer_munro":
+        return _latimer_munro(structure)
     raise ValueError(f"unknown k-path convention {convention!r}")
 
 
@@ -156,6 +162,32 @@ def _from_spin_structure(pmg) -> Structure:
     atoms = Atoms(symbols, scaled_positions=pmg.frac_coords, cell=pmg.lattice.matrix, pbc=True)
     atoms.set_initial_magnetic_moments(spins)
     return Structure.from_ase(atoms)
+
+
+def _latimer_munro(structure: Structure) -> KPath:
+    """Latimer–Munro: the path for this cell, without standardising it first.
+
+    pymatgen gives no primitive cell for this convention, because it does not need one
+    — the path is derived in whatever setting the structure is already in. So the
+    returned path carries no primitive cell, and the labels are the convention's own
+    lower-case letters rather than the usual Greek names.
+    """
+    from pymatgen.symmetry.bandstructure import HighSymmKpath
+
+    from lumacryst.analysis.magnetic_order import moments
+
+    m = moments(structure)
+    pmg = structure.to_pymatgen() if m is None else _spin_structure(structure, m)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        kp = HighSymmKpath(pmg, path_type="latimer_munro")
+    coords = kp.kpath["kpoints"]
+    segments = tuple(
+        tuple((pretty_label(label), np.asarray(coords[label], float)) for label in segment)
+        for segment in kp.kpath["path"]
+        if len(segment) >= 2
+    )
+    return KPath(structure.cell, segments, "latimer_munro", None)
 
 
 def _hinuma(structure: Structure) -> KPath:

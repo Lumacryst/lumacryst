@@ -59,15 +59,23 @@ from lumacryst.io.writers import SAVE_FILTER, WriteError, guess_write_format, wr
 from lumacryst.pipeline.document import Document
 from lumacryst.pipeline.steps import (
     AddAdsorbate,
+    BuildInterface,
     CleaveSlab,
     DeleteAtoms,
     FixAtoms,
     FixLayers,
+    GrainBoundary,
+    ProcessTrajectory,
+    Roll,
     SetElement,
     SetVacuum,
+    SetVelocities,
+    StackWith,
     Step,
     StepError,
     Supercell,
+    TidyCell,
+    Twist,
     Wrap,
 )
 from lumacryst.render.realtime import gpu
@@ -163,6 +171,15 @@ class MainWindow(QMainWindow):
         self._spacegroup.found.connect(self._space_group_found)
         self.display_dialog = None
         self.rdf_window = None
+        self.diffraction_window = None
+        self.plots_window = None
+        self.optical_window = None
+        self.wulff_window = None
+        #: Trajectory lines (E15): whether they are drawn, and the cached paths.
+        self.show_trails = False
+        self._trails = None
+        self.trail_smoothing = 1
+        self.stm_window = None
         self.coverage_window = None
         self.coordination_window = None
         self.polyhedra_window = None
@@ -334,6 +351,9 @@ class MainWindow(QMainWindow):
         overlay = self._measure_overlay()
         if overlay is not None:
             rs.lines.append(overlay)
+        trail = self._trail_overlay()
+        if trail is not None:
+            rs.lines.append(trail)
         self._update_title()
         self._show_scene_warnings(rs)
         self.graph.set_scene(rs)
@@ -654,6 +674,8 @@ class MainWindow(QMainWindow):
 
     def _describe(self, data: DataCollection) -> str:
         s = data.structure
+        if s is None:
+            return "No structure"
         kind = context_for(data).kind
         from lumacryst.io.occupancy import formula as disordered_formula
         from lumacryst.io.occupancy import sites_from
@@ -1038,6 +1060,94 @@ class MainWindow(QMainWindow):
         self.coverage_window.raise_()
         return self.coverage_window
 
+    def show_diffraction(self, tab: int = 0):
+        """Simulated powder and electron diffraction (H06, H09)."""
+        from lumacryst.gui.diffraction_window import DiffractionWindow
+
+        if self.data is None or self.data.structure is None:
+            QMessageBox.information(self, "Simulated Diffraction", "Open a structure first.")
+            return None
+        if not self.data.structure.has_cell:
+            QMessageBox.information(
+                self, "Simulated Diffraction",
+                "Diffraction needs a periodic crystal: a molecule has no lattice planes.",
+            )  # fmt: skip
+            return None
+        self.note_use("diffraction")
+        if self.diffraction_window is None:
+            self.diffraction_window = DiffractionWindow(self)
+        self.diffraction_window.tabs.setCurrentIndex(int(tab))
+        self.diffraction_window.set_data(self.data)
+        self.diffraction_window.show()
+        self.diffraction_window.raise_()
+        return self.diffraction_window
+
+    def show_stm(self):
+        """Simulated STM image (H08)."""
+        from lumacryst.gui.stm_window import STMWindow
+
+        if self.data is None:
+            QMessageBox.information(self, "Simulated STM", "Open a structure first.")
+            return None
+        self.note_use("stm")
+        if self.stm_window is None:
+            self.stm_window = STMWindow(self)
+        self.stm_window.set_data(self.data)
+        self.stm_window.show()
+        self.stm_window.raise_()
+        return self.stm_window
+
+    def show_plots(self, tab: int = 0):
+        """Distributions of per-atom data, and the run log (M08, M12)."""
+        from lumacryst.gui.plots_window import PlotsWindow
+
+        if self.data is None and tab != 3:
+            QMessageBox.information(self, "Distributions", "Open a structure first.")
+            return None
+        self.note_use("plots")
+        if self.plots_window is None:
+            self.plots_window = PlotsWindow(self)
+        self.plots_window.tabs.setCurrentIndex(int(tab))
+        self.plots_window.set_data(self.data)
+        self.plots_window.show()
+        self.plots_window.raise_()
+        return self.plots_window
+
+    def process_trajectory_dialog(self):
+        """Unwrap, hold the centre of mass still, smooth or time-average (M07)."""
+        if self.data is None or self.data.trajectory is None:
+            QMessageBox.information(
+                self, "Clean Up a Trajectory",
+                "This works on a trajectory: open a multi-frame file first.",
+            )  # fmt: skip
+            return None
+        from lumacryst.gui.trajectory_dialog import TrajectoryDialog
+
+        dlg = TrajectoryDialog(self.data, self)
+        if exec_modal(dlg):
+            self.apply_step(ProcessTrajectory(**dlg.params()))
+        return dlg
+
+    def show_optical(self, tab: int = 0):
+        """Optical constants and band centres (L01, D15)."""
+        from lumacryst.gui.optical_window import OpticalWindow
+
+        if self.data is None or self.data.electronic is None:
+            QMessageBox.information(
+                self, "Optical Constants",
+                "Open a finished DFT run (vasprun.xml) first: these come from its "
+                "dielectric function and its density of states.",
+            )  # fmt: skip
+            return None
+        self.note_use("optical" if tab == 0 else "dband")
+        if self.optical_window is None:
+            self.optical_window = OpticalWindow(self)
+        self.optical_window.tabs.setCurrentIndex(int(tab))
+        self.optical_window.set_data(self.data)
+        self.optical_window.show()
+        self.optical_window.raise_()
+        return self.optical_window
+
     def show_rdf(self):
         """RDF window (M02)."""
         from lumacryst.gui.md_windows import RDFWindow
@@ -1129,6 +1239,48 @@ class MainWindow(QMainWindow):
             self.measure_panel.blockSignals(True)
             self.measure_panel.reset()
             self.measure_panel.blockSignals(False)
+
+    # ------------------------------------------------------------------ trails (E15)
+    def toggle_trails(self, on: bool | None = None) -> bool:
+        """Draw the path each atom took over the trajectory (E15)."""
+        if on is None:
+            on = not self.show_trails
+        on = bool(on)
+        if on and (self.data is None or self.data.trajectory is None):
+            self.statusBar().showMessage(
+                "Trails need a trajectory: open a multi-frame file first.", 8000
+            )
+            self.actions["dyn.trails"].setChecked(False)
+            return False
+        self.show_trails = on
+        self._trails = None  # recomputed on the next draw
+        self.actions["dyn.trails"].setChecked(on)
+        self.refresh()
+        return on
+
+    def _trail_overlay(self):
+        """The trajectory lines, computed once and kept until the trajectory changes."""
+        if not self.show_trails or self.data is None:
+            return None
+        reader = self.data.trajectory
+        if reader is None or len(reader) < 2:
+            return None
+        from lumacryst.visual.scene import LineSegments
+
+        if self._trails is None:
+            from lumacryst.analysis.trajectory_tools import TrajectoryToolError, trails
+
+            try:
+                positions, cells, _frames = reader.positions(step=max(1, len(reader) // 400))
+                self._trails = trails(positions, cells, window=self.trail_smoothing)
+            except (TrajectoryToolError, ValueError, OSError) as error:
+                self.statusBar().showMessage(f"Could not draw the trails: {error}", 8000)
+                self.show_trails = False
+                return None
+        segments = self._trails.segments()
+        if not len(segments):
+            return None
+        return LineSegments(segments, color=(0.20, 0.45, 0.85, 0.75), width=1.2)
 
     def _measure_overlay(self):
         from lumacryst.visual.scene import LineSegments
@@ -1383,6 +1535,58 @@ class MainWindow(QMainWindow):
             projection="orthographic" if float(state.get("fov", 0) or 0) < 1e-6 else "perspective",
             fov=float(state.get("fov", spec.fov) or spec.fov),
         )
+
+    def code_export_dialog(self) -> None:
+        """Write the structure as an input for another simulation code (I05)."""
+        if self.data is None or self.data.structure is None:
+            QMessageBox.information(self, "Inputs for Other Codes", "Open a structure first.")
+            return
+        from lumacryst.gui.export_dialogs import CodeExportDialog
+        from lumacryst.io.codes import CodeError, write_input
+
+        source = getattr(self.document.state.source, "path", None) if self.document else None
+        dlg = CodeExportDialog(self.data.structure, self, source=source)
+        if not exec_modal(dlg):
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Write the input", dlg.suggested_name(),
+                                              "All files (*)")  # fmt: skip
+        if not path:
+            return
+        try:
+            report = write_input(self.data, path, **dlg.params())
+        except CodeError as error:
+            QMessageBox.warning(self, "Could not write the input", str(error))
+            return
+        self.statusBar().showMessage(report.summary(), 15000)
+        for why in report.warnings:
+            log.info("%s", why)
+
+    def model_export_dialog(self) -> None:
+        """Export the scene as a 3D model (G17)."""
+        if self.data is None:
+            QMessageBox.information(self, "Export 3D Model", "Open a structure first.")
+            return
+        from lumacryst.gui.export_dialogs import ModelExportDialog, ask_for_model_path
+        from lumacryst.render.export.mesh3d import MeshError
+        from lumacryst.render.export.mesh3d import write as write_model
+
+        scene = build_scene(self.data, self.style_)
+        scene = replace(scene, camera=self._camera_spec(scene))
+        dlg = ModelExportDialog(scene, self)
+        if not exec_modal(dlg):
+            return
+        stem = Path(self._title).stem or "structure"
+        path = ask_for_model_path(self, dlg.suffix(), stem)
+        if not path:
+            return
+        try:
+            report = write_model(scene, path, **dlg.params())
+        except MeshError as error:
+            QMessageBox.warning(self, "Could not export the model", str(error))
+            return
+        self.statusBar().showMessage(report.summary(), 15000)
+        for why in report.warnings:
+            log.info("%s", why)
 
     def pathtrace_dialog(self, focus: str | None = None):
         """Open the Path Trace dialog (G03). ``focus`` is "material" or "lighting"."""
@@ -2374,6 +2578,112 @@ class MainWindow(QMainWindow):
         if exec_modal(dlg):
             self.apply_step(CleaveSlab(**dlg.params()))
 
+    def boundary_dialog(self) -> None:
+        """Build a CSL grain boundary from the open crystal (B18)."""
+        if not self.data or self.data.structure is None:
+            return
+        from lumacryst.gui.boundary_dialog import BoundaryDialog
+
+        dlg = BoundaryDialog(self.data.structure, self)
+        if exec_modal(dlg):
+            self.apply_step(GrainBoundary(**dlg.params()))
+
+    def interface_dialog(self) -> None:
+        """Put a film on the open crystal as a lattice-matched interface (B17)."""
+        if not self.data or self.data.structure is None:
+            return
+        from lumacryst.gui.interface_dialogs import InterfaceDialog
+
+        dlg = InterfaceDialog(self.data.structure, self)
+        if exec_modal(dlg) and dlg.film is not None:
+            try:
+                step = BuildInterface.of(dlg.film.to_ase(), dlg.film_name, **dlg.params())
+            except StepError as error:
+                self.statusBar().showMessage(str(error), 8000)
+                return
+            self.apply_step(step)
+
+    def stack_dialog(self) -> None:
+        """Stack 2D layers in a chosen registry (B24)."""
+        from lumacryst.gui.interface_dialogs import StackDialog
+
+        base = None
+        if self.data is not None and self.data.structure is not None:
+            base = self.data.structure.to_ase()
+        dlg = StackDialog(self, base=base)
+        if not exec_modal(dlg):
+            return
+        if dlg.uses_open_layer():
+            self.apply_step(StackWith(**dlg.step_params()))
+        else:
+            self.build_new("stack", **dlg.params())
+
+    def cell_dialog(self) -> None:
+        """Reduce, unskew or rebox the cell (B34)."""
+        if not self.data or self.data.structure is None:
+            return
+        from lumacryst.gui.deform_dialogs import CellDialog
+
+        dlg = CellDialog(self.data.structure, self)
+        if exec_modal(dlg):
+            self.apply_step(TidyCell(**dlg.params()))
+
+    def roll_dialog(self) -> None:
+        """Roll a sheet into a tube or bend it to a radius (B29)."""
+        self._deform_dialog("roll")
+
+    def twist_dialog(self) -> None:
+        """Twist about an axis (B29)."""
+        self._deform_dialog("twist")
+
+    def _deform_dialog(self, mode: str) -> None:
+        if not self.data or self.data.structure is None:
+            return
+        from lumacryst.gui.deform_dialogs import DeformDialog
+
+        dlg = DeformDialog(self.data.structure, self, mode=mode)
+        if exec_modal(dlg):
+            self.apply_step(Twist(**dlg.params()) if mode == "twist" else Roll(**dlg.params()))
+
+    def velocities_dialog(self) -> None:
+        """Draw initial velocities from a Maxwell-Boltzmann distribution (B36)."""
+        if not self.data or self.data.structure is None:
+            return
+        from lumacryst.gui.deform_dialogs import VelocityDialog
+
+        dlg = VelocityDialog(self.data.structure, self)
+        if exec_modal(dlg):
+            self.apply_step(SetVelocities(**dlg.params()))
+
+    def wulff_dialog(self):
+        """The Wulff habit, and the nanocrystal or polycrystal it implies (D14, B21, B26)."""
+        if self.data is None or self.data.structure is None:
+            return None
+        if not self.data.structure.has_cell:
+            QMessageBox.information(
+                self, "Wulff Shape",
+                "A crystal habit comes from a periodic crystal: open one first.",
+            )  # fmt: skip
+            return None
+        from lumacryst.gui.wulff_window import WulffWindow
+
+        self.note_use("wulff")
+        if self.wulff_window is None or self.wulff_window.structure is not self.data.structure:
+            self.wulff_window = WulffWindow(self.data.structure, self)
+        self.wulff_window.show()
+        self.wulff_window.raise_()
+        return self.wulff_window
+
+    def path_dialog(self):
+        """Interpolate NEB images between the open structure and another (B16)."""
+        if self.data is None or self.data.structure is None:
+            return None
+        from lumacryst.gui.path_dialog import PathDialog
+
+        dlg = PathDialog(self.data.structure, self)
+        exec_modal(dlg)
+        return dlg
+
     def vacuum_dialog(self) -> None:
         if not self.data:
             return
@@ -2721,6 +3031,27 @@ class MainWindow(QMainWindow):
         r.bind("build.bulk", self.bulk_dialog)
         r.bind("surface.standard", self.surface_dialog)
         r.bind("surface.cleave", self.cleave_dialog)
+        r.bind("build.grain_boundary", self.boundary_dialog)
+        r.bind("build.interface", self.interface_dialog)
+        r.bind("build.tidy_cell", self.cell_dialog)
+        r.bind("analyze.xrd", self.show_diffraction)
+        r.bind("analyze.saed", lambda: self.show_diffraction(1))
+        r.bind("analyze.stm", self.show_stm)
+        r.bind("export.3d", self.model_export_dialog)
+        r.bind("elec.other_codes", self.code_export_dialog)
+        r.bind("dyn.plots", self.show_plots)
+        r.bind("dyn.runlog", lambda: self.show_plots(3))
+        r.bind("dyn.trails", self.toggle_trails)
+        r.bind("dyn.process", self.process_trajectory_dialog)
+        r.bind("elec.optical", self.show_optical)
+        r.bind("elec.neb", self.path_dialog)
+        for cid in ("surface.wulff", "build.nanocrystal", "build.polycrystal"):
+            r.bind(cid, self.wulff_dialog)
+        r.bind("surface.dband", lambda: self.show_optical(1))
+        r.bind("build.roll", self.roll_dialog)
+        r.bind("build.twist", self.twist_dialog)
+        r.bind("dyn.velocities", self.velocities_dialog)
+        r.bind("build.vdw_stack", self.stack_dialog)
         r.bind("surface.vacuum", self.vacuum_dialog)
         r.bind("surface.fix_layers", self.fix_layers_dialog)
         r.bind("build.fix", self.fix_selected)

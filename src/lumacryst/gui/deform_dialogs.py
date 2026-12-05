@@ -1,0 +1,230 @@
+"""Tidying the cell, rolling and twisting, and initial velocities (B34, B29, B36)."""
+
+from __future__ import annotations
+
+from PySide6.QtWidgets import QCheckBox, QComboBox, QLabel
+
+from lumacryst.builders.cells import METHODS, CellError, rebox, reduce_cell, unskew
+from lumacryst.builders.deform import AXES, DeformError, maxwell_boltzmann, roll, twist
+from lumacryst.gui.builder_dialogs import _BuilderDialog, _ispin, _spin
+
+#: What the cell dialog can do, in the order it is offered.
+OPERATIONS = {
+    "reduce": "Reduce — shortest lattice vectors for the same lattice",
+    "unskew": "Unskew — bring every tilt within half the box beside it",
+    "rebox": "Rebox — a box around a finite structure, or wrap a periodic one",
+}
+
+
+class CellDialog(_BuilderDialog):
+    """Reduce, unskew or rebox the cell (B34).
+
+    None of these change the crystal: each rewrites the periodicity, and the summary
+    shows the cell before and after so that is visible rather than asserted.
+    """
+
+    def __init__(self, structure, parent=None):
+        super().__init__("Tidy Cell", parent, picture=True)
+        self.structure = structure
+        self.operation = QComboBox()
+        for key, label in OPERATIONS.items():
+            self.operation.addItem(label, key)
+        self.method = QComboBox()
+        for key, label in METHODS.items():
+            self.method.addItem(label, key)
+        self.orient = QCheckBox("Also rotate into the form MD codes store (a along x)")
+        self.padding = _spin(0.0, 60.0, 10.0, 1.0, " Å", 1)
+        self.cubic = QCheckBox("Make the box cubic")
+        self.before = QLabel()
+        self.before.setWordWrap(True)
+        self.form.addRow("Operation", self.operation)
+        self.form.addRow("Method", self.method)
+        self.form.addRow("", self.orient)
+        self.form.addRow("Margin", self.padding)
+        self.form.addRow("", self.cubic)
+        self.form.addRow("Now", self.before)
+        self.operation.currentIndexChanged.connect(self._retune)
+        self.method.currentIndexChanged.connect(self._update)
+        self.orient.toggled.connect(self._update)
+        self.cubic.toggled.connect(self._update)
+        self.padding.valueChanged.connect(self._update)
+        self._describe_current()
+        self._retune()
+
+    def _describe_current(self) -> None:
+        from lumacryst.builders.cells import _geometry, tilt_factor
+
+        cell = self.structure.cell
+        lengths, angles, volume = _geometry(cell)
+        a, b, c = lengths
+        alpha, beta, gamma = angles
+        tilt = tilt_factor(cell)
+        self.before.setText(
+            f"a b c = {a:.3f} {b:.3f} {c:.3f} Å · "
+            f"α β γ = {alpha:.2f} {beta:.2f} {gamma:.2f}° · "  # noqa: RUF001
+            f"{volume:.2f} Å³ · worst tilt {tilt:.2f}"
+            + (" (LAMMPS will refuse this)" if tilt > 0.5 else "")
+        )
+
+    def _retune(self, *_) -> None:
+        """Show only the settings the chosen operation uses."""
+        which = self.operation.currentData()
+        for widget, used in ((self.method, which == "reduce"),
+                             (self.orient, which == "unskew"),
+                             (self.padding, which == "rebox"),
+                             (self.cubic, which == "rebox")):  # fmt: skip
+            widget.setEnabled(used)
+            label = self.form.labelForField(widget)
+            if label is not None:
+                label.setEnabled(used)
+        self._update()
+
+    def params(self) -> dict:
+        return {
+            "operation": self.operation.currentData(),
+            "method": self.method.currentData(),
+            "orient": self.orient.isChecked(),
+            "padding": round(self.padding.value(), 4),
+            "cubic": self.cubic.isChecked(),
+        }
+
+    def _update(self, *_) -> None:
+        params = self.params()
+        atoms = self.structure.to_ase()
+        try:
+            if params["operation"] == "reduce":
+                out, report = reduce_cell(atoms, params["method"])
+            elif params["operation"] == "unskew":
+                out, report = unskew(atoms, orient=params["orient"])
+            else:
+                out, report = rebox(atoms, padding=params["padding"], cubic=params["cubic"])
+        except CellError as error:
+            self._show(False, str(error))
+            return
+        self._show(True, report.summary())
+        self.show_structure(out)
+
+
+class DeformDialog(_BuilderDialog):
+    """Roll a sheet into a tube, bend it to a radius, or twist it (B29)."""
+
+    def __init__(self, structure, parent=None, mode: str = "roll"):
+        super().__init__("Twist" if mode == "twist" else "Roll / Bend", parent, picture=True)
+        self.structure = structure
+        self.mode = mode
+        self.along = QComboBox()
+        self.normal = QComboBox()
+        self.axis = QComboBox()
+        for box in (self.along, self.normal, self.axis):
+            for index, name in enumerate(AXES):
+                box.addItem(name, index)
+        self.along.setCurrentIndex(0)
+        self.normal.setCurrentIndex(2)
+        self.axis.setCurrentIndex(2)
+        self.by = QComboBox()
+        self.by.addItem("a full turn — close it into a tube", "tube")
+        self.by.addItem("an angle", "angle")
+        self.by.addItem("a radius", "radius")
+        self.turn = _spin(1.0, 3600.0, 90.0, 5.0, "°", 1)
+        self.radius = _spin(0.5, 200.0, 10.0, 0.5, " Å", 2)
+        self.twist_by = _spin(-3600.0, 3600.0, 180.0, 10.0, "°", 1)
+        self.vacuum = _spin(0.0, 60.0, 12.0, 1.0, " Å", 1)
+        if mode == "twist":
+            self.form.addRow("Twist about", self.axis)
+            self.form.addRow("End to end", self.twist_by)
+        else:
+            self.form.addRow("Roll along", self.along)
+            self.form.addRow("Sheet normal", self.normal)
+            self.form.addRow("Roll by", self.by)
+            self.form.addRow("Angle", self.turn)
+            self.form.addRow("Radius", self.radius)
+            self.form.addRow("Vacuum", self.vacuum)
+        for box in (self.along, self.normal, self.axis, self.by):
+            box.currentIndexChanged.connect(self._retune)
+        for widget in (self.turn, self.radius, self.twist_by, self.vacuum):
+            widget.valueChanged.connect(self._update)
+        self._retune()
+
+    def _retune(self, *_) -> None:
+        if self.mode != "twist":
+            which = self.by.currentData()
+            for widget, used in ((self.turn, which == "angle"), (self.radius, which == "radius")):
+                widget.setEnabled(used)
+                label = self.form.labelForField(widget)
+                if label is not None:
+                    label.setEnabled(used)
+        self._update()
+
+    def params(self) -> dict:
+        if self.mode == "twist":
+            return {"axis": self.axis.currentData(), "turn": round(self.twist_by.value(), 4)}
+        which = self.by.currentData()
+        return {
+            "along": self.along.currentData(),
+            "normal": self.normal.currentData(),
+            "turn": 360.0 if which == "tube" else round(self.turn.value(), 4),
+            "radius": round(self.radius.value(), 4) if which == "radius" else 0.0,
+            "vacuum": round(self.vacuum.value(), 4),
+        }
+
+    def _update(self, *_) -> None:
+        params = self.params()
+        atoms = self.structure.to_ase()
+        try:
+            if self.mode == "twist":
+                out, report = twist(atoms, **params)
+            else:
+                out, report = roll(
+                    atoms, along=params["along"], normal=params["normal"],
+                    turn=params["turn"], vacuum=params["vacuum"],
+                    radius=params["radius"] or None,
+                )  # fmt: skip
+        except DeformError as error:
+            self._show(False, str(error))
+            return
+        text = report.summary()
+        if report.warnings:
+            text += "\n" + report.warnings[0]
+        self._show(True, text)
+        self.show_structure(out)
+
+
+class VelocityDialog(_BuilderDialog):
+    """Initial velocities from a Maxwell–Boltzmann distribution (B36)."""
+
+    def __init__(self, structure, parent=None):
+        super().__init__("Initial Velocities", parent)
+        self.structure = structure
+        self.temperature = _spin(0.0, 10000.0, 300.0, 25.0, " K", 1)
+        self.stationary = QCheckBox("Remove the net momentum, so the cell does not drift")
+        self.stationary.setChecked(True)
+        self.no_rotation = QCheckBox("Remove the net spin (for a cluster or molecule)")
+        self.exact = QCheckBox("Rescale to exactly this temperature")
+        self.seed = _ispin(0, 1_000_000, 0)
+        self.form.addRow("Temperature", self.temperature)
+        self.form.addRow("", self.stationary)
+        self.form.addRow("", self.no_rotation)
+        self.form.addRow("", self.exact)
+        self.form.addRow("Random seed", self.seed)
+        self.temperature.valueChanged.connect(self._update)
+        self.seed.valueChanged.connect(self._update)
+        for box in (self.stationary, self.no_rotation, self.exact):
+            box.toggled.connect(self._update)
+        self._update()
+
+    def params(self) -> dict:
+        return {
+            "temperature": round(self.temperature.value(), 4),
+            "stationary": self.stationary.isChecked(),
+            "no_rotation": self.no_rotation.isChecked(),
+            "exact": self.exact.isChecked(),
+            "seed": int(self.seed.value()),
+        }
+
+    def _update(self, *_) -> None:
+        try:
+            _atoms, report = maxwell_boltzmann(self.structure.to_ase(), **self.params())
+        except DeformError as error:
+            self._show(False, str(error))
+            return
+        self._show(True, report.summary())

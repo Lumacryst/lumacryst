@@ -1,6 +1,6 @@
 # Feature Inventory — LumaCryst
 
-*v0.4 · 3 Dec 2026 · working name: **LumaCryst** · license: **BSD-3-Clause***
+*v0.4 · 5 Dec 2026 · working name: **LumaCryst** · license: **BSD-3-Clause***
 
 This document lists every feature we intend to cover, where the idea comes from (VESTA, OVITO, VASPKIT, ACAT, ASE, pymatgen), whether the backbone libraries already provide it, and which development phase it belongs to. It is the master checklist for the project. Priorities were assigned on 2 Dec 2026 (see *Priority rules* below); change any you disagree with.
 
@@ -59,7 +59,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 |---|---|---|---|---|---|---|
 | A01 | Read/write 50+ formats (CIF, POSCAR/CONTCAR, XYZ/extXYZ, PDB, cube, XSF, LAMMPS data/dump, QE, CASTEP, Gaussian, FHI-aims…) ✅ | VESTA, OVITO | `ASE ase.io.read/write`, `pmg Structure.from_file` | Format autodetect, open dialog, drag-and-drop | P0 | H |
 | A02 | CIF with partial occupancy / disorder ✅ | VESTA | `pmg CifParser` | Display mixed sites | P1 | H |
-| A03 | VASP outputs: vasprun.xml, OUTCAR, OSZICAR, XDATCAR, PROCAR, EIGENVAL, DOSCAR | VASPKIT | `pmg Vasprun, Outcar, Oszicar, Xdatcar, Procar, outputs.Eigenval` | Background parsing with progress | P3 | H |
+| A03 | VASP outputs: vasprun.xml, OUTCAR, OSZICAR, XDATCAR, PROCAR, EIGENVAL, DOSCAR ✅ | VASPKIT | `pmg Vasprun, Outcar, Oszicar, Xdatcar, Procar, outputs.Eigenval` | Background parsing with progress | P3 | H |
 | A04 | Volumetric files: CHGCAR, LOCPOT, ELFCAR, PARCHG, AECCAR, cube, XSF grids ✅ | VESTA, VASPKIT | `pmg Chgcar, Locpot, VolumetricData`; `ASE cube` | Fast/lazy loading for large grids | P1 | H |
 | A05 | Large trajectories with frame streaming (dump, XDATCAR, extXYZ, .traj) ✅ | OVITO | `ASE iread` (slow for huge files) | **Write** indexed frame reader | P3 | H |
 | A06 | Batch format conversion ✅ | VASPKIT, VESTA | ASE / pmg | Batch dialog + CLI | P0 | H |
@@ -67,7 +67,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | A08 | Tabs, multiple windows, recent files ✅ | VESTA | — | Qt | P0 | H |
 | A09 | Open remote files over SSH (e.g. CHGCAR on a cluster) · reading a large file *from* a mounted remote filesystem at speed ✅ | — | — | **Write** (differentiator) | P4 | M |
 | A10 | Gather snapshots into one file / split multi-frame files; convert whole file lists ✅ | Atomsk | ASE io | Batch dialog + CLI | P2 | M |
-| A11 | Match atom IDs between two systems; copy per-atom properties across | Atomsk | — | **Write** | P3 | M |
+| A11 | Match atom IDs between two systems; copy per-atom properties across ✅ | Atomsk | — | **Write** | P3 | M |
 | A12 | Per-atom auxiliary properties (charges, forces, velocities, custom) — import, edit, remove, colour by ✅ | Atomsk, OVITO | ASE `Atoms.arrays` | Property table UI | P1 | H |
 | A13 | Unit conversion (Å, nm, Bohr) and round-off of coordinates ✅ | Atomsk | — | **Write** (trivial) | P1 | M |
 
@@ -90,27 +90,27 @@ This document lists every feature we intend to cover, where the idea comes from 
 | B13 | Fix atoms / selective dynamics by layer or selection ✅ | VASPKIT | `ASE FixAtoms`, pmg Poscar selective dynamics | Layer picker GUI | P2 | H |
 | B14 | Wrap, center, add vacuum ✅ | VASPKIT | `ASE center, wrap` | Menu actions | P1 | H |
 | B15 | Sort atoms, remove duplicates, rename species ✅ | VESTA | partial | **Write** small utilities | P2 | M |
-| B16 | NEB image interpolation (linear, IDPP) and path preview | VASPKIT | `ASE NEB.interpolate(method='idpp')` | Path visualization | P3 | M |
-| B17 | Heterostructure / interface builder with lattice matching | — | `pmg CoherentInterfaceBuilder, ZSLGenerator` | Builder wizard | P3 | M |
-| B18 | Grain boundaries: CSL tilt/twist builder, Σ list, GB plane selection | — | `pmg GrainBoundaryGenerator` | GB wizard with Σ browser | P3 | M |
+| B16 | NEB image interpolation (linear, IDPP) and path preview ✅ | VASPKIT | `ASE NEB.interpolate(method='idpp')` | Path visualization | P3 | M |
+| B17 | Heterostructure / interface builder with lattice matching ✅ | — | `pmg CoherentInterfaceBuilder, ZSLGenerator` | Builder wizard | P3 | M |
+| B18 | Grain boundaries: CSL tilt/twist builder, Σ list, GB plane selection ✅ | — | `pmg GrainBoundaryGenerator` | GB wizard with Σ browser | P3 | M |
 | B19 | Dislocations: insert edge/screw/mixed dislocations (anisotropic elastic displacement field) | Atomsk | `dep: matscipy` (LGPL) dislocation tools | Builder dialog; pairs with DXA (N08) | P4 | M |
 | B20 | Nanowires: cut along [uvw] with circular/hexagonal/faceted cross-section ✅ | — | — | **Write** | P2 | M |
-| B21 | Faceted nanocrystals of any material (Wulff or user facets, cut from bulk) | — | `pmg WulffShape` for shape | **Write** bulk carving (extends B07 beyond metals) | P3 | M |
+| B21 | Faceted nanocrystals of any material (Wulff or user facets, cut from bulk) ✅ | — | `pmg WulffShape` for shape | **Write** bulk carving (extends B07 beyond metals) | P3 | M |
 | B22 | Generic 2D nanoribbons (any 2D sheet, zigzag/armchair/chiral edges) ✅ | — | `ASE graphene_nanoribbon` covers graphene only | **Write** general version | P2 | M |
 | B23 | Twisted bilayers and hexagonal moiré superlattices (commensurate-angle search, strain report) ✅ | — | — | **Write** (differentiator) | P3 | H |
-| B24 | 2D van der Waals stacking: layer order, registry (AA/AB), interlayer spacing | — | builds on B17 | **Write** | P3 | M |
+| B24 | 2D van der Waals stacking: layer order, registry (AA/AB), interlayer spacing ✅ | — | builds on B17 | **Write** | P3 | M |
 | B25 | Passivate dangling bonds (H or pseudo-H) on wires, ribbons, slabs, clusters ✅ | — | — | **Write** | P2 | M |
-| B26 | Polycrystals by Voronoi tessellation (grain count/size, random or given orientations) | Atomsk | — | **Write** | P3 | M |
+| B26 | Polycrystals by Voronoi tessellation (grain count/size, random or given orientations) ✅ | Atomsk | — | **Write** | P3 | M |
 | B27 | Orient crystal along arbitrary [hkl] axes; find an equivalent orthogonal cell ✅ | Atomsk | partial (pmg transformations) | **Write** | P2 | H |
 | B28 | Selection-based transforms: rotate, mirror, shift part of the system, swap axes ✅ (swap axes still to do) | Atomsk | ASE `rotate`, `translate` | Gizmo-based UI | P2 | H |
-| B29 | Roll/bend sheets around an axis; apply torsion | Atomsk | — | **Write** | P3 | M |
+| B29 | Roll/bend sheets around an axis; apply torsion ✅ | Atomsk | — | **Write** | P3 | M |
 | B30 | Merge / stack systems along an axis ✅ | Atomsk | `ASE ase.build.stack` | UI | P2 | H |
 | B31 | Random displacements (rattle); separate atoms that are too close ✅ | Atomsk | `ASE Atoms.rattle` | **Write** separate | P2 | M |
 | B32 | Cracks (mode I/II/III displacement fields) | Atomsk | — | **Write** | P4 | L |
 | B33 | Apply stress (via elastic tensor) rather than strain | Atomsk | pmg `ElasticTensor` | **Write** | P4 | L |
-| B34 | Unskew / reduce / rebox cells | Atomsk | partial | **Write** | P3 | L |
+| B34 | Unskew / reduce / rebox cells ✅ | Atomsk | partial | **Write** | P3 | L |
 | B35 | Core–shell models for shell-model potentials (add, bind, remove shells) | Atomsk | — | **Write** | Later | L |
-| B36 | Initial velocities from a Maxwell–Boltzmann distribution | Atomsk | `ASE MaxwellBoltzmannDistribution` | UI | P3 | M |
+| B36 | Initial velocities from a Maxwell–Boltzmann distribution ✅ | Atomsk | `ASE MaxwellBoltzmannDistribution` | UI | P3 | M |
 
 ## C. Symmetry and crystallography
 
@@ -122,8 +122,8 @@ This document lists every feature we intend to cover, where the idea comes from 
 | C04 | **Draw symmetry elements** (rotation axes, mirror planes, inversion centres) | — | symmetry ops from spglib | **Write** (differentiator) | P4 | M |
 | C05 | Point group of molecules / clusters ✅ | — | `pmg PointGroupAnalyzer` | Info panel | P2 | M |
 | C06 | Non-standard settings / setting transformations | VESTA | partial | **Write** | Later | L |
-| C07 | High-symmetry k-paths (Setyawan–Curtarolo, Hinuma, Latimer–Munro) | VASPKIT | `pmg HighSymmKpath`, `dep: seekpath` | Selector | P3 | H |
-| C08 | 3D Brillouin zone with k-path | VASPKIT plots | pmg `Lattice.get_wigner_seitz_cell` | **Write** renderer | P3 | H |
+| C07 | High-symmetry k-paths (Setyawan–Curtarolo, Hinuma, Latimer–Munro) ✅ | VASPKIT | `pmg HighSymmKpath`, `dep: seekpath` | Selector | P3 | H |
+| C08 | 3D Brillouin zone with k-path ✅ | VASPKIT plots | pmg `Lattice.get_wigner_seitz_cell` | **Write** renderer | P3 | H |
 | C09 | Structure comparison ("are these the same?") ✅ | — | `pmg StructureMatcher` | Compare dialog | P2 | H |
 
 ## D. Surfaces, interfaces and catalysis (ACAT + VASPKIT catalysis features)
@@ -143,8 +143,8 @@ This document lists every feature we intend to cover, where the idea comes from 
 | D11 | Alloy chemical orderings (random, symmetric slab/cluster) | ACAT | `ACAT RandomOrderingGenerator, SymmetricSlabOrderingGenerator, SymmetricClusterOrderingGenerator` | UI | P3 | M |
 | D12 | Genetic-algorithm global optimization (nanoalloys, adlayers) | ACAT | `ACAT acat.ga`, `dep: ase-ga` | Job launcher + live progress | P4 | M |
 | D13 | Custom surfaces (oxides, mixed metal oxides) | ACAT | `ACAT CustomSurface` | UI | P3 | M |
-| D14 | Wulff shapes from surface energies | VESTA (morphology) | `pmg WulffShape` | Nicer 3D rendering | P3 | M |
-| D15 | d-band centre / width from projected DOS | common need | PDOS from pmg | **Write** | P3 | M |
+| D14 | Wulff shapes from surface energies ✅ | VESTA (morphology) | `pmg WulffShape` | Nicer 3D rendering | P3 | M |
+| D15 | d-band centre / width from projected DOS ✅ | common need | PDOS from pmg | **Write** | P3 | M |
 | D16 | Free-energy corrections (ZPE, TS, Cp) for adsorbates and gases ✅ | VASPKIT | `ASE HarmonicThermo, IdealGasThermo, Vibrations` | Calculator panel | P3 | H |
 | D17 | Work function and planar-averaged potential ✅ | VASPKIT | pmg `Locpot.get_average_along_axis` | **Write** vacuum-level detection + plot | P3 | H |
 | D18 | Free-energy / reaction-pathway diagrams | — | — | **Write** | P4 | L |
@@ -167,7 +167,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | E12 | Slice / cutoff planes ✅ | VESTA, OVITO | — | **Write** | P2 | H |
 | E13 | Overlay or side-by-side comparison of structures | VESTA, OVITO Pro | — | **Write** | P3 | M |
 | E14 | Partial occupancy display (pie-chart spheres) ✅ | VESTA | — | **Write** | P2 | M |
-| E15 | Trajectory lines | OVITO | — | **Write** | P3 | M |
+| E15 | Trajectory lines ✅ | OVITO | — | **Write** | P3 | M |
 | E16 | Surface mesh / solvent-accessible surface | OVITO | — | **Write** (alpha shapes) | P4 | L |
 | E17 | Phonon / vibrational mode animation | — | phonopy / ASE Vibrations eigenvectors | **Write** | P4 | M |
 
@@ -195,21 +195,21 @@ This document lists every feature we intend to cover, where the idea comes from 
 |---|---|---|---|---|---|---|
 | G01 | Real-time PBR materials, SSAO, soft shadows, outlines ✅ | OVITO (AO) | `dep: pygfx` | **Write** custom passes | P0–P1 | H |
 | G02 | Export above screen resolution (offscreen / tiled) ✅ | VESTA | — | **Write** | P1 | H |
-| G03 | Publication path tracer: physically based, spectral, global illumination, soft shadows, glass/metal materials | OVITO Pro (OSPRay) | `dep: Mitsuba 3` (BSD; CPU everywhere, NVIDIA GPU via CUDA) | Scene translator from our renderer to Mitsuba | P3 | H |
+| G03 | Publication path tracer: physically based, spectral, global illumination, soft shadows, glass/metal materials ✅ | OVITO Pro (OSPRay) | `dep: Mitsuba 3` (BSD; CPU everywhere, NVIDIA GPU via CUDA) | Scene translator from our renderer to Mitsuba | P3 | H |
 | G04 | Transparent PNG; SVG/PDF for 2D plots and views ✅ | VESTA | Matplotlib for plots | **Write** | P2 | M |
-| G05 | Movies (MP4/GIF) of trajectories and rotations | OVITO | `dep: imageio-ffmpeg` | **Write** | P3 | M |
+| G05 | Movies (MP4/GIF) of trajectories and rotations ✅ | OVITO | `dep: imageio-ffmpeg` | **Write** | P3 | M |
 | G06 | Cover-art mode: depth of field, ground plane with reflections, gradient/HDRI backgrounds | — | Mitsuba 3 | **Write** presets | P4 | M |
 | G07 | Journal-ready style presets; saved themes ✅ | — | — | **Write** | P2 | H |
 | G08 | Orthographic/perspective; view along [uvw] or normal to (hkl) ✅ | VESTA | — | **Write** | P1 | H |
 | G09 | Multi-viewport layouts | OVITO | — | Qt docking | P3 | M |
-| G10 | AI denoising so path-traced images converge in seconds | — | `dep: oidn` (Intel Open Image Denoise, Apache-2.0) | Integration | P3 | H |
+| G10 | AI denoising so path-traced images converge in seconds ✅ | — | `dep: oidn` (Intel Open Image Denoise, Apache-2.0) | Integration | P3 | H |
 | G11 | Progressive path tracing inside the viewport ("render mode" toggle) | — | — | **Write** (wgpu compute) | P4 | M |
 | G12 | Material library (matte, glossy, metallic, glass, translucent polyhedra/isosurfaces) + lighting presets (studio three-point, HDRI environments) ✅ (HDRI environments still to do) | — | — | **Write** | P2 | H |
 | G13 | Line-art / outline mode with silhouette edges for print journals ✅ | — | — | **Write** shader | P2 | H |
 | G14 | Colour-blind-safe and greyscale-safe palettes with a checker ✅ | — | — | **Write** | P2 | H |
 | G15 | Figure composer: multi-panel layouts, (a)(b) labels, identical scale/camera across panels, export at journal column widths and 300/600 DPI ✅ | — | — | **Write** (differentiator) | P3 | H |
 | G16 | Render recipes: save camera + style + lighting as a file to regenerate a figure exactly ✅ | — | — | **Write** | P2 | H |
-| G17 | 3D export: glTF/GLB (web, AR), OBJ/STL (3D printing), Blender and POV-Ray scenes | VESTA, ASE | `dep: trimesh, pygltflib` (MIT); ASE POV-Ray writer | **Write** | P3 | M |
+| G17 | 3D export: glTF/GLB (web, AR), OBJ/STL (3D printing), Blender and POV-Ray scenes ✅ | VESTA, ASE | `dep: trimesh, pygltflib` (MIT); ASE POV-Ray writer | **Write** | P3 | M |
 | G18 | Interactive HTML export: one self-contained web page with a rotatable 3D model, for supplementary information | — | — | **Write** (differentiator) | P3 | H |
 | G19 | Batch rendering of many structures with one style ✅ | — | — | **Write** | P3 | M |
 
@@ -222,10 +222,10 @@ This document lists every feature we intend to cover, where the idea comes from 
 | H03 | Polyhedron metrics: volume, distortion index, quadratic elongation, bond-angle variance ✅ | VESTA | — | **Write** (published formulas) | P3 | M |
 | H04 | Bond-valence sums, oxidation-state guess ✅ | VESTA | `pmg BVAnalyzer` | UI | P3 | M |
 | H05 | Undo/redo with history ✅ | — | — | **Write** | P1 | H |
-| H06 | Simulated powder XRD / neutron patterns | VESTA | `pmg XRDCalculator, NDCalculator` | Interactive plot | P3 | M |
+| H06 | Simulated powder XRD / neutron patterns ✅ | VESTA | `pmg XRDCalculator, NDCalculator` | Interactive plot | P3 | M |
 | H07 | Coordination numbers / neighbour lists ✅ | VESTA, OVITO | `pmg CrystalNN, VoronoiNN` | Colour-by-CN | P2 | H |
-| H08 | Simulated STM images (Tersoff–Hamann; constant current / constant height) from partial charge | — | pmg `Chgcar` | **Write** | P3 | M |
-| H09 | Electron diffraction (SAED) patterns | — | `pmg TEMCalculator` | Interactive viewer | P3 | M |
+| H08 | Simulated STM images (Tersoff–Hamann; constant current / constant height) from partial charge ✅ | — | pmg `Chgcar` | **Write** | P3 | M |
+| H09 | Electron diffraction (SAED) patterns ✅ | — | `pmg TEMCalculator` | Interactive viewer | P3 | M |
 | H10 | LEED patterns for surfaces | — | — | **Write** | P4 | L |
 | H11 | TEM/STEM image simulation | — | abTEM (**GPL-3**) | Optional external plugin only | Later | L |
 
@@ -233,11 +233,11 @@ This document lists every feature we intend to cover, where the idea comes from 
 
 | ID | Feature | Seen in | Backbone | Our work | Phase | Pri |
 |---|---|---|---|---|---|---|
-| I01 | INCAR templates by task (relax, static, bands, DOS, optics, elastic, MD, NEB, phonons, HSE, SOC, DFT+U) | VASPKIT | pmg input sets (`MPRelaxSet` etc.) | Wizard with editable templates | P3 | H |
-| I02 | KPOINTS by k-spacing/density; line mode; slab-aware | VASPKIT | `pmg Kpoints` | UI | P3 | H |
-| I03 | POTCAR assembly from the user's own library | VASPKIT | `pmg Potcar` | Settings for library path | P3 | H |
+| I01 | INCAR templates by task (relax, static, bands, DOS, optics, elastic, MD, NEB, phonons, HSE, SOC, DFT+U) ✅ | VASPKIT | pmg input sets (`MPRelaxSet` etc.) | Wizard with editable templates | P3 | H |
+| I02 | KPOINTS by k-spacing/density; line mode; slab-aware ✅ | VASPKIT | `pmg Kpoints` | UI | P3 | H |
+| I03 | POTCAR assembly from the user's own library ✅ | VASPKIT | `pmg Potcar` | Settings for library path | P3 | H |
 | I04 | MAGMOM, LDAU, constraints GUI ✅ (MAGMOM incl. antiferromagnetic orders, LDAU; constraints via selective dynamics from the structure) | VASPKIT | pmg, spglib | UI | P3 | M |
-| I05 | Inputs for other codes (QE, CP2K, LAMMPS, CASTEP, GPAW, …) | — | ASE io / calculators | Export menu | P3 | M |
+| I05 | Inputs for other codes (QE, CP2K, LAMMPS, CASTEP, GPAW, …) ✅ | — | ASE io / calculators | Export menu | P3 | M |
 | I06 | HSE band-structure inputs via zero-weight k-points ✅ | VASPKIT | spglib | **Write** | P3 | M |
 | I07 | HPC job scripts (SLURM/PBS templates) | — | — | **Write** | P4 | L |
 | I08 | Quick in-app relaxation with EMT or ML potentials (MACE, CHGNet…) | — | ASE calculators + optional ML packages | Optional plugin (differentiator) | P3 | M |
@@ -246,17 +246,17 @@ This document lists every feature we intend to cover, where the idea comes from 
 
 | ID | Feature | Seen in | Backbone | Our work | Phase | Pri |
 |---|---|---|---|---|---|---|
-| J01 | Band structures: spin, projections, fat bands | VASPKIT | `pmg BSPlotter, BSPlotterProjected`, `dep: sumo` | Interactive plots | P3 | H |
-| J02 | DOS / PDOS by element, orbital, site | VASPKIT | `pmg DosPlotter, CompleteDos` | Interactive plots | P3 | H |
-| J03 | Band gap, VBM/CBM, direct/indirect | VASPKIT | pmg `get_band_gap` | Summary panel | P3 | H |
-| J04 | Carrier effective masses | VASPKIT | `dep: sumo` | Validate against reference | P3 | H |
+| J01 | Band structures: spin, projections, fat bands ✅ | VASPKIT | `pmg BSPlotter, BSPlotterProjected`, `dep: sumo` | Interactive plots | P3 | H |
+| J02 | DOS / PDOS by element, orbital, site ✅ | VASPKIT | `pmg DosPlotter, CompleteDos` | Interactive plots | P3 | H |
+| J03 | Band gap, VBM/CBM, direct/indirect ✅ | VASPKIT | pmg `get_band_gap` | Summary panel | P3 | H |
+| J04 | Carrier effective masses ✅ | VASPKIT | `dep: sumo` | Validate against reference | P3 | H |
 | J05 | Band unfolding for supercells | VASPKIT | `dep: easyunfold` | UI | P4 | L |
 | J06 | 3D Fermi surfaces | VASPKIT | `dep: IFermi` | Render in our engine | P4 | M |
 | J07 | 3D band structures (2D materials) | VASPKIT | — | **Write** | P4 | L |
 | J08 | COHP / COOP from LOBSTER | — | `pmg CompleteCohp` | Plots | P4 | L |
 | J09 | Spin texture, Berry curvature, Wannier-based | VASPKIT (advanced) | — | **Write** | Later | L |
 | J10 | Semiconductor defects: formation energies, charge-transition levels, finite-size corrections (Freysoldt) | — | `dep: pymatgen-analysis-defects FormationEnergyDiagram, get_freysoldt_correction` | Plots + workflow | P3 | M |
-| J11 | Band alignment and offsets at interfaces; deformation potentials | VASPKIT | uses F13 | **Write** | P3 | M |
+| J11 | Band alignment and offsets at interfaces; deformation potentials ✅ | VASPKIT | uses F13 | **Write** | P3 | M |
 
 ## K. Mechanical and thermodynamic properties
 
@@ -275,9 +275,9 @@ This document lists every feature we intend to cover, where the idea comes from 
 
 | ID | Feature | Seen in | Backbone | Our work | Phase | Pri |
 |---|---|---|---|---|---|---|
-| L01 | Absorption coefficient, refractive index, reflectivity, loss from the dielectric function | VASPKIT | dielectric data via pmg `Vasprun` | **Write** formulas + plots | P3 | M |
+| L01 | Absorption coefficient, refractive index, reflectivity, loss from the dielectric function ✅ | VASPKIT | dielectric data via pmg `Vasprun` | **Write** formulas + plots | P3 | M |
 | L02 | Boltzmann transport | VASPKIT | BoltzTraP2 (**GPL**) | Optional external plugin only | Later | L |
-| L03 | Magnetic moment display; magnetic ordering enumeration | VESTA (vectors) | `pmg MagneticStructureEnumerator, CollinearMagneticStructureAnalyzer` | UI | P3 | M |
+| L03 | Magnetic moment display; magnetic ordering enumeration ✅ | VESTA (vectors) | `pmg MagneticStructureEnumerator, CollinearMagneticStructureAnalyzer` | UI | P3 | M |
 | L04 | Magnetic analysis: site/total moments from OUTCAR/PROCAR (✅ OUTCAR), magnetic space groups, anisotropy energy from SOC runs, exchange constants via Heisenberg mapping (waits for pymatgen's new HeisenbergMapper release) | VASPKIT | `pmg Outcar, MagneticSpaceGroup, HeisenbergMapper` | Panel + spin-vector display (E07) | P3 | M |
 
 ## M. Trajectories and MD analysis (OVITO territory)
@@ -287,15 +287,15 @@ This document lists every feature we intend to cover, where the idea comes from 
 | M01 | Timeline playback, scrubbing, frame caching ✅ | OVITO | — | **Write** | P3 | H |
 | M02 | RDF (total and partial) ✅ | OVITO, VASPKIT | `ASE get_rdf` (slow) | **Write** vectorized version | P3 | H |
 | M03 | MSD and diffusion coefficients ✅ | OVITO Pro, VASPKIT | `dep: pymatgen-analysis-diffusion` | UI | P3 | H |
-| M04 | Displacement vectors | OVITO | — | **Write** | P3 | M |
+| M04 | Displacement vectors ✅ | OVITO | — | **Write** | P3 | M |
 | M05 | Atomic strain | OVITO | — | **Write** | P4 | L |
-| M06 | Bond-length and bond-angle distributions | OVITO Pro | — | **Write** | P3 | M |
-| M07 | Unwrap, centre-of-mass correction, smoothing, time averaging | OVITO | — | **Write** | P3 | M |
-| M08 | Histogram, scatter plot, time series, spatial binning | OVITO | — | **Write** | P3 | M |
+| M06 | Bond-length and bond-angle distributions ✅ | OVITO Pro | — | **Write** | P3 | M |
+| M07 | Unwrap, centre-of-mass correction, smoothing, time averaging ✅ | OVITO | — | **Write** | P3 | M |
+| M08 | Histogram, scatter plot, time series, spatial binning ✅ | OVITO | — | **Write** | P3 | M |
 | M09 | Cluster analysis | OVITO | `dep: SciPy / NetworkX` | **Write** | P4 | L |
 | M10 | Spatial correlation, structure factor | OVITO | — | **Write** | P4 | L |
 | M11 | Velocity autocorrelation → vibrational DOS | — | — | **Write** | P4 | L |
-| M12 | Energy / temperature / pressure vs time | VASPKIT | pmg `Oszicar, Outcar`; LAMMPS log parse | Plots | P3 | M |
+| M12 | Energy / temperature / pressure vs time ✅ | VASPKIT | pmg `Oszicar, Outcar`; LAMMPS log parse | Plots | P3 | M |
 
 ## N. Structure identification and defect analysis
 
@@ -425,6 +425,14 @@ The heaviest original work is in **E/F/G (rendering)**, **O (pipeline + console)
 | 2 Dec 2026 | **A03** (part: vasprun.xml with KPOINTS labels; eigenvalues, occupations, DOS, PDOS, projections) · **J01** band structures with fat bands · **J02** DOS/PDOS (spin mirrored, broadening) · **J03** band gap (own analysis: direct/indirect, edges, k-locations, metals) · Electronic Structure window with figure (PNG/PDF/SVG, 300 dpi) and CSV export · `lumacryst electronic` — validated in `validation/electronic.py` on real VASP runs |
 | 2 Dec 2026 | **A04** volumetric files (CHGCAR, CHG, PARCHG, AECCAR, LOCPOT, ELFCAR, cube, XSF) with units and electron counting · **F01** isosurfaces (viewport and path tracer; level, ± lobes, opacity, colours; isosurface panel; `lumacryst render --iso-*`) · **F04** spin (magnetization) density · **F09** ELF display — validated in `validation/volumetric.py` |
 | 2 Dec 2026 | **G03** path tracer (Mitsuba 3; CUDA → LLVM → scalar; same framing as the viewport, perspective and orthographic) · **G10** guided denoising (OIDN with albedo and normal) · **G12** (part: glossy, matte and metallic materials; studio, soft and dramatic lighting; glass, translucency and HDRI still to do) · Path Trace dialog with progress, stop and save; `lumacryst render --pathtrace` |
+| 5 Dec 2026 | **P3, part one: boundaries, interfaces and stacks (B18, B17, B24).** Build → Grain Boundary lists the coincidence-site lattices for a rotation axis as Σ values with their boundary planes sorted into twist, symmetric tilt, normal tilt and mixed, and builds any of them; the angle is never typed, because only a discrete set gives a coincidence lattice and a rounded one gives none. Build → Interface finds lattice matches between two surfaces and ranks them by the **strain** they cost the film rather than by cell size. Build → vdW Stack stacks layers AA, AB, AC or AB′, or by any offset, straining the upper layers onto the first and saying so; a pair 22% apart is refused and pointed at the moiré builder. |
+| 5 Dec 2026 | **P3, part two: cells, deformation and velocities (B34, B29, B36).** Build → Tidy Cell reduces, unskews or reboxes without changing the crystal, and shows the tilt factor LAMMPS would refuse. Build → Roll/Bend turns a sheet into a tube or bends it to a radius, and Build → Twist twists about an axis slice by slice; both report the strain at the surfaces and say when the result wants relaxing. Dynamics → Velocities draws momenta from a Maxwell–Boltzmann distribution, with the drift (and a cluster's spin) removable and the seed kept in the step so a reopened project has the velocities it was saved with. |
+| 5 Dec 2026 | **P3, part three: simulated experiments (H06, H09, H08).** Analyze → XRD Pattern gives powder X-ray and neutron patterns as a **broadened profile** with the strongest reflections named and the whole list exportable; X-rays and neutrons rank NaCl's reflections differently, which is the point of having both. The same window's Electron tab gives SAED spots down any beam direction at the relativistic electron wavelength. Analyze → STM Image projects a partial charge density in the Tersoff–Hamann approximation, at constant height or constant current, with tip heights measured from the topmost atom. |
+| 5 Dec 2026 | **P3, part four: export (I05, G17).** Electronic → Other Codes writes the geometry files of fifteen codes with the preparation each needs — the cell reduced so LAMMPS will accept the box, masses written, placeholder pseudopotentials for Quantum ESPRESSO — and each entry says what the file does *not* contain. Home → 3D Model writes OBJ (with its .mtl), binary STL for a printer, glTF/GLB for the web and AR, and a POV-Ray scene, tessellating the impostor spheres and bonds into real meshes grouped one per colour, with the triangle count shown before anything is written. |
+| 5 Dec 2026 | **P3, part five: the Dynamics tab (M07, M08, M12, E15).** Dynamics → Clean Up unwraps the periodic jumps, holds the centre of mass still, smooths and time-averages, in the order that is correct rather than the order asked. Dynamics → Distributions gives a histogram, a scatter plot with Pearson's r, a spatial profile (including number density, which is how a slab's edge is read off) and a time series of any per-atom property. Dynamics → Run Log plots energy, temperature and pressure against time from a VASP OSZICAR, a LAMMPS log or the trajectory's own frames. Dynamics → Trails draws each atom's path, unwrapped. |
+| 5 Dec 2026 | **P3, part six: optical, d-band, k-paths, shapes and paths (L01, D15, C07, D14, B21, B26, J11, B16, A11).** Electronic → Optical derives the refractive index, absorption, reflectivity, loss and conductivity from a LOPTICS run's dielectric function, per direction as well as averaged. Surface → d-Band Centre gives the first moment, width and filling of a projected band, with the window stated and the fraction of the band it caught — below 90% the number is marked untrustworthy. Latimer–Munro joins the k-path conventions. Surface → Wulff Shape shows the equilibrium habit from surface energies in 3D with each facet's share of the area, and carves either the nanocrystal (Build → Nanocrystal, any crystal, not just fcc/bcc/sc metals) or a Voronoi polycrystal (Build → Polycrystal, periodic across the box faces). Potential Alignment gains deformation potentials. Electronic → Interpolate a Path builds NEB images by linear or IDPP interpolation — on a rotating water molecule linear squashes the O–H bond to 0.395 Å while IDPP holds it at 0.969 Å — previewable as a trajectory and writable as 00/POSCAR folders; matching atoms between two listings (A11) lives with it, because interpolation needs it. |
+| 5 Dec 2026 | **Fifteen rows ticked after checking them against a live window** rather than the catalog: A03, C08, G03, G05, G10, I01, I02, I03, J01, J02, J03, J04, L03, M04, M06 were all built and reachable but never marked. The same check found three features built earlier the same day still carrying a stale "coming in a future version" placeholder beside the working tool (M08, M12, I05); the duplicates are gone. |
+| 5 Dec 2026 | **The interface builder is held to a pymatgen it works on (B17, B24).** pymatgen-core 2026.12.3 cannot build a coherent interface — it does not produce even the first one in five minutes, where the release before it takes under a second — so the dependency is pinned below it until that is fixed upstream, and a test says so in case anyone raises the pin. Interface stacking also no longer asks pymatgen for every registry it can enumerate (it was thousands for some lattice matches, each one a built slab) but only for the one that was asked for. CI jobs now have time budgets and unbuffered output, so a hang says where it stopped instead of being killed silently after six hours. |
 
 ## Decision log
 

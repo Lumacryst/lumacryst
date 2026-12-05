@@ -1,0 +1,261 @@
+"""Polycrystals by Voronoi tessellation (B26).
+
+A polycrystal is grains of the same crystal in different orientations, meeting at
+boundaries. The standard way to build one is a Voronoi tessellation: scatter seed
+points, give each a random orientation, and let every point in the box belong to the
+grain whose seed is nearest. The boundaries that fall out are general — not the
+coincidence boundaries of B18, which are the special ones — and that is the point: a
+real polycrystal is mostly general boundaries.
+
+Three things decide whether such a cell is usable, and all three are handled here
+rather than left to the user to discover:
+
+* **periodicity.** The seeds must be tessellated with their periodic images, or the
+  grains are cut off flat at the box faces and the cell is a block of six free
+  surfaces rather than a periodic polycrystal. Using the 27 nearest images makes every
+  boundary continue across the faces.
+* **the boundaries.** Two grains meeting at an arbitrary angle put some atoms almost
+  on top of each other. Those have to go, or no force field and no DFT code will take
+  the structure: atoms closer than a cutoff are merged, one of each pair kept.
+* **what the result is not.** Voronoi grains are convex polyhedra with flat
+  boundaries and no triple-junction relaxation, and the orientations are random rather
+  than textured. It is a starting structure for a relaxation, not a microstructure.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+
+import numpy as np
+
+log = logging.getLogger(__name__)
+
+#: Atoms closer than this fraction of the bulk nearest-neighbour distance are merged.
+#: A boundary between two arbitrarily oriented grains always leaves some pairs too
+#: close, and there is no cutoff that both keeps the density and removes every short
+#: contact — so this is a middle default and the report gives both numbers, rather
+#: than a choice presented as if it were free.
+MERGE_FRACTION = 0.7
+#: Above this many atoms the build is refused rather than filling memory.
+MAX_ATOMS = 2_000_000
+#: Grains beyond this many are more likely a typo than an intention.
+MAX_GRAINS = 200
+
+
+class PolycrystalError(Exception):
+    """Raised when a polycrystal cannot be built, with the reason in words."""
+
+
+@dataclass
+class PolycrystalReport:
+    """What was built: the grains, and what the boundaries cost."""
+
+    grains: int = 0
+    atoms: int = 0
+    merged: int = 0
+    #: Box side lengths in Å.
+    box: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    #: Mean grain volume in Å³, and the equivalent sphere diameter.
+    grain_volume: float = 0.0
+    grain_size: float = 0.0
+    closest: float = 0.0
+    #: Number density, and what fraction of the bulk's it is.
+    density: float = 0.0
+    density_fraction: float = 0.0
+    seed: int = 0
+    warnings: list[str] = field(default_factory=list)
+
+    def summary(self) -> str:
+        text = (
+            f"{self.grains} grains, {self.atoms} atoms in a "
+            f"{self.box[0]:.1f} × {self.box[1]:.1f} × {self.box[2]:.1f} Å box; "
+            f"mean grain about {self.grain_size:.1f} Å across"
+        )
+        if self.density_fraction:
+            text += f"; {100 * self.density_fraction:.0f}% of the bulk density"
+        if self.merged:
+            text += f"; {self.merged} atom(s) merged"
+        if self.closest:
+            text += f"; closest pair {self.closest:.3f} Å"
+        return text
+
+
+def _random_rotation(generator) -> np.ndarray:
+    """A uniformly random rotation matrix, from a random unit quaternion.
+
+    Drawing three Euler angles uniformly does *not* give uniformly random
+    orientations — it clusters them near the poles — and for a polycrystal that would
+    be a texture nobody asked for.
+    """
+    first, second, third = generator.random(3)
+    root, complement = np.sqrt(1.0 - first), np.sqrt(first)
+    quaternion = np.array([
+        root * np.sin(2 * np.pi * second),
+        root * np.cos(2 * np.pi * second),
+        complement * np.sin(2 * np.pi * third),
+        complement * np.cos(2 * np.pi * third),
+    ])  # fmt: skip
+    x, y, z, w = quaternion
+    return np.array([
+        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+    ])  # fmt: skip
+
+
+def _nearest_neighbour(atoms) -> float:
+    """The shortest interatomic distance in the bulk cell, for the merge cutoff."""
+    if len(atoms) < 2:
+        cell = np.asarray(atoms.cell, float)
+        return float(min(np.linalg.norm(row) for row in cell if np.linalg.norm(row) > 0))
+    distances = atoms.get_all_distances(mic=True)
+    np.fill_diagonal(distances, np.inf)
+    return float(distances.min())
+
+
+def polycrystal(structure, size: float = 40.0, grains: int = 8, seed: int = 0,
+                rotations=None, merge: float | None = None, box=None):  # fmt: skip
+    """Build a periodic polycrystal by Voronoi tessellation (B26).
+
+    ``size`` is the side of a cubic box in Å (or give ``box`` for three sides).
+    ``rotations`` may be a list of 3×3 matrices, one per grain, to set the
+    orientations instead of drawing them at random.
+    """
+    from ase import Atoms
+
+    source = structure.to_ase() if hasattr(structure, "to_ase") else structure
+    cell = np.asarray(source.cell, float)
+    if np.linalg.matrix_rank(cell) < 3:
+        raise PolycrystalError("a polycrystal is built from a periodic crystal")
+    if not len(source):
+        raise PolycrystalError("there are no atoms to fill the grains with")
+    if grains < 1:
+        raise PolycrystalError("a polycrystal needs at least one grain")
+    if grains > MAX_GRAINS:
+        raise PolycrystalError(f"{grains} grains is more than the {MAX_GRAINS} allowed here")
+    sides = np.full(3, float(size)) if box is None else np.asarray(box, float).reshape(3)
+    if np.any(sides <= 0):
+        raise PolycrystalError("the box must have three positive sides")
+    if rotations is not None and len(rotations) != grains:
+        raise PolycrystalError("give one rotation per grain, or none at all")
+
+    generator = np.random.default_rng(int(seed))
+    seeds = generator.random((int(grains), 3)) * sides
+    orientations = [
+        _random_rotation(generator) if rotations is None else np.asarray(rotations[index], float)
+        for index in range(int(grains))
+    ]
+
+    # how far a grain's filling has to reach: the whole box, since a Voronoi cell can
+    # touch any face through the periodic images
+    reach = float(np.linalg.norm(sides))
+    repeats = [max(1, int(np.ceil(reach / float(np.linalg.norm(row)))) + 2) for row in cell]
+    per_grain = int(np.prod(repeats)) * len(source)
+    if per_grain * grains > MAX_ATOMS * 4:
+        raise PolycrystalError(
+            f"filling {grains} grains in a {sides[0]:.0f} Å box would need about "
+            f"{per_grain * grains:,} atoms before carving; ask for a smaller box"
+        )
+
+    # the 27 periodic images of every seed, so a boundary continues across the faces
+    shifts = np.array([[i, j, k] for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1)])
+    images = (seeds[None, :, :] + (shifts[:, None, :] * sides[None, None, :])).reshape(-1, 3)
+    owner_of_image = np.tile(np.arange(int(grains)), len(shifts))
+
+    symbols: list[str] = []
+    positions: list[np.ndarray] = []
+    labels: list[int] = []
+    block = source.repeat(repeats)
+    base = block.get_positions()
+    base = base - base.mean(axis=0)
+    block_symbols = block.get_chemical_symbols()
+    for index, rotation in enumerate(orientations):
+        turned = base @ rotation.T + seeds[index]
+        inside = np.all((turned >= -1e-9) & (turned < sides[None, :] - 1e-9), axis=1)
+        if not inside.any():
+            continue
+        candidates = turned[inside]
+        # which seed image is nearest: that decides the grain
+        distances = np.linalg.norm(candidates[:, None, :] - images[None, :, :], axis=2)
+        nearest = owner_of_image[np.argmin(distances, axis=1)]
+        mine = nearest == index
+        picked = np.flatnonzero(inside)[mine]
+        symbols.extend(block_symbols[i] for i in picked)
+        positions.append(turned[inside][mine])
+        labels.extend([index] * int(mine.sum()))
+    if not positions:
+        raise PolycrystalError("no atoms ended up in the box; ask for a larger one")
+
+    atoms = Atoms(symbols=symbols, positions=np.vstack(positions), cell=np.diag(sides), pbc=True)
+    atoms.set_array("grain", np.asarray(labels, dtype=np.int32))
+    cutoff = float(merge) if merge is not None else MERGE_FRACTION * _nearest_neighbour(source)
+    atoms, removed = _merge_close(atoms, cutoff)
+
+    volume = float(np.prod(sides)) / int(grains)
+    report = PolycrystalReport(
+        grains=int(grains), atoms=len(atoms), merged=removed,
+        box=tuple(float(v) for v in sides), grain_volume=volume,
+        grain_size=float(2.0 * (3.0 * volume / (4.0 * np.pi)) ** (1.0 / 3.0)),
+        seed=int(seed),
+    )  # fmt: skip
+    if len(atoms) > 1:
+        report.closest = _closest(atoms)
+    report.density = len(atoms) / float(np.prod(sides))
+    bulk_density = len(source) / abs(float(np.linalg.det(cell)))
+    report.density_fraction = report.density / bulk_density if bulk_density > 0 else 0.0
+    if report.density_fraction < 0.85:
+        report.warnings.append(
+            f"The cell is at {100 * report.density_fraction:.0f}% of the bulk density: "
+            "small grains have a lot of boundary, and merging thins it further. Larger "
+            "grains, or a smaller merge distance plus a relaxation, give a denser cell."
+        )
+    report.warnings.append(
+        "Voronoi grains are convex with flat boundaries and random orientations: this "
+        "is a starting structure for a relaxation, not a measured microstructure."
+    )
+    if report.closest and report.closest < 0.75 * _nearest_neighbour(source):
+        report.warnings.append(
+            f"The closest pair is {report.closest:.2f} Å, well inside the bulk "
+            f"{_nearest_neighbour(source):.2f} Å: raise the merge distance, or relax "
+            "the boundaries before using this."
+        )
+    return atoms, report
+
+
+def _merge_close(atoms, cutoff: float):
+    """Drop one atom of every pair closer than ``cutoff``. Returns (atoms, how many)."""
+    if cutoff <= 0 or len(atoms) < 2:
+        return atoms, 0
+    from ase.neighborlist import neighbor_list
+
+    first, second = neighbor_list("ij", atoms, float(cutoff))
+    if not len(first):
+        return atoms, 0
+    doomed: set[int] = set()
+    for a, b in zip(first, second, strict=True):
+        if a < b and a not in doomed and b not in doomed:
+            doomed.add(int(b))
+    if not doomed:
+        return atoms, 0
+    keep = np.array([index not in doomed for index in range(len(atoms))])
+    return atoms[keep], len(doomed)
+
+
+def _closest(atoms) -> float:
+    from ase.neighborlist import neighbor_list
+
+    found = neighbor_list("d", atoms, 4.0)
+    return float(found.min()) if len(found) else 0.0
+
+
+def build_from_params(**params):
+    """Entry point for the builder registry."""
+    from lumacryst.core.data import Structure
+
+    source = params.pop("structure", None)
+    if source is None:
+        raise PolycrystalError("a polycrystal is built from an open crystal")
+    structure = source if hasattr(source, "to_ase") else Structure.from_ase(source)
+    atoms, _report = polycrystal(structure, **params)
+    return atoms

@@ -213,6 +213,594 @@ class Supercell(Step):
 
 @register_step
 @dataclass(frozen=True)
+class GrainBoundary(Step):
+    """Build a coincidence-site-lattice grain boundary from the open crystal (B18).
+
+    The angle is not a free parameter: for a rotation axis only a discrete set of
+    angles makes the two grains share a sublattice, and each is labelled by Σ. Give
+    the Σ and the boundary plane; the exact angle is looked up, because a rounded one
+    describes no coincidence lattice at all.
+    """
+
+    type_name: ClassVar[str] = "grain_boundary"
+    axis: tuple[int, int, int] = (0, 0, 1)
+    sigma: int = 5
+    plane: tuple[int, int, int] = (1, 2, 0)
+    expand_times: int = 2
+    vacuum: float = 0.0
+    ab_shift: tuple[float, float] = (0.0, 0.0)
+    #: Which of the angles for this Σ to use; they are not equivalent boundaries.
+    angle_index: int = 0
+    normal: bool = False
+
+    def apply(self, data):
+        from lumacryst.builders.boundaries import BoundaryError, angles_for, grain_boundary
+
+        s = _structure(data)
+        if not s.has_cell:
+            raise StepError("a grain boundary needs a periodic crystal")
+        try:
+            angles = angles_for(s, self.axis, int(self.sigma))
+            index = int(self.angle_index) % len(angles)
+            atoms, report = grain_boundary(
+                s,
+                axis=self.axis,
+                sigma=int(self.sigma),
+                angle=angles[index],
+                plane=self.plane,
+                expand_times=int(self.expand_times),
+                vacuum=float(self.vacuum),
+                ab_shift=self.ab_shift,
+                normal=bool(self.normal),
+            )
+        except BoundaryError as error:
+            raise StepError(str(error)) from error
+        out = _rebuild(data, atoms, magnetism=None)
+        return out.replace(metadata={**out.metadata, "grain_boundary": report.summary()})
+
+    def python(self):
+        axis = tuple(int(v) for v in self.axis)
+        plane = tuple(int(v) for v in self.plane)
+        return [
+            "from lumacryst.builders.boundaries import grain_boundary",
+            f"atoms, report = grain_boundary(atoms, axis={axis}, sigma={int(self.sigma)},",
+            f"                               plane={plane}, "
+            f"expand_times={int(self.expand_times)}, vacuum={float(self.vacuum)!r})",
+        ]
+
+    def describe(self):
+        axis = "".join(str(int(v)) for v in self.axis)
+        plane = " ".join(str(int(v)) for v in self.plane)
+        text = f"Grain boundary Σ{int(self.sigma)} [{axis}] ({plane})"
+        if self.vacuum:
+            text += f" + {float(self.vacuum):g} Å vacuum"
+        return text
+
+
+@register_step
+@dataclass(frozen=True)
+class BuildInterface(Step):
+    """Put a film on the open crystal as a lattice-matched interface (B17).
+
+    The film is carried in the step itself, the way a console edit is, because a film
+    is an arbitrary structure that no list of numbers would describe. That keeps the
+    interface on the same footing as every other edit: undoable, saved in a project,
+    and replayed without needing the file it came from to still be there.
+    """
+
+    type_name: ClassVar[str] = "build_interface"
+    #: Atoms above which carrying the film in the history is refused.
+    LIMIT: ClassVar[int] = 50_000
+
+    film_symbols: tuple[str, ...] = ()
+    film_positions: tuple[tuple[float, float, float], ...] = ()
+    film_cell: tuple[tuple[float, float, float], ...] = ()
+    film_name: str = "film"
+    film_miller: tuple[int, int, int] = (0, 0, 1)
+    substrate_miller: tuple[int, int, int] = (0, 0, 1)
+    gap: float = 2.0
+    vacuum: float = 15.0
+    film_layers: int = 2
+    substrate_layers: int = 2
+    termination: int = 0
+    offset: int = 0
+    max_area: float = 400.0
+
+    def __post_init__(self):
+        object.__setattr__(self, "film_symbols", tuple(str(v) for v in self.film_symbols))
+        positions = tuple(tuple(float(x) for x in p) for p in self.film_positions)
+        object.__setattr__(self, "film_positions", positions)
+        object.__setattr__(self, "film_cell",
+                           tuple(tuple(float(x) for x in r) for r in self.film_cell))  # fmt: skip
+
+    @classmethod
+    def of(cls, film, name: str = "", **options) -> BuildInterface:
+        """The step that puts ``film`` (an ``ase.Atoms``) on the open crystal."""
+        if len(film) > cls.LIMIT:
+            raise StepError(
+                f"a {len(film)}-atom film is too large to keep in the history "
+                f"(limit {cls.LIMIT}); use a primitive cell of it instead"
+            )
+        return cls(
+            film_symbols=tuple(str(v) for v in film.symbols),
+            film_positions=tuple(tuple(float(x) for x in p) for p in film.positions),
+            film_cell=tuple(tuple(float(x) for x in r) for r in np.asarray(film.cell)),
+            film_name=str(name or film.get_chemical_formula()),
+            **options,
+        )
+
+    def film(self):
+        """The film this step carries, as ``ase.Atoms``."""
+        from ase import Atoms
+
+        return Atoms(
+            symbols=list(self.film_symbols),
+            positions=np.asarray(self.film_positions, float).reshape(-1, 3),
+            cell=np.asarray(self.film_cell, float).reshape(3, 3),
+            pbc=True,
+        )
+
+    def apply(self, data):
+        from lumacryst.builders.interfaces import InterfaceError, build_interface
+
+        s = _structure(data)
+        if not s.has_cell:
+            raise StepError("an interface needs a periodic substrate")
+        if not self.film_symbols:
+            raise StepError("this step carries no film")
+        try:
+            atoms, report = build_interface(
+                self.film(), s,
+                film_miller=self.film_miller, substrate_miller=self.substrate_miller,
+                gap=float(self.gap), vacuum=float(self.vacuum),
+                film_layers=int(self.film_layers),
+                substrate_layers=int(self.substrate_layers),
+                termination=int(self.termination), offset=int(self.offset),
+                max_area=float(self.max_area),
+            )  # fmt: skip
+        except InterfaceError as error:
+            raise StepError(str(error)) from error
+        out = _rebuild(data, atoms, magnetism=None)
+        return out.replace(metadata={**out.metadata, "interface": report.summary()})
+
+    def python(self):
+        return [
+            "from lumacryst.builders.interfaces import build_interface",
+            "# the film travels with the step; here it is read from a file instead",
+            f"film = ase.io.read({self.film_name!r})",
+            f"atoms, report = build_interface(film, atoms, "
+            f"film_miller={tuple(int(v) for v in self.film_miller)},",
+            f"                                substrate_miller="
+            f"{tuple(int(v) for v in self.substrate_miller)}, gap={float(self.gap)!r}, "
+            f"vacuum={float(self.vacuum)!r})",
+        ]
+
+    def describe(self):
+        fm = "".join(str(int(v)) for v in self.film_miller)
+        sm = "".join(str(int(v)) for v in self.substrate_miller)
+        return f"Interface: {self.film_name}({fm}) on ({sm})"
+
+
+@register_step
+@dataclass(frozen=True)
+class StackWith(Step):
+    """Stack the open 2D layer with another one in a chosen registry (B24).
+
+    ``layer`` is a name from the layer library, or ``"self"`` to stack the open layer
+    with a copy of itself — the usual way to make a bilayer.
+    """
+
+    type_name: ClassVar[str] = "stack_with"
+    layer: str = "self"
+    stacking: str = "AB"
+    spacing: float = 3.35
+    vacuum: float = 15.0
+    repeat: int = 2
+
+    def apply(self, data):
+        from lumacryst.builders.crystals import BuildError
+        from lumacryst.builders.interfaces import InterfaceError, stack_layers
+        from lumacryst.builders.moire import standard_layer
+
+        s = _structure(data)
+        base = s.to_ase()
+        plane = np.asarray(base.cell, float)[:2]
+        # a 2D layer often has no third lattice vector at all, so ``has_cell`` (which
+        # wants rank 3) is the wrong question here: what stacking needs is two
+        # independent in-plane vectors.
+        if np.linalg.norm(np.cross(plane[0], plane[1])) < 1e-8:
+            raise StepError("stacking needs a layer with two in-plane lattice vectors")
+        if int(self.repeat) < 2:
+            raise StepError("a stack needs at least two layers")
+        try:
+            if self.layer in ("", "self"):
+                sheets = [base] * int(self.repeat)
+            else:
+                sheets = [base, standard_layer(self.layer)]
+            atoms, report = stack_layers(sheets, stacking=self.stacking,
+                                         spacing=float(self.spacing),
+                                         vacuum=float(self.vacuum))  # fmt: skip
+        except (InterfaceError, BuildError) as error:
+            raise StepError(str(error)) from error
+        out = _rebuild(data, atoms, magnetism=None)
+        return out.replace(metadata={**out.metadata, "stack": report.summary()})
+
+    def python(self):
+        return [
+            "from lumacryst.builders.interfaces import stack_layers",
+            f"atoms, report = stack_layers([atoms] * {int(self.repeat)}, "
+            f"stacking={self.stacking!r},",
+            f"                             spacing={float(self.spacing)!r}, "
+            f"vacuum={float(self.vacuum)!r})",
+        ]
+
+    def describe(self):
+        other = "itself" if self.layer in ("", "self") else self.layer
+        return f"Stack with {other} ({self.stacking}, {float(self.spacing):g} Å)"
+
+
+@register_step
+@dataclass(frozen=True)
+class TidyCell(Step):
+    """Reduce, unskew or rebox the cell without touching the crystal (B34).
+
+    Every operation here is lattice-preserving: the matrix taking the old lattice
+    vectors to the new ones is an integer matrix of determinant ±1, so the crystal is
+    the same crystal, described differently.
+    """
+
+    type_name: ClassVar[str] = "tidy_cell"
+    #: ``reduce``, ``unskew`` or ``rebox``.
+    operation: str = "reduce"
+    #: For ``reduce``: ``minkowski`` or ``niggli``.
+    method: str = "minkowski"
+    #: For ``unskew``: also rotate into the lower-triangular form MD codes store.
+    orient: bool = False
+    #: For ``rebox`` on a finite structure: the margin around the atoms.
+    padding: float = 10.0
+    cubic: bool = False
+
+    def apply(self, data):
+        from lumacryst.builders.cells import CellError, rebox, reduce_cell, unskew
+
+        s = _structure(data)
+        atoms = s.to_ase()
+        try:
+            if self.operation == "reduce":
+                out, report = reduce_cell(atoms, self.method)
+            elif self.operation == "unskew":
+                out, report = unskew(atoms, orient=bool(self.orient))
+            elif self.operation == "rebox":
+                out, report = rebox(atoms, padding=float(self.padding), cubic=bool(self.cubic))
+            else:
+                raise StepError(
+                    f"unknown cell operation {self.operation!r}; use reduce, unskew or rebox"
+                )
+        except CellError as error:
+            raise StepError(str(error)) from error
+        built = _rebuild(data, out)
+        return built.replace(metadata={**built.metadata, "cell": report.summary()})
+
+    def python(self):
+        if self.operation == "reduce":
+            return ["from lumacryst.builders.cells import reduce_cell",
+                    f"atoms, report = reduce_cell(atoms, {self.method!r})"]  # fmt: skip
+        if self.operation == "unskew":
+            return ["from lumacryst.builders.cells import unskew",
+                    f"atoms, report = unskew(atoms, orient={bool(self.orient)!r})"]  # fmt: skip
+        return ["from lumacryst.builders.cells import rebox",
+                f"atoms, report = rebox(atoms, padding={float(self.padding)!r}, "
+                f"cubic={bool(self.cubic)!r})"]  # fmt: skip
+
+    def describe(self):
+        if self.operation == "reduce":
+            return f"Reduce the cell ({self.method})"
+        if self.operation == "unskew":
+            return "Unskew the cell" + (" and orient it" if self.orient else "")
+        return f"Rebox ({float(self.padding):g} Å margin)"
+
+
+@register_step
+@dataclass(frozen=True)
+class Roll(Step):
+    """Roll or bend a sheet about an axis (B29).
+
+    A full 360° turn closes a sheet into a tube; less than that bends it. Give
+    ``radius`` instead of ``turn`` to bend to a particular radius.
+    """
+
+    type_name: ClassVar[str] = "roll"
+    along: int = 0
+    normal: int = 2
+    turn: float = 360.0
+    vacuum: float = 12.0
+    radius: float = 0.0
+
+    def apply(self, data):
+        from lumacryst.builders.deform import DeformError, roll
+
+        s = _structure(data)
+        try:
+            out, report = roll(
+                s.to_ase(), along=int(self.along), normal=int(self.normal),
+                turn=float(self.turn), vacuum=float(self.vacuum),
+                radius=float(self.radius) if self.radius else None,
+            )  # fmt: skip
+        except DeformError as error:
+            raise StepError(str(error)) from error
+        built = _rebuild(data, out, magnetism=None)
+        return built.replace(metadata={**built.metadata, "deformation": report.summary()})
+
+    def python(self):
+        radius = f", radius={float(self.radius)!r}" if self.radius else ""
+        return [
+            "from lumacryst.builders.deform import roll",
+            f"atoms, report = roll(atoms, along={int(self.along)}, "
+            f"normal={int(self.normal)}, turn={float(self.turn)!r}{radius})",
+        ]
+
+    def describe(self):
+        if self.radius:
+            return f"Bend to a {float(self.radius):g} Å radius"
+        if float(self.turn) >= 359.999:
+            return "Roll into a tube"
+        return f"Bend through {float(self.turn):g}°"
+
+
+@register_step
+@dataclass(frozen=True)
+class Twist(Step):
+    """Twist about an axis: each slice rotated by an angle set by its position (B29)."""
+
+    type_name: ClassVar[str] = "twist"
+    axis: int = 2
+    turn: float = 360.0
+
+    def apply(self, data):
+        from lumacryst.builders.deform import DeformError, twist
+
+        s = _structure(data)
+        try:
+            out, report = twist(s.to_ase(), axis=int(self.axis), turn=float(self.turn))
+        except DeformError as error:
+            raise StepError(str(error)) from error
+        built = _rebuild(data, out, magnetism=None)
+        return built.replace(metadata={**built.metadata, "deformation": report.summary()})
+
+    def python(self):
+        return [
+            "from lumacryst.builders.deform import twist",
+            f"atoms, report = twist(atoms, axis={int(self.axis)}, turn={float(self.turn)!r})",
+        ]
+
+    def describe(self):
+        return f"Twist {float(self.turn):g}° about {'xyz'[int(self.axis) % 3]}"
+
+
+@register_step
+@dataclass(frozen=True)
+class SetVelocities(Step):
+    """Draw initial velocities from a Maxwell–Boltzmann distribution (B36).
+
+    ``seed`` is kept in the step so a project reopened later has the same velocities
+    it had when it was saved; without it a replay of the pipeline would quietly give
+    a different starting point every time.
+    """
+
+    type_name: ClassVar[str] = "set_velocities"
+    temperature: float = 300.0
+    stationary: bool = True
+    no_rotation: bool = False
+    exact: bool = False
+    seed: int = 0
+
+    def apply(self, data):
+        from lumacryst.builders.deform import DeformError, maxwell_boltzmann
+
+        s = _structure(data)
+        try:
+            out, report = maxwell_boltzmann(
+                s.to_ase(), temperature=float(self.temperature),
+                stationary=bool(self.stationary), no_rotation=bool(self.no_rotation),
+                exact=bool(self.exact), seed=int(self.seed),
+            )  # fmt: skip
+        except DeformError as error:
+            raise StepError(str(error)) from error
+        built = _rebuild(data, out)
+        return built.replace(metadata={**built.metadata, "velocities": report.summary()})
+
+    def python(self):
+        return [
+            "from lumacryst.builders.deform import maxwell_boltzmann",
+            f"atoms, report = maxwell_boltzmann(atoms, {float(self.temperature)!r}, "
+            f"stationary={bool(self.stationary)!r}, exact={bool(self.exact)!r}, "
+            f"seed={int(self.seed)})",
+        ]
+
+    def describe(self):
+        return f"Velocities at {float(self.temperature):g} K"
+
+
+@register_step
+@dataclass(frozen=True)
+class ProcessTrajectory(Step):
+    """Unwrap, hold the centre of mass still, smooth or time-average a run (M07).
+
+    Each correction is well defined for a single frame given the frames around it, so
+    this behaves like any other step: it runs on whichever frame is being shown, is
+    undoable, and is saved in a project. Unwrapping frame *k* needs frames 0…*k*,
+    smoothing needs the window around it, and the time average needs all of them —
+    which is why the average is capped and says so rather than reading a 40 GB file.
+    """
+
+    type_name: ClassVar[str] = "process_trajectory"
+    #: Frames above which the time average refuses rather than reading the lot.
+    LIMIT: ClassVar[int] = 5_000
+
+    unwrap: bool = True
+    centre: bool = False
+    window: int = 1
+    average: bool = False
+
+    def apply(self, data):
+        from lumacryst.analysis.trajectory_tools import TrajectoryToolError, process
+
+        s = _structure(data)
+        reader = data.trajectory
+        if reader is None or len(reader) < 2:
+            raise StepError("this works on a trajectory: open a multi-frame file first")
+        frame = int(data.metadata.get("frame", 0) or 0)
+        if self.average and len(reader) > self.LIMIT:
+            raise StepError(
+                f"averaging {len(reader)} frames would read the whole file "
+                f"(the limit is {self.LIMIT}); use a trajectory with fewer frames, or "
+                "gather every Nth frame first with `lumacryst gather`"
+            )
+        start, stop, step = self._range(frame, len(reader))
+        try:
+            positions, cells, numbers = reader.positions(start, stop, step)
+            out, report = process(
+                positions, cells,
+                pbc=tuple(bool(v) for v in s.pbc), masses=s.to_ase().get_masses(),
+                unwrap_jumps=bool(self.unwrap), centre=bool(self.centre),
+                window=int(self.window), average=bool(self.average),
+            )  # fmt: skip
+        except (TrajectoryToolError, ValueError) as error:
+            raise StepError(str(error)) from error
+        atoms = s.to_ase()
+        if len(out[0]) != len(atoms):
+            raise StepError(
+                f"frame {frame} has {len(atoms)} atoms but the frames used have "
+                f"{len(out[0])}; a trajectory whose atom count changes cannot be "
+                "processed this way"
+            )
+        which = 0 if self.average else int(np.argmin(np.abs(numbers - frame)))
+        atoms.set_positions(out[which])
+        built = _rebuild(data, atoms)
+        return built.replace(metadata={**built.metadata, "trajectory": report.summary()})
+
+    def _range(self, frame: int, total: int) -> tuple[int, int, int]:
+        """Which frames this correction needs: all of them, or a window."""
+        if self.average or self.unwrap or self.centre:
+            return 0, total, 1  # unwrapping and drift are measured from the start
+        half = max(int(self.window) // 2, 0)
+        return max(0, frame - half), min(total, frame + half + 1), 1
+
+    def python(self):
+        return [
+            "from lumacryst.analysis.trajectory_tools import process",
+            "positions, cells, _frames = reader.positions()",
+            f"positions, report = process(positions, cells, unwrap_jumps={bool(self.unwrap)!r},",
+            f"                            centre={bool(self.centre)!r}, "
+            f"window={int(self.window)}, average={bool(self.average)!r})",
+        ]
+
+    def describe(self):
+        parts = []
+        if self.unwrap:
+            parts.append("unwrapped")
+        if self.centre:
+            parts.append("centre of mass held")
+        if int(self.window) > 1:
+            parts.append(f"smoothed over {int(self.window)}")
+        if self.average:
+            parts.append("time-averaged")
+        return "Trajectory: " + (", ".join(parts) if parts else "unchanged")
+
+
+@register_step
+@dataclass(frozen=True)
+class CarveNanocrystal(Step):
+    """Carve a faceted nanocrystal out of the open crystal (B21).
+
+    The facet distances follow Wulff's construction — each proportional to its surface
+    energy — so with equal energies this gives the shape bounded by those planes, and
+    with real energies the equilibrium habit.
+    """
+
+    type_name: ClassVar[str] = "carve_nanocrystal"
+    facets: tuple[tuple[int, int, int], ...] = ((1, 1, 1), (1, 0, 0))
+    energies: tuple[float, ...] = (1.0, 1.15)
+    size: float = 20.0
+    stoichiometric: bool = False
+
+    def __post_init__(self):
+        object.__setattr__(self, "facets",
+                           tuple(tuple(int(v) for v in f) for f in self.facets))  # fmt: skip
+        object.__setattr__(self, "energies", tuple(float(v) for v in self.energies))
+
+    def apply(self, data):
+        from lumacryst.builders.wulff import WulffError, nanocrystal
+
+        s = _structure(data)
+        if not s.has_cell:
+            raise StepError("carving a nanocrystal needs a periodic crystal")
+        try:
+            atoms, report = nanocrystal(
+                s, facets=self.facets, energies=self.energies, size=float(self.size),
+                stoichiometric=bool(self.stoichiometric),
+            )  # fmt: skip
+        except WulffError as error:
+            raise StepError(str(error)) from error
+        out = _rebuild(data, atoms, magnetism=None)
+        return out.replace(metadata={**out.metadata, "nanocrystal": report.summary()})
+
+    def python(self):
+        return [
+            "from lumacryst.builders.wulff import nanocrystal",
+            f"atoms, report = nanocrystal(atoms, facets={self.facets!r},",
+            f"                            energies={self.energies!r}, size={float(self.size)!r})",
+        ]
+
+    def describe(self):
+        shown = ", ".join("(" + " ".join(str(v) for v in f) + ")" for f in self.facets[:3])
+        return f"Nanocrystal {float(self.size):g} Å: {shown}"
+
+
+@register_step
+@dataclass(frozen=True)
+class BuildPolycrystal(Step):
+    """Fill a box with randomly oriented grains of the open crystal (B26).
+
+    The seed is part of the step, so a project reopened later has the polycrystal it
+    was saved with rather than a fresh set of grains.
+    """
+
+    type_name: ClassVar[str] = "build_polycrystal"
+    size: float = 40.0
+    grains: int = 8
+    seed: int = 0
+    merge: float = 0.0
+
+    def apply(self, data):
+        from lumacryst.builders.polycrystal import PolycrystalError, polycrystal
+
+        s = _structure(data)
+        if not s.has_cell:
+            raise StepError("a polycrystal is built from a periodic crystal")
+        try:
+            atoms, report = polycrystal(
+                s, size=float(self.size), grains=int(self.grains), seed=int(self.seed),
+                merge=float(self.merge) if self.merge else None,
+            )  # fmt: skip
+        except PolycrystalError as error:
+            raise StepError(str(error)) from error
+        out = _rebuild(data, atoms, magnetism=None)
+        return out.replace(metadata={**out.metadata, "polycrystal": report.summary()})
+
+    def python(self):
+        return [
+            "from lumacryst.builders.polycrystal import polycrystal",
+            f"atoms, report = polycrystal(atoms, size={float(self.size)!r}, "
+            f"grains={int(self.grains)}, seed={int(self.seed)})",
+        ]
+
+    def describe(self):
+        return f"Polycrystal: {int(self.grains)} grains in {float(self.size):g} Å"
+
+
+@register_step
+@dataclass(frozen=True)
 class Wrap(Step):
     """Move atoms back into the unit cell along periodic directions (B14)."""
 

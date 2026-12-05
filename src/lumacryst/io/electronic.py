@@ -76,6 +76,9 @@ def read_vasprun(path: str | Path, kpoints: str | Path | None = None, projection
         if params.get(key) is not None
     }
     details["run type"] = getattr(run, "run_type", None) or "?"
+    dielectric = _dielectric(run)
+    if dielectric is not None:
+        details["dielectric"] = dielectric
     es = ElectronicStructure(
         efermi=float(run.efermi),
         bands=bands,
@@ -88,6 +91,32 @@ def read_vasprun(path: str | Path, kpoints: str | Path | None = None, projection
     log.info("Read %s: %s, %s", path.name, structure.formula,
              "path" if bands is not None and bands.path else "mesh")  # fmt: skip
     return structure, es
+
+
+def _dielectric(run):
+    """The frequency-dependent dielectric function, if the run computed one (L01).
+
+    ``Vasprun.dielectric`` is ``(energies, real, imaginary)`` with the two tensors in
+    Voigt order. A run without LOPTICS has no such block, and some runs carry one with
+    a single zero row, which is not a dielectric function either.
+    """
+    import numpy as np
+
+    try:
+        found = run.dielectric
+    except Exception as error:  # a run that has no optical block at all
+        log.debug("no dielectric function: %s", error)
+        return None
+    if not found or len(found) != 3:
+        return None
+    energies = np.asarray(found[0], float).reshape(-1)
+    real = np.asarray(found[1], float)
+    imaginary = np.asarray(found[2], float)
+    if energies.size < 2 or real.size == 0 or imaginary.size == 0:
+        return None
+    if not np.any(np.abs(imaginary) > 0):
+        return None
+    return energies, real, imaginary
 
 
 # --------------------------------------------------------------------------- bands
