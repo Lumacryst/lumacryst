@@ -98,6 +98,9 @@ class BuildSource:
             return f"{p.get('symbol')} {p.get('shape')}"
         if self.builder == "molecule":
             return str(p.get("name") or p.get("smiles") or "molecule")
+        if self.builder == "stack":
+            names = p.get("layers", ())
+            return f"{'/'.join(str(n) for n in names)} stacked {p.get('stacking', 'AB')}"
         if self.builder == "moire":
             return f"{p.get('layer', 'graphene')} twisted {float(p.get('angle', 0)):.2f}°"
         if self.builder == "spacegroup":
@@ -155,6 +158,12 @@ def _lowdim(**p):
     return build_from_params(**p)
 
 
+def _stack(**p):
+    from lumacryst.builders.interfaces import build_from_params
+
+    return build_from_params(kind="stack", **p)
+
+
 def _spacegroup(**p):
     from lumacryst.builders.spacegroup import build_from_spacegroup
 
@@ -163,7 +172,7 @@ def _spacegroup(**p):
 
 BUILDERS = {"bulk": _bulk, "surface": _surface, "nanoparticle": _nanoparticle,
             "spacegroup": _spacegroup, "molecule": _molecule, "moire": _moire,
-            "lowdim": _lowdim}  # fmt: skip
+            "lowdim": _lowdim, "stack": _stack}  # fmt: skip
 
 Source = FileSource | MemorySource | BuildSource
 

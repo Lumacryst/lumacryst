@@ -1,0 +1,474 @@
+"""Heterostructures and van der Waals stacks (B17, B24).
+
+Two ways of putting one material on another, which differ in what the lattice is
+allowed to do.
+
+**A lattice-matched interface (B17).** Two crystals with different lattice constants
+can only share a periodic cell if some superlattice of one nearly matches a
+superlattice of the other. Finding those pairs is the Zur–McGill construction
+(*J. Appl. Phys.* 55, 378 (1984)), which pymatgen implements as ``ZSLGenerator``, with
+``CoherentInterfaceBuilder`` cutting the two slabs and stacking them. This module
+wraps both and adds the number the match is actually judged by: **the strain** each
+candidate puts on the film, as a percentage along each in-plane vector and in the
+angle between them. A match with a small cell and 6% strain is usually worse than a
+bigger cell at 0.5%, and without the strain a list of candidates cannot be read.
+
+**A van der Waals stack (B24).** Layers of the same or nearly the same lattice are
+stacked in a chosen registry — AA, AB (Bernal), ABC (rhombohedral) or an arbitrary
+in-plane offset — at a given spacing. No superlattice search is involved: the layers
+are assumed to share a lattice, and a small mismatch (graphene on hBN is 1.8%) is
+taken up by straining the upper layers onto the first, which is reported rather than
+hidden.
+"""
+
+from __future__ import annotations
+
+import logging
+import warnings
+from dataclasses import dataclass, field
+
+import numpy as np
+from ase import Atoms
+
+log = logging.getLogger(__name__)
+
+#: How large a matched cell may get, in Å².
+MAX_AREA = 400.0
+#: Zur–McGill tolerances: area ratio, vector length, angle.
+AREA_TOLERANCE = 0.09
+LENGTH_TOLERANCE = 0.06
+ANGLE_TOLERANCE = 0.02
+#: In-plane offsets for the usual stackings of a hexagonal layer, in cell fractions.
+STACKINGS = {
+    "AA": (0.0, 0.0),
+    "AB": (1 / 3, 2 / 3),
+    "AC": (2 / 3, 1 / 3),
+    "AB'": (0.0, 0.5),
+}
+#: Beyond this the layers are not the same lattice and stacking them is meaningless.
+MAX_STACK_MISMATCH = 0.10
+
+
+class InterfaceError(Exception):
+    """Raised when an interface or a stack cannot be built, with the reason."""
+
+
+# ------------------------------------------------------------------ the matches
+@dataclass(frozen=True)
+class Match:
+    """One lattice match, and what it costs in strain."""
+
+    area: float
+    #: Strain the film takes along each in-plane vector, as a fraction.
+    strain_a: float
+    strain_b: float
+    #: Change in the angle between the two in-plane vectors, in degrees.
+    strain_angle: float
+    film_cells: int
+    substrate_cells: int
+
+    @property
+    def strain(self) -> float:
+        """A single number to rank by: the largest in-plane strain, as a fraction."""
+        return max(abs(self.strain_a), abs(self.strain_b))
+
+    def describe(self) -> str:
+        return (
+            f"{self.area:.1f} Å² · {self.film_cells}×film on {self.substrate_cells}×substrate · "
+            f"strain {100 * self.strain_a:+.2f}% / {100 * self.strain_b:+.2f}%"
+            + (f", angle {self.strain_angle:+.2f}°" if abs(self.strain_angle) > 0.005 else "")
+        )
+
+
+@dataclass
+class InterfaceReport:
+    """What was built and what it cost."""
+
+    film: str = ""
+    substrate: str = ""
+    film_miller: tuple[int, int, int] = (0, 0, 1)
+    substrate_miller: tuple[int, int, int] = (0, 0, 1)
+    atoms: int = 0
+    area: float = 0.0
+    strain_a: float = 0.0
+    strain_b: float = 0.0
+    gap: float = 0.0
+    vacuum: float = 0.0
+    termination: str = ""
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def strain(self) -> float:
+        """The largest in-plane strain on the film, as a fraction."""
+        return max(abs(self.strain_a), abs(self.strain_b))
+
+    def summary(self) -> str:
+        fm = "".join(str(v) for v in self.film_miller)
+        sm = "".join(str(v) for v in self.substrate_miller)
+        text = (
+            f"{self.film}({fm}) on {self.substrate}({sm}): {self.atoms} atoms, "
+            f"{self.area:.1f} Å², strain {100 * self.strain_a:+.2f}% / "
+            f"{100 * self.strain_b:+.2f}%, {self.gap:g} Å gap"
+        )
+        if self.vacuum:
+            text += f", {self.vacuum:g} Å vacuum"
+        return text
+
+
+def _pymatgen(structure):
+    if hasattr(structure, "to_pymatgen"):
+        return structure.to_pymatgen()
+    from pymatgen.io.ase import AseAtomsAdaptor
+
+    return AseAtomsAdaptor.get_structure(structure)
+
+
+def _angle(vectors) -> float:
+    first, second = np.asarray(vectors[0], float), np.asarray(vectors[1], float)
+    cosine = np.dot(first, second) / (np.linalg.norm(first) * np.linalg.norm(second))
+    return float(np.degrees(np.arccos(np.clip(cosine, -1.0, 1.0))))
+
+
+def _area(vectors) -> float:
+    return float(np.linalg.norm(np.cross(np.asarray(vectors[0]), np.asarray(vectors[1]))))
+
+
+def surface_vectors(structure, miller=(0, 0, 1), thickness: int = 1) -> np.ndarray:
+    """The two in-plane lattice vectors of a surface, which is what gets matched."""
+    from pymatgen.core.surface import SlabGenerator
+
+    try:
+        generator = SlabGenerator(
+            _pymatgen(structure), tuple(int(v) for v in miller), thickness, 1,
+            primitive=True, in_unit_planes=True,
+        )  # fmt: skip
+        return np.asarray(generator.get_slab().lattice.matrix[:2], float)
+    except Exception as error:
+        raise InterfaceError(f"could not cut the ({miller}) surface: {error}") from error
+
+
+def _as_match(entry, film_area: float = 0.0, substrate_area: float = 0.0) -> Match:
+    """One of pymatgen's ZSL solutions, with the strain it costs the film.
+
+    The strain is measured against the film's own superlattice vectors, because that
+    is the length the film would have if nothing were forcing it: a film squeezed from
+    2.50 to 2.46 Å is strained by 2.46/2.50 − 1, not the other way round.
+    """
+    film_super = np.asarray(entry.film_sl_vectors, float)
+    substrate_super = np.asarray(entry.substrate_sl_vectors, float)
+    return Match(
+        area=_area(substrate_super),
+        strain_a=float(np.linalg.norm(substrate_super[0]) / np.linalg.norm(film_super[0]) - 1.0),
+        strain_b=float(np.linalg.norm(substrate_super[1]) / np.linalg.norm(film_super[1]) - 1.0),
+        strain_angle=_angle(substrate_super) - _angle(film_super),
+        film_cells=round(_area(film_super) / film_area) if film_area else 0,
+        substrate_cells=round(_area(substrate_super) / substrate_area) if substrate_area else 0,
+    )
+
+
+def matches(film, substrate, film_miller=(0, 0, 1), substrate_miller=(0, 0, 1),
+            max_area: float = MAX_AREA, limit: int = 20) -> list[Match]:  # fmt: skip
+    """Lattice matches between two surfaces, least strained first.
+
+    Each entry carries the strain the film must take, which is the number to choose
+    on: the smallest cell is rarely the best interface.
+    """
+    from pymatgen.analysis.interfaces.zsl import ZSLGenerator
+
+    film_plane = surface_vectors(film, film_miller)
+    substrate_plane = surface_vectors(substrate, substrate_miller)
+    generator = ZSLGenerator(
+        max_area_ratio_tol=AREA_TOLERANCE,
+        max_area=float(max_area),
+        max_length_tol=LENGTH_TOLERANCE,
+        max_angle_tol=ANGLE_TOLERANCE,
+    )
+    found: dict[tuple, Match] = {}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        try:
+            raw = list(generator(film_plane, substrate_plane, lowest=False))
+        except Exception as error:
+            raise InterfaceError(f"no lattice match could be searched for: {error}") from error
+    film_area, substrate_area = _area(film_plane), _area(substrate_plane)
+    for entry in raw:
+        match = _as_match(entry, film_area, substrate_area)
+        # several ZSL solutions describe the same cell and the same strain
+        key = (round(match.area, 3), round(match.strain_a, 6), round(match.strain_b, 6))
+        found.setdefault(key, match)
+    ranked = sorted(found.values(), key=lambda m: (round(m.strain, 5), m.area))
+    return ranked[: int(limit)]
+
+
+# ---------------------------------------------------------------- the interface
+def terminations(film, substrate, film_miller=(0, 0, 1), substrate_miller=(0, 0, 1),
+                 max_area: float = MAX_AREA) -> list[tuple[str, str]]:  # fmt: skip
+    """The pairs of surface terminations the two slabs can be cut with."""
+    return _builder(film, substrate, film_miller, substrate_miller, max_area).terminations
+
+
+def _builder(film, substrate, film_miller, substrate_miller, max_area: float):
+    from pymatgen.analysis.interfaces.coherent_interfaces import CoherentInterfaceBuilder
+    from pymatgen.analysis.interfaces.zsl import ZSLGenerator
+
+    generator = ZSLGenerator(
+        max_area_ratio_tol=AREA_TOLERANCE,
+        max_area=float(max_area),
+        max_length_tol=LENGTH_TOLERANCE,
+        max_angle_tol=ANGLE_TOLERANCE,
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        try:
+            return CoherentInterfaceBuilder(
+                substrate_structure=_pymatgen(substrate),
+                film_structure=_pymatgen(film),
+                film_miller=tuple(int(v) for v in film_miller),
+                substrate_miller=tuple(int(v) for v in substrate_miller),
+                zslgen=generator,
+            )
+        except Exception as error:
+            raise InterfaceError(
+                f"no interface could be set up between those surfaces: {error}"
+            ) from error
+
+
+def build_interface(film, substrate, film_miller=(0, 0, 1), substrate_miller=(0, 0, 1),
+                    gap: float = 2.0, vacuum: float = 15.0, film_layers: int = 2,
+                    substrate_layers: int = 2, termination: int = 0, offset: int = 0,
+                    max_area: float = MAX_AREA):  # fmt: skip
+    """Build a lattice-matched interface. Returns ``(ase.Atoms, InterfaceReport)``.
+
+    ``gap`` is the distance between the last substrate layer and the first film layer.
+    ``vacuum`` is the **total** empty space in the cell, which the slab is centred in —
+    so it ends up split between above the film and below the substrate, which is what
+    keeps the periodic images apart at both free surfaces. (pymatgen calls the same
+    quantity ``vacuum_over_film``, but it is measured as the whole gap, not the part
+    above the film.) ``offset`` picks among the in-plane registries pymatgen offers for
+    one termination; they are the same lattice match slid over one another.
+    """
+    from pymatgen.io.ase import AseAtomsAdaptor
+
+    if gap <= 0:
+        raise InterfaceError("the gap between the slabs must be positive")
+    if not 0 <= vacuum <= 200:
+        raise InterfaceError("vacuum must be between 0 and 200 Å")
+    if min(int(film_layers), int(substrate_layers)) < 1:
+        raise InterfaceError("each side needs at least one layer")
+
+    builder = _builder(film, substrate, film_miller, substrate_miller, max_area)
+    available = list(builder.terminations)
+    if not available:
+        raise InterfaceError(
+            "those two surfaces have no lattice match within the area and strain limits"
+        )
+    chosen = available[int(termination) % len(available)]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        try:
+            built = list(
+                builder.get_interfaces(
+                    termination=chosen,
+                    gap=float(gap),
+                    vacuum_over_film=float(vacuum),
+                    film_thickness=int(film_layers),
+                    substrate_thickness=int(substrate_layers),
+                    in_layers=True,
+                )
+            )
+        except Exception as error:
+            raise InterfaceError(f"the interface could not be stacked: {error}") from error
+    if not built:
+        raise InterfaceError("the lattice match gave no stackable interface")
+    interface = built[int(offset) % len(built)]
+    atoms = AseAtomsAdaptor.get_atoms(interface)
+
+    # the builder has already searched; searching again doubles the work, and in a
+    # dialog that re-reads on every keystroke that is the difference between instant
+    # and a minute
+    candidates = [_as_match(entry) for entry in getattr(builder, "zsl_matches", []) or []]
+    area = _area(np.asarray(atoms.cell)[:2])
+    best = min(candidates, key=lambda m: (abs(m.area - area), m.strain)) if candidates else None
+    report = InterfaceReport(
+        film=_formula(film),
+        substrate=_formula(substrate),
+        film_miller=tuple(int(v) for v in film_miller),
+        substrate_miller=tuple(int(v) for v in substrate_miller),
+        atoms=len(atoms),
+        area=area,
+        strain_a=best.strain_a if best else 0.0,
+        strain_b=best.strain_b if best else 0.0,
+        gap=float(gap),
+        vacuum=float(vacuum),
+        termination=" / ".join(str(part) for part in chosen),
+    )
+    _label_sides(atoms, interface)
+    if report.strain > 0.05:
+        report.warnings.append(
+            "The film is strained by more than 5%, which is a lot to ask of a real "
+            "interface. A larger cell may match better."
+        )
+    return atoms, report
+
+
+def _formula(structure) -> str:
+    try:
+        return _pymatgen(structure).composition.reduced_formula
+    except Exception:  # a structure pymatgen will not take
+        return getattr(structure, "formula", "?")
+
+
+def _label_sides(atoms, interface) -> None:
+    """Mark each atom as film (1) or substrate (0), from pymatgen's own indices."""
+    side = np.zeros(len(atoms), dtype=np.int32)
+    try:
+        film = set(int(i) for i in interface.film_indices)
+    except Exception:
+        # fall back on height: the film sits above the substrate by construction
+        fractional = atoms.get_scaled_positions(wrap=True)[:, 2]
+        film = set(int(i) for i in np.flatnonzero(fractional >= np.median(fractional)))
+    for index in film:
+        if 0 <= index < len(side):
+            side[index] = 1
+    atoms.set_array("side", side)
+
+
+# ------------------------------------------------------------- van der Waals
+@dataclass
+class StackReport:
+    """What was stacked, in what registry, and what it cost."""
+
+    layers: tuple[str, ...] = ()
+    stacking: str = "AA"
+    spacing: float = 3.35
+    vacuum: float = 15.0
+    atoms: int = 0
+    #: Largest in-plane strain any layer took to fit the first, as a fraction.
+    strain: float = 0.0
+    warnings: list[str] = field(default_factory=list)
+
+    def summary(self) -> str:
+        text = (
+            f"{'/'.join(self.layers)} stacked {self.stacking} at {self.spacing:g} Å: "
+            f"{self.atoms} atoms"
+        )
+        if self.strain > 1e-6:
+            text += f", up to {100 * self.strain:.2f}% strain"
+        if self.vacuum:
+            text += f", {self.vacuum:g} Å vacuum"
+        return text
+
+
+def stack_layers(layers, stacking: str = "AB", spacing: float = 3.35, vacuum: float = 15.0,
+                 offset=None):  # fmt: skip
+    """Stack 2D layers in a registry. Returns ``(ase.Atoms, StackReport)``.
+
+    The first layer sets the lattice; the others are strained onto it, which is
+    reported. ``offset`` overrides ``stacking`` with an in-plane shift in fractions of
+    the cell.
+    """
+    sheets = [layer.copy() if isinstance(layer, Atoms) else _as_ase(layer) for layer in layers]
+    if len(sheets) < 2:
+        raise InterfaceError("stacking needs at least two layers")
+    if offset is None:
+        if stacking not in STACKINGS:
+            raise InterfaceError(
+                f"unknown stacking {stacking!r}; try one of {', '.join(STACKINGS)}"
+            )
+        shift = np.asarray(STACKINGS[stacking], float)
+    else:
+        shift = np.asarray([float(v) for v in offset], float)
+        stacking = f"offset ({shift[0]:.3f}, {shift[1]:.3f})"
+    if spacing <= 0:
+        raise InterfaceError("the interlayer spacing must be positive")
+    if not 0 <= vacuum <= 200:
+        raise InterfaceError("vacuum must be between 0 and 200 Å")
+
+    plane = np.asarray(sheets[0].cell)[:2].copy()
+    worst = 0.0
+    for sheet in sheets[1:]:
+        their = np.asarray(sheet.cell)[:2]
+        for row in range(2):
+            ours = np.linalg.norm(plane[row])
+            theirs = np.linalg.norm(their[row])
+            if theirs <= 0:
+                raise InterfaceError("every layer needs two in-plane lattice vectors")
+            worst = max(worst, abs(ours / theirs - 1.0))
+    if worst > MAX_STACK_MISMATCH:
+        raise InterfaceError(
+            f"these layers differ by {100 * worst:.1f}% in plane, too much to strain into "
+            "one stack. Build a lattice-matched interface or a moiré bilayer instead."
+        )
+
+    out = Atoms(cell=[plane[0], plane[1], [0.0, 0.0, 1.0]], pbc=True)
+    height = 0.0
+    for index, sheet in enumerate(sheets):
+        # strain the layer onto the first layer's lattice, keeping fractional positions
+        fractional = sheet.get_scaled_positions(wrap=False)
+        thickness = _thickness(sheet)
+        here = Atoms(
+            sheet.get_chemical_symbols(),
+            cell=[plane[0], plane[1], [0.0, 0.0, max(thickness, 1e-6)]],
+            pbc=True,
+        )
+        placed = fractional.copy()
+        placed[:, :2] = (placed[:, :2] + index * shift) % 1.0
+        here.set_scaled_positions(placed)
+        positions = here.get_positions()
+        positions[:, 2] = _flatten(sheet) + height
+        for symbol, position in zip(here.get_chemical_symbols(), positions, strict=True):
+            out.append(Atoms(symbol, positions=[position])[0])
+        height += thickness + spacing
+    total = height - spacing + vacuum
+    cell = np.asarray(out.cell, float)
+    cell[2] = [0.0, 0.0, max(total, 1.0)]
+    out.set_cell(cell)
+    out.center(axis=2)
+    report = StackReport(
+        layers=tuple(sheet.get_chemical_formula() for sheet in sheets),
+        stacking=stacking,
+        spacing=float(spacing),
+        vacuum=float(vacuum),
+        atoms=len(out),
+        strain=float(worst),
+    )
+    if worst > 1e-6:
+        report.warnings.append(
+            f"The upper layers were strained by up to {100 * worst:.2f}% to share the "
+            "first layer's lattice. For a real mismatch, a moiré cell is the honest "
+            "construction."
+        )
+    return out, report
+
+
+def _as_ase(structure):
+    if hasattr(structure, "to_ase"):
+        return structure.to_ase()
+    raise InterfaceError("a layer must be an ase.Atoms or a structure")
+
+
+def _thickness(sheet) -> float:
+    if not len(sheet):
+        return 0.0
+    heights = sheet.get_positions()[:, 2]
+    return float(heights.max() - heights.min())
+
+
+def _flatten(sheet) -> np.ndarray:
+    """Heights within a layer, measured from its own bottom atom."""
+    if not len(sheet):
+        return np.zeros(0)
+    heights = sheet.get_positions()[:, 2]
+    return heights - heights.min()
+
+
+def build_from_params(kind: str = "interface", **params):
+    """Entry point for the builder registry."""
+    if kind == "stack":
+        from lumacryst.builders.moire import standard_layer
+
+        names = params.pop("layers", ("graphene", "graphene"))
+        sheets = [standard_layer(name) for name in names]
+        atoms, _report = stack_layers(sheets, **params)
+        return atoms
+    raise InterfaceError(f"unknown interface builder {kind!r}")

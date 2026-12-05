@@ -59,12 +59,15 @@ from lumacryst.io.writers import SAVE_FILTER, WriteError, guess_write_format, wr
 from lumacryst.pipeline.document import Document
 from lumacryst.pipeline.steps import (
     AddAdsorbate,
+    BuildInterface,
     CleaveSlab,
     DeleteAtoms,
     FixAtoms,
     FixLayers,
+    GrainBoundary,
     SetElement,
     SetVacuum,
+    StackWith,
     Step,
     StepError,
     Supercell,
@@ -2374,6 +2377,46 @@ class MainWindow(QMainWindow):
         if exec_modal(dlg):
             self.apply_step(CleaveSlab(**dlg.params()))
 
+    def boundary_dialog(self) -> None:
+        """Build a CSL grain boundary from the open crystal (B18)."""
+        if not self.data or self.data.structure is None:
+            return
+        from lumacryst.gui.boundary_dialog import BoundaryDialog
+
+        dlg = BoundaryDialog(self.data.structure, self)
+        if exec_modal(dlg):
+            self.apply_step(GrainBoundary(**dlg.params()))
+
+    def interface_dialog(self) -> None:
+        """Put a film on the open crystal as a lattice-matched interface (B17)."""
+        if not self.data or self.data.structure is None:
+            return
+        from lumacryst.gui.interface_dialogs import InterfaceDialog
+
+        dlg = InterfaceDialog(self.data.structure, self)
+        if exec_modal(dlg) and dlg.film is not None:
+            try:
+                step = BuildInterface.of(dlg.film.to_ase(), dlg.film_name, **dlg.params())
+            except StepError as error:
+                self.statusBar().showMessage(str(error), 8000)
+                return
+            self.apply_step(step)
+
+    def stack_dialog(self) -> None:
+        """Stack 2D layers in a chosen registry (B24)."""
+        from lumacryst.gui.interface_dialogs import StackDialog
+
+        base = None
+        if self.data is not None and self.data.structure is not None:
+            base = self.data.structure.to_ase()
+        dlg = StackDialog(self, base=base)
+        if not exec_modal(dlg):
+            return
+        if dlg.uses_open_layer():
+            self.apply_step(StackWith(**dlg.step_params()))
+        else:
+            self.build_new("stack", **dlg.params())
+
     def vacuum_dialog(self) -> None:
         if not self.data:
             return
@@ -2721,6 +2764,9 @@ class MainWindow(QMainWindow):
         r.bind("build.bulk", self.bulk_dialog)
         r.bind("surface.standard", self.surface_dialog)
         r.bind("surface.cleave", self.cleave_dialog)
+        r.bind("build.grain_boundary", self.boundary_dialog)
+        r.bind("build.interface", self.interface_dialog)
+        r.bind("build.vdw_stack", self.stack_dialog)
         r.bind("surface.vacuum", self.vacuum_dialog)
         r.bind("surface.fix_layers", self.fix_layers_dialog)
         r.bind("build.fix", self.fix_selected)

@@ -91,14 +91,14 @@ This document lists every feature we intend to cover, where the idea comes from 
 | B14 | Wrap, center, add vacuum ✅ | VASPKIT | `ASE center, wrap` | Menu actions | P1 | H |
 | B15 | Sort atoms, remove duplicates, rename species ✅ | VESTA | partial | **Write** small utilities | P2 | M |
 | B16 | NEB image interpolation (linear, IDPP) and path preview | VASPKIT | `ASE NEB.interpolate(method='idpp')` | Path visualization | P3 | M |
-| B17 | Heterostructure / interface builder with lattice matching | — | `pmg CoherentInterfaceBuilder, ZSLGenerator` | Builder wizard | P3 | M |
-| B18 | Grain boundaries: CSL tilt/twist builder, Σ list, GB plane selection | — | `pmg GrainBoundaryGenerator` | GB wizard with Σ browser | P3 | M |
+| B17 | Heterostructure / interface builder with lattice matching ✅ | — | `pmg CoherentInterfaceBuilder, ZSLGenerator` | Builder wizard | P3 | M |
+| B18 | Grain boundaries: CSL tilt/twist builder, Σ list, GB plane selection ✅ | — | `pmg GrainBoundaryGenerator` | GB wizard with Σ browser | P3 | M |
 | B19 | Dislocations: insert edge/screw/mixed dislocations (anisotropic elastic displacement field) | Atomsk | `dep: matscipy` (LGPL) dislocation tools | Builder dialog; pairs with DXA (N08) | P4 | M |
 | B20 | Nanowires: cut along [uvw] with circular/hexagonal/faceted cross-section ✅ | — | — | **Write** | P2 | M |
 | B21 | Faceted nanocrystals of any material (Wulff or user facets, cut from bulk) | — | `pmg WulffShape` for shape | **Write** bulk carving (extends B07 beyond metals) | P3 | M |
 | B22 | Generic 2D nanoribbons (any 2D sheet, zigzag/armchair/chiral edges) ✅ | — | `ASE graphene_nanoribbon` covers graphene only | **Write** general version | P2 | M |
 | B23 | Twisted bilayers and hexagonal moiré superlattices (commensurate-angle search, strain report) ✅ | — | — | **Write** (differentiator) | P3 | H |
-| B24 | 2D van der Waals stacking: layer order, registry (AA/AB), interlayer spacing | — | builds on B17 | **Write** | P3 | M |
+| B24 | 2D van der Waals stacking: layer order, registry (AA/AB), interlayer spacing ✅ | — | builds on B17 | **Write** | P3 | M |
 | B25 | Passivate dangling bonds (H or pseudo-H) on wires, ribbons, slabs, clusters ✅ | — | — | **Write** | P2 | M |
 | B26 | Polycrystals by Voronoi tessellation (grain count/size, random or given orientations) | Atomsk | — | **Write** | P3 | M |
 | B27 | Orient crystal along arbitrary [hkl] axes; find an equivalent orthogonal cell ✅ | Atomsk | partial (pmg transformations) | **Write** | P2 | H |

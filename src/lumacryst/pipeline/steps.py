@@ -213,6 +213,234 @@ class Supercell(Step):
 
 @register_step
 @dataclass(frozen=True)
+class GrainBoundary(Step):
+    """Build a coincidence-site-lattice grain boundary from the open crystal (B18).
+
+    The angle is not a free parameter: for a rotation axis only a discrete set of
+    angles makes the two grains share a sublattice, and each is labelled by Σ. Give
+    the Σ and the boundary plane; the exact angle is looked up, because a rounded one
+    describes no coincidence lattice at all.
+    """
+
+    type_name: ClassVar[str] = "grain_boundary"
+    axis: tuple[int, int, int] = (0, 0, 1)
+    sigma: int = 5
+    plane: tuple[int, int, int] = (1, 2, 0)
+    expand_times: int = 2
+    vacuum: float = 0.0
+    ab_shift: tuple[float, float] = (0.0, 0.0)
+    #: Which of the angles for this Σ to use; they are not equivalent boundaries.
+    angle_index: int = 0
+    normal: bool = False
+
+    def apply(self, data):
+        from lumacryst.builders.boundaries import BoundaryError, angles_for, grain_boundary
+
+        s = _structure(data)
+        if not s.has_cell:
+            raise StepError("a grain boundary needs a periodic crystal")
+        try:
+            angles = angles_for(s, self.axis, int(self.sigma))
+            index = int(self.angle_index) % len(angles)
+            atoms, report = grain_boundary(
+                s,
+                axis=self.axis,
+                sigma=int(self.sigma),
+                angle=angles[index],
+                plane=self.plane,
+                expand_times=int(self.expand_times),
+                vacuum=float(self.vacuum),
+                ab_shift=self.ab_shift,
+                normal=bool(self.normal),
+            )
+        except BoundaryError as error:
+            raise StepError(str(error)) from error
+        out = _rebuild(data, atoms, magnetism=None)
+        return out.replace(metadata={**out.metadata, "grain_boundary": report.summary()})
+
+    def python(self):
+        axis = tuple(int(v) for v in self.axis)
+        plane = tuple(int(v) for v in self.plane)
+        return [
+            "from lumacryst.builders.boundaries import grain_boundary",
+            f"atoms, report = grain_boundary(atoms, axis={axis}, sigma={int(self.sigma)},",
+            f"                               plane={plane}, "
+            f"expand_times={int(self.expand_times)}, vacuum={float(self.vacuum)!r})",
+        ]
+
+    def describe(self):
+        axis = "".join(str(int(v)) for v in self.axis)
+        plane = " ".join(str(int(v)) for v in self.plane)
+        text = f"Grain boundary Σ{int(self.sigma)} [{axis}] ({plane})"
+        if self.vacuum:
+            text += f" + {float(self.vacuum):g} Å vacuum"
+        return text
+
+
+@register_step
+@dataclass(frozen=True)
+class BuildInterface(Step):
+    """Put a film on the open crystal as a lattice-matched interface (B17).
+
+    The film is carried in the step itself, the way a console edit is, because a film
+    is an arbitrary structure that no list of numbers would describe. That keeps the
+    interface on the same footing as every other edit: undoable, saved in a project,
+    and replayed without needing the file it came from to still be there.
+    """
+
+    type_name: ClassVar[str] = "build_interface"
+    #: Atoms above which carrying the film in the history is refused.
+    LIMIT: ClassVar[int] = 50_000
+
+    film_symbols: tuple[str, ...] = ()
+    film_positions: tuple[tuple[float, float, float], ...] = ()
+    film_cell: tuple[tuple[float, float, float], ...] = ()
+    film_name: str = "film"
+    film_miller: tuple[int, int, int] = (0, 0, 1)
+    substrate_miller: tuple[int, int, int] = (0, 0, 1)
+    gap: float = 2.0
+    vacuum: float = 15.0
+    film_layers: int = 2
+    substrate_layers: int = 2
+    termination: int = 0
+    offset: int = 0
+    max_area: float = 400.0
+
+    def __post_init__(self):
+        object.__setattr__(self, "film_symbols", tuple(str(v) for v in self.film_symbols))
+        positions = tuple(tuple(float(x) for x in p) for p in self.film_positions)
+        object.__setattr__(self, "film_positions", positions)
+        object.__setattr__(self, "film_cell",
+                           tuple(tuple(float(x) for x in r) for r in self.film_cell))  # fmt: skip
+
+    @classmethod
+    def of(cls, film, name: str = "", **options) -> BuildInterface:
+        """The step that puts ``film`` (an ``ase.Atoms``) on the open crystal."""
+        if len(film) > cls.LIMIT:
+            raise StepError(
+                f"a {len(film)}-atom film is too large to keep in the history "
+                f"(limit {cls.LIMIT}); use a primitive cell of it instead"
+            )
+        return cls(
+            film_symbols=tuple(str(v) for v in film.symbols),
+            film_positions=tuple(tuple(float(x) for x in p) for p in film.positions),
+            film_cell=tuple(tuple(float(x) for x in r) for r in np.asarray(film.cell)),
+            film_name=str(name or film.get_chemical_formula()),
+            **options,
+        )
+
+    def film(self):
+        """The film this step carries, as ``ase.Atoms``."""
+        from ase import Atoms
+
+        return Atoms(
+            symbols=list(self.film_symbols),
+            positions=np.asarray(self.film_positions, float).reshape(-1, 3),
+            cell=np.asarray(self.film_cell, float).reshape(3, 3),
+            pbc=True,
+        )
+
+    def apply(self, data):
+        from lumacryst.builders.interfaces import InterfaceError, build_interface
+
+        s = _structure(data)
+        if not s.has_cell:
+            raise StepError("an interface needs a periodic substrate")
+        if not self.film_symbols:
+            raise StepError("this step carries no film")
+        try:
+            atoms, report = build_interface(
+                self.film(), s,
+                film_miller=self.film_miller, substrate_miller=self.substrate_miller,
+                gap=float(self.gap), vacuum=float(self.vacuum),
+                film_layers=int(self.film_layers),
+                substrate_layers=int(self.substrate_layers),
+                termination=int(self.termination), offset=int(self.offset),
+                max_area=float(self.max_area),
+            )  # fmt: skip
+        except InterfaceError as error:
+            raise StepError(str(error)) from error
+        out = _rebuild(data, atoms, magnetism=None)
+        return out.replace(metadata={**out.metadata, "interface": report.summary()})
+
+    def python(self):
+        return [
+            "from lumacryst.builders.interfaces import build_interface",
+            "# the film travels with the step; here it is read from a file instead",
+            f"film = ase.io.read({self.film_name!r})",
+            f"atoms, report = build_interface(film, atoms, "
+            f"film_miller={tuple(int(v) for v in self.film_miller)},",
+            f"                                substrate_miller="
+            f"{tuple(int(v) for v in self.substrate_miller)}, gap={float(self.gap)!r}, "
+            f"vacuum={float(self.vacuum)!r})",
+        ]
+
+    def describe(self):
+        fm = "".join(str(int(v)) for v in self.film_miller)
+        sm = "".join(str(int(v)) for v in self.substrate_miller)
+        return f"Interface: {self.film_name}({fm}) on ({sm})"
+
+
+@register_step
+@dataclass(frozen=True)
+class StackWith(Step):
+    """Stack the open 2D layer with another one in a chosen registry (B24).
+
+    ``layer`` is a name from the layer library, or ``"self"`` to stack the open layer
+    with a copy of itself — the usual way to make a bilayer.
+    """
+
+    type_name: ClassVar[str] = "stack_with"
+    layer: str = "self"
+    stacking: str = "AB"
+    spacing: float = 3.35
+    vacuum: float = 15.0
+    repeat: int = 2
+
+    def apply(self, data):
+        from lumacryst.builders.crystals import BuildError
+        from lumacryst.builders.interfaces import InterfaceError, stack_layers
+        from lumacryst.builders.moire import standard_layer
+
+        s = _structure(data)
+        base = s.to_ase()
+        plane = np.asarray(base.cell, float)[:2]
+        # a 2D layer often has no third lattice vector at all, so ``has_cell`` (which
+        # wants rank 3) is the wrong question here: what stacking needs is two
+        # independent in-plane vectors.
+        if np.linalg.norm(np.cross(plane[0], plane[1])) < 1e-8:
+            raise StepError("stacking needs a layer with two in-plane lattice vectors")
+        if int(self.repeat) < 2:
+            raise StepError("a stack needs at least two layers")
+        try:
+            if self.layer in ("", "self"):
+                sheets = [base] * int(self.repeat)
+            else:
+                sheets = [base, standard_layer(self.layer)]
+            atoms, report = stack_layers(sheets, stacking=self.stacking,
+                                         spacing=float(self.spacing),
+                                         vacuum=float(self.vacuum))  # fmt: skip
+        except (InterfaceError, BuildError) as error:
+            raise StepError(str(error)) from error
+        out = _rebuild(data, atoms, magnetism=None)
+        return out.replace(metadata={**out.metadata, "stack": report.summary()})
+
+    def python(self):
+        return [
+            "from lumacryst.builders.interfaces import stack_layers",
+            f"atoms, report = stack_layers([atoms] * {int(self.repeat)}, "
+            f"stacking={self.stacking!r},",
+            f"                             spacing={float(self.spacing)!r}, "
+            f"vacuum={float(self.vacuum)!r})",
+        ]
+
+    def describe(self):
+        other = "itself" if self.layer in ("", "self") else self.layer
+        return f"Stack with {other} ({self.stacking}, {float(self.spacing):g} Å)"
+
+
+@register_step
+@dataclass(frozen=True)
 class Wrap(Step):
     """Move atoms back into the unit cell along periodic directions (B14)."""
 
