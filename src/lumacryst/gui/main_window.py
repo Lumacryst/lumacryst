@@ -144,6 +144,7 @@ class MainWindow(QMainWindow):
         self.thermo_window = None
         self.measure_panel = None
         self.symmetry_window = None
+        self.distribution_window = None
         from lumacryst.gui.spacegroup import SpaceGroupLookup
 
         #: Works out space groups off the GUI thread (see :meth:`_space_group`).
@@ -772,6 +773,18 @@ class MainWindow(QMainWindow):
         self.rdf_window.show()
         self.rdf_window.raise_()
         return self.rdf_window
+
+    def show_distributions(self):
+        """Bond length and angle distributions (M06)."""
+        from lumacryst.gui.md_windows import DistributionWindow
+
+        if self.distribution_window is None:
+            self.distribution_window = DistributionWindow(self)
+        self.distribution_window.set_data(self.data)
+        self.distribution_window.show()
+        self.distribution_window.raise_()
+        self.note_use("M06")
+        return self.distribution_window
 
     def show_msd(self):
         """MSD window (M03)."""
@@ -1462,7 +1475,7 @@ class MainWindow(QMainWindow):
     def _sync_properties(self) -> None:
         windows = (self.eos_window, self.elastic_window, self.thermo_window,
                    self.symmetry_window, self.rdf_window, self.msd_window,
-                   self.coverage_window, self.coordination_window,
+                   self.distribution_window, self.coverage_window, self.coordination_window,
                    self.properties_window)  # fmt: skip
         for w in windows:
             if w is not None and w.isVisible():
@@ -2132,6 +2145,26 @@ class MainWindow(QMainWindow):
         exec_modal(dlg)
         return dlg
 
+    def movie_dialog(self):
+        """Dynamics → Movie (G05): the run playing, or the structure turning."""
+        from lumacryst.gui.movie_dialog import MovieDialog
+
+        if self.data is None:
+            return None
+        dlg = MovieDialog(self)
+        exec_modal(dlg)
+        self.note_use("G05")
+        return dlg
+
+    def materials_dialog(self, focus: str = "material"):
+        """Render → Materials (G12): what each surface is made of, and the lighting."""
+        from lumacryst.gui.materials_dialog import MaterialsDialog
+
+        dlg = MaterialsDialog(self, focus)
+        exec_modal(dlg)
+        self.note_use("G12")
+        return dlg
+
     def range_dialog(self):
         """View → Drawing Range (E03): the fractional box to draw."""
         from lumacryst.gui.range_dialog import DrawingRangeDialog
@@ -2295,6 +2328,8 @@ class MainWindow(QMainWindow):
         r.bind("dyn.play", self.play)
         r.bind("dyn.rdf", self.show_rdf)
         r.bind("dyn.msd", self.show_msd)
+        r.bind("dyn.bond_dist", self.show_distributions)
+        r.bind("dyn.movie", self.movie_dialog)
         r.bind("build.bulk", self.bulk_dialog)
         r.bind("surface.standard", self.surface_dialog)
         r.bind("surface.cleave", self.cleave_dialog)
@@ -2320,8 +2355,8 @@ class MainWindow(QMainWindow):
         r.bind("surface.free_energy", self.show_thermo)
         r.bind("elec.kpoints", lambda: self.show_vasp_inputs("kpoints"))
         r.bind("elec.magmom", lambda: self.show_vasp_inputs("magnetism"))
-        r.bind("render.materials", lambda: self.pathtrace_dialog("material"))
-        r.bind("render.lighting", lambda: self.pathtrace_dialog("lighting"))
+        r.bind("render.materials", self.materials_dialog)
+        r.bind("render.lighting", lambda: self.materials_dialog("lighting"))
         r.bind("export.cite", self.cite_dialog)
         self._record_citations(r)
 

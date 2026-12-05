@@ -501,3 +501,96 @@ def test_compressed_trajectories_keep_their_frames(tmp_path, monkeypatch):
     assert trajectory_format(tmp_path / "dump.lammpstrj.bz2") == "lammps-dump-text"
     assert trajectory_format(tmp_path / "one.cif.gz") is None
     assert trajectory_format(tmp_path / "run.traj.gz") is None  # ASE cannot open one
+
+
+def test_bond_length_and_angle_distributions():
+    """M06: the numbers a structure's geometry is known to give."""
+    from ase.build import bulk, molecule
+
+    from lumacryst.analysis.distributions import DistributionError, angles, lengths
+    from lumacryst.core.data import Structure
+
+    silicon = Structure.from_ase(bulk("Si", "diamond", a=5.43, cubic=True))
+    by_length = lengths(silicon)
+    assert by_length.total.n == 16
+    assert by_length.total.mean == pytest.approx(5.43 * np.sqrt(3) / 4, abs=1e-9)
+    assert by_length.total.spread == pytest.approx(0.0, abs=1e-9)
+    assert [s.label for s in by_length.series] == ["Si–Si"]
+    assert "bond lengths" in by_length.text()
+
+    by_angle = angles(silicon)
+    assert by_angle.total.mean == pytest.approx(109.4712, abs=1e-3)  # tetrahedral
+    assert by_angle.total.n == 48  # eight atoms, four bonds each, six angles each
+    assert [s.label for s in by_angle.series] == ["Si–Si–Si"]
+
+    water = angles(Structure.from_ase(molecule("H2O")))
+    assert water.total.n == 1
+    assert water.total.mean == pytest.approx(104.0, abs=0.5)
+    assert water.series[0].label == "H–O–H"
+
+    # rocksalt: every angle is 90° or 180°, and the middle atom names the group
+    salt = angles(Structure.from_ase(bulk("NaCl", "rocksalt", a=5.64, cubic=True)))
+    assert {s.label for s in salt.series} == {"Cl–Na–Cl", "Na–Cl–Na"}
+    assert set(np.round(np.unique(salt.total.values), 3)) == {90.0, 180.0}
+    assert salt.total.n == 8 * 15  # six bonds on each of eight atoms
+
+    # a lone atom has nothing to measure, and says so rather than returning nothing
+    from ase import Atoms
+
+    alone = Structure.from_ase(Atoms("Cu", positions=[[0, 0, 0]], cell=[20] * 3, pbc=True))
+    with pytest.raises(DistributionError):
+        angles(alone)
+
+
+def test_distributions_over_a_trajectory(tmp_path):
+    """Frames are counted together: the distribution is over the whole run."""
+    from ase.build import bulk
+    from ase.io import write as ase_write
+
+    from lumacryst.analysis.distributions import angles, lengths
+    from lumacryst.core.data import Structure
+    from lumacryst.io.trajectory import TrajectoryReader
+
+    rng = np.random.default_rng(7)
+    base = bulk("Si", "diamond", a=5.43, cubic=True)
+    frames = []
+    for _ in range(5):
+        atoms = base.copy()
+        atoms.positions += rng.normal(scale=0.05, size=atoms.positions.shape)
+        frames.append(atoms)
+    path = tmp_path / "jitter.extxyz"
+    ase_write(path, frames, format="extxyz")
+    reader = TrajectoryReader(path)
+    structures = [Structure.from_ase(reader[k]) for k in range(len(reader))]
+
+    over_all = lengths(structures)
+    assert over_all.frames == 5
+    assert over_all.total.n == 5 * lengths(structures[0]).total.n
+    assert over_all.total.spread > 0  # the jitter shows up as a width
+    assert over_all.total.mean == pytest.approx(5.43 * np.sqrt(3) / 4, abs=0.02)
+
+    spread_of_angles = angles(structures)
+    assert spread_of_angles.frames == 5
+    assert spread_of_angles.total.mean == pytest.approx(109.47, abs=1.0)
+    assert spread_of_angles.total.spread > 0
+
+    # the histogram covers the whole population, and the peak is where it is highest
+    assert int(over_all.total.counts.sum()) == over_all.total.n
+    assert over_all.total.smallest <= over_all.total.peak() <= over_all.total.largest
+
+
+def test_distribution_export(tmp_path):
+    from ase.build import bulk
+
+    from lumacryst.analysis.distributions import lengths
+    from lumacryst.core.data import Structure
+    from lumacryst.visual.md import export_distribution
+
+    found = lengths(Structure.from_ase(bulk("NaCl", "rocksalt", a=5.64, cubic=True)))
+    path = export_distribution(found, tmp_path / "bonds.csv")
+    text = path.read_text(encoding="utf-8").splitlines()
+    assert text[0].startswith("length (Å)")
+    assert "Cl–Na" in text[0]  # the pair is named in alphabetical order
+    assert "Group,Count,Mean" in "\n".join(text)
+    numbers = [line for line in text if line.startswith("all,")]
+    assert numbers and numbers[0].split(",")[1] == str(found.total.n)

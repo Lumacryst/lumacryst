@@ -96,11 +96,31 @@ def test_colours_are_faithful_under_soft_light():
 
 
 @pytest.mark.parametrize("material", mb.MATERIALS)
-@pytest.mark.parametrize("lighting", mb.LIGHTING)
-def test_all_presets_render(material, lighting):
+def test_every_material_renders(material):
     s, rs = _scene(bulk("Cu", "fcc", a=3.6, cubic=True), show_cell=True)
     _cam, vc = _camera(rs, (64, 48))
-    settings = mb.PathTraceSettings(size=(64, 48), spp=2, material=material, lighting=lighting)
+    settings = mb.PathTraceSettings(size=(64, 48), spp=2, material=material)
+    img = render_in_process(rs, vc, settings, mb.metal_mask_for(s.numbers))
+    assert img.shape == (48, 64, 4) and img[..., :3].std() > 1
+
+
+@pytest.mark.parametrize("lighting", mb.LIGHTING)
+def test_every_lighting_preset_renders(lighting):
+    s, rs = _scene(bulk("Cu", "fcc", a=3.6, cubic=True), show_cell=True)
+    _cam, vc = _camera(rs, (64, 48))
+    settings = mb.PathTraceSettings(size=(64, 48), spp=2, lighting=lighting)
+    img = render_in_process(rs, vc, settings, mb.metal_mask_for(s.numbers))
+    assert img.shape == (48, 64, 4) and img[..., :3].std() > 1
+
+
+def test_a_material_per_surface(tmp_path):
+    """G12: the atoms, the bonds and the meshes can each be made of something else."""
+    from lumacryst.visual import materials as library
+
+    s, rs = _scene(bulk("NaCl", "rocksalt", a=5.64, cubic=True), show_cell=True)
+    _cam, vc = _camera(rs, (64, 48))
+    chosen = library.as_pairs({"atoms": "matte", "bonds": "metallic", "polyhedra": "glass"})
+    settings = mb.PathTraceSettings(size=(64, 48), spp=2, materials=chosen)
     img = render_in_process(rs, vc, settings, mb.metal_mask_for(s.numbers))
     assert img.shape == (48, 64, 4) and img[..., :3].std() > 1
 

@@ -395,3 +395,94 @@ class MSDWindow(_AnalysisWindow):
 
     def export_data(self, path):
         return None if self.result is None else plots.export_msd(self.result, path)
+
+
+#: How many element groups a fresh distribution draws before the user chooses.
+SHOWN_GROUPS = 6
+
+
+class DistributionWindow(_AnalysisWindow):
+    """Bond lengths and bond angles, over a frame or a range of frames (M06)."""
+
+    title = "Bond Distributions"
+    stem = "bond_distributions"
+    default_frames = 100
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.kind = QComboBox()
+        self.kind.addItem("Bond lengths", "length")
+        self.kind.addItem("Bond angles", "angle")
+        self.kind.currentIndexChanged.connect(self._kind_changed)
+        self.bins = QSpinBox()
+        self.bins.setRange(10, 2000)
+        self.bins.setValue(120)
+        self.minimum = QSpinBox()
+        self.minimum.setRange(1, 100000)
+        self.minimum.setValue(1)
+        self.minimum.setToolTip("Element groups with fewer than this many are left out.")
+        self.groups = QListWidget()
+        self.groups.setMaximumHeight(140)
+        self.groups.itemChanged.connect(self._groups_changed)
+        self.form.addRow("Measure", self.kind)
+        self.form.addRow("Bins", self.bins)
+        self.form.addRow("Smallest group", self.minimum)
+        self.form.addRow("Show", self.groups)
+        self._layout()
+
+    def _kind_changed(self) -> None:
+        self.bins.setValue(120)
+        self.result = None
+        self.groups.clear()
+        self.summary.setPlainText("")
+        self.redraw()
+
+    def _groups_changed(self) -> None:
+        if self.result is not None:
+            self.redraw()
+
+    def chosen_groups(self) -> list[str]:
+        return [self.groups.item(k).text() for k in range(self.groups.count())
+                if self.groups.item(k).checkState() == Qt.CheckState.Checked]  # fmt: skip
+
+    def structures(self):
+        """The frames to measure, as Structures (bonds are found again per frame)."""
+        from lumacryst.core.data import Structure
+
+        if self.data.trajectory is None:
+            return [self.data.structure]
+        return [Structure.from_ase(self.data.trajectory[k]) for k in self.frame_range()]
+
+    def _compute(self):
+        from lumacryst.analysis.distributions import angles, lengths
+
+        frames = self.structures()
+        one = self.data.bonds if len(frames) == 1 else None
+        work = lengths if self.kind.currentData() == "length" else angles
+        result = work(frames, one, bins=self.bins.value(), minimum=self.minimum.value())
+        self._fill_groups(result)
+        lines = [result.text(), "", f"{'Group':<14}{'Count':>7}{'Mean':>10}{'Std':>9}"
+                 f"{'Min':>9}{'Max':>9}{'Peak':>9}"]  # fmt: skip
+        for label, count, mean, std, low, high, peak in result.table():
+            lines.append(f"{label:<14}{count:>7}{mean:>10.3f}{std:>9.3f}"
+                         f"{low:>9.3f}{high:>9.3f}{peak:>9.3f}")  # fmt: skip
+        self.summary.setPlainText("\n".join(lines))
+        return result
+
+    def _fill_groups(self, result) -> None:
+        wanted = set(self.chosen_groups())
+        self.groups.blockSignals(True)
+        self.groups.clear()
+        for rank, series in enumerate(sorted(result.series, key=lambda s: -s.n)):
+            item = QListWidgetItem(series.label)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            on = series.label in wanted if wanted else rank < SHOWN_GROUPS
+            item.setCheckState(Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
+            self.groups.addItem(item)
+        self.groups.blockSignals(False)
+
+    def _draw(self):
+        plots.draw_distribution(self.figure, self.result, self.chosen_groups())
+
+    def export_data(self, path):
+        return None if self.result is None else plots.export_distribution(self.result, path)

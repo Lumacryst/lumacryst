@@ -176,6 +176,9 @@ class RenderScene:
     labels: list[LabelBatch] = field(default_factory=list)
     background: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0)
     shading: Shading = field(default_factory=Shading)
+    #: Material of each surface (G12), as (surface, material) pairs; see
+    #: :mod:`lumacryst.visual.materials`.
+    materials: tuple[tuple[str, str], ...] = ()
     camera: CameraSpec | None = None
     #: Direction of the axis triad drawn in a corner of the view (E10): rows a, b, c
     #: (or x, y, z), with their names; None = no triad.

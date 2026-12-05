@@ -34,6 +34,7 @@ dependencies = [
     "scipy>=1.11",
     "scikit-image>=0.22",
     "matplotlib>=3.8",
+    "pillow>=10",  # GIF movies (G05); matplotlib brings it anyway, we use it directly
     "seekpath>=2.1",
     "platformdirs>=4.2",
 ]

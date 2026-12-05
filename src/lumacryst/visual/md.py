@@ -80,3 +80,45 @@ def export_msd(res: MSDResult, path: str | Path) -> Path:
         for i, t in enumerate(res.time_ps):
             w.writerow([f"{t:.6g}", *[f"{res.msd[n][i]:.6g}" for n in names]])
     return path
+
+
+def draw_distribution(fig, dist, keys=None, top_groups: int = 6) -> None:
+    """A bond-length or bond-angle distribution (M06): the total, then the groups.
+
+    The total is filled in grey behind, so a group is always read against the whole.
+    """
+    ax = fig.add_subplot()
+    total = dist.total
+    ax.fill_between(total.centres, total.counts, step="mid", color="#cfd4da",
+                    label=f"all ({total.n})")  # fmt: skip
+    chosen = (
+        list(keys)
+        if keys is not None
+        else [s.label for s in sorted(dist.series, key=lambda s: -s.n)[:top_groups]]
+    )
+    for k, series in enumerate([s for s in dist.series if s.label in chosen]):
+        ax.step(series.centres, series.counts, where="mid", lw=1.4,
+                color=PALETTE[k % len(PALETTE)], label=f"{series.label} ({series.n})")  # fmt: skip
+    kind = "Bond length" if dist.kind == "length" else "Bond angle"
+    ax.set_xlabel(f"{kind} ({dist.unit})")
+    ax.set_ylabel("count")
+    over = f", {dist.frames} frames" if dist.frames > 1 else ""
+    ax.set_title(f"{kind} distribution{over}", fontsize=10)
+    ax.set_ylim(bottom=0)
+    ax.legend(fontsize=8, frameon=False)
+
+
+def export_distribution(dist, path: str | Path) -> Path:
+    """The histogram of every group, one column each, beside the bin centres."""
+    path = Path(path)
+    series = [dist.total, *sorted(dist.series, key=lambda s: -s.n)]
+    with path.open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.writer(fh)
+        writer.writerow([f"{dist.kind} ({dist.unit})"] + [s.label for s in series])
+        for row, centre in enumerate(dist.total.centres):
+            writer.writerow([f"{centre:.6g}"] + [f"{s.counts[row]:d}" for s in series])
+        writer.writerow([])
+        writer.writerow(list(type(dist).COLUMNS))
+        for values in dist.table():
+            writer.writerow([values[0], values[1]] + [f"{v:.6g}" for v in values[2:]])
+    return path

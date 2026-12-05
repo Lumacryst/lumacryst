@@ -19,12 +19,14 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from lumacryst.visual.materials import LIBRARY, LIGHTING
 from lumacryst.visual.scene import RenderScene, ViewCamera
 
 log = logging.getLogger(__name__)
 
-MATERIALS = ("glossy", "matte", "metallic")
-LIGHTING = ("studio", "soft", "dramatic")
+#: Materials a whole picture can be made of; :mod:`lumacryst.visual.materials` has
+#: the library, and LIGHTING is shared with the viewport.
+MATERIALS = tuple(LIBRARY)
 QUALITY = {"preview": 16, "good": 64, "publication": 256}
 
 
@@ -48,6 +50,10 @@ class PathTraceSettings:
     size: tuple[int, int] = (1600, 1200)
     spp: int = 64
     material: str = "glossy"
+    #: Material of each surface (G12), as (surface, material) pairs; what is not
+    #: named here follows ``material`` for the atoms and bonds and the library's
+    #: defaults for the rest. See :mod:`lumacryst.visual.materials`.
+    materials: tuple[tuple[str, str], ...] = ()
     lighting: str = "studio"
     background: tuple[float, float, float, float] | None = (
         1.0,
@@ -123,13 +129,14 @@ def _srgb_to_linear(c):
 
 
 def _bsdf(rgb_srgb, material: str, metal: bool) -> dict:
-    color = {"type": "rgb", "value": [float(x) for x in _srgb_to_linear(rgb_srgb[:3])]}
-    if material == "matte":
-        return {"type": "principled", "base_color": color, "roughness": 0.85, "specular": 0.25}
-    if material == "metallic" and metal:
-        return {"type": "principled", "base_color": color, "roughness": 0.32, "metallic": 0.75,
-                "specular": 0.5}  # fmt: skip
-    return {"type": "principled", "base_color": color, "roughness": 0.3, "specular": 0.5}
+    """The BSDF of one surface (G12). ``metal`` keeps the old rule that only metal
+    elements are given a metallic finish when the whole picture asks for one."""
+    from lumacryst.visual import materials as library
+
+    chosen = library.of(material)
+    if chosen.name == "metallic" and not metal:
+        chosen = library.of("glossy")
+    return library.bsdf(chosen, _srgb_to_linear(rgb_srgb[:3]))
 
 
 def _orthonormal(forward, up):
@@ -209,12 +216,20 @@ def build_mitsuba_scene(
     if instanced is None:
         instanced = not str(mi.variant()).startswith("scalar")
     groups: dict[tuple, str] = {}
+    from lumacryst.visual import materials as library
+
+    surfaces = library.as_dict(settings.materials) if settings.materials else {}
+    if not settings.materials:  # one material for the whole picture, as before
+        surfaces = {"atoms": settings.material, "bonds": settings.material}
 
     def material(shape: str, rgba, metal: bool) -> str:
-        key = (shape if instanced else "", tuple(np.round(np.asarray(rgba[:3], float), 4)), metal)
+        surface = "bonds" if shape == "cylinder" else "atoms"
+        name = surfaces.get(surface, settings.material)
+        key = (shape if instanced else "", tuple(np.round(np.asarray(rgba[:3], float), 4)),
+               metal, name)  # fmt: skip
         if key not in groups:
             gid = f"g{len(groups)}"
-            bsdf = _bsdf(rgba, settings.material, metal)
+            bsdf = _bsdf(rgba, name, metal)
             if instanced:
                 if shape == "sphere":
                     unit = {"type": "sphere", "radius": 1.0}
@@ -273,7 +288,8 @@ def build_mitsuba_scene(
     # which matches the viewport's blended look
     for j, m in enumerate(rs.meshes):
         if len(m):
-            scene[f"m{j}"] = _mesh(mi, m)
+            scene[f"m{j}"] = _mesh(mi, m, library.for_role(settings.materials or rs.materials,
+                                                           m.role))  # fmt: skip
     # ---- unit-cell lines as thin dark cylinders
     line_r = max(0.012 * radius / 4, 0.02)
     for ls in rs.lines:
@@ -286,12 +302,16 @@ def build_mitsuba_scene(
     return scene
 
 
-def _mesh(mi, m):
+def _mesh(mi, m, material=None):
+    from lumacryst.visual import materials as library
+
+    chosen = material or library.of("translucent")
     r, g, b, a = (float(x) for x in m.color)
-    surface = _bsdf((r, g, b, 1.0), "glossy", False)
-    surface["roughness"] = 0.35
+    surface = library.bsdf(chosen, _srgb_to_linear((r, g, b)))
     surface = {"type": "twosided", "bsdf": surface}  # seen from inside through other lobes
-    bsdf = surface if a >= 0.999 else {"type": "mask", "opacity": a, "material": surface}
+    opacity = a if chosen.transmission else a * chosen.opacity
+    bsdf = surface if opacity >= 0.999 else {"type": "mask", "opacity": opacity,
+                                             "material": surface}  # fmt: skip
     props = mi.Properties()
     props["bsdf"] = mi.load_dict(bsdf)
     mesh = mi.Mesh(f"mesh_{id(m)}", len(m.vertices), len(m.faces), props=props,
@@ -320,6 +340,10 @@ def _lights(preset: str, centre, radius, f, u, r) -> dict:
         "studio": (0.32, [((-0.8, 1.0, 1.2), 1.05, 1.3), ((1.0, 0.2, 0.8), 0.18, 2.5)]),
         "soft": (0.85, [((0.0, 1.0, 0.6), 0.25, 3.0)]),
         "dramatic": (0.12, [((-1.2, 0.6, 0.4), 1.6, 1.3)]),
+        # a bright overcast sky with the sun high and behind the camera
+        "daylight": (1.05, [((-0.3, 1.4, 0.9), 0.55, 2.0)]),
+        # dark, with the light behind the structure: the edges catch it
+        "rim": (0.10, [((0.9, 0.5, -1.1), 1.4, 1.6), ((-0.6, 0.2, 1.0), 0.12, 3.0)]),
     }
     if preset not in presets:
         raise ValueError(f"unknown lighting {preset!r}; choose from {LIGHTING}")
