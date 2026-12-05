@@ -95,12 +95,12 @@ This document lists every feature we intend to cover, where the idea comes from 
 | B18 | Grain boundaries: CSL tilt/twist builder, Σ list, GB plane selection ✅ | — | `pmg GrainBoundaryGenerator` | GB wizard with Σ browser | P3 | M |
 | B19 | Dislocations: insert edge/screw/mixed dislocations (anisotropic elastic displacement field) | Atomsk | `dep: matscipy` (LGPL) dislocation tools | Builder dialog; pairs with DXA (N08) | P4 | M |
 | B20 | Nanowires: cut along [uvw] with circular/hexagonal/faceted cross-section ✅ | — | — | **Write** | P2 | M |
-| B21 | Faceted nanocrystals of any material (Wulff or user facets, cut from bulk) | — | `pmg WulffShape` for shape | **Write** bulk carving (extends B07 beyond metals) | P3 | M |
+| B21 | Faceted nanocrystals of any material (Wulff or user facets, cut from bulk) ✅ | — | `pmg WulffShape` for shape | **Write** bulk carving (extends B07 beyond metals) | P3 | M |
 | B22 | Generic 2D nanoribbons (any 2D sheet, zigzag/armchair/chiral edges) ✅ | — | `ASE graphene_nanoribbon` covers graphene only | **Write** general version | P2 | M |
 | B23 | Twisted bilayers and hexagonal moiré superlattices (commensurate-angle search, strain report) ✅ | — | — | **Write** (differentiator) | P3 | H |
 | B24 | 2D van der Waals stacking: layer order, registry (AA/AB), interlayer spacing ✅ | — | builds on B17 | **Write** | P3 | M |
 | B25 | Passivate dangling bonds (H or pseudo-H) on wires, ribbons, slabs, clusters ✅ | — | — | **Write** | P2 | M |
-| B26 | Polycrystals by Voronoi tessellation (grain count/size, random or given orientations) | Atomsk | — | **Write** | P3 | M |
+| B26 | Polycrystals by Voronoi tessellation (grain count/size, random or given orientations) ✅ | Atomsk | — | **Write** | P3 | M |
 | B27 | Orient crystal along arbitrary [hkl] axes; find an equivalent orthogonal cell ✅ | Atomsk | partial (pmg transformations) | **Write** | P2 | H |
 | B28 | Selection-based transforms: rotate, mirror, shift part of the system, swap axes ✅ (swap axes still to do) | Atomsk | ASE `rotate`, `translate` | Gizmo-based UI | P2 | H |
 | B29 | Roll/bend sheets around an axis; apply torsion ✅ | Atomsk | — | **Write** | P3 | M |
@@ -143,7 +143,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | D11 | Alloy chemical orderings (random, symmetric slab/cluster) | ACAT | `ACAT RandomOrderingGenerator, SymmetricSlabOrderingGenerator, SymmetricClusterOrderingGenerator` | UI | P3 | M |
 | D12 | Genetic-algorithm global optimization (nanoalloys, adlayers) | ACAT | `ACAT acat.ga`, `dep: ase-ga` | Job launcher + live progress | P4 | M |
 | D13 | Custom surfaces (oxides, mixed metal oxides) | ACAT | `ACAT CustomSurface` | UI | P3 | M |
-| D14 | Wulff shapes from surface energies | VESTA (morphology) | `pmg WulffShape` | Nicer 3D rendering | P3 | M |
+| D14 | Wulff shapes from surface energies ✅ | VESTA (morphology) | `pmg WulffShape` | Nicer 3D rendering | P3 | M |
 | D15 | d-band centre / width from projected DOS ✅ | common need | PDOS from pmg | **Write** | P3 | M |
 | D16 | Free-energy corrections (ZPE, TS, Cp) for adsorbates and gases ✅ | VASPKIT | `ASE HarmonicThermo, IdealGasThermo, Vibrations` | Calculator panel | P3 | H |
 | D17 | Work function and planar-averaged potential ✅ | VASPKIT | pmg `Locpot.get_average_along_axis` | **Write** vacuum-level detection + plot | P3 | H |

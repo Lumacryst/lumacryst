@@ -710,6 +710,97 @@ class ProcessTrajectory(Step):
 
 @register_step
 @dataclass(frozen=True)
+class CarveNanocrystal(Step):
+    """Carve a faceted nanocrystal out of the open crystal (B21).
+
+    The facet distances follow Wulff's construction — each proportional to its surface
+    energy — so with equal energies this gives the shape bounded by those planes, and
+    with real energies the equilibrium habit.
+    """
+
+    type_name: ClassVar[str] = "carve_nanocrystal"
+    facets: tuple[tuple[int, int, int], ...] = ((1, 1, 1), (1, 0, 0))
+    energies: tuple[float, ...] = (1.0, 1.15)
+    size: float = 20.0
+    stoichiometric: bool = False
+
+    def __post_init__(self):
+        object.__setattr__(self, "facets",
+                           tuple(tuple(int(v) for v in f) for f in self.facets))  # fmt: skip
+        object.__setattr__(self, "energies", tuple(float(v) for v in self.energies))
+
+    def apply(self, data):
+        from lumacryst.builders.wulff import WulffError, nanocrystal
+
+        s = _structure(data)
+        if not s.has_cell:
+            raise StepError("carving a nanocrystal needs a periodic crystal")
+        try:
+            atoms, report = nanocrystal(
+                s, facets=self.facets, energies=self.energies, size=float(self.size),
+                stoichiometric=bool(self.stoichiometric),
+            )  # fmt: skip
+        except WulffError as error:
+            raise StepError(str(error)) from error
+        out = _rebuild(data, atoms, magnetism=None)
+        return out.replace(metadata={**out.metadata, "nanocrystal": report.summary()})
+
+    def python(self):
+        return [
+            "from lumacryst.builders.wulff import nanocrystal",
+            f"atoms, report = nanocrystal(atoms, facets={self.facets!r},",
+            f"                            energies={self.energies!r}, size={float(self.size)!r})",
+        ]
+
+    def describe(self):
+        shown = ", ".join("(" + " ".join(str(v) for v in f) + ")" for f in self.facets[:3])
+        return f"Nanocrystal {float(self.size):g} Å: {shown}"
+
+
+@register_step
+@dataclass(frozen=True)
+class BuildPolycrystal(Step):
+    """Fill a box with randomly oriented grains of the open crystal (B26).
+
+    The seed is part of the step, so a project reopened later has the polycrystal it
+    was saved with rather than a fresh set of grains.
+    """
+
+    type_name: ClassVar[str] = "build_polycrystal"
+    size: float = 40.0
+    grains: int = 8
+    seed: int = 0
+    merge: float = 0.0
+
+    def apply(self, data):
+        from lumacryst.builders.polycrystal import PolycrystalError, polycrystal
+
+        s = _structure(data)
+        if not s.has_cell:
+            raise StepError("a polycrystal is built from a periodic crystal")
+        try:
+            atoms, report = polycrystal(
+                s, size=float(self.size), grains=int(self.grains), seed=int(self.seed),
+                merge=float(self.merge) if self.merge else None,
+            )  # fmt: skip
+        except PolycrystalError as error:
+            raise StepError(str(error)) from error
+        out = _rebuild(data, atoms, magnetism=None)
+        return out.replace(metadata={**out.metadata, "polycrystal": report.summary()})
+
+    def python(self):
+        return [
+            "from lumacryst.builders.polycrystal import polycrystal",
+            f"atoms, report = polycrystal(atoms, size={float(self.size)!r}, "
+            f"grains={int(self.grains)}, seed={int(self.seed)})",
+        ]
+
+    def describe(self):
+        return f"Polycrystal: {int(self.grains)} grains in {float(self.size):g} Å"
+
+
+@register_step
+@dataclass(frozen=True)
 class Wrap(Step):
     """Move atoms back into the unit cell along periodic directions (B14)."""
 

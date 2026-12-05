@@ -131,7 +131,7 @@ def roll(atoms, along=0, normal=2, turn: float = 360.0, vacuum: float = 12.0,
     if length <= 0:
         # a finite sheet: use the span of the atoms instead of a lattice vector
         positions = out.get_positions()
-        length = float(positions[:, along_index].ptp())
+        length = float(np.ptp(positions[:, along_index]))
     if length <= 0:
         raise DeformError("the sheet has no extent along the direction to roll")
 
@@ -162,7 +162,7 @@ def roll(atoms, along=0, normal=2, turn: float = 360.0, vacuum: float = 12.0,
     new_cell = np.zeros((3, 3))
     new_cell[axis_index] = cell[axis_index]
     if np.linalg.norm(new_cell[axis_index]) <= 0:
-        new_cell[axis_index, axis_index] = float(positions[:, axis_index].ptp()) + vacuum
+        new_cell[axis_index, axis_index] = float(np.ptp(positions[:, axis_index])) + vacuum
     width = 2.0 * (bend_radius + float(np.abs(local).max())) + vacuum
     new_cell[along_index, along_index] = width
     new_cell[normal_index, normal_index] = width
@@ -201,7 +201,7 @@ def twist(atoms, axis=2, turn: float = 360.0):
     cell = np.asarray(out.cell, float)
     span = float(np.linalg.norm(cell[index]))
     if span <= 0:
-        span = float(positions[:, index].ptp())
+        span = float(np.ptp(positions[:, index]))
     if span <= 0:
         raise DeformError("the structure has no extent along the twist axis")
     closest_before = _closest(out)

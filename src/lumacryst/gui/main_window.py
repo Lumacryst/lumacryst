@@ -174,6 +174,7 @@ class MainWindow(QMainWindow):
         self.diffraction_window = None
         self.plots_window = None
         self.optical_window = None
+        self.wulff_window = None
         #: Trajectory lines (E15): whether they are drawn, and the cached paths.
         self.show_trails = False
         self._trails = None
@@ -2654,6 +2655,25 @@ class MainWindow(QMainWindow):
         if exec_modal(dlg):
             self.apply_step(SetVelocities(**dlg.params()))
 
+    def wulff_dialog(self):
+        """The Wulff habit, and the nanocrystal or polycrystal it implies (D14, B21, B26)."""
+        if self.data is None or self.data.structure is None:
+            return None
+        if not self.data.structure.has_cell:
+            QMessageBox.information(
+                self, "Wulff Shape",
+                "A crystal habit comes from a periodic crystal: open one first.",
+            )  # fmt: skip
+            return None
+        from lumacryst.gui.wulff_window import WulffWindow
+
+        self.note_use("wulff")
+        if self.wulff_window is None or self.wulff_window.structure is not self.data.structure:
+            self.wulff_window = WulffWindow(self.data.structure, self)
+        self.wulff_window.show()
+        self.wulff_window.raise_()
+        return self.wulff_window
+
     def vacuum_dialog(self) -> None:
         if not self.data:
             return
@@ -3014,6 +3034,8 @@ class MainWindow(QMainWindow):
         r.bind("dyn.trails", self.toggle_trails)
         r.bind("dyn.process", self.process_trajectory_dialog)
         r.bind("elec.optical", self.show_optical)
+        for cid in ("surface.wulff", "build.nanocrystal", "build.polycrystal"):
+            r.bind(cid, self.wulff_dialog)
         r.bind("surface.dband", lambda: self.show_optical(1))
         r.bind("build.roll", self.roll_dialog)
         r.bind("build.twist", self.twist_dialog)
