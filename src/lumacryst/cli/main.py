@@ -23,6 +23,46 @@ def _cmd_info(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_benchmark_read(args: argparse.Namespace) -> int:
+    """How fast a file can be read, and whether parallel reads help (A05, A09)."""
+    from pathlib import Path
+
+    from lumacryst.io import prefetch
+
+    path = Path(args.file)
+    if not path.is_file():
+        print(f"{path}: not a file")
+        return 2
+    size = path.stat().st_size
+    limit = int(args.limit * (1 << 20)) if args.limit else prefetch.SAMPLE
+    blocks = tuple(int(b) * (1 << 20) for b in args.blocks) if args.blocks else prefetch.TRY_BLOCKS
+    workers = tuple(int(w) for w in args.workers) if args.workers else prefetch.TRY_WORKERS
+
+    print(f"{path}  {size / 1e9:.2f} GB; reading up to {limit / 1e6:.0f} MB per run")
+    print(f"{'block':>8} {'threads':>8} {'MB read':>9} {'seconds':>8} {'MB/s':>8} {'ready':>6}")
+    rows = []
+    for chunk in blocks:
+        for n in workers:
+            row = prefetch.measure(path, chunk, n, limit)
+            rows.append(row)
+            print(f"{row['chunk'] >> 20:>7} M {row['workers']:>8} {row['bytes'] / 1e6:>9.0f}"
+                  f" {row['seconds']:>8.2f} {row['mb_per_s']:>8.0f} {row['ready']:>6}")  # fmt: skip
+    top = prefetch.best(rows)
+    one = next((r for r in rows if r["workers"] == 1), None)
+    if top and one and one["mb_per_s"] > 0:
+        gain = top["mb_per_s"] / one["mb_per_s"]
+        print(f"\nfastest: {top['chunk'] >> 20} MB blocks × {top['workers']} threads"
+              f" at {top['mb_per_s']:.0f} MB/s, {gain:.1f}× one read at a time")  # fmt: skip
+        if gain > 1.5:
+            print(f"this storage rewards parallel reads: set read_workers to "
+                  f"{top['workers']} in the settings file")  # fmt: skip
+        else:
+            print("one read at a time is as fast as several here (local storage)")
+    if args.json:
+        print(json.dumps(rows, indent=2))
+    return 0
+
+
 def _cmd_report_bug(args: argparse.Namespace) -> int:
     info = diagnostics.collect(include_gpu=not args.no_gpu)
     report = build_bug_report(
@@ -842,6 +882,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_info.add_argument("--no-gpu", action="store_true", help="skip the GPU probe")
     p_info.set_defaults(func=_cmd_info)
 
+    p_bench = sub.add_parser(
+        "benchmark-read",
+        help="measure how fast a file reads, and whether parallel reads help (A09)",
+    )
+    p_bench.add_argument("file", help="the file to read (a large one on the storage in question)")
+    p_bench.add_argument("--blocks", nargs="*", metavar="MB", help="block sizes to try, in MB")
+    p_bench.add_argument("--workers", nargs="*", metavar="N", help="thread counts to try")
+    p_bench.add_argument("--limit", type=float, metavar="MB",
+                         help="how much of the file to read per run (default 256)")  # fmt: skip
+    p_bench.add_argument("--json", action="store_true", help="also print the rows as JSON")
+    p_bench.set_defaults(func=_cmd_benchmark_read)
+
     p_bug = sub.add_parser("report-bug", help="open a pre-filled GitHub bug report")
     p_bug.add_argument("--title", help="issue title")
     p_bug.add_argument("--no-gpu", action="store_true", help="skip the GPU probe")
@@ -1172,6 +1224,7 @@ def build_parser() -> argparse.ArgumentParser:
 #: parser by a test.
 SUBCOMMANDS = (
     "info",
+    "benchmark-read",
     "report-bug",
     "render",
     "electronic",

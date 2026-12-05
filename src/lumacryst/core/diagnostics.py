@@ -164,6 +164,12 @@ def format_markdown(info: SystemInfo) -> str:
         lines.append(f"- File formats: {formats.describe()}")
     except Exception as error:  # pragma: no cover - a broken ASE is its own report
         lines.append(f"- File formats: could not be listed ({error})")
+    try:  # the language and locale in use (O11)
+        from lumacryst.gui import language
+
+        lines.append(f"- Language: {language.describe()}")
+    except Exception:  # pragma: no cover - no GUI installed
+        pass
     if info.binary_problems:
         lines.append("- Packages that cannot run with this NumPy (reinstall them):")
         for name, error in info.binary_problems.items():

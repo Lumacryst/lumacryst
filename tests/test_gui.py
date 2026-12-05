@@ -2959,3 +2959,30 @@ def test_low_dimensional_builder_dialog(window):
     wide = atom_count(dialog)
     dialog.diameter.setValue(6.0)
     assert atom_count(dialog) < wide
+
+
+# ------------------------------------------------- P1 rows that were never ticked
+def test_atom_info_reports_the_selected_atoms(window, h2o_file) -> None:
+    """H02: the info panel's contents, which nothing covered before."""
+    window.open_file(h2o_file)
+    window.set_selection({0, 1})
+    table = window.selection_table()
+    assert "O" in table and "H" in table
+    assert table.count("\n") >= 2  # a header and a row per atom
+    assert window.actions["analyze.info"].isEnabled()
+
+
+def test_safe_mode_is_decided_once_and_reported(window) -> None:
+    """Q04: the feature set is chosen at the first call and then never changes.
+
+    Whether safe mode ends up on depends on the machine — a CI runner with a real
+    adapter says no, this container's software adapter says yes — so what is checked
+    is the contract: one decision, reported consistently, whatever is asked later.
+    """
+    from lumacryst.render.realtime import gpu
+
+    decided = gpu.configure()  # the window has already configured it
+    assert isinstance(decided, bool)
+    assert gpu.is_safe_mode() is decided
+    assert gpu.configure(True) is decided, "the decision does not change under us"
+    assert gpu.configure(False) is decided

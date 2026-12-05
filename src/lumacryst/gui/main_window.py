@@ -126,6 +126,12 @@ class MainWindow(QMainWindow):
         self.setAcceptDrops(True)
 
         self.document: Document | None = None
+        #: The Python console (O01), built when it is first opened.
+        self.console = None
+        #: The pipeline editor (O02), likewise.
+        self.pipeline_panel = None
+        #: Why the last quiet step was refused (the console reads this).
+        self.last_step_error: str | None = None
         self.selection: set[int] = set()
         self.style_ = style_from_settings()
         self._warned: set[str] = set()  # scene warnings already shown
@@ -235,15 +241,23 @@ class MainWindow(QMainWindow):
     def _n_atoms(self) -> int:
         return getattr(self, "_atoms_before", 0)
 
-    def apply_step(self, step: Step) -> bool:
-        """Apply an edit through the document so it can be undone."""
+    def apply_step(self, step: Step, quiet: bool = False) -> bool:
+        """Apply an edit through the document so it can be undone.
+
+        ``quiet`` reports a refusal through :attr:`last_step_error` instead of a
+        message box: the console (O01) applies steps on the user's behalf and must
+        answer in the console, not interrupt with a dialog.
+        """
         if self.document is None:
             return False
         self._atoms_before = len(self.data.structure) if self.data.structure is not None else 0
+        self.last_step_error = None
         try:
             self.document.apply(step)
         except StepError as e:
-            QMessageBox.warning(self, step.describe(), str(e))
+            self.last_step_error = str(e)
+            if not quiet:
+                QMessageBox.warning(self, step.describe(), str(e))
             return False
         self._after_edit(step.describe())
         return True
@@ -275,17 +289,19 @@ class MainWindow(QMainWindow):
         self._sync_magnetism()
         self._sync_potential()
         self._sync_properties()
+        self._tell_console()
+        self._tell_pipeline()
 
     # ------------------------------------------------------------------ rendering
     def _draw(self) -> None:
         self._apply_occlusion()
         self._apply_shadows()
         self.graph.face(self.camera)
-        if self.graph.has_triad:
-            self.renderer.render(self.graph.root, self.camera, flush=False)
+        corners = self.graph.has_triad or self.graph.has_overlay
+        self.renderer.render(self.graph.root, self.camera, flush=not corners)
+        if corners:  # the triad, the legend and the scale bar go over the frame (E10)
             self.graph.render_triad(self.renderer)
-        else:
-            self.renderer.render(self.graph.root, self.camera)
+            self.graph.render_overlay(self.renderer, self.camera)
 
     def _apply_occlusion(self) -> None:
         """Keep the ambient-occlusion pass in step with the style and the camera (G01)."""
@@ -395,6 +411,117 @@ class MainWindow(QMainWindow):
         if warning:
             self.statusBar().showMessage(warning, 10000)
         return True
+
+    def language_dialog(self) -> None:
+        """Choose the language of the window (O11)."""
+        from lumacryst.gui import language
+
+        current = language.language()
+        names = list(language.LANGUAGES)
+        labels = [language.LANGUAGES[k] for k in names]
+        chosen, ok = QInputDialog.getItem(
+            self, "Language", "Language of the window", labels,
+            names.index(current), False,
+        )  # fmt: skip
+        if not ok:
+            return
+        picked = names[labels.index(chosen)]
+        language.set_language(picked)
+        if picked not in language.available_translations() and picked != "system":
+            QMessageBox.information(
+                self, "Language",
+                f"{language.LANGUAGES[picked]} is remembered, and Qt's own text — "
+                "standard buttons, file dialogs — will use it. LumaCryst's own labels "
+                "are not translated yet, so they stay in English for now.",
+            )  # fmt: skip
+
+    # ------------------------------------------------------------------ pipeline
+    def toggle_pipeline(self, on: bool | None = None) -> None:
+        """Show or hide the pipeline editor (O02, H05)."""
+        if self.pipeline_panel is None:
+            from lumacryst.gui.pipeline_panel import PipelinePanel
+
+            self.pipeline_panel = PipelinePanel(self)
+            self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.pipeline_panel)
+        wanted = self.pipeline_panel.isHidden() if on is None else bool(on)
+        self.pipeline_panel.setVisible(wanted)
+        if wanted:
+            self.pipeline_panel.refresh()
+        action = self.actions.get("view.pipeline")
+        if action is not None and action.isChecked() != wanted:
+            action.setChecked(wanted)
+
+    def _tell_pipeline(self) -> None:
+        if self.pipeline_panel is not None and not self.pipeline_panel.isHidden():
+            self.pipeline_panel.refresh()
+
+    def _edit_pipeline(self, work, label: str) -> bool:
+        """Run one pipeline edit, reporting a refusal rather than raising (O02)."""
+        if self.document is None:
+            return False
+        self._atoms_before = len(self.data.structure) if self.data.structure is not None else 0
+        try:
+            work()
+        except StepError as e:
+            QMessageBox.warning(self, label, f"{e}\n\nThe pipeline is unchanged.")
+            self._tell_pipeline()  # the checkbox may have moved; put it back
+            return False
+        except IndexError:
+            return False
+        self._after_edit(self.document.undo_label or label)
+        return True
+
+    def remove_step(self, index: int) -> bool:
+        return self._edit_pipeline(lambda: self.document.remove_step(index), "Remove step")
+
+    def replace_step(self, index: int, step: Step) -> bool:
+        return self._edit_pipeline(lambda: self.document.replace_step(index, step), "Edit step")
+
+    def move_step(self, index: int, to: int) -> bool:
+        if index == to:
+            return False
+        return self._edit_pipeline(lambda: self.document.move_step(index, to), "Move step")
+
+    def enable_step(self, index: int, on: bool) -> bool:
+        label = "Enable step" if on else "Disable step"
+        return self._edit_pipeline(lambda: self.document.enable_step(index, on), label)
+
+    def walk_history(self, to: int) -> None:
+        """Undo or redo until the history's ``to`` entry is the current one (H05)."""
+        if self.document is None:
+            return
+        for _ in range(len(self.document.history)):  # bounded: never loops forever
+            now = next((k for k, (_, here) in enumerate(self.document.history) if here), None)
+            if now is None or now == to:
+                break
+            if now > to:
+                self.document.undo()
+            else:
+                self.document.redo()
+        self._after_edit("History")
+
+    # ------------------------------------------------------------------ console
+    def toggle_console(self, on: bool | None = None) -> None:
+        """Show or hide the Python console (O01), building it the first time."""
+        if self.console is None:
+            from lumacryst.gui.console_panel import ConsolePanel
+
+            self.console = ConsolePanel(self)
+            self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.console)
+        # isHidden, not isVisible: a dock on a window that has not been shown yet is
+        # not visible, but it has not been hidden either
+        wanted = self.console.isHidden() if on is None else bool(on)
+        self.console.setVisible(wanted)
+        if wanted:
+            self.console.push()  # it may have been hidden through several edits
+        action = self.actions.get("view.console")
+        if action is not None and action.isChecked() != wanted:
+            action.setChecked(wanted)
+
+    def _tell_console(self) -> None:
+        """Let the console see what the window now holds (O01)."""
+        if self.console is not None and not self.console.isHidden():
+            self.console.push()
 
     # -------------------------------------------------------------- recent files
     def remember_recent(self, path: str | Path) -> None:
@@ -1106,6 +1233,8 @@ class MainWindow(QMainWindow):
         search pointing at a canvas Qt is about to delete — with several windows open
         that is no longer only an exit-time nicety.
         """
+        if self.console is not None:
+            self.console.shut_down()
         lookup = getattr(self, "_spacegroup", None)
         if lookup is not None:
             with contextlib.suppress(Exception):
@@ -1809,6 +1938,8 @@ class MainWindow(QMainWindow):
             self.ribbon.select_tab(tab)
         self.status_label.setText(self._describe(document.data))
         self.update_commands()
+        self._tell_console()  # a new tab means new `atoms` in the console (O01)
+        self._tell_pipeline()
         if document.data.electronic is not None:
             self.show_electronic()  # opening DFT output shows its bands and DOS
         else:
@@ -2450,6 +2581,7 @@ class MainWindow(QMainWindow):
         r.bind("render.batch", self.batch_render_dialog)
         r.bind("render.outline", self.set_line_art)
         for cid, name in (("build.strain", "StrainDialog"), ("build.clean", "CleanDialog"),
+                          ("build.center", "CenterDialog"),
                           ("build.orient", "OrientDialog"), ("build.merge", "MergeDialog"),
                           ("build.rattle", "RattleDialog")):  # fmt: skip
             r.bind(cid, lambda _n=name: self.structure_dialog(_n))
@@ -2513,6 +2645,11 @@ class MainWindow(QMainWindow):
         r.bind("elec.kpoints", lambda: self.show_vasp_inputs("kpoints"))
         r.bind("elec.magmom", lambda: self.show_vasp_inputs("magnetism"))
         r.bind("render.ao", self.occlusion_dialog)
+        r.bind("view.console", self.toggle_console)
+        r.bind("view.pipeline", self.toggle_pipeline)
+        r.bind("view.language", self.language_dialog)
+        r.bind("view.legend", lambda on: self.set_style(show_legend=on))
+        r.bind("view.scale_bar", lambda on: self.set_style(show_scale_bar=on))
         r.bind("view.background", self.background_dialog)
         r.bind("render.materials", self.materials_dialog)
         r.bind("render.lighting", lambda: self.materials_dialog("lighting"))
@@ -2661,6 +2798,8 @@ class MainWindow(QMainWindow):
         for mode in STYLES:
             self.actions[f"view.style.{mode}"].setChecked(st.mode == mode)
         self.actions["view.cell"].setChecked(st.show_cell)
+        self.actions["view.legend"].setChecked(st.show_legend)
+        self.actions["view.scale_bar"].setChecked(st.show_scale_bar)
         from lumacryst.visual.build import is_dark as dark_background
 
         self.actions["view.dark_canvas"].setChecked(dark_background(st.background))

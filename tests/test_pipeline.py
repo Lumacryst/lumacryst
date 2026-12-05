@@ -11,7 +11,9 @@ from lumacryst.pipeline.steps import (
     AddAdsorbate,
     AddAtoms,
     BondRules,
+    Center,
     CleaveSlab,
+    ConvertUnits,
     DeleteAtoms,
     DensityDifference,
     FixAtoms,
@@ -24,9 +26,11 @@ from lumacryst.pipeline.steps import (
     RemoveDuplicates,
     RemoveProperty,
     ResolveDisorder,
+    RoundCoordinates,
     Separate,
     SetElement,
     SetProperty,
+    SetStructure,
     SetVacuum,
     SortAtoms,
     StandardCell,
@@ -196,6 +200,16 @@ def test_every_step_type_roundtrips():
         "resolve_disorder": ResolveDisorder("random", 4),
         "merge": MergeStructures("other.cif", "stack", 1, 1.5, (0.0, 0.0, 0.0), False, 0.3),
         "passivate": Passivate("H", 1.1, 0.4),
+        "center": Center(about="cell", vacuum=10.0, axes=(True, True, False)),
+        "convert_units": ConvertUnits("bohr", cell=True),
+        "round_coordinates": RoundCoordinates(decimals=4, fractional=True, cell=False),
+        "set_structure": SetStructure(
+            symbols=("Si", "Si"),
+            positions=((0.0, 0.0, 0.0), (1.36, 1.36, 1.36)),
+            cell=((5.43, 0.0, 0.0), (0.0, 5.43, 0.0), (0.0, 0.0, 5.43)),
+            pbc=(True, True, True),
+            label="Console edit",
+        ),
     }
     assert set(examples) == set(STEP_TYPES)
     for step in examples.values():

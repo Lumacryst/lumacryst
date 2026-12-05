@@ -45,7 +45,8 @@ gui = [
     "pygfx>=0.18",
     "wgpu>=0.33",
     "rendercanvas>=3.0",
-    "qtconsole>=5.6",
+    "qtconsole>=5.6",   # the embedded console (O01)
+    "ipykernel>=6.29",  # its in-process kernel
     "pillow>=10",
 ]
 pathtrace = [
