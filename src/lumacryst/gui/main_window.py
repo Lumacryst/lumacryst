@@ -170,6 +170,8 @@ class MainWindow(QMainWindow):
         self._spacegroup.found.connect(self._space_group_found)
         self.display_dialog = None
         self.rdf_window = None
+        self.diffraction_window = None
+        self.stm_window = None
         self.coverage_window = None
         self.coordination_window = None
         self.polyhedra_window = None
@@ -1044,6 +1046,43 @@ class MainWindow(QMainWindow):
         self.coverage_window.show()
         self.coverage_window.raise_()
         return self.coverage_window
+
+    def show_diffraction(self, tab: int = 0):
+        """Simulated powder and electron diffraction (H06, H09)."""
+        from lumacryst.gui.diffraction_window import DiffractionWindow
+
+        if self.data is None or self.data.structure is None:
+            QMessageBox.information(self, "Simulated Diffraction", "Open a structure first.")
+            return None
+        if not self.data.structure.has_cell:
+            QMessageBox.information(
+                self, "Simulated Diffraction",
+                "Diffraction needs a periodic crystal: a molecule has no lattice planes.",
+            )  # fmt: skip
+            return None
+        self.note_use("diffraction")
+        if self.diffraction_window is None:
+            self.diffraction_window = DiffractionWindow(self)
+        self.diffraction_window.tabs.setCurrentIndex(int(tab))
+        self.diffraction_window.set_data(self.data)
+        self.diffraction_window.show()
+        self.diffraction_window.raise_()
+        return self.diffraction_window
+
+    def show_stm(self):
+        """Simulated STM image (H08)."""
+        from lumacryst.gui.stm_window import STMWindow
+
+        if self.data is None:
+            QMessageBox.information(self, "Simulated STM", "Open a structure first.")
+            return None
+        self.note_use("stm")
+        if self.stm_window is None:
+            self.stm_window = STMWindow(self)
+        self.stm_window.set_data(self.data)
+        self.stm_window.show()
+        self.stm_window.raise_()
+        return self.stm_window
 
     def show_rdf(self):
         """RDF window (M02)."""
@@ -2808,6 +2847,9 @@ class MainWindow(QMainWindow):
         r.bind("build.grain_boundary", self.boundary_dialog)
         r.bind("build.interface", self.interface_dialog)
         r.bind("build.tidy_cell", self.cell_dialog)
+        r.bind("analyze.xrd", self.show_diffraction)
+        r.bind("analyze.saed", lambda: self.show_diffraction(1))
+        r.bind("analyze.stm", self.show_stm)
         r.bind("build.roll", self.roll_dialog)
         r.bind("build.twist", self.twist_dialog)
         r.bind("dyn.velocities", self.velocities_dialog)

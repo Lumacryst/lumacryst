@@ -1980,9 +1980,16 @@ def test_dark_canvas_and_command_palette(window, h2o_file):
     titles = [m.command.title for m in found]
     assert found[0].command.title in ("Bonds", "Bond Rules")
     assert "Bond Rules" in titles and "Save" not in titles
+    # a tool that needs something this structure has not got says what is missing:
+    # water has no cell, so a diffraction pattern is unavailable and explains itself
     unavailable = [m for m in palette.search("xrd")]
     assert unavailable and not unavailable[0].available
-    assert "future version" in unavailable[0].reason
+    assert "unit cell" in unavailable[0].reason
+    # and a tool that is not built yet says that instead. Picked from the registry
+    # rather than named, so this keeps testing the behaviour as features land.
+    planned = next(c for c in window.registry if c.planned)
+    match = next(m for m in palette.search(planned.title) if m.command.id == planned.id)
+    assert not match.available and "future version" in match.reason
     assert palette.run(palette.list.item(0)) is None  # an unavailable tool does not run
 
     palette = CommandPalette(window)

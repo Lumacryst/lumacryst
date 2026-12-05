@@ -363,6 +363,48 @@ REFERENCES: dict[str, Reference] = {
         "coordination numbers were assigned with CrystalNN",
         doi="10.1021/acs.inorgchem.0c02996",
     ),
+    "tersoff_hamann": _ref(
+        "tersoff1985",
+        "Theory of the scanning tunneling microscope",
+        """
+@article{tersoff1985,
+  title = {Theory of the scanning tunneling microscope},
+  author = {Tersoff, J. and Hamann, D. R.},
+  journal = {Physical Review B},
+  volume = {31}, number = {2}, pages = {805--813}, year = {1985},
+  doi = {10.1103/PhysRevB.31.805}
+}""",
+        "simulated STM images were formed in the Tersoff-Hamann approximation",
+        doi="10.1103/PhysRevB.31.805",
+    ),
+    "zur_mcgill": _ref(
+        "zur1984",
+        "Lattice match: an application to heteroepitaxy",
+        """
+@article{zur1984,
+  title = {Lattice match: An application to heteroepitaxy},
+  author = {Zur, A. and McGill, T. C.},
+  journal = {Journal of Applied Physics},
+  volume = {55}, number = {2}, pages = {378--386}, year = {1984},
+  doi = {10.1063/1.333084}
+}""",
+        "interface lattice matches were found by the Zur-McGill construction",
+        doi="10.1063/1.333084",
+    ),
+    "ranganathan": _ref(
+        "ranganathan1966",
+        "On the geometry of coincidence-site lattices",
+        """
+@article{ranganathan1966,
+  title = {On the geometry of coincidence-site lattices},
+  author = {Ranganathan, S.},
+  journal = {Acta Crystallographica},
+  volume = {21}, number = {2}, pages = {197--199}, year = {1966},
+  doi = {10.1107/S0365110X66002615}
+}""",
+        "grain boundaries were built on coincidence-site lattices",
+        doi="10.1107/S0365110X66002615",
+    ),
 }
 
 #: Always cite these.
@@ -379,6 +421,8 @@ BY_STEP: dict[str, tuple[str, ...]] = {
     "resolve_disorder": ("pymatgen",),
     "merge": ("pymatgen",),
     "density_difference": ("pymatgen",),
+    "grain_boundary": ("ranganathan", "pymatgen"),
+    "build_interface": ("zur_mcgill", "pymatgen"),
 }
 
 #: Which references an analysis or tool brings in, by a short name we pass around.
@@ -407,6 +451,10 @@ BY_FEATURE: dict[str, tuple[str, ...]] = {
     "volumetric": ("pymatgen",),
     "cif": ("pymatgen",),
     "partial_occupancy": ("pymatgen",),
+    "diffraction": ("pymatgen",),
+    "stm": ("tersoff_hamann", "pymatgen"),
+    "grain_boundary": ("ranganathan", "pymatgen"),
+    "interface": ("zur_mcgill", "pymatgen"),
 }
 
 

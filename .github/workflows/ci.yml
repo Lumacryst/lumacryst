@@ -67,6 +67,8 @@ jobs:
         run: python validation/interfaces.py
       - name: Cell tidying, rolling, twisting and Maxwell-Boltzmann velocities
         run: python validation/deformation.py
+      - name: Diffraction and STM vs Bragg's law and analytic densities
+        run: python validation/diffraction.py
 
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})

@@ -222,10 +222,10 @@ This document lists every feature we intend to cover, where the idea comes from 
 | H03 | Polyhedron metrics: volume, distortion index, quadratic elongation, bond-angle variance ✅ | VESTA | — | **Write** (published formulas) | P3 | M |
 | H04 | Bond-valence sums, oxidation-state guess ✅ | VESTA | `pmg BVAnalyzer` | UI | P3 | M |
 | H05 | Undo/redo with history ✅ | — | — | **Write** | P1 | H |
-| H06 | Simulated powder XRD / neutron patterns | VESTA | `pmg XRDCalculator, NDCalculator` | Interactive plot | P3 | M |
+| H06 | Simulated powder XRD / neutron patterns ✅ | VESTA | `pmg XRDCalculator, NDCalculator` | Interactive plot | P3 | M |
 | H07 | Coordination numbers / neighbour lists ✅ | VESTA, OVITO | `pmg CrystalNN, VoronoiNN` | Colour-by-CN | P2 | H |
-| H08 | Simulated STM images (Tersoff–Hamann; constant current / constant height) from partial charge | — | pmg `Chgcar` | **Write** | P3 | M |
-| H09 | Electron diffraction (SAED) patterns | — | `pmg TEMCalculator` | Interactive viewer | P3 | M |
+| H08 | Simulated STM images (Tersoff–Hamann; constant current / constant height) from partial charge ✅ | — | pmg `Chgcar` | **Write** | P3 | M |
+| H09 | Electron diffraction (SAED) patterns ✅ | — | `pmg TEMCalculator` | Interactive viewer | P3 | M |
 | H10 | LEED patterns for surfaces | — | — | **Write** | P4 | L |
 | H11 | TEM/STEM image simulation | — | abTEM (**GPL-3**) | Optional external plugin only | Later | L |
 
