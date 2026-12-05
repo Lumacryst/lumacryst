@@ -12,6 +12,7 @@ concurrency:
 
 jobs:
   lint:
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,6 +25,7 @@ jobs:
 
   validation:
     name: validation (physics vs reference codes)
+    timeout-minutes: 25
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -80,6 +82,7 @@ jobs:
 
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})
+    timeout-minutes: 30
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -105,6 +108,7 @@ jobs:
 
   gui:
     name: full suite incl. gui + render (${{ matrix.os }})
+    timeout-minutes: 45
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false

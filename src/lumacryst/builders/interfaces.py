@@ -23,6 +23,7 @@ hidden.
 
 from __future__ import annotations
 
+import itertools
 import logging
 import warnings
 from dataclasses import dataclass, field
@@ -47,6 +48,9 @@ STACKINGS = {
 }
 #: Beyond this the layers are not the same lattice and stacking them is meaningless.
 MAX_STACK_MISMATCH = 0.10
+#: How far into pymatgen's stream of in-plane registries ``offset`` may reach. The
+#: stream is unbounded, so this is what stops a large number asking for all of them.
+MAX_OFFSETS = 32
 
 
 class InterfaceError(Exception):
@@ -263,10 +267,15 @@ def build_interface(film, substrate, film_miller=(0, 0, 1), substrate_miller=(0,
             "those two surfaces have no lattice match within the area and strain limits"
         )
     chosen = available[int(termination) % len(available)]
+    # get_interfaces is a generator with no bound on how many it will yield: for some
+    # lattice matches it is thousands, each one a built slab. Draining it with list()
+    # is what made a validation run take twenty minutes instead of two seconds, and it
+    # would hang the dialog just as well, so only as many as are needed are taken.
+    wanted = int(offset) % MAX_OFFSETS
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         try:
-            built = list(
+            found = itertools.islice(
                 builder.get_interfaces(
                     termination=chosen,
                     gap=float(gap),
@@ -274,13 +283,15 @@ def build_interface(film, substrate, film_miller=(0, 0, 1), substrate_miller=(0,
                     film_thickness=int(film_layers),
                     substrate_thickness=int(substrate_layers),
                     in_layers=True,
-                )
+                ),
+                wanted + 1,
             )
+            built = list(found)
         except Exception as error:
             raise InterfaceError(f"the interface could not be stacked: {error}") from error
     if not built:
         raise InterfaceError("the lattice match gave no stackable interface")
-    interface = built[int(offset) % len(built)]
+    interface = built[min(wanted, len(built) - 1)]
     atoms = AseAtomsAdaptor.get_atoms(interface)
 
     # the builder has already searched; searching again doubles the work, and in a
