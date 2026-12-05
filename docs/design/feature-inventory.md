@@ -154,7 +154,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | ID | Feature | Seen in | Backbone | Our work | Phase | Pri |
 |---|---|---|---|---|---|---|
 | E01 | Styles: ball-and-stick, space-filling, stick, wireframe, polyhedral ✅ | VESTA | — | **Write** renderer | P0–P1 | H |
-| E02 | GPU impostor spheres/cylinders + instancing (millions of atoms) | OVITO | `dep: wgpu/pygfx` | **Write** shaders | P0 | H |
+| E02 | GPU impostor spheres/cylinders + instancing (millions of atoms) ✅ | OVITO | `dep: wgpu/pygfx` | **Write** shaders | P0 | H |
 | E03 | Unit cell, repeated images, fractional drawing boundaries ✅ | VESTA | — | **Write** | P1 | H |
 | E04 | Bond rules: per-pair min/max, covalent radii, H-bonds, across PBC ✅ | VESTA, OVITO | `ASE NeighborList`, `pmg CrystalNN` | Rules editor | P1 | H |
 | E05 | Coordination polyhedra (transparency, edges) ✅ | VESTA, OVITO | pmg local env + SciPy ConvexHull | **Write** | P1 | H |
@@ -341,9 +341,9 @@ This document lists every feature we intend to cover, where the idea comes from 
 
 | ID | Feature | Seen in | Backbone | Our work | Phase | Pri |
 |---|---|---|---|---|---|---|
-| Q01 | **Report a Bug button** (Help menu + toolbar): opens a pre-filled GitHub issue with version, OS, GPU/driver, library versions and recent log; user previews and edits before sending; optional structure attachment; nothing is sent without consent | — | — | **Write** | P0 | H |
-| Q02 | Crash handler: catches unhandled errors and GPU failures, saves a local report, offers to file a bug | — | — | **Write** | P0 | H |
-| Q03 | Diagnostics panel: "Copy system info", GPU capability test | — | — | **Write** | P0 | H |
+| Q01 | **Report a Bug button** (Help menu + toolbar): opens a pre-filled GitHub issue with version, OS, GPU/driver, library versions and recent log; user previews and edits before sending; optional structure attachment; nothing is sent without consent ✅ | — | — | **Write** | P0 | H |
+| Q02 | Crash handler: catches unhandled errors and GPU failures, saves a local report, offers to file a bug ✅ | — | — | **Write** | P0 | H |
+| Q03 | Diagnostics panel: "Copy system info", GPU capability test ✅ | — | — | **Write** | P0 | H |
 | Q04 | Safe mode: software-rendering fallback when the GPU driver fails ✅ | — | wgpu fallback adapter | **Write** | P1 | H |
 | Q05 | Feature-request / feedback button (GitHub Discussions) ✅ | — | — | **Write** | P1 | H |
 | Q06 | Opt-in anonymous crash reporting (default off) | — | `dep: sentry-sdk` (MIT) | Integration | P3 | L |

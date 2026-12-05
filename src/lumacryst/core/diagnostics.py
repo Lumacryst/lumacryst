@@ -173,6 +173,13 @@ def format_markdown(info: SystemInfo) -> str:
     from lumacryst.core import plugins as plugin_registry
 
     lines.append(f"- Plugins: {plugin_registry.describe()}")
+    if info.gpu.get("ok"):  # does it actually draw? (Q03)
+        try:
+            from lumacryst.render.realtime import selftest
+
+            lines.append(f"- Render self-test: {selftest.describe()}")
+        except Exception as error:  # pragma: no cover - no GUI extras installed
+            lines.append(f"- Render self-test: not run ({error})")
     if info.binary_problems:
         lines.append("- Packages that cannot run with this NumPy (reinstall them):")
         for name, error in info.binary_problems.items():
