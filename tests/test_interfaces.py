@@ -283,3 +283,25 @@ def test_the_commands_are_no_longer_placeholders():
     ids = {"build.interface", "build.vdw_stack"}
     found = [c for c in standard_commands() if c.id in ids]
     assert len(found) == 2 and not any(c.planned for c in found)
+
+
+def test_pymatgen_core_is_one_that_can_build_an_interface():
+    """pymatgen-core 2026.12.3 regressed the interface builder; the pin is here.
+
+    ``CoherentInterfaceBuilder.get_interfaces()`` on that release does not yield
+    even its first interface in five minutes, for Ag(111)/Si(111) at max_area 250,
+    at any thickness and with ``in_layers`` either way, where 2026.10.31 returns
+    in under a second. The builder's constructor, its ZSL matches and its
+    terminations are all still fast, so nothing cheaper than this pin helps.
+
+    If this fails, someone raised the pin in pyproject.toml. Before leaving it
+    raised, time ``validation/interfaces.py``: it should finish in seconds.
+    """
+    from importlib.metadata import version
+
+    installed = tuple(int(part) for part in version("pymatgen-core").split(".")[:2])
+    assert installed < (2026, 12), (
+        f"pymatgen-core {version('pymatgen-core')} is newer than the pin in "
+        "pyproject.toml. Time validation/interfaces.py before trusting it: "
+        "2026.12.3 hangs building the interface rather than failing."
+    )

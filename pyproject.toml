@@ -30,6 +30,13 @@ dependencies = [
     "numpy>=2.0",
     "ase>=3.24",
     "pymatgen>=2025.1.9",
+    # pymatgen-core 2026.12.3 cannot build a coherent interface: its
+    # CoherentInterfaceBuilder.get_interfaces() does not yield even its first
+    # interface in five minutes, where 2026.10.31 does it in under a second
+    # (Ag(111)/Si(111), max_area 250, any thickness and either in_layers).
+    # That is B17, B24 and the Interface dialog, so the release is held off
+    # until it is fixed upstream; tests/test_interfaces.py says so too.
+    "pymatgen-core<2026.12",
     "spglib>=2.5",
     "scipy>=1.11",
     "scikit-image>=0.22",

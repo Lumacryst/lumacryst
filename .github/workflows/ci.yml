@@ -27,6 +27,8 @@ jobs:
     name: validation (physics vs reference codes)
     timeout-minutes: 25
     runs-on: ubuntu-latest
+    env:
+      PYTHONUNBUFFERED: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
