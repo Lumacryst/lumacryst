@@ -35,6 +35,23 @@ TEXT_FORMATS = ("extxyz", "vasp-xdatcar", "lammps-dump-text")
 
 #: How much of a file the indexers read at a time (bytes).
 INDEX_CHUNK = 8 << 20
+#: Setting: how many reads to keep in flight when indexing a large file (A05, A09).
+#: 1 reads one block at a time, which is right for local storage and ruinous on a
+#: far-away mount; see :mod:`lumacryst.io.prefetch`.
+READ_WORKERS_SETTING = "read_workers"
+
+
+def read_workers() -> int:
+    """How many reads to keep in flight, from the settings file."""
+    from lumacryst.core import settings
+    from lumacryst.io.prefetch import WORKERS
+
+    try:
+        value = int(settings.get(READ_WORKERS_SETTING, WORKERS))
+    except (TypeError, ValueError):
+        return WORKERS
+    return max(1, min(value, 32))
+
 
 #: Compressed trajectories, by file suffix. A frame index is byte offsets into the
 #: file, which a compressed stream cannot seek to without decompressing everything
@@ -474,6 +491,41 @@ def _byte_at(data: bytes, index: int, base: int) -> int:
     return data[index] if 0 <= index < len(data) else 0x0A
 
 
+def _line_table(f, reader=None) -> list[tuple[int, bytes]]:
+    """Every line of a file with its offset.
+
+    A ``for line in f`` loop is one small read after another, which is fine on a disk
+    and ruinous on a mount a round trip away (A09), so when a prefetcher is given the
+    file is taken in large blocks and split here instead.
+    """
+    lines: list[tuple[int, bytes]] = []
+    if reader is None:
+        offset = 0
+        for line in f:
+            lines.append((offset, line))
+            offset += len(line)
+        return lines
+    offset = 0
+    tail = b""
+    tail_at = 0
+    while True:
+        block = reader.block_at(offset)
+        if not block:
+            break
+        data = tail + block
+        base = tail_at if tail else offset
+        start = 0
+        while (found := data.find(b"\n", start)) >= 0:
+            lines.append((base + start, data[start : found + 1]))
+            start = found + 1
+        tail = data[start:]
+        tail_at = base + start
+        offset += len(block)
+    if tail:
+        lines.append((tail_at, tail))
+    return lines
+
+
 class _LineScanner:
     """Where the line breaks are in a file, found a block at a time.
 
@@ -483,11 +535,14 @@ class _LineScanner:
     made a multi-gigabyte file take minutes.
     """
 
-    def __init__(self, f, name: str, progress=None, chunk: int = INDEX_CHUNK):
+    def __init__(self, f, name: str, progress=None, chunk: int = INDEX_CHUNK, reader=None):
         self._f = f
         self._name = name
         self._progress = progress
         self._chunk = int(chunk)
+        #: A :class:`~lumacryst.io.prefetch.Prefetcher` when the file is big enough to
+        #: be worth reading with several threads (A05, A09); None reads it here.
+        self._reader = reader
         self._size = _file_size(f)
         self._base = -1  # byte offset of the block in the file
         self._at = f.tell()  # where the file is now, so we only seek when we must
@@ -500,9 +555,13 @@ class _LineScanner:
             return True
         if offset >= self._size:
             return False
-        if offset != self._at:  # a network filesystem reads ahead for a file being
-            self._f.seek(offset)  # read straight through; seeking anyway can stop it
-        self._block = self._f.read(self._chunk)
+        if self._reader is not None:
+            # several reads are in flight at once, which is what a far-away mount needs
+            self._block = self._reader.block_at(offset)
+        else:
+            if offset != self._at:  # a network filesystem reads ahead for a file being
+                self._f.seek(offset)  # read straight through; seeking anyway can stop it
+            self._block = self._f.read(self._chunk)
         self._at = offset + len(self._block)
         self._base = offset
         if not self._block:
@@ -723,15 +782,28 @@ class TrajectoryReader:
         )  # fmt: skip
 
     def _scan(self) -> None:
-        with open(self.source, "rb") as f:
-            if self.format == "extxyz":
-                self._index_xyz(f)
-            elif self.format == "lammps-dump-text":
-                self._index_marker(f, b"ITEM: TIMESTEP")
-            else:
-                self._index_xdatcar(f)
+        from lumacryst.io import prefetch
 
-    def _index_xyz(self, f) -> None:
+        workers = read_workers()
+        size = self.source.stat().st_size
+        use = prefetch.worth_prefetching(size, workers)
+        reader = prefetch.Prefetcher(self.source, INDEX_CHUNK, workers) if use else None
+        try:
+            if reader is not None:
+                reader.open()
+            with open(self.source, "rb") as f:
+                if self.format == "extxyz":
+                    self._index_xyz(f, reader)
+                elif self.format == "lammps-dump-text":
+                    self._index_marker(f, b"ITEM: TIMESTEP", reader)
+                else:
+                    self._index_xdatcar(f, reader)
+        finally:
+            if reader is not None:
+                log.debug("%s: %s", self.path.name, reader.report())
+                reader.close()
+
+    def _index_xyz(self, f, reader=None) -> None:
         """Byte range of every frame, from the line breaks alone.
 
         An XYZ frame is an atom count, a comment and that many atom lines, so the
@@ -739,7 +811,7 @@ class TrajectoryReader:
         lines. Finding them with NumPy over large blocks reads a 2.6 GB file in a
         few seconds, where a readline loop took minutes.
         """
-        lines = _LineScanner(f, self.path.name, self._progress)
+        lines = _LineScanner(f, self.path.name, self._progress, reader=reader)
         offset = 0
         while True:
             start = lines.skip_blank(offset)
@@ -760,7 +832,7 @@ class TrajectoryReader:
             self._offsets.append(start)
             self._ends.append(offset)
 
-    def _index_marker(self, f, marker: bytes) -> None:
+    def _index_marker(self, f, marker: bytes, reader=None) -> None:
         """Frames that begin with a marker line (LAMMPS dumps), found by scanning for
         the marker in large blocks rather than line by line."""
         starts: list[int] = []
@@ -770,7 +842,7 @@ class TrajectoryReader:
         position = 0
         f.seek(0)
         while True:
-            block = f.read(chunk)
+            block = reader.block_at(position) if reader is not None else f.read(chunk)
             if not block:
                 break
             data = tail + block
@@ -793,13 +865,9 @@ class TrajectoryReader:
         self._offsets = starts
         self._ends = [*starts[1:], size]
 
-    def _index_xdatcar(self, f) -> None:
-        lines = []  # (offset, text) of each line; XDATCAR frames are short
-        offset = 0
-        for line in f:
-            lines.append((offset, line))
-            offset += len(line)
-        end_of_file = offset
+    def _index_xdatcar(self, f, reader=None) -> None:
+        lines = _line_table(f, reader)  # (offset, text) per line; XDATCAR lines are short
+        end_of_file = lines[-1][0] + len(lines[-1][1]) if lines else 0
         config = re.compile(rb"^\s*(Direct|Cartesian)\s+configuration", re.IGNORECASE)
         idx = [k for k, (_o, text) in enumerate(lines) if config.match(text)]
         if not idx:

@@ -2972,9 +2972,17 @@ def test_atom_info_reports_the_selected_atoms(window, h2o_file) -> None:
     assert window.actions["analyze.info"].isEnabled()
 
 
-def test_safe_mode_is_the_software_adapter_path(window) -> None:
-    """Q04: safe mode asks wgpu for the feature set a driverless machine can give."""
+def test_safe_mode_is_decided_once_and_reported(window) -> None:
+    """Q04: the feature set is chosen at the first call and then never changes.
+
+    Whether safe mode ends up on depends on the machine — a CI runner with a real
+    adapter says no, this container's software adapter says yes — so what is checked
+    is the contract: one decision, reported consistently, whatever is asked later.
+    """
     from lumacryst.render.realtime import gpu
 
-    assert gpu.configure(True) is True
-    assert gpu.configure(False) in (True, False)  # already configured: idempotent
+    decided = gpu.configure()  # the window has already configured it
+    assert isinstance(decided, bool)
+    assert gpu.is_safe_mode() is decided
+    assert gpu.configure(True) is decided, "the decision does not change under us"
+    assert gpu.configure(False) is decided
