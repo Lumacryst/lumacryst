@@ -95,6 +95,19 @@ fn fs_main(varyings: Varyings) -> @location(0) vec4<f32> {
 _AVAILABLE: tuple[bool, str] | None = None
 
 
+def no_depth_reason(subject: str) -> str:
+    """Why a depth-reading pass cannot run here, in words for the status bar.
+
+    Shared with :mod:`lumacryst.render.realtime.shadows`, which has the same
+    requirement, so the user is told the same thing about both.
+    """
+    return (
+        f"{subject} needs a graphics backend that can read the depth buffer. This "
+        "machine is using the OpenGL fallback, which cannot; the rest of the view is "
+        "unaffected, and a path-traced render computes the real thing."
+    )
+
+
 def available() -> tuple[bool, str]:
     """Whether this machine can do screen-space occlusion, and why not if it cannot.
 
@@ -111,13 +124,7 @@ def available() -> tuple[bool, str]:
             adapter = wgpu.gpu.request_adapter_sync(power_preference="high-performance")
             backend = str(adapter.info.get("backend_type", ""))
             if backend.lower() == "opengl":
-                _AVAILABLE = (
-                    False,
-                    "Ambient occlusion needs a graphics backend that can read the "
-                    "depth buffer. This machine is using the OpenGL fallback, which "
-                    "cannot; the rest of the view is unaffected, and a path-traced "
-                    "render has true occlusion built in.",
-                )
+                _AVAILABLE = (False, no_depth_reason("Ambient occlusion"))
             else:
                 _AVAILABLE = (True, "")
         except Exception as e:  # pragma: no cover - no graphics at all

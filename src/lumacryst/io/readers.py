@@ -43,19 +43,37 @@ KNOWN_FORMATS: dict[str, str] = {
 }
 VASP_NAMES = ("POSCAR", "CONTCAR")
 
-FILE_FILTER = (
-    "Projects, structure and volumetric files (*.lumacryst *.cif *.vasp *.poscar POSCAR* "
-    "CONTCAR* *.xyz *.extxyz *.xyz.gz *.extxyz.gz *.xyz.bz2 *.extxyz.bz2 *.xyz.xz "
-    "*.extxyz.xz *.pdb *.xsf *.cube *.traj *.lmp *.data *.in *.pwi *.gen CHGCAR* "
-    "CHG PARCHG* AECCAR* XDATCAR* *.lammpstrj *.dump dump.* "
-    "LOCPOT* ELFCAR* vasprun*.xml vasprun*.xml.gz OUTCAR*);;"
-    "LumaCryst project (*.lumacryst);;"
-    "Trajectories (*.xyz *.extxyz *.xyz.gz *.extxyz.gz *.xyz.bz2 *.extxyz.bz2 *.xyz.xz "
-    "*.extxyz.xz XDATCAR* *.lammpstrj *.lammpstrj.gz *.dump dump.* *.traj);;"
-    "VASP output (vasprun*.xml vasprun*.xml.gz OUTCAR*);;"
-    "Volumetric data (CHGCAR* CHG PARCHG* AECCAR* LOCPOT* ELFCAR* *.cube *.xsf);;"
-    "All files (*)"
+#: The patterns this app knows by name rather than by extension, and the ones its
+#: own readers handle (volumes, trajectories, VASP output).
+OWN_PATTERNS = (
+    "*.lumacryst *.xyz.gz *.extxyz.gz *.xyz.bz2 *.extxyz.bz2 *.xyz.xz *.extxyz.xz "
+    "CHGCAR* CHG PARCHG* AECCAR* XDATCAR* *.lammpstrj *.dump dump.* LOCPOT* ELFCAR* "
+    "vasprun*.xml vasprun*.xml.gz OUTCAR*"
 )
+
+
+def file_filter() -> str:
+    """Filters for the Open dialog: everything LumaCryst reads (A01).
+
+    The list comes from the installed ASE, so a format ASE gains is offered here
+    without anyone editing a list.
+    """
+    from lumacryst.io import formats
+
+    ours = (
+        "LumaCryst project (*.lumacryst);;"
+        "Trajectories (*.xyz *.extxyz *.xyz.gz *.extxyz.gz *.xyz.bz2 *.extxyz.bz2 "
+        "*.xyz.xz *.extxyz.xz XDATCAR* *.lammpstrj *.lammpstrj.gz *.dump dump.* *.traj);;"
+        "VASP output (vasprun*.xml vasprun*.xml.gz OUTCAR*);;"
+        "Volumetric data (CHGCAR* CHG PARCHG* AECCAR* LOCPOT* ELFCAR* *.cube *.xsf);;"
+    )
+    whole = formats.open_filter(OWN_PATTERNS)
+    everything, rest = whole.split(";;", 1)
+    return f"{everything};;{ours}{rest}"
+
+
+#: Kept as a name for the dialogs that import it; built once, when first asked for.
+FILE_FILTER = file_filter()
 
 
 class ReadError(Exception):
@@ -63,15 +81,26 @@ class ReadError(Exception):
 
 
 def guess_format(path: Path) -> str | None:
+    """Which format a file is, by its name or its extension (A01).
+
+    Our own names win — VASP's POSCAR and the handful of suffixes where several
+    codes disagree — and everything else comes from ASE's own table.
+    """
+    from lumacryst.io import formats
     from lumacryst.io.trajectory import COMPRESSION
 
     name = path.name
     if any(name.upper().startswith(v) for v in VASP_NAMES):
         return "vasp"
+    for stem, known in formats.BY_NAME.items():  # a file named for its code
+        if name.lower() == stem.lower():
+            return known
+    if path.suffix.lower() in COMPRESSION:  # the format is under the compression
+        path = Path(path.stem)
     suffix = path.suffix.lower()
-    if suffix in COMPRESSION:  # ASE reads a compressed file; the format is underneath
-        suffix = Path(path.stem).suffix.lower()
-    return KNOWN_FORMATS.get(suffix)
+    if suffix in KNOWN_FORMATS:
+        return KNOWN_FORMATS[suffix]
+    return formats.format_for(path)
 
 
 def _read_project(path: Path) -> DataCollection:
@@ -155,6 +184,39 @@ def _read_trajectory(path: Path, fmt: str, index: int, bonds: bool,
     )
 
 
+def _second_guess(
+    path: Path, index, fmt: str | None, first: Exception
+) -> tuple[object, str | None]:
+    """Try the other formats that share this extension before giving up (A01).
+
+    Several codes use the same suffix — ``.in`` is Quantum ESPRESSO's and FHI-aims',
+    ``.out`` belongs to half a dozen — so a file that does not parse as the first
+    guess is offered to the others rather than refused.
+    """
+    from ase.io import read
+
+    from lumacryst.io import formats
+
+    tried = {fmt}
+    if fmt == "lammps-data":  # the two atom styles we see in the wild
+        try:
+            return read(path, index=index, format=fmt, atom_style="full"), fmt
+        except Exception:
+            pass
+    suffix = path.suffix.lower()
+    others = [n for n, f in formats.readable().items()
+              if n not in tried and suffix in f.extensions]  # fmt: skip
+    for other in others:
+        try:
+            found = read(path, index=index, format=other)
+        except Exception:
+            continue
+        if found is not None and (not hasattr(found, "__len__") or len(found)):
+            log.info("%s is not %s after all; read it as %s", path.name, fmt, other)
+            return found, other
+    raise ReadError(f"Could not read {path.name}: {first}") from first
+
+
 def read_structure(
     path: str | Path,
     format: str | None = None,
@@ -202,13 +264,7 @@ def read_structure(
     try:
         atoms = read(path, index=index, format=fmt, **kwargs)
     except Exception as first:
-        if fmt == "lammps-data":
-            try:
-                atoms = read(path, index=index, format=fmt, atom_style="full")
-            except Exception:
-                raise ReadError(f"Could not read {path.name}: {first}") from first
-        else:
-            raise ReadError(f"Could not read {path.name}: {first}") from first
+        atoms, fmt = _second_guess(path, index, fmt, first)
     if isinstance(atoms, list):  # defensive: some readers return lists
         atoms = atoms[0]
     if len(atoms) == 0:

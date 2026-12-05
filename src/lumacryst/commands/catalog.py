@@ -117,6 +117,12 @@ def standard_commands() -> list[Command]:
           "Van der Waals spheres", S, checkable=True, exclusive="style"),
         C("view.style.stick", "Stick", "View", "Style", "git-commit-horizontal",
           "Bonds only", S, checkable=True, exclusive="style"),
+        C("view.style.wireframe", "Wireframe", "View", "Style", "network",
+          "Bonds as lines: the cheapest view of a large cell", S,
+          checkable=True, exclusive="style"),
+        C("view.style.polyhedral", "Polyhedral", "View", "Style", "hexagon",
+          "Coordination polyhedra, atoms shrunk back", S,
+          checkable=True, exclusive="style"),
         C("view.cell", "Unit Cell", "View", "Show", "box", "Show the unit cell", CELL,
           checkable=True, size="small"),
         C("view.bond_rules", "Bond Rules", "View", "Show", "spline",
@@ -413,8 +419,8 @@ def standard_commands() -> list[Command]:
           "Flat shading with outlines, for printing in one colour", S, checkable=True),
         P("render.dof", "Depth of Field", "Render", "Look", "aperture",
           "Depth of field and cover-art effects", "G06", S),
-        P("render.ao", "Ambient Occlusion", "Render", "Look", "contrast",
-          "Soft contact shadows in the viewport", "G01", S),
+        P("render.ao", "Occlusion && Shadows", "Render", "Look", "contrast",
+          "Ambient occlusion and soft shadows in the viewport", "G01", S),
     ]
 # fmt: on
 

@@ -249,8 +249,16 @@ def render_image(
     safe_mode: bool = False,
     ambient_occlusion: float = 0.0,
     ao_radius: float = 2.5,
+    shadows: float = 0.0,
+    shadow_reach: float = 6.0,
+    style=None,
 ) -> np.ndarray:
-    """Render headlessly; returns an (H, W, 4) uint8 sRGBA image."""
+    """Render headlessly; returns an (H, W, 4) uint8 sRGBA image.
+
+    Pass ``style`` and the screen-space effects it asks for — occlusion and soft
+    shadows (G01) — are applied, so a saved picture matches the window instead of
+    quietly losing them. The four scalars are the older way of saying the same thing.
+    """
     from rendercanvas.offscreen import RenderCanvas
 
     gpu.configure(safe_mode)
@@ -266,10 +274,19 @@ def render_image(
         camera.set_state(camera_state)
     graph.attach_camera(camera)
     graph.face(camera)
+    if style is not None:  # the style is the authority when it is given
+        ambient_occlusion = float(getattr(style, "ambient_occlusion", 0.0) or 0.0)
+        ao_radius = float(getattr(style, "ao_radius", 2.5) or 2.5)
+        shadows = float(getattr(style, "shadows", 0.0) or 0.0)
+        shadow_reach = float(getattr(style, "shadow_reach", 6.0) or 6.0)
     if ambient_occlusion > 0:  # so a saved picture matches the window (G01)
         from lumacryst.render.realtime import occlusion
 
         occlusion.apply_to(renderer, camera, ambient_occlusion, ao_radius, 1.0, h)
+    if shadows > 0:  # likewise for the shadows (G01)
+        from lumacryst.render.realtime import shadows as soft_shadows
+
+        soft_shadows.apply_to(renderer, camera, shadows, shadow_reach, 1.0, h)
     canvas.request_draw(lambda: renderer.render(graph.root, camera))
     img = np.asarray(canvas.draw()).copy()
     if transparent:

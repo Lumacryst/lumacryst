@@ -158,6 +158,12 @@ def format_markdown(info: SystemInfo) -> str:
             )
     else:
         lines.append(f"- GPU: {gpu.get('error', 'unknown')}")
+    try:  # the format tables come from the installed ASE (A01)
+        from lumacryst.io import formats
+
+        lines.append(f"- File formats: {formats.describe()}")
+    except Exception as error:  # pragma: no cover - a broken ASE is its own report
+        lines.append(f"- File formats: could not be listed ({error})")
     if info.binary_problems:
         lines.append("- Packages that cannot run with this NumPy (reinstall them):")
         for name, error in info.binary_problems.items():
