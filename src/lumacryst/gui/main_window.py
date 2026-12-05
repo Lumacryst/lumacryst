@@ -663,6 +663,8 @@ class MainWindow(QMainWindow):
 
     def _describe(self, data: DataCollection) -> str:
         s = data.structure
+        if s is None:
+            return "No structure"
         kind = context_for(data).kind
         from lumacryst.io.occupancy import formula as disordered_formula
         from lumacryst.io.occupancy import sites_from
@@ -1429,6 +1431,58 @@ class MainWindow(QMainWindow):
             projection="orthographic" if float(state.get("fov", 0) or 0) < 1e-6 else "perspective",
             fov=float(state.get("fov", spec.fov) or spec.fov),
         )
+
+    def code_export_dialog(self) -> None:
+        """Write the structure as an input for another simulation code (I05)."""
+        if self.data is None or self.data.structure is None:
+            QMessageBox.information(self, "Inputs for Other Codes", "Open a structure first.")
+            return
+        from lumacryst.gui.export_dialogs import CodeExportDialog
+        from lumacryst.io.codes import CodeError, write_input
+
+        source = getattr(self.document.state.source, "path", None) if self.document else None
+        dlg = CodeExportDialog(self.data.structure, self, source=source)
+        if not exec_modal(dlg):
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Write the input", dlg.suggested_name(),
+                                              "All files (*)")  # fmt: skip
+        if not path:
+            return
+        try:
+            report = write_input(self.data, path, **dlg.params())
+        except CodeError as error:
+            QMessageBox.warning(self, "Could not write the input", str(error))
+            return
+        self.statusBar().showMessage(report.summary(), 15000)
+        for why in report.warnings:
+            log.info("%s", why)
+
+    def model_export_dialog(self) -> None:
+        """Export the scene as a 3D model (G17)."""
+        if self.data is None:
+            QMessageBox.information(self, "Export 3D Model", "Open a structure first.")
+            return
+        from lumacryst.gui.export_dialogs import ModelExportDialog, ask_for_model_path
+        from lumacryst.render.export.mesh3d import MeshError
+        from lumacryst.render.export.mesh3d import write as write_model
+
+        scene = build_scene(self.data, self.style_)
+        scene = replace(scene, camera=self._camera_spec(scene))
+        dlg = ModelExportDialog(scene, self)
+        if not exec_modal(dlg):
+            return
+        stem = Path(self._title).stem or "structure"
+        path = ask_for_model_path(self, dlg.suffix(), stem)
+        if not path:
+            return
+        try:
+            report = write_model(scene, path, **dlg.params())
+        except MeshError as error:
+            QMessageBox.warning(self, "Could not export the model", str(error))
+            return
+        self.statusBar().showMessage(report.summary(), 15000)
+        for why in report.warnings:
+            log.info("%s", why)
 
     def pathtrace_dialog(self, focus: str | None = None):
         """Open the Path Trace dialog (G03). ``focus`` is "material" or "lighting"."""
@@ -2850,6 +2904,8 @@ class MainWindow(QMainWindow):
         r.bind("analyze.xrd", self.show_diffraction)
         r.bind("analyze.saed", lambda: self.show_diffraction(1))
         r.bind("analyze.stm", self.show_stm)
+        r.bind("export.3d", self.model_export_dialog)
+        r.bind("export.code", self.code_export_dialog)
         r.bind("build.roll", self.roll_dialog)
         r.bind("build.twist", self.twist_dialog)
         r.bind("dyn.velocities", self.velocities_dialog)

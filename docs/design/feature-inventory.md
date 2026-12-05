@@ -209,7 +209,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | G14 | Colour-blind-safe and greyscale-safe palettes with a checker ✅ | — | — | **Write** | P2 | H |
 | G15 | Figure composer: multi-panel layouts, (a)(b) labels, identical scale/camera across panels, export at journal column widths and 300/600 DPI ✅ | — | — | **Write** (differentiator) | P3 | H |
 | G16 | Render recipes: save camera + style + lighting as a file to regenerate a figure exactly ✅ | — | — | **Write** | P2 | H |
-| G17 | 3D export: glTF/GLB (web, AR), OBJ/STL (3D printing), Blender and POV-Ray scenes | VESTA, ASE | `dep: trimesh, pygltflib` (MIT); ASE POV-Ray writer | **Write** | P3 | M |
+| G17 | 3D export: glTF/GLB (web, AR), OBJ/STL (3D printing), Blender and POV-Ray scenes ✅ | VESTA, ASE | `dep: trimesh, pygltflib` (MIT); ASE POV-Ray writer | **Write** | P3 | M |
 | G18 | Interactive HTML export: one self-contained web page with a rotatable 3D model, for supplementary information | — | — | **Write** (differentiator) | P3 | H |
 | G19 | Batch rendering of many structures with one style ✅ | — | — | **Write** | P3 | M |
 
@@ -237,7 +237,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | I02 | KPOINTS by k-spacing/density; line mode; slab-aware | VASPKIT | `pmg Kpoints` | UI | P3 | H |
 | I03 | POTCAR assembly from the user's own library | VASPKIT | `pmg Potcar` | Settings for library path | P3 | H |
 | I04 | MAGMOM, LDAU, constraints GUI ✅ (MAGMOM incl. antiferromagnetic orders, LDAU; constraints via selective dynamics from the structure) | VASPKIT | pmg, spglib | UI | P3 | M |
-| I05 | Inputs for other codes (QE, CP2K, LAMMPS, CASTEP, GPAW, …) | — | ASE io / calculators | Export menu | P3 | M |
+| I05 | Inputs for other codes (QE, CP2K, LAMMPS, CASTEP, GPAW, …) ✅ | — | ASE io / calculators | Export menu | P3 | M |
 | I06 | HSE band-structure inputs via zero-weight k-points ✅ | VASPKIT | spglib | **Write** | P3 | M |
 | I07 | HPC job scripts (SLURM/PBS templates) | — | — | **Write** | P4 | L |
 | I08 | Quick in-app relaxation with EMT or ML potentials (MACE, CHGNet…) | — | ASE calculators + optional ML packages | Optional plugin (differentiator) | P3 | M |

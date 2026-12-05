@@ -69,6 +69,8 @@ jobs:
         run: python validation/deformation.py
       - name: Diffraction and STM vs Bragg's law and analytic densities
         run: python validation/diffraction.py
+      - name: 3D export parsed back against its specifications, and code inputs via ASE
+        run: python validation/export3d.py
 
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})
