@@ -59,7 +59,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 |---|---|---|---|---|---|---|
 | A01 | Read/write 50+ formats (CIF, POSCAR/CONTCAR, XYZ/extXYZ, PDB, cube, XSF, LAMMPS data/dump, QE, CASTEP, Gaussian, FHI-aims…) ✅ | VESTA, OVITO | `ASE ase.io.read/write`, `pmg Structure.from_file` | Format autodetect, open dialog, drag-and-drop | P0 | H |
 | A02 | CIF with partial occupancy / disorder ✅ | VESTA | `pmg CifParser` | Display mixed sites | P1 | H |
-| A03 | VASP outputs: vasprun.xml, OUTCAR, OSZICAR, XDATCAR, PROCAR, EIGENVAL, DOSCAR | VASPKIT | `pmg Vasprun, Outcar, Oszicar, Xdatcar, Procar, outputs.Eigenval` | Background parsing with progress | P3 | H |
+| A03 | VASP outputs: vasprun.xml, OUTCAR, OSZICAR, XDATCAR, PROCAR, EIGENVAL, DOSCAR ✅ | VASPKIT | `pmg Vasprun, Outcar, Oszicar, Xdatcar, Procar, outputs.Eigenval` | Background parsing with progress | P3 | H |
 | A04 | Volumetric files: CHGCAR, LOCPOT, ELFCAR, PARCHG, AECCAR, cube, XSF grids ✅ | VESTA, VASPKIT | `pmg Chgcar, Locpot, VolumetricData`; `ASE cube` | Fast/lazy loading for large grids | P1 | H |
 | A05 | Large trajectories with frame streaming (dump, XDATCAR, extXYZ, .traj) ✅ | OVITO | `ASE iread` (slow for huge files) | **Write** indexed frame reader | P3 | H |
 | A06 | Batch format conversion ✅ | VASPKIT, VESTA | ASE / pmg | Batch dialog + CLI | P0 | H |
@@ -123,7 +123,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | C05 | Point group of molecules / clusters ✅ | — | `pmg PointGroupAnalyzer` | Info panel | P2 | M |
 | C06 | Non-standard settings / setting transformations | VESTA | partial | **Write** | Later | L |
 | C07 | High-symmetry k-paths (Setyawan–Curtarolo, Hinuma, Latimer–Munro) ✅ | VASPKIT | `pmg HighSymmKpath`, `dep: seekpath` | Selector | P3 | H |
-| C08 | 3D Brillouin zone with k-path | VASPKIT plots | pmg `Lattice.get_wigner_seitz_cell` | **Write** renderer | P3 | H |
+| C08 | 3D Brillouin zone with k-path ✅ | VASPKIT plots | pmg `Lattice.get_wigner_seitz_cell` | **Write** renderer | P3 | H |
 | C09 | Structure comparison ("are these the same?") ✅ | — | `pmg StructureMatcher` | Compare dialog | P2 | H |
 
 ## D. Surfaces, interfaces and catalysis (ACAT + VASPKIT catalysis features)
@@ -195,14 +195,14 @@ This document lists every feature we intend to cover, where the idea comes from 
 |---|---|---|---|---|---|---|
 | G01 | Real-time PBR materials, SSAO, soft shadows, outlines ✅ | OVITO (AO) | `dep: pygfx` | **Write** custom passes | P0–P1 | H |
 | G02 | Export above screen resolution (offscreen / tiled) ✅ | VESTA | — | **Write** | P1 | H |
-| G03 | Publication path tracer: physically based, spectral, global illumination, soft shadows, glass/metal materials | OVITO Pro (OSPRay) | `dep: Mitsuba 3` (BSD; CPU everywhere, NVIDIA GPU via CUDA) | Scene translator from our renderer to Mitsuba | P3 | H |
+| G03 | Publication path tracer: physically based, spectral, global illumination, soft shadows, glass/metal materials ✅ | OVITO Pro (OSPRay) | `dep: Mitsuba 3` (BSD; CPU everywhere, NVIDIA GPU via CUDA) | Scene translator from our renderer to Mitsuba | P3 | H |
 | G04 | Transparent PNG; SVG/PDF for 2D plots and views ✅ | VESTA | Matplotlib for plots | **Write** | P2 | M |
-| G05 | Movies (MP4/GIF) of trajectories and rotations | OVITO | `dep: imageio-ffmpeg` | **Write** | P3 | M |
+| G05 | Movies (MP4/GIF) of trajectories and rotations ✅ | OVITO | `dep: imageio-ffmpeg` | **Write** | P3 | M |
 | G06 | Cover-art mode: depth of field, ground plane with reflections, gradient/HDRI backgrounds | — | Mitsuba 3 | **Write** presets | P4 | M |
 | G07 | Journal-ready style presets; saved themes ✅ | — | — | **Write** | P2 | H |
 | G08 | Orthographic/perspective; view along [uvw] or normal to (hkl) ✅ | VESTA | — | **Write** | P1 | H |
 | G09 | Multi-viewport layouts | OVITO | — | Qt docking | P3 | M |
-| G10 | AI denoising so path-traced images converge in seconds | — | `dep: oidn` (Intel Open Image Denoise, Apache-2.0) | Integration | P3 | H |
+| G10 | AI denoising so path-traced images converge in seconds ✅ | — | `dep: oidn` (Intel Open Image Denoise, Apache-2.0) | Integration | P3 | H |
 | G11 | Progressive path tracing inside the viewport ("render mode" toggle) | — | — | **Write** (wgpu compute) | P4 | M |
 | G12 | Material library (matte, glossy, metallic, glass, translucent polyhedra/isosurfaces) + lighting presets (studio three-point, HDRI environments) ✅ (HDRI environments still to do) | — | — | **Write** | P2 | H |
 | G13 | Line-art / outline mode with silhouette edges for print journals ✅ | — | — | **Write** shader | P2 | H |
@@ -233,9 +233,9 @@ This document lists every feature we intend to cover, where the idea comes from 
 
 | ID | Feature | Seen in | Backbone | Our work | Phase | Pri |
 |---|---|---|---|---|---|---|
-| I01 | INCAR templates by task (relax, static, bands, DOS, optics, elastic, MD, NEB, phonons, HSE, SOC, DFT+U) | VASPKIT | pmg input sets (`MPRelaxSet` etc.) | Wizard with editable templates | P3 | H |
-| I02 | KPOINTS by k-spacing/density; line mode; slab-aware | VASPKIT | `pmg Kpoints` | UI | P3 | H |
-| I03 | POTCAR assembly from the user's own library | VASPKIT | `pmg Potcar` | Settings for library path | P3 | H |
+| I01 | INCAR templates by task (relax, static, bands, DOS, optics, elastic, MD, NEB, phonons, HSE, SOC, DFT+U) ✅ | VASPKIT | pmg input sets (`MPRelaxSet` etc.) | Wizard with editable templates | P3 | H |
+| I02 | KPOINTS by k-spacing/density; line mode; slab-aware ✅ | VASPKIT | `pmg Kpoints` | UI | P3 | H |
+| I03 | POTCAR assembly from the user's own library ✅ | VASPKIT | `pmg Potcar` | Settings for library path | P3 | H |
 | I04 | MAGMOM, LDAU, constraints GUI ✅ (MAGMOM incl. antiferromagnetic orders, LDAU; constraints via selective dynamics from the structure) | VASPKIT | pmg, spglib | UI | P3 | M |
 | I05 | Inputs for other codes (QE, CP2K, LAMMPS, CASTEP, GPAW, …) ✅ | — | ASE io / calculators | Export menu | P3 | M |
 | I06 | HSE band-structure inputs via zero-weight k-points ✅ | VASPKIT | spglib | **Write** | P3 | M |
@@ -246,17 +246,17 @@ This document lists every feature we intend to cover, where the idea comes from 
 
 | ID | Feature | Seen in | Backbone | Our work | Phase | Pri |
 |---|---|---|---|---|---|---|
-| J01 | Band structures: spin, projections, fat bands | VASPKIT | `pmg BSPlotter, BSPlotterProjected`, `dep: sumo` | Interactive plots | P3 | H |
-| J02 | DOS / PDOS by element, orbital, site | VASPKIT | `pmg DosPlotter, CompleteDos` | Interactive plots | P3 | H |
-| J03 | Band gap, VBM/CBM, direct/indirect | VASPKIT | pmg `get_band_gap` | Summary panel | P3 | H |
-| J04 | Carrier effective masses | VASPKIT | `dep: sumo` | Validate against reference | P3 | H |
+| J01 | Band structures: spin, projections, fat bands ✅ | VASPKIT | `pmg BSPlotter, BSPlotterProjected`, `dep: sumo` | Interactive plots | P3 | H |
+| J02 | DOS / PDOS by element, orbital, site ✅ | VASPKIT | `pmg DosPlotter, CompleteDos` | Interactive plots | P3 | H |
+| J03 | Band gap, VBM/CBM, direct/indirect ✅ | VASPKIT | pmg `get_band_gap` | Summary panel | P3 | H |
+| J04 | Carrier effective masses ✅ | VASPKIT | `dep: sumo` | Validate against reference | P3 | H |
 | J05 | Band unfolding for supercells | VASPKIT | `dep: easyunfold` | UI | P4 | L |
 | J06 | 3D Fermi surfaces | VASPKIT | `dep: IFermi` | Render in our engine | P4 | M |
 | J07 | 3D band structures (2D materials) | VASPKIT | — | **Write** | P4 | L |
 | J08 | COHP / COOP from LOBSTER | — | `pmg CompleteCohp` | Plots | P4 | L |
 | J09 | Spin texture, Berry curvature, Wannier-based | VASPKIT (advanced) | — | **Write** | Later | L |
 | J10 | Semiconductor defects: formation energies, charge-transition levels, finite-size corrections (Freysoldt) | — | `dep: pymatgen-analysis-defects FormationEnergyDiagram, get_freysoldt_correction` | Plots + workflow | P3 | M |
-| J11 | Band alignment and offsets at interfaces; deformation potentials | VASPKIT | uses F13 | **Write** | P3 | M |
+| J11 | Band alignment and offsets at interfaces; deformation potentials ✅ | VASPKIT | uses F13 | **Write** | P3 | M |
 
 ## K. Mechanical and thermodynamic properties
 
@@ -277,7 +277,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 |---|---|---|---|---|---|---|
 | L01 | Absorption coefficient, refractive index, reflectivity, loss from the dielectric function ✅ | VASPKIT | dielectric data via pmg `Vasprun` | **Write** formulas + plots | P3 | M |
 | L02 | Boltzmann transport | VASPKIT | BoltzTraP2 (**GPL**) | Optional external plugin only | Later | L |
-| L03 | Magnetic moment display; magnetic ordering enumeration | VESTA (vectors) | `pmg MagneticStructureEnumerator, CollinearMagneticStructureAnalyzer` | UI | P3 | M |
+| L03 | Magnetic moment display; magnetic ordering enumeration ✅ | VESTA (vectors) | `pmg MagneticStructureEnumerator, CollinearMagneticStructureAnalyzer` | UI | P3 | M |
 | L04 | Magnetic analysis: site/total moments from OUTCAR/PROCAR (✅ OUTCAR), magnetic space groups, anisotropy energy from SOC runs, exchange constants via Heisenberg mapping (waits for pymatgen's new HeisenbergMapper release) | VASPKIT | `pmg Outcar, MagneticSpaceGroup, HeisenbergMapper` | Panel + spin-vector display (E07) | P3 | M |
 
 ## M. Trajectories and MD analysis (OVITO territory)
@@ -287,9 +287,9 @@ This document lists every feature we intend to cover, where the idea comes from 
 | M01 | Timeline playback, scrubbing, frame caching ✅ | OVITO | — | **Write** | P3 | H |
 | M02 | RDF (total and partial) ✅ | OVITO, VASPKIT | `ASE get_rdf` (slow) | **Write** vectorized version | P3 | H |
 | M03 | MSD and diffusion coefficients ✅ | OVITO Pro, VASPKIT | `dep: pymatgen-analysis-diffusion` | UI | P3 | H |
-| M04 | Displacement vectors | OVITO | — | **Write** | P3 | M |
+| M04 | Displacement vectors ✅ | OVITO | — | **Write** | P3 | M |
 | M05 | Atomic strain | OVITO | — | **Write** | P4 | L |
-| M06 | Bond-length and bond-angle distributions | OVITO Pro | — | **Write** | P3 | M |
+| M06 | Bond-length and bond-angle distributions ✅ | OVITO Pro | — | **Write** | P3 | M |
 | M07 | Unwrap, centre-of-mass correction, smoothing, time averaging ✅ | OVITO | — | **Write** | P3 | M |
 | M08 | Histogram, scatter plot, time series, spatial binning ✅ | OVITO | — | **Write** | P3 | M |
 | M09 | Cluster analysis | OVITO | `dep: SciPy / NetworkX` | **Write** | P4 | L |

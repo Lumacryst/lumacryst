@@ -14,10 +14,13 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -53,6 +56,7 @@ class AlignmentWindow(QWidget):
         self.resize(820, 620)
         self.data: DataCollection | None = None
         self.result = None
+        self.deformation = None
         self._bulk = None  # (structure, grid) of the perfect supercell
 
         self.reference = QLineEdit()
@@ -107,6 +111,26 @@ class AlignmentWindow(QWidget):
         offset_form.addRow("Lineup V̄(A) − V̄(B)", self.lineup)
         offset_form.addRow(self.offset_note)
 
+        # ---- deformation potentials (J11)
+        self.strain_table = QTableWidget(5, 2)
+        self.strain_table.setHorizontalHeaderLabels(["Strain (%)", "Band edge (eV)"])
+        self.strain_table.verticalHeader().setVisible(False)
+        self.strain_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.strain_table.setMaximumHeight(170)
+        for row in range(self.strain_table.rowCount()):
+            for column in range(2):
+                self.strain_table.setItem(row, column, QTableWidgetItem(""))
+        self.strain_table.itemChanged.connect(lambda *_: self.recompute_deformation())
+        self.deformation_note = QLabel(
+            "Enter a band edge at several strains — from the same calculation repeated "
+            "on strained cells — to fit dE/dstrain."
+        )
+        self.deformation_note.setWordWrap(True)
+        deformation = QGroupBox("Deformation potential")
+        deformation_form = QFormLayout(deformation)
+        deformation_form.addRow(self.strain_table)
+        deformation_form.addRow(self.deformation_note)
+
         copy = QPushButton("Copy Report")
         copy.clicked.connect(self.copy)
         note = QLabel(theme.span(
@@ -118,6 +142,7 @@ class AlignmentWindow(QWidget):
         left = QVBoxLayout()
         left.addWidget(defects)
         left.addWidget(offsets)
+        left.addWidget(deformation)
         left.addWidget(note)
         left.addWidget(copy)
         left.addStretch(1)
@@ -128,6 +153,7 @@ class AlignmentWindow(QWidget):
         lay.addLayout(left, 2)
         lay.addLayout(right, 3)
         self.recompute_offset()
+        self.recompute_deformation()
 
     # -- data
     def set_data(self, data: DataCollection | None) -> None:
@@ -211,6 +237,43 @@ class AlignmentWindow(QWidget):
                              self.lineup.value())  # fmt: skip
         self.offset_note.setText(offset.text.replace("\n", "<br>"))
         return offset.offset
+
+    def strain_points(self) -> tuple[list[float], list[float]]:
+        """The (strain, energy) rows that have both numbers filled in."""
+        strains: list[float] = []
+        energies: list[float] = []
+        for row in range(self.strain_table.rowCount()):
+            cells = [self.strain_table.item(row, column) for column in range(2)]
+            if any(cell is None or not cell.text().strip() for cell in cells):
+                continue
+            try:
+                strains.append(float(cells[0].text()) / 100.0)  # the column is per cent
+                energies.append(float(cells[1].text()))
+            except ValueError:
+                continue
+        return strains, energies
+
+    def recompute_deformation(self):
+        """Fit the deformation potential through the rows the user has filled in (J11)."""
+        from lumacryst.analysis.alignment import deformation_potential
+
+        strains, energies = self.strain_points()
+        if len(strains) < 2:
+            self.deformation = None
+            self.deformation_note.setText(
+                "Enter a band edge at two or more strains to fit dE/dstrain; three or "
+                "more let the fit be judged."
+            )
+            return None
+        try:
+            self.deformation = deformation_potential(strains, energies)
+        except AlignmentError as error:
+            self.deformation = None
+            self.deformation_note.setText(str(error))
+            return None
+        lines = [self.deformation.text, *self.deformation.warnings]
+        self.deformation_note.setText("  ".join(lines))
+        return self.deformation
 
     def report(self) -> str:
         lines = []

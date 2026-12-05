@@ -315,8 +315,34 @@ def errors() -> bool:
     return ok
 
 
+def deformation() -> bool:
+    """A deformation potential is a slope, so an exact slope must come back (J11)."""
+    from lumacryst.analysis.alignment import deformation_potential
+
+    ok = True
+    strains = np.array([-0.02, -0.01, 0.0, 0.01, 0.02])
+    for slope in (-8.5, 0.0, 12.25):
+        found = deformation_potential(strains, slope * strains + 1.2)
+        ok &= check(f"a slope of {slope:+g} eV/strain comes back exactly",
+                    f"{slope:+.6f}", f"{found.slope:+.6f}",
+                    abs(found.slope - slope) < 1e-9)  # fmt: skip
+        ok &= check(f"and the fit is perfect for a straight line ({slope:+g})", "1.000000",
+                    f"{found.quality:.6f}", found.quality > 1 - 1e-9)  # fmt: skip
+    quadratic = deformation_potential(strains, -8.5 * strains + 40.0 * strains**2)
+    ok &= check("the curvature of a quadratic comes back too", "40.000000",
+                f"{quadratic.curvature:.6f}", abs(quadratic.curvature - 40.0) < 1e-6)  # fmt: skip
+    kinked = deformation_potential(
+        np.array([-0.04, -0.02, 0.0, 0.02, 0.04]), np.abs([-0.04, -0.02, 0.0, 0.02, 0.04]) * 10
+    )
+    ok &= check("a band edge with a kink is called out", "a warning",
+                f"R² = {kinked.quality:.3f}, {len(kinked.warnings)} warning(s)",
+                kinked.quality < 0.98 and bool(kinked.warnings))  # fmt: skip
+    return ok
+
+
 def main() -> int:
-    ok = identity() & oscillator() & metal() & by_hand() & moments() & kpaths() & errors()
+    ok = (identity() & oscillator() & metal() & by_hand() & moments() & kpaths()
+          & deformation() & errors())  # fmt: skip
     width = max(len(r[0]) for r in rows)
     ref = max(len(r[1]) for r in rows)
     for label, reference, ours, good in rows:

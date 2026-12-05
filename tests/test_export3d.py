@@ -339,7 +339,7 @@ def test_the_window_writes_a_model_and_an_input(window, tmp_path, monkeypatch):
 
 
 def test_the_commands_are_bound(window):
-    for cid in ("export.3d", "export.code"):
+    for cid in ("export.3d", "elec.other_codes"):
         assert window.registry[cid].handler is not None
         assert not window.registry[cid].planned
 

@@ -234,6 +234,95 @@ def band_offset(a_edge: float, a_reference: float, b_edge: float, b_reference: f
                       a_edge=a, b_edge=b, kind=str(kind))  # fmt: skip
 
 
+# ------------------------------------------------------------- deformation potentials
+@dataclass(frozen=True)
+class DeformationPotential:
+    """How fast a band edge moves with strain (J11).
+
+    The deformation potential is ``a = dE / d(strain)``, the slope of a band edge
+    against strain, in eV per unit strain. It is what tells you how much a band gap
+    shifts under pressure or in a strained film, and it is measured here the way it is
+    measured in practice: run the same calculation at several strains and fit a line.
+
+    The fit's quality is reported because it decides whether the number means
+    anything. A band edge is linear in strain only over a small range — a few per cent
+    for most semiconductors — so a poor fit is the signal that the range is too wide
+    or that a band crossing has happened partway through, not a reason to quote the
+    slope anyway.
+    """
+
+    slope: float  # eV per unit strain
+    intercept: float  # eV at zero strain
+    #: Coefficient of determination of the straight-line fit, 0 to 1.
+    quality: float = 0.0
+    #: Curvature from a quadratic fit, in eV per unit strain squared.
+    curvature: float = 0.0
+    points: int = 0
+    kind: str = "band edge"
+    warnings: tuple[str, ...] = ()
+
+    @property
+    def text(self) -> str:
+        return (
+            f"{self.kind}: deformation potential {self.slope:+.3f} eV per unit strain "
+            f"({self.slope / 100.0:+.4f} eV per %), from {self.points} points, "
+            f"R² = {self.quality:.4f}"
+        )
+
+
+#: Below this R² the band edge is not linear in strain over the range given.
+GOOD_FIT = 0.98
+
+
+def deformation_potential(strains, energies, kind: str = "band edge") -> DeformationPotential:
+    """Fit ``dE/d(strain)`` through band edges computed at several strains (J11).
+
+    ``strains`` are dimensionless (0.01 for 1%), ``energies`` in eV and already
+    referenced to whatever level the calculations share — an absolute deformation
+    potential needs the potential lineup of F13, a relative one (the gap's) does not.
+    """
+    strain = np.asarray(strains, float).reshape(-1)
+    energy = np.asarray(energies, float).reshape(-1)
+    if strain.size != energy.size:
+        raise AlignmentError("give one energy per strain")
+    if strain.size < 2:
+        raise AlignmentError("a slope needs at least two strains")
+    if float(np.ptp(strain)) <= 0:
+        raise AlignmentError("the strains are all the same, so there is no slope to fit")
+
+    slope, intercept = (float(v) for v in np.polyfit(strain, energy, 1))
+    predicted = slope * strain + intercept
+    spread = float(((energy - energy.mean()) ** 2).sum())
+    residual = float(((energy - predicted) ** 2).sum())
+    quality = 1.0 - residual / spread if spread > 0 else 1.0
+    curvature = 0.0
+    if strain.size >= 3:
+        curvature = float(np.polyfit(strain, energy, 2)[0])
+
+    notes: list[str] = []
+    if strain.size < 3:
+        notes.append(
+            "Two points give a slope but say nothing about whether the band edge is "
+            "linear over this range. Three or more let the fit be judged."
+        )
+    elif quality < GOOD_FIT:
+        notes.append(
+            f"The straight-line fit is poor (R² = {quality:.3f}): the band edge is not "
+            "linear in strain over this range. Narrow the range, or check for a band "
+            "crossing partway through."
+        )
+    if float(np.abs(strain).max()) > 0.05:
+        notes.append(
+            f"The strains reach {100 * float(np.abs(strain).max()):.1f}%. Deformation "
+            "potentials are defined in the linear regime, which for most "
+            "semiconductors is a few per cent."
+        )
+    return DeformationPotential(
+        slope=slope, intercept=intercept, quality=quality, curvature=curvature,
+        points=int(strain.size), kind=str(kind), warnings=tuple(notes),
+    )  # fmt: skip
+
+
 def plateau_level(average, start: float, end: float) -> float:
     """The mean of a planar or macroscopic average between two positions (Å), which is
     the reference level deep inside one side of an interface."""

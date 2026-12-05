@@ -300,3 +300,85 @@ def test_the_commands_are_bound(window):
     for cid in ("elec.optical", "surface.dband"):
         assert window.registry[cid].handler is not None
         assert not window.registry[cid].planned
+
+
+# ------------------------------------------------- deformation potentials (J11)
+def test_a_deformation_potential_is_the_slope():
+    from lumacryst.analysis.alignment import deformation_potential
+
+    strains = np.array([-0.02, -0.01, 0.0, 0.01, 0.02])
+    found = deformation_potential(strains, -8.5 * strains + 1.2, "CBM")
+    assert abs(found.slope + 8.5) < 1e-9
+    assert abs(found.intercept - 1.2) < 1e-9
+    assert found.quality > 0.9999
+    assert found.points == 5
+    assert "CBM" in found.text and "per %" in found.text
+    assert not found.warnings
+
+
+def test_curvature_is_reported():
+    from lumacryst.analysis.alignment import deformation_potential
+
+    strains = np.array([-0.02, -0.01, 0.0, 0.01, 0.02])
+    found = deformation_potential(strains, -8.5 * strains + 40.0 * strains**2)
+    assert abs(found.curvature - 40.0) < 1e-6
+
+
+def test_a_nonlinear_band_edge_is_called_out():
+    from lumacryst.analysis.alignment import deformation_potential
+
+    strains = np.array([-0.04, -0.02, 0.0, 0.02, 0.04])
+    found = deformation_potential(strains, np.abs(strains) * 10.0)  # a kink at zero
+    assert found.quality < 0.98
+    assert any("not linear" in why for why in found.warnings)
+
+
+def test_two_points_give_a_slope_with_a_caveat():
+    from lumacryst.analysis.alignment import deformation_potential
+
+    found = deformation_potential([0.0, 0.01], [1.0, 0.9])
+    assert abs(found.slope + 10.0) < 1e-9
+    assert any("Two points" in why for why in found.warnings)
+
+
+def test_a_wide_strain_range_is_called_out():
+    from lumacryst.analysis.alignment import deformation_potential
+
+    strains = np.array([-0.1, 0.0, 0.1])
+    found = deformation_potential(strains, -5.0 * strains)
+    assert any("linear regime" in why for why in found.warnings)
+
+
+def test_silly_deformation_input_is_refused():
+    from lumacryst.analysis.alignment import AlignmentError, deformation_potential
+
+    with pytest.raises(AlignmentError, match="one energy per strain"):
+        deformation_potential([0.0, 0.01], [1.0])
+    with pytest.raises(AlignmentError, match="at least two strains"):
+        deformation_potential([0.0], [1.0])
+    with pytest.raises(AlignmentError, match="all the same"):
+        deformation_potential([0.01, 0.01], [1.0, 2.0])
+
+
+def test_the_alignment_window_fits_a_deformation_potential(window):
+    from PySide6.QtWidgets import QTableWidgetItem
+
+    from lumacryst.core.data import VolumetricGrid
+
+    grid = VolumetricGrid(
+        channels={"potential": np.zeros((4, 4, 8))},
+        cell=np.diag([4.0, 4.0, 8.0]),
+        kind="potential",
+    )
+    structure = Structure.from_ase(bulk("Si", "diamond", a=5.43, cubic=True))
+    window.activate(Document.from_data(DataCollection(structure=structure, volumetric=grid)), "run")
+    win = window.show_alignment()
+    assert win is not None
+    assert win.deformation is None  # nothing entered yet
+    for row, (strain, energy) in enumerate([(-2.0, 1.17), (0.0, 1.0), (2.0, 0.83)]):
+        win.strain_table.setItem(row, 0, QTableWidgetItem(str(strain)))
+        win.strain_table.setItem(row, 1, QTableWidgetItem(str(energy)))
+    found = win.recompute_deformation()
+    assert found is not None
+    assert abs(found.slope + 8.5) < 0.1
+    assert "deformation potential" in win.deformation_note.text()

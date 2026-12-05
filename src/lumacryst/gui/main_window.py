@@ -3028,7 +3028,7 @@ class MainWindow(QMainWindow):
         r.bind("analyze.saed", lambda: self.show_diffraction(1))
         r.bind("analyze.stm", self.show_stm)
         r.bind("export.3d", self.model_export_dialog)
-        r.bind("export.code", self.code_export_dialog)
+        r.bind("elec.other_codes", self.code_export_dialog)
         r.bind("dyn.plots", self.show_plots)
         r.bind("dyn.runlog", lambda: self.show_plots(3))
         r.bind("dyn.trails", self.toggle_trails)
