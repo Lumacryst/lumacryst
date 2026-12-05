@@ -34,6 +34,18 @@ def _slow(delay: float):
     return read
 
 
+def _read_block(path, size: int, offset: int) -> bytes:
+    """One block, read the way the platform allows (Windows has no pread)."""
+    fd = os.open(path, prefetch.BINARY)
+    try:
+        if prefetch.HAS_PREAD:
+            return os.pread(fd, size, offset)
+        os.lseek(fd, offset, os.SEEK_SET)
+        return os.read(fd, size)
+    finally:
+        os.close(fd)
+
+
 def _read_all(reader) -> bytes:
     out = []
     offset = 0
@@ -70,7 +82,7 @@ def test_jumping_about_is_allowed(big) -> None:
         far = reader.block_at(1 << 20)
         back = reader.block_at(0)
         assert first == back
-        assert far == os.pread(os.open(big, os.O_RDONLY), 1 << 16, 1 << 20)
+        assert far == _read_block(big, 1 << 16, 1 << 20)
 
 
 def test_blocks_helper_walks_the_whole_file(big) -> None:
@@ -112,13 +124,29 @@ def test_most_blocks_are_ready_when_asked_for(big) -> None:
 
 
 # ------------------------------------------------------------------ the decision
-def test_fast_storage_is_left_alone(big) -> None:
-    """A disk or the page cache must not pay for threads it does not need."""
+def test_the_decision_is_made_on_the_measurement(big) -> None:
+    """The rule itself, with the numbers fed in: how fast a CI disk happens to be is
+    not something to assert on."""
+    quick = prefetch.Prefetcher(big, chunk=1 << 16, workers=4)
+    quick.open()
+    quick._decide(read=100 << 20, seconds=0.1)  # 1000 MB/s
+    assert quick.rate is not None and quick.rate > prefetch.SLOW_READ
+    assert not quick.parallel, "fast storage must not pay for threads"
+    quick.close()
+
+    slow = prefetch.Prefetcher(big, chunk=1 << 16, workers=4)
+    slow.open()
+    slow._decide(read=1 << 20, seconds=1.0)  # ~1 MB/s, an HPC mount
+    assert slow.parallel, "slow storage must spread the reads out"
+    slow.close()
+
+
+def test_a_measurement_is_always_taken(big) -> None:
     reader = prefetch.Prefetcher(big, chunk=1 << 16, workers=4)
     reader.open()
     _read_all(reader)
-    assert not reader.parallel, "threads were started for local storage"
-    assert reader.rate is not None and reader.rate >= prefetch.SLOW_READ
+    assert reader.rate is not None, "the first block was never timed"
+    assert not reader.adaptive, "the decision should have been made and settled"
     reader.close()
 
 

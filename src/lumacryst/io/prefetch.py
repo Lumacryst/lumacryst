@@ -38,6 +38,11 @@ log = logging.getLogger(__name__)
 #: Whether this platform can read at an offset without moving the file position.
 #: Windows cannot, and gets a handle per thread instead.
 HAS_PREAD = hasattr(os, "pread")
+#: Windows opens a descriptor in text mode unless told otherwise, which translates
+#: line endings and stops at the first 0x1a byte — it would quietly truncate any
+#: binary file. ``O_BINARY`` does not exist elsewhere, where there is nothing to turn
+#: off. (This cost a CI run to find: a file of 0..255 came back ending at 0x19.)
+BINARY = os.O_RDONLY | getattr(os, "O_BINARY", 0)
 
 #: Blocks to keep in flight ahead of the one being read. Four is enough to hide a
 #: round trip on the mounts this was measured on; more costs memory for no gain.
@@ -102,7 +107,7 @@ class Prefetcher:
     def open(self) -> None:
         if self._fd is not None:
             return
-        self._fd = os.open(self.path, os.O_RDONLY)
+        self._fd = os.open(self.path, BINARY)
         self.size = os.fstat(self._fd).st_size
         if self.workers > 1 and not self.adaptive:
             self._start_pool()
@@ -128,7 +133,7 @@ class Prefetcher:
         """A file descriptor this thread may seek in."""
         fd = getattr(self._local, "fd", None)
         if fd is None:
-            fd = os.open(self.path, os.O_RDONLY)
+            fd = os.open(self.path, BINARY)
             self._local.fd = fd
             with self._lock:
                 self._extra_fds.append(fd)
