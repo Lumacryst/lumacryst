@@ -317,6 +317,13 @@ class Document:
         base = self.evaluator.evaluate(PipelineState(self.state.source))
         return len(base.trajectory) if base.trajectory is not None else 1
 
+    def frame_data(self, frame: int) -> DataCollection:
+        """One frame of a trajectory without moving to it: a reference to compare the
+        current frame against (M04). The evaluator's cache means a frame asked for
+        twice is read once."""
+        n = self.n_frames
+        return self.evaluator.evaluate(self.state, max(0, min(int(frame), n - 1)))
+
     def set_frame(self, frame: int) -> DataCollection:
         """Show another frame of a trajectory; every step is applied to it."""
         n = self.n_frames

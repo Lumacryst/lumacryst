@@ -53,3 +53,33 @@ def test_url_fields_match_issue_form_ids():
     ids = {item.get("id") for item in form["body"] if "id" in item}
     for field in (br.FIELD_DESCRIPTION, br.FIELD_STEPS, br.FIELD_SYSTEM_INFO, br.FIELD_LOGS):
         assert field in ids
+
+
+def test_feature_request_fields_match_the_form():
+    """Q05: the feature-request URL and feature_request.yml must agree."""
+    form = yaml.safe_load((ROOT / ".github" / "ISSUE_TEMPLATE" / br.FEATURE_TEMPLATE).read_text())
+    ids = {item.get("id") for item in form["body"] if "id" in item}
+    for field in (br.FIELD_PROBLEM, br.FIELD_PROPOSAL, br.FIELD_REFERENCES):
+        assert field in ids
+
+
+def test_feature_request_is_prefilled_and_carries_nothing_private():
+    r = br.build_feature_request(
+        title="[Feature]: Nanowires",
+        problem="Cut a wire along [110] from /home/someone/work/cu.cif",
+        proposal="A dialog with a cross-section",
+        references="OVITO does this",
+    )
+    q = _query(r.url)
+    assert q["template"] == br.FEATURE_TEMPLATE and q["labels"] == "enhancement"
+    assert q[br.FIELD_PROPOSAL].startswith("A dialog")
+    assert "/home/someone" not in r.url  # the home folder is redacted, as in a bug report
+    assert r.overflow is None
+    assert "system" not in q and "logs" not in q  # nothing about the machine goes along
+
+
+def test_a_very_long_request_still_fits_the_url():
+    r = br.build_feature_request(problem="p" * 4000, proposal="q" * 4000, references="r" * 4000)
+    assert len(r.url) <= br.MAX_URL_LENGTH
+    # what did not fit is carried out for the clipboard, longest field last
+    assert r.overflow and "q" * 100 in r.overflow and "r" * 100 in r.overflow

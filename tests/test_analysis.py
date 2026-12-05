@@ -161,3 +161,74 @@ def test_molecule_is_a_saveable_source():
     again = source_from_dict(doc.state.source.to_dict())
     assert again == doc.state.source
     assert len(again.load().structure) == 12
+
+
+def test_polarity_of_real_slabs():
+    """D03: polar and symmetric checks on surfaces whose answers are known."""
+    import numpy as np
+    from ase.build import bulk, fcc111
+
+    from lumacryst.analysis.polarity import PolarityError, check, slab_axis
+    from lumacryst.core.data import Structure
+
+    # a metal: no formal charges, so no polarity, and both faces the same
+    metal = check(Structure.from_ase(fcc111("Pt", size=(2, 2, 6), vacuum=10.0)))
+    assert metal.axis == 2 and metal.vacuum > 8
+    assert not metal.polar and metal.symmetric is True
+    assert metal.charges == "none" and "metal" in metal.notes[0]
+    assert metal.top == metal.bottom == ("Pt",)
+
+    def slab(atoms):
+        atoms = atoms.copy()
+        atoms.center(vacuum=8.0, axis=2)
+        atoms.pbc = (True, True, True)
+        return atoms
+
+    # rocksalt (001): stoichiometric, both faces mixed, no dipole
+    rocksalt = slab(bulk("NaCl", "rocksalt", a=5.64, cubic=True) * (1, 1, 3))
+    salt = check(Structure.from_ase(rocksalt))
+    assert not salt.polar and salt.symmetric is True
+    assert set(salt.top) == set(salt.bottom) == {"Na", "Cl"}
+    assert abs(salt.dipole) < 1e-6
+
+    # the same slab with its top chlorine layer taken off: polar, faces differ
+    cut = rocksalt.copy()
+    height = cut.positions[:, 2]
+    del cut[[i for i, a in enumerate(cut) if a.symbol == "Cl" and height[i] > height.max() - 1.0]]
+    stripped = check(Structure.from_ase(cut))
+    assert stripped.polar and abs(stripped.dipole_per_area) > 0.1
+    assert stripped.charges == "usual charges"  # the composition no longer balances
+    assert stripped.symmetric is False
+    assert any("dipole correction" in line for line in stripped.advice)
+
+    # ZnO (0001): the textbook polar surface, Zn on one face and O on the other
+    wurtzite = slab(bulk("ZnO", "wurtzite", a=3.25, c=5.21) * (1, 1, 3))
+    zinc_oxide = check(Structure.from_ase(wurtzite))
+    assert zinc_oxide.polar
+    assert set(zinc_oxide.top) != set(zinc_oxide.bottom)
+    assert ("Zn",) in (zinc_oxide.top, zinc_oxide.bottom)
+
+    # a bulk cell has no surfaces to compare
+    with pytest.raises(PolarityError, match="bulk cell"):
+        check(Structure.from_ase(bulk("Cu", "fcc", a=3.61, cubic=True)))
+
+    # the normal is found whichever axis holds the vacuum
+    sideways = fcc111("Pt", size=(2, 2, 4), vacuum=9.0)
+    sideways.rotate(90, "x", rotate_cell=True)
+    sideways.wrap()
+    assert slab_axis(Structure.from_ase(sideways)) in (1, 2)
+    assert np.isfinite(check(Structure.from_ase(sideways)).dipole)
+
+
+def test_polarity_skips_the_symmetry_test_on_a_huge_slab(monkeypatch):
+    """The two-faces test is a spglib search, which has no time limit of its own."""
+    from ase.build import fcc111
+
+    from lumacryst.analysis import polarity
+    from lumacryst.core.data import Structure
+
+    monkeypatch.setattr(polarity, "MAX_ATOMS_FOR_SYMMETRY", 4)
+    report = polarity.check(Structure.from_ase(fcc111("Pt", size=(2, 2, 4), vacuum=8.0)))
+    assert report.symmetric is None
+    assert any("not compared" in note for note in report.notes)
+    assert "faces not checked" in report.summary()

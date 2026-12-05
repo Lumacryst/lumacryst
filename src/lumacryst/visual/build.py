@@ -14,7 +14,6 @@ from lumacryst.visual import cut as cut_plane
 from lumacryst.visual.colormaps import DEFAULT_MAP
 from lumacryst.visual.elements import DEFAULT_SCHEME, covalent_radius, element_colors, vdw_radius
 from lumacryst.visual.isosurface import IsoSettings, IsosurfaceUnavailable, cached_isosurfaces
-from lumacryst.visual.moments import arrows, display_moments
 from lumacryst.visual.periodic import periodic_display
 from lumacryst.visual.scene import (
     CameraSpec,
@@ -25,6 +24,8 @@ from lumacryst.visual.scene import (
     Shading,
     SphereBatch,
 )
+from lumacryst.visual.vectors import VectorField
+from lumacryst.visual.vectors import arrows as vector_arrows
 
 STYLES = ("ball-and-stick", "space-filling", "stick")
 
@@ -72,6 +73,11 @@ class Style:
     boundary: bool = True
     #: Cells to show along a, b, c (display only; the structure is unchanged).
     repeat: tuple[int, int, int] = (1, 1, 1)
+    #: Drawing range (E03) in fractional coordinates, as VESTA's boundary: the box to
+    #: draw, which may be fractional and may start before the origin. None on both
+    #: means the whole cells of ``repeat``, which is what a structure starts with.
+    range_lo: tuple[float, float, float] | None = None
+    range_hi: tuple[float, float, float] | None = None
     #: Draw images bonded across the boundary: True, False, or None = automatic
     #: (on for slabs, wires, clusters and molecules; off for bulk).
     complete_bonds: bool | None = None
@@ -89,6 +95,17 @@ class Style:
     show_moments: bool = True
     moment_scale: float | None = None
     moment_threshold: float = 0.1
+    #: Which vectors to draw on the atoms (E07): "auto" (the moments above, as
+    #: before), "none", or the name of a field the data carries — forces, velocities,
+    #: momenta, displacements (M04), any three-component array of an extended-XYZ
+    #: file. Scale in Å per unit of the field (None: the longest arrow is 2.5 Å).
+    vector_source: str = "auto"
+    vector_scale: float | None = None
+    vector_threshold: float = 0.0
+    vector_color: tuple[float, float, float, float] | None = None
+    #: Vectors worked out elsewhere and handed to the scene, by name: the window puts
+    #: the displacements from a reference frame here (M04).
+    vector_extra: object = None
     #: Coordination polyhedra (E05) around these elements; empty = automatic (cations
     #: bonded only to more electronegative neighbours).
     show_polyhedra: bool = False
@@ -128,14 +145,16 @@ class Style:
 
 
 #: Style fields that describe what is open now rather than how to draw it.
-TRANSIENT_FIELDS = ("slice_plane", "slice_repeat", "iso_full_resolution")
+TRANSIENT_FIELDS = ("slice_plane", "slice_repeat", "iso_full_resolution", "vector_extra")
 
 #: Settings that describe one particular structure or data set (its isosurface,
 #: slice, lattice planes, chosen polyhedron centres, repeat count …). A new
 #: structure starts with these at their defaults; preferences such as the drawing
 #: mode, colours and labels carry over.
-STRUCTURE_FIELDS = ("repeat", "complete_bonds", "show_iso", "iso", "iso_full_resolution",
+STRUCTURE_FIELDS = ("repeat", "range_lo", "range_hi", "complete_bonds", "show_iso", "iso",
+                    "iso_full_resolution",
                     "slice_plane", "slice_repeat", "moment_scale", "polyhedra_centers",
+                    "vector_source", "vector_scale", "vector_threshold", "vector_extra",
                     "planes", "color_by", "color_range", "cut_normal", "cut_offset",
                     "cut_thickness", "cut_flip")  # fmt: skip
 
@@ -347,6 +366,32 @@ def cell_edges(cell: np.ndarray) -> np.ndarray:
     return np.array(segs, dtype=np.float32)
 
 
+def _vector_field(data, style) -> tuple[VectorField, float | None, float] | None:
+    """The vectors to draw on the atoms, with their scale and threshold (E07).
+
+    "auto" keeps what the viewer always did — the magnetic moments, with their own
+    scale and threshold — so a saved look still means what it meant.
+    """
+    from lumacryst.visual import vectors as vector_fields
+
+    source = style.vector_source
+    if source == "none":
+        return None
+    extra = style.vector_extra if isinstance(style.vector_extra, dict) else None
+    if source == "auto":
+        if not style.show_moments:
+            return None
+        field = vector_fields.by_key(data, "moments")
+        return (field, style.moment_scale, style.moment_threshold) if field is not None else None
+    field = vector_fields.by_key(data, source, extra)
+    if field is None:
+        return None
+    threshold = style.vector_threshold
+    if field.centred and threshold <= 0:
+        threshold = style.moment_threshold  # a moment of zero has no direction to draw
+    return field, style.vector_scale, threshold
+
+
 def build_scene(
     data: DataCollection, style: Style | None = None, selection=None, markers=None,
     hidden=None,
@@ -387,6 +432,8 @@ def build_scene(
         boundary=style.boundary,
         repeat=style.repeat,
         complete_bonds=complete,
+        range_lo=style.range_lo,
+        range_hi=style.range_hi,
     )
     keep = np.ones(len(disp.atom), bool)
     if hidden:
@@ -415,16 +462,14 @@ def build_scene(
         if hbonds is not None:
             scene.lines.append(hbonds)
 
-    if style.show_moments:
-        shown = display_moments(data)
-        if shown is not None:
-            vec, collinear = shown
-            base_radii = atom_radii(numbers, style)
-            shafts, heads = arrows(disp.positions, a, vec, collinear, base_radii,
-                                   style.moment_scale, style.moment_threshold)  # fmt: skip
-            if shafts is not None:
-                scene.cylinders.append(shafts)
-                scene.meshes.extend(heads)
+    chosen = _vector_field(data, style)
+    if chosen is not None:
+        field, scale, threshold = chosen
+        shafts, heads = vector_arrows(disp.positions, a, field, atom_radii(numbers, style),
+                                      scale, threshold, style.vector_color)  # fmt: skip
+        if shafts is not None:
+            scene.cylinders.append(shafts)
+            scene.meshes.extend(heads)
 
     if style.show_cell and s.has_cell:
         cell_color = style.cell_color or foreground_for(style.background)

@@ -2132,6 +2132,53 @@ class MainWindow(QMainWindow):
         exec_modal(dlg)
         return dlg
 
+    def range_dialog(self):
+        """View → Drawing Range (E03): the fractional box to draw."""
+        from lumacryst.gui.range_dialog import DrawingRangeDialog
+
+        dlg = DrawingRangeDialog(self)
+        exec_modal(dlg)
+        return dlg
+
+    def vectors_dialog(self, source: str | None = None):
+        """View → Vectors (E07): which per-atom vectors to draw as arrows."""
+        from lumacryst.gui.vectors_dialog import VectorsDialog
+
+        dlg = VectorsDialog(self, source)
+        exec_modal(dlg)
+        return dlg
+
+    def displacement_dialog(self):
+        """Dynamics → Displacements (M04): the same dialog, opened on the
+        displacement from a reference frame."""
+        return self.vectors_dialog("displacements")
+
+    def polarity_dialog(self):
+        """Surface → Polarity Check (D03)."""
+        from lumacryst.analysis.polarity import PolarityError, check
+        from lumacryst.gui.polarity_dialog import PolarityDialog
+
+        if self.data is None:
+            return None
+        try:
+            report = check(self.data.structure)
+        except PolarityError as e:
+            QMessageBox.information(self, "Polarity Check", str(e))
+            return None
+        self.note_use("D03")
+        self.statusBar().showMessage(report.summary(), 8000)
+        dlg = PolarityDialog(self, report)
+        window_modal(dlg)
+        return dlg
+
+    def feedback_dialog(self):
+        """Help → Feedback (Q05): a pre-filled feature request on GitHub."""
+        from lumacryst.gui.feedback_dialog import FeedbackDialog
+
+        dlg = FeedbackDialog(self)
+        exec_modal(dlg)
+        return dlg
+
     def repeat_dialog(self) -> None:
         dlg = QDialog(self)
         dlg.setWindowTitle("Repeat Images")
@@ -2227,6 +2274,11 @@ class MainWindow(QMainWindow):
         r.bind("view.boundary", lambda on: self.set_style(boundary=on))
         r.bind("view.complete", lambda on: self.set_style(complete_bonds=on))
         r.bind("view.repeat", self.repeat_dialog)
+        r.bind("view.range", self.range_dialog)
+        r.bind("view.vectors", self.vectors_dialog)
+        r.bind("dyn.displacement", self.displacement_dialog)
+        r.bind("surface.polarity", self.polarity_dialog)
+        r.bind("help.feedback", self.feedback_dialog)
         r.bind("view.polyhedra", lambda on: self.set_style(show_polyhedra=on))
         r.bind("view.labels", lambda on: self.set_style(show_labels=on))
         r.bind("view.axes", lambda on: self.set_style(show_axes=on))
