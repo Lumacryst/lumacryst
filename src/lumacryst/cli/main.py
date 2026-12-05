@@ -23,6 +23,36 @@ def _cmd_info(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_gather(args: argparse.Namespace) -> int:
+    """Many snapshots into one multi-frame file (A10)."""
+    from lumacryst.io.multiframe import MultiFrameError, gather
+
+    try:
+        got = gather(args.files, args.output)
+    except MultiFrameError as error:
+        print(f"lumacryst gather: {error}")
+        return 2
+    print(got.summary())
+    for path, why in got.skipped:
+        print(f"  skipped {path}: {why}")
+    return 0
+
+
+def _cmd_split(args: argparse.Namespace) -> int:
+    """One file per frame of a multi-frame file (A10)."""
+    from lumacryst.io.multiframe import MultiFrameError, split
+
+    try:
+        out = split(args.file, args.output, every=args.every, suffix=args.suffix)
+    except MultiFrameError as error:
+        print(f"lumacryst split: {error}")
+        return 2
+    print(out.summary())
+    if out.paths:
+        print(f"  {out.paths[0].parent}")
+    return 0
+
+
 def _cmd_benchmark_read(args: argparse.Namespace) -> int:
     """How fast a file can be read, and whether parallel reads help (A05, A09)."""
     from pathlib import Path
@@ -128,6 +158,17 @@ def _cmd_render(args: argparse.Namespace) -> int:
     )
     if args.pathtrace:
         return _pathtrace(data, style, args, Image)
+    from lumacryst.render.export import vector
+
+    if Path(args.output).suffix.lower() in vector.FORMATS:  # real vector art (G04)
+        written, warnings = vector.write(
+            build_scene(data, style), args.output, size=args.size,
+            transparent=args.transparent,
+        )  # fmt: skip
+        for why in warnings:
+            print(f"note: {why}")
+        print(f"Saved {written} as vector art")
+        return 0
     img = render_image(
         build_scene(data, style),
         size=args.size,
@@ -882,6 +923,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_info.add_argument("--no-gpu", action="store_true", help="skip the GPU probe")
     p_info.set_defaults(func=_cmd_info)
 
+    p_gather = sub.add_parser("gather", help="write many snapshots into one multi-frame file (A10)")
+    p_gather.add_argument("files", nargs="+", help="the files to gather, in order")
+    p_gather.add_argument("-o", "--output", help="the multi-frame file to write (.extxyz, .traj)")
+    p_gather.set_defaults(func=_cmd_gather)
+
+    p_split = sub.add_parser("split", help="write one file per frame of a run (A10)")
+    p_split.add_argument("file", help="the multi-frame file to split")
+    p_split.add_argument("-o", "--output", help="folder for the frames")
+    p_split.add_argument("--every", type=int, default=1, metavar="N", help="take every Nth frame")
+    p_split.add_argument("--suffix", default=".vasp", help="format of each frame (default .vasp)")
+    p_split.set_defaults(func=_cmd_split)
+
     p_bench = sub.add_parser(
         "benchmark-read",
         help="measure how fast a file reads, and whether parallel reads help (A09)",
@@ -1225,6 +1278,8 @@ def build_parser() -> argparse.ArgumentParser:
 SUBCOMMANDS = (
     "info",
     "benchmark-read",
+    "gather",
+    "split",
     "report-bug",
     "render",
     "electronic",
@@ -1254,6 +1309,10 @@ def main(argv: list[str] | None = None) -> int:
     if not argv or (argv[0] not in SUBCOMMANDS and argv[0] not in ("-h", "--help", "--version")):
         argv = ["gui", *argv]
     args = build_parser().parse_args(argv)
+    if args.command != "gui":  # the GUI loads them itself, before building the window
+        from lumacryst.core import plugins
+
+        plugins.load_all()  # a plugin's reader or step must work headless too (O04)
     code = args.func(args)
     if as_program and "drjit" in sys.modules:
         from lumacryst.core.exit import hard_exit

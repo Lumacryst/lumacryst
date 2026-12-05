@@ -48,6 +48,9 @@ def save_filter() -> str:
     return formats.save_filter()
 
 
+#: Writers added by plugins (O04): suffix -> (write(data, path), needs a cell).
+PLUGIN_WRITERS: dict[str, tuple] = {}
+
 #: Formats that cannot store a molecule without a cell.
 NEEDS_CELL = ("vasp", "xsf", "castep-cell", "struct", "wout", "crystal")
 

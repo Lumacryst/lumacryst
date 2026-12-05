@@ -170,6 +170,9 @@ def format_markdown(info: SystemInfo) -> str:
         lines.append(f"- Language: {language.describe()}")
     except Exception:  # pragma: no cover - no GUI installed
         pass
+    from lumacryst.core import plugins as plugin_registry
+
+    lines.append(f"- Plugins: {plugin_registry.describe()}")
     if info.binary_problems:
         lines.append("- Packages that cannot run with this NumPy (reinstall them):")
         for name, error in info.binary_problems.items():

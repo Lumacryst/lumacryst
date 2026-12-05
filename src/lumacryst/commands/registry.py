@@ -58,6 +58,14 @@ class Command:
         return True, ""
 
 
+#: Tools added by plugins (O04): (command, handler). The window registers and binds
+#: them after the standard catalogue, so a plugin's tool behaves like any other —
+#: same context rules, same palette, same shortcut handling.
+PLUGIN_COMMANDS: list[tuple] = []
+#: Dock panels added by plugins: name -> make(window) -> QDockWidget.
+PLUGIN_PANELS: dict[str, object] = {}
+
+
 class CommandRegistry:
     def __init__(self):
         self._commands: dict[str, Command] = {}
