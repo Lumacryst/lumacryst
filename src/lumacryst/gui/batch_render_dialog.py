@@ -165,7 +165,8 @@ class BatchRenderDialog(QDialog):
             try:
                 data = read_structure(source)
                 img = render_image(build_scene(data, style), size=size, camera_state=camera,
-                                   transparent=self.transparent.isChecked())  # fmt: skip
+                                   transparent=self.transparent.isChecked(),
+                                   style=style)  # fmt: skip
                 Image.fromarray(img).save(target)
             except (ReadError, OSError, ValueError) as e:
                 self.results.append((source, None, str(e)))

@@ -28,7 +28,21 @@ from lumacryst.visual.scene import (
 from lumacryst.visual.vectors import VectorField
 from lumacryst.visual.vectors import arrows as vector_arrows
 
-STYLES = ("ball-and-stick", "space-filling", "stick")
+#: The five representations E01 asks for. "wireframe" draws bonds as screen-width
+#: lines with the atoms as small vertices — the cheapest way to see a large cell —
+#: and "polyhedral" is VESTA's view: coordination polyhedra with the atoms shrunk
+#: back so the shapes read clearly.
+STYLES = ("ball-and-stick", "space-filling", "stick", "wireframe", "polyhedral")
+
+#: The ``atom_scale`` the radii above are quoted at.
+DEFAULT_ATOM_SCALE = 0.45
+#: Atom radius in wireframe mode: big enough to see a vertex, small enough that the
+#: lines are what the eye follows.
+WIREFRAME_ATOM = 0.09
+#: How much of its covalent radius an atom keeps in polyhedral mode.
+POLYHEDRAL_ATOM = 0.3
+#: Width of a wireframe bond, in screen pixels.
+WIREFRAME_WIDTH = 2.0
 
 #: Selected atoms are tinted towards this colour and drawn slightly larger.
 SELECTION_COLOR = np.array([1.0, 0.62, 0.05], dtype=np.float32)
@@ -120,6 +134,10 @@ class Style:
     #: and how far from a point a neighbour may be and still shade it, in Å.
     ambient_occlusion: float = 0.0
     ao_radius: float = 2.5
+    #: Soft shadows in the viewport (G01): how dark a shadow gets, 0 to 1, and how
+    #: far a blocker may stand from a point and still shade it, in Å.
+    shadows: float = 0.0
+    shadow_reach: float = 6.0
     #: Coordination polyhedra (E05) around these elements; empty = automatic (cations
     #: bonded only to more electronegative neighbours).
     show_polyhedra: bool = False
@@ -177,7 +195,7 @@ STRUCTURE_FIELDS = ("repeat", "range_lo", "range_hi", "complete_bonds", "show_is
 REMEMBERED_FIELDS = ("background_mode", "background", "background_top_mode",
                      "background_top_custom", "mode", "color_scheme", "show_axes",
                      "render_mode", "projection", "atom_scale", "bond_radius",
-                     "ambient_occlusion", "ao_radius")  # fmt: skip
+                     "ambient_occlusion", "ao_radius", "shadows", "shadow_reach")  # fmt: skip
 
 
 def remembered(style: Style) -> dict:
@@ -373,6 +391,11 @@ def atom_radii(numbers: np.ndarray, style: Style) -> np.ndarray:
         return vdw_radius(numbers)
     if style.mode == "stick":
         return np.full(len(numbers), style.bond_radius, dtype=np.float32)
+    relative = style.atom_scale / DEFAULT_ATOM_SCALE  # the slider still has an effect
+    if style.mode == "wireframe":  # vertices, not balls
+        return np.full(len(numbers), WIREFRAME_ATOM * relative, dtype=np.float32)
+    if style.mode == "polyhedral":  # out of the way of the polyhedra
+        return POLYHEDRAL_ATOM * relative * covalent_radius(numbers)
     return style.atom_scale * covalent_radius(numbers) + 0.12
 
 
@@ -475,7 +498,16 @@ def build_scene(
     complete = style.complete_bonds
     if complete is None:
         complete = classify(s)[0] != "bulk"
-    draw_bonds = style.show_bonds and style.mode != "space-filling" and data.bonds is not None
+    #: space-filling hides bonds inside the spheres; polyhedral replaces them with faces
+    hides_bonds = style.mode == "space-filling" or (
+        style.mode == "polyhedral" and _has_polyhedra(data, style)
+    )
+    draw_bonds = style.show_bonds and not hides_bonds and data.bonds is not None
+    if style.mode == "polyhedral" and not hides_bonds:
+        scene.warnings.append(
+            "No coordination polyhedra here: showing bonds instead. "
+            "Pick the central element under Polyhedra if the guess was wrong."
+        )
     disp, dbonds = periodic_display(
         s,
         data.bonds if draw_bonds else None,
@@ -506,11 +538,14 @@ def build_scene(
         scene.spheres.append(markers)
 
     if draw_bonds and (len(dbonds.full) or len(dbonds.half)):
-        cylinders, hbonds = _bond_geometry(disp, dbonds, bond_colors, style)
-        if cylinders is not None:
-            scene.cylinders.append(cylinders)
-        if hbonds is not None:
-            scene.lines.append(hbonds)
+        if style.mode == "wireframe":
+            scene.lines.extend(_wireframe_bonds(disp, dbonds, bond_colors, style))
+        else:
+            cylinders, hbonds = _bond_geometry(disp, dbonds, bond_colors, style)
+            if cylinders is not None:
+                scene.cylinders.append(cylinders)
+            if hbonds is not None:
+                scene.lines.append(hbonds)
 
     chosen = _vector_field(data, style)
     if chosen is not None:
@@ -577,7 +612,8 @@ def _decorations(scene: RenderScene, data: DataCollection, style: Style, disp, c
     from lumacryst.visual.scene import LabelBatch
 
     s = data.structure
-    if style.show_polyhedra and data.bonds is not None:
+    wants_polyhedra = style.show_polyhedra or style.mode == "polyhedral"
+    if wants_polyhedra and data.bonds is not None:
         meshes, edges = polyhedra(s, data.bonds, disp.atom, disp.positions, colors,
                                   style.polyhedra_centers, style.polyhedra_opacity,
                                   style.polyhedra_edges)  # fmt: skip
@@ -602,6 +638,87 @@ def _decorations(scene: RenderScene, data: DataCollection, style: Style, disp, c
             scene.axes = (np.asarray(s.cell, float), ("a", "b", "c"))
         else:
             scene.axes = (np.eye(3), ("x", "y", "z"))
+
+
+def _has_polyhedra(data: DataCollection, style: Style) -> bool:
+    """Whether polyhedral mode has anything to draw (E01).
+
+    Three neighbours are the least that bounds a volume, so a molecule or a layer with
+    fewer has no polyhedron and the mode would show an empty canvas. Asked before the
+    bonds are built, so the view can fall back to them.
+    """
+    if data.bonds is None or len(data.bonds) == 0:
+        return False
+    from lumacryst.visual.decorations import auto_centers
+
+    centres = tuple(style.polyhedra_centers) or auto_centers(data.structure, data.bonds)
+    if not centres:
+        return False
+    symbols = np.asarray(data.structure.symbols)
+    counts = np.zeros(len(symbols), dtype=np.int32)
+    for a, b in data.bonds.pairs:
+        counts[a] += 1
+        counts[b] += 1
+    return bool((np.isin(symbols, centres) & (counts >= 3)).any())
+
+
+def _wireframe_bonds(disp, dbonds, colors, style) -> list[LineSegments]:
+    """Bonds as screen-width lines, each half in its own atom's colour (E01).
+
+    A line batch carries one colour, so the segments are grouped by colour: elements
+    are few, so this is a handful of batches however large the cell is. Lines cost
+    almost nothing to draw, which is the point of the mode — a cell with too many
+    atoms for cylinders is still readable as a wireframe. Hydrogen bonds stay dashed,
+    as they are in the other styles.
+    """
+    pos, atom = disp.positions, disp.atom
+    full, half = dbonds.full, dbonds.half
+    full_kind, half_kind = dbonds.kinds("full"), dbonds.kinds("half")
+    batches: list[LineSegments] = []
+    width = WIREFRAME_WIDTH * max(style.bond_radius / 0.12, 0.6)
+
+    starts: list[np.ndarray] = []
+    ends: list[np.ndarray] = []
+    tints: list[np.ndarray] = []
+    if len(full):
+        covalent = full_kind == 0
+        i, j = full[covalent, 0], full[covalent, 1]
+        middle = 0.5 * (pos[i] + pos[j])
+        starts += [pos[i], pos[j]]
+        ends += [middle, middle]
+        tints += [colors[atom[i]], colors[atom[j]]]
+    if len(half):
+        covalent = half_kind == 0
+        k = half[covalent]
+        starts.append(pos[k])
+        ends.append(dbonds.half_end[covalent])
+        tints.append(colors[atom[k]])
+    if starts:
+        batches += _lines_by_color(np.concatenate(starts), np.concatenate(ends),
+                                   np.concatenate(tints), width)  # fmt: skip
+
+    if len(full):  # hydrogen bonds: dashed, in one colour, as elsewhere (E04)
+        bridge = full_kind == 1
+        if bridge.any():
+            i, j = full[bridge, 0], full[bridge, 1]
+            points = np.empty((int(bridge.sum()) * 2, 3), dtype=np.float32)
+            points[0::2], points[1::2] = pos[i], pos[j]
+            batches.append(LineSegments(points, color=HYDROGEN_BOND_COLOR, width=1.2, dashed=True))
+    return batches
+
+
+def _lines_by_color(a: np.ndarray, b: np.ndarray, colour: np.ndarray,
+                    width: float) -> list[LineSegments]:  # fmt: skip
+    """Segments a→b grouped into one batch per distinct colour."""
+    batches: list[LineSegments] = []
+    keys = np.round(np.asarray(colour)[:, :4] * 255.0).astype(np.int16)
+    for key in np.unique(keys, axis=0):
+        same = np.all(keys == key, axis=1)
+        points = np.empty((int(same.sum()) * 2, 3), dtype=np.float32)
+        points[0::2], points[1::2] = a[same], b[same]
+        tint = tuple(float(c) / 255.0 for c in key)
+        batches.append(LineSegments(points, color=tint, width=width))
+    return batches
 
 
 def _bond_geometry(disp, dbonds, colors, style):

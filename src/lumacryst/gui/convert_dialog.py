@@ -22,14 +22,24 @@ from PySide6.QtWidgets import (
 
 from lumacryst.gui import theme
 from lumacryst.io.readers import FILE_FILTER
-from lumacryst.io.writers import WRITE_FORMATS, convert_files, summary
+from lumacryst.io.writers import convert_files, summary
 
-#: What each output format is called in the dialog.
+#: Our own names for the formats people reach for; the rest come from ASE (A01).
 FORMAT_LABELS = {
     "vasp": "VASP POSCAR", "cif": "CIF", "extxyz": "Extended XYZ",
     "proteindatabank": "PDB", "xsf": "XCrySDen (XSF)", "lammps-data": "LAMMPS data",
     "traj": "ASE trajectory", "gen": "DFTB+ (gen)", "json": "ASE JSON",
+    "espresso-in": "Quantum ESPRESSO input", "castep-cell": "CASTEP cell",
+    "gaussian-in": "Gaussian input", "aims": "FHI-aims geometry",
 }  # fmt: skip
+
+
+def output_formats() -> list[tuple[str, str]]:
+    """(label, format) for every format the installed ASE can write, common ones first."""
+    from lumacryst.io import formats
+
+    chosen = formats.in_order(formats.writable())
+    return [(FORMAT_LABELS.get(f.name, f.label), f.name) for f in chosen]
 
 
 class ConvertDialog(QDialog):
@@ -54,8 +64,8 @@ class ConvertDialog(QDialog):
         top.addStretch(1)
 
         self.format = QComboBox()
-        for fmt in dict.fromkeys(WRITE_FORMATS.values()):
-            self.format.addItem(FORMAT_LABELS.get(fmt, fmt), fmt)
+        for label, fmt in output_formats():
+            self.format.addItem(label, fmt)
         self.directory = QLineEdit()
         self.directory.setPlaceholderText("Next to each input file")
         browse = QPushButton("Browse…")

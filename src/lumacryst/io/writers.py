@@ -14,6 +14,7 @@ from lumacryst.core.data import DataCollection
 
 log = logging.getLogger(__name__)
 
+#: Suffixes we decide ourselves; everything else comes from ASE's own table (A01).
 WRITE_FORMATS: dict[str, str] = {
     ".vasp": "vasp",
     ".poscar": "vasp",
@@ -29,14 +30,28 @@ WRITE_FORMATS: dict[str, str] = {
     ".json": "json",
 }
 
-#: Formats that cannot store a molecule without a cell.
-NEEDS_CELL = ("vasp", "xsf")
 
-SAVE_FILTER = (
-    "VASP POSCAR (POSCAR *.vasp);;CIF (*.cif);;Extended XYZ (*.xyz);;PDB (*.pdb);;"
-    "XCrySDen (*.xsf);;LAMMPS data (*.lmp *.data);;ASE trajectory (*.traj);;"
-    "DFTB+ (*.gen);;ASE JSON (*.json)"
-)
+def write_formats() -> dict[str, str]:
+    """Suffix → format for everything that can be written, ours taking precedence."""
+    from lumacryst.io import formats
+
+    table = {f".{e.lstrip('.')}": name
+             for name, fmt in formats.writable().items() for e in fmt.extensions}  # fmt: skip
+    table.update(WRITE_FORMATS)
+    return table
+
+
+def save_filter() -> str:
+    """Filters for the Save dialog: every format the installed ASE can write."""
+    from lumacryst.io import formats
+
+    return formats.save_filter()
+
+
+#: Formats that cannot store a molecule without a cell.
+NEEDS_CELL = ("vasp", "xsf", "castep-cell", "struct", "wout", "crystal")
+
+SAVE_FILTER = save_filter()
 
 
 class WriteError(Exception):
@@ -46,7 +61,7 @@ class WriteError(Exception):
 def guess_write_format(path: Path) -> str | None:
     if path.name.upper().startswith(("POSCAR", "CONTCAR")):
         return "vasp"
-    return WRITE_FORMATS.get(path.suffix.lower())
+    return write_formats().get(path.suffix.lower())
 
 
 def write_structure(data: DataCollection, path: str | Path, format: str | None = None) -> Path:
@@ -111,8 +126,9 @@ def output_path(source: str | Path, directory: str | Path | None, format: str,
     name = source.stem or source.name
     if format == "vasp":
         return folder / (f"POSCAR_{name}" if not suffix else f"POSCAR_{name}{suffix}")
-    extensions = {fmt: ext for ext, fmt in reversed(list(WRITE_FORMATS.items()))}
-    return folder / f"{name}{suffix}{extensions.get(format, '.' + format)}"
+    from lumacryst.io import formats
+
+    return folder / f"{name}{suffix}{formats.extension_for(format)}"
 
 
 def convert_files(paths, format: str, directory: str | Path | None = None,

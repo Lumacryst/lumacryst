@@ -35,12 +35,18 @@ def test_cell_edges():
 def test_build_scene_styles(mode):
     scene = build_scene(data_of(molecule("CH4")), Style(mode=mode))
     assert scene.n_spheres == 5
-    if mode == "space-filling":
+    if mode in ("space-filling", "wireframe"):
+        # the spheres swallow the bonds; lines replace them
         assert scene.n_cylinders == 0
     else:
+        # methane has no polyhedron (its ligands are the less electronegative ones),
+        # so polyhedral mode falls back to the bonds it would otherwise hide
         assert scene.n_cylinders == 4
     assert scene.camera is not None and scene.camera.radius > 0
-    assert not scene.lines  # molecule without a cell
+    if mode == "wireframe":
+        assert scene.lines  # the bonds themselves, in colour groups
+    else:
+        assert not scene.lines  # molecule without a cell
 
 
 def test_periodic_bonds_without_boundary_are_half_bonds():
@@ -288,3 +294,131 @@ def test_materials_reach_the_scene():
     # the atoms' material shows up in the shading the scene carries
     matte = build_scene(rutile_data, Style(materials=(("atoms", "matte"),)))
     assert matte.shading.specular < plain.shading.specular
+
+
+# ------------------------------------------------------------------ E01: five styles
+def _rutile():
+    from ase import Atoms
+
+    a, c, u = 4.594, 2.959, 0.305
+    sites = [
+        (0.0, 0.0, 0.0),
+        (0.5, 0.5, 0.5),
+        (u, u, 0.0),
+        (1 - u, 1 - u, 0.0),
+        (0.5 + u, 0.5 - u, 0.5),
+        (0.5 - u, 0.5 + u, 0.5),
+    ]
+    return Atoms("Ti2O4", cell=[a, a, c], pbc=True, scaled_positions=sites)
+
+
+def _with_bonds(atoms):
+    from lumacryst.analysis.bonding import detect_bonds
+    from lumacryst.core.data import DataCollection, Structure
+
+    structure = Structure.from_ase(atoms)
+    return DataCollection(structure=structure, bonds=detect_bonds(structure))
+
+
+def test_there_are_five_styles() -> None:
+    from lumacryst.visual.build import STYLES
+
+    assert set(STYLES) == {"ball-and-stick", "space-filling", "stick", "wireframe", "polyhedral"}
+
+
+def test_every_style_builds_a_scene_with_something_in_it() -> None:
+    from lumacryst.visual.build import STYLES, Style, build_scene
+
+    data = _with_bonds(_rutile())
+    for mode in STYLES:
+        scene = build_scene(data, Style(mode=mode))
+        drawn = len(scene.spheres) + len(scene.cylinders) + len(scene.lines) + len(scene.meshes)
+        assert drawn, f"{mode} drew nothing"
+
+
+def test_wireframe_draws_lines_and_no_cylinders() -> None:
+    """The point of the mode: lines are nearly free, cylinders are not."""
+    from lumacryst.visual.build import Style, build_scene
+
+    data = _with_bonds(_rutile())
+    wire = build_scene(data, Style(mode="wireframe"))
+    balls = build_scene(data, Style(mode="ball-and-stick"))
+    assert not wire.cylinders
+    assert balls.cylinders
+    # one batch per element colour, plus the cell: far fewer batches than bonds
+    assert 1 < len(wire.lines) <= 6
+    wire_segments = sum(len(line.points) // 2 for line in wire.lines)
+    assert wire_segments > sum(len(line.points) // 2 for line in balls.lines)
+
+
+def test_wireframe_bonds_keep_both_atoms_colours() -> None:
+    from lumacryst.visual.build import Style, build_scene, element_colors
+
+    data = _with_bonds(_rutile())
+    scene = build_scene(data, Style(mode="wireframe"))
+    drawn = {tuple(round(c, 3) for c in line.color[:3]) for line in scene.lines}
+    numbers = data.structure.numbers
+    expected = {tuple(round(float(c), 3) for c in rgba[:3]) for rgba in element_colors(numbers)}
+    assert expected & drawn, "neither element's colour appears in the wireframe"
+
+
+def test_wireframe_atoms_are_vertices_not_balls() -> None:
+    from lumacryst.visual.build import WIREFRAME_ATOM, Style, atom_radii
+
+    numbers = _rutile().numbers
+    small = atom_radii(numbers, Style(mode="wireframe"))
+    assert small.max() == pytest.approx(WIREFRAME_ATOM)
+    assert (small < atom_radii(numbers, Style(mode="ball-and-stick"))).all()
+
+
+def test_the_atom_scale_still_has_an_effect_in_the_new_styles() -> None:
+    from lumacryst.visual.build import Style, atom_radii
+
+    numbers = _rutile().numbers
+    for mode in ("wireframe", "polyhedral"):
+        plain = atom_radii(numbers, Style(mode=mode))
+        bigger = atom_radii(numbers, Style(mode=mode, atom_scale=0.9))
+        assert (bigger > plain).all(), mode
+
+
+def test_polyhedral_shows_polyhedra_instead_of_bonds() -> None:
+    from lumacryst.visual.build import Style, build_scene
+
+    scene = build_scene(_with_bonds(_rutile()), Style(mode="polyhedral"))
+    assert scene.meshes, "no polyhedra"
+    assert any(mesh.role == "polyhedron" for mesh in scene.meshes)
+    assert not scene.cylinders, "bonds would hide inside the polyhedra"
+    assert not scene.warnings
+
+
+def test_polyhedral_atoms_shrink_back_but_stay_visible() -> None:
+    from lumacryst.visual.build import Style, atom_radii, build_scene
+
+    numbers = _rutile().numbers
+    radii = atom_radii(numbers, Style(mode="polyhedral"))
+    assert (radii > 0).all()
+    assert (radii < atom_radii(numbers, Style(mode="ball-and-stick"))).all()
+    scene = build_scene(_with_bonds(_rutile()), Style(mode="polyhedral"))
+    assert scene.spheres
+
+
+def test_polyhedral_falls_back_to_bonds_when_there_is_no_polyhedron() -> None:
+    """A water molecule has two bonds: not enough to bound a volume."""
+    from ase.build import molecule
+
+    from lumacryst.visual.build import Style, build_scene
+
+    scene = build_scene(_with_bonds(molecule("H2O")), Style(mode="polyhedral"))
+    assert not [m for m in scene.meshes if m.role == "polyhedron"]
+    assert scene.cylinders, "with no polyhedra the bonds must come back"
+    assert any("polyhedra" in w for w in scene.warnings)
+
+
+def test_a_structure_without_bonds_survives_the_new_styles() -> None:
+    from lumacryst.core.data import DataCollection, Structure
+    from lumacryst.visual.build import Style, build_scene
+
+    data = DataCollection(structure=Structure.from_ase(_rutile()))
+    for mode in ("wireframe", "polyhedral"):
+        scene = build_scene(data, Style(mode=mode))
+        assert scene.spheres, mode

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from dataclasses import replace
 from pathlib import Path
@@ -114,6 +115,10 @@ def _shape_changed(before, after, tolerance: float = RESHAPE_TOLERANCE) -> bool:
 
 
 class MainWindow(QMainWindow):
+    #: Every window this one opened (A08). Qt frees a parentless window as soon as
+    #: nothing refers to it, so the references live here and go when a window closes.
+    _windows: ClassVar[list[MainWindow]] = []
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle("LumaCryst")
@@ -274,6 +279,7 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ rendering
     def _draw(self) -> None:
         self._apply_occlusion()
+        self._apply_shadows()
         self.graph.face(self.camera)
         if self.graph.has_triad:
             self.renderer.render(self.graph.root, self.camera, flush=False)
@@ -288,6 +294,14 @@ class MainWindow(QMainWindow):
         _width, height = self.canvas.get_physical_size()
         occlusion.apply_to(self.renderer, self.camera, self.style_.ambient_occlusion,
                            self.style_.ao_radius, 1.0, max(1, int(height)))  # fmt: skip
+
+    def _apply_shadows(self) -> None:
+        """Keep the soft-shadow pass in step with the style and the camera (G01)."""
+        from lumacryst.render.realtime import shadows
+
+        _width, height = self.canvas.get_physical_size()
+        shadows.apply_to(self.renderer, self.camera, self.style_.shadows,
+                         self.style_.shadow_reach, 1.0, max(1, int(height)))  # fmt: skip
 
     def refresh(self, reset_camera: bool = False) -> None:
         if self.data is None:
@@ -375,11 +389,85 @@ class MainWindow(QMainWindow):
                     self.statusBar().showMessage(f"Stopped reading {Path(path).name}", 6000)
                 return False
         self.activate(document, Path(path).name)
+        self.remember_recent(path)
         data = document.data
         warning = data.metadata.get("warning")
         if warning:
             self.statusBar().showMessage(warning, 10000)
         return True
+
+    # -------------------------------------------------------------- recent files
+    def remember_recent(self, path: str | Path) -> None:
+        """Put a file at the top of the Open Recent menu (A08)."""
+        from lumacryst.core import recent
+
+        try:
+            recent.remember(path)
+        except OSError as error:  # a read-only or full config directory is not fatal
+            log.warning("Could not remember %s: %s", path, error)
+        self._fill_recent_menu()
+
+    def _fill_recent_menu(self) -> None:
+        """Rebuild the submenu from the stored list."""
+        menu = getattr(self, "recent_menu", None)
+        if menu is None:
+            return
+        from lumacryst.core import recent
+
+        menu.clear()
+        found = recent.entries()
+        for item in found:
+            action = menu.addAction(item.label)
+            action.setToolTip(str(item.path))
+            action.setEnabled(item.exists)
+            if not item.exists:
+                action.setToolTip(f"{item.path} (not found)")
+            action.triggered.connect(lambda _=False, p=item.path: self._open_recent(p))
+        if not found:
+            empty = menu.addAction("No recent files")
+            empty.setEnabled(False)
+            return
+        menu.addSeparator()
+        menu.addAction(self._plain_action("Clear List", self._clear_recent))
+
+    def _open_recent(self, path: Path) -> None:
+        from lumacryst.core import recent
+
+        if not path.exists():
+            QMessageBox.warning(self, "Not found", f"{path} is no longer there.")
+            recent.forget(path)
+            self._fill_recent_menu()
+            return
+        self.open_file(path)
+
+    def _clear_recent(self) -> None:
+        from lumacryst.core import recent
+
+        recent.clear()
+        self._fill_recent_menu()
+
+    # -------------------------------------------------------------- more windows
+    def new_window(self) -> MainWindow:
+        """Open a second window, so two structures can be compared side by side (A08).
+
+        The windows are independent: each has its own tabs, its own undo history and
+        its own renderer. Qt owns a top-level window with no parent only as long as
+        something holds a reference, so the new window is kept in a class-level list
+        and dropped when it closes.
+        """
+        window = MainWindow()
+        MainWindow._windows.append(window)
+        window.destroyed.connect(lambda *_: self._forget_window(window))
+        geometry = self.geometry()
+        window.resize(self.size())
+        window.move(geometry.x() + 40, geometry.y() + 40)
+        window.show()
+        return window
+
+    @staticmethod
+    def _forget_window(window) -> None:
+        with contextlib.suppress(ValueError):  # already gone
+            MainWindow._windows.remove(window)
 
     def _space_group_found(self, structure, _label: str) -> None:
         """A background search came back: show it, if that structure is still open."""
@@ -1005,10 +1093,26 @@ class MainWindow(QMainWindow):
         self.update_commands()
 
     def closeEvent(self, event) -> None:
-        if self.maybe_discard_all():
-            event.accept()
-        else:
+        if not self.maybe_discard_all():
             event.ignore()
+            return
+        self._shut_down()
+        event.accept()
+
+    def _shut_down(self) -> None:
+        """Let go of the things that outlive the widget tree (A08).
+
+        One window closing must not leave a draw callback or a background symmetry
+        search pointing at a canvas Qt is about to delete — with several windows open
+        that is no longer only an exit-time nicety.
+        """
+        lookup = getattr(self, "_spacegroup", None)
+        if lookup is not None:
+            with contextlib.suppress(Exception):
+                lookup.wait(200)
+        with contextlib.suppress(Exception):
+            self.canvas.request_draw(None)
+        MainWindow._forget_window(self)
 
     # ------------------------------------------------------------------ export
     def export_dialog(self) -> None:
@@ -1046,9 +1150,8 @@ class MainWindow(QMainWindow):
         w, h = self.canvas.get_logical_size()
         size = (max(16, int(w * scale)), max(16, int(h * scale)))
         rs = build_scene(self.data, self.style_)
-        img = render_image(
-            rs, size=size, camera_state=self.camera.get_state(), transparent=transparent
-        )
+        img = render_image(rs, size=size, camera_state=self.camera.get_state(),
+                           transparent=transparent, style=self.style_)  # fmt: skip
         Image.fromarray(img).save(path)
         self.statusBar().showMessage(f"Saved {Path(path).name} ({size[0]} × {size[1]})", 6000)
         return Path(path)
@@ -2589,6 +2692,8 @@ class MainWindow(QMainWindow):
         A = self.actions
         mb = self.menuBar()
         m = mb.addMenu("&File")
+        m.addAction(self._plain_action("New &Window", self.new_window, "Ctrl+Shift+N"))
+        m.addSeparator()
         m.addActions(
             [
                 A["file.open"],
@@ -2601,6 +2706,8 @@ class MainWindow(QMainWindow):
                 A["render.pathtrace"],
             ]
         )
+        self.recent_menu = m.addMenu("Open &Recent")  # filled on every open (A08)
+        self._fill_recent_menu()
         m.addSeparator()
         m.addAction(self._plain_action("Next Tab", lambda: self.next_tab(1),
                                        QKeySequence("Ctrl+Tab")))  # fmt: skip
