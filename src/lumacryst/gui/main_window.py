@@ -173,6 +173,7 @@ class MainWindow(QMainWindow):
         self.rdf_window = None
         self.diffraction_window = None
         self.plots_window = None
+        self.optical_window = None
         #: Trajectory lines (E15): whether they are drawn, and the cached paths.
         self.show_trails = False
         self._trails = None
@@ -1125,6 +1126,26 @@ class MainWindow(QMainWindow):
         if exec_modal(dlg):
             self.apply_step(ProcessTrajectory(**dlg.params()))
         return dlg
+
+    def show_optical(self, tab: int = 0):
+        """Optical constants and band centres (L01, D15)."""
+        from lumacryst.gui.optical_window import OpticalWindow
+
+        if self.data is None or self.data.electronic is None:
+            QMessageBox.information(
+                self, "Optical Constants",
+                "Open a finished DFT run (vasprun.xml) first: these come from its "
+                "dielectric function and its density of states.",
+            )  # fmt: skip
+            return None
+        self.note_use("optical" if tab == 0 else "dband")
+        if self.optical_window is None:
+            self.optical_window = OpticalWindow(self)
+        self.optical_window.tabs.setCurrentIndex(int(tab))
+        self.optical_window.set_data(self.data)
+        self.optical_window.show()
+        self.optical_window.raise_()
+        return self.optical_window
 
     def show_rdf(self):
         """RDF window (M02)."""
@@ -2992,6 +3013,8 @@ class MainWindow(QMainWindow):
         r.bind("dyn.runlog", lambda: self.show_plots(3))
         r.bind("dyn.trails", self.toggle_trails)
         r.bind("dyn.process", self.process_trajectory_dialog)
+        r.bind("elec.optical", self.show_optical)
+        r.bind("surface.dband", lambda: self.show_optical(1))
         r.bind("build.roll", self.roll_dialog)
         r.bind("build.twist", self.twist_dialog)
         r.bind("dyn.velocities", self.velocities_dialog)

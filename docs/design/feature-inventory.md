@@ -122,7 +122,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | C04 | **Draw symmetry elements** (rotation axes, mirror planes, inversion centres) | — | symmetry ops from spglib | **Write** (differentiator) | P4 | M |
 | C05 | Point group of molecules / clusters ✅ | — | `pmg PointGroupAnalyzer` | Info panel | P2 | M |
 | C06 | Non-standard settings / setting transformations | VESTA | partial | **Write** | Later | L |
-| C07 | High-symmetry k-paths (Setyawan–Curtarolo, Hinuma, Latimer–Munro) | VASPKIT | `pmg HighSymmKpath`, `dep: seekpath` | Selector | P3 | H |
+| C07 | High-symmetry k-paths (Setyawan–Curtarolo, Hinuma, Latimer–Munro) ✅ | VASPKIT | `pmg HighSymmKpath`, `dep: seekpath` | Selector | P3 | H |
 | C08 | 3D Brillouin zone with k-path | VASPKIT plots | pmg `Lattice.get_wigner_seitz_cell` | **Write** renderer | P3 | H |
 | C09 | Structure comparison ("are these the same?") ✅ | — | `pmg StructureMatcher` | Compare dialog | P2 | H |
 
@@ -144,7 +144,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | D12 | Genetic-algorithm global optimization (nanoalloys, adlayers) | ACAT | `ACAT acat.ga`, `dep: ase-ga` | Job launcher + live progress | P4 | M |
 | D13 | Custom surfaces (oxides, mixed metal oxides) | ACAT | `ACAT CustomSurface` | UI | P3 | M |
 | D14 | Wulff shapes from surface energies | VESTA (morphology) | `pmg WulffShape` | Nicer 3D rendering | P3 | M |
-| D15 | d-band centre / width from projected DOS | common need | PDOS from pmg | **Write** | P3 | M |
+| D15 | d-band centre / width from projected DOS ✅ | common need | PDOS from pmg | **Write** | P3 | M |
 | D16 | Free-energy corrections (ZPE, TS, Cp) for adsorbates and gases ✅ | VASPKIT | `ASE HarmonicThermo, IdealGasThermo, Vibrations` | Calculator panel | P3 | H |
 | D17 | Work function and planar-averaged potential ✅ | VASPKIT | pmg `Locpot.get_average_along_axis` | **Write** vacuum-level detection + plot | P3 | H |
 | D18 | Free-energy / reaction-pathway diagrams | — | — | **Write** | P4 | L |
@@ -275,7 +275,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 
 | ID | Feature | Seen in | Backbone | Our work | Phase | Pri |
 |---|---|---|---|---|---|---|
-| L01 | Absorption coefficient, refractive index, reflectivity, loss from the dielectric function | VASPKIT | dielectric data via pmg `Vasprun` | **Write** formulas + plots | P3 | M |
+| L01 | Absorption coefficient, refractive index, reflectivity, loss from the dielectric function ✅ | VASPKIT | dielectric data via pmg `Vasprun` | **Write** formulas + plots | P3 | M |
 | L02 | Boltzmann transport | VASPKIT | BoltzTraP2 (**GPL**) | Optional external plugin only | Later | L |
 | L03 | Magnetic moment display; magnetic ordering enumeration | VESTA (vectors) | `pmg MagneticStructureEnumerator, CollinearMagneticStructureAnalyzer` | UI | P3 | M |
 | L04 | Magnetic analysis: site/total moments from OUTCAR/PROCAR (✅ OUTCAR), magnetic space groups, anisotropy energy from SOC runs, exchange constants via Heisenberg mapping (waits for pymatgen's new HeisenbergMapper release) | VASPKIT | `pmg Outcar, MagneticSpaceGroup, HeisenbergMapper` | Panel + spin-vector display (E07) | P3 | M |

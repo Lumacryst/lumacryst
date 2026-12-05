@@ -676,7 +676,11 @@ def test_brillouin_zone_and_masses(window, tmp_path, h2o_file):
     write(path, bulk("Si", "diamond", a=5.43, cubic=True))
     window.open_file(path)
     window.actions["elec.bz"].trigger()
-    assert bz.source.currentData() == "setyawan_curtarolo" and bz.source.count() == 2
+    from lumacryst.analysis.kpath import CONVENTIONS
+
+    assert bz.source.currentData() == "setyawan_curtarolo"
+    # one entry per convention; no "from the calculation" entry without bands
+    assert bz.source.count() == len(CONVENTIONS)
     assert "standard primitive cell" in bz.warning.text()
     assert bz.save_cell_button.isEnabled()
     poscar = bz.save_cell(tmp_path / "POSCAR")

@@ -73,6 +73,8 @@ jobs:
         run: python validation/export3d.py
       - name: Trajectory corrections, distributions and run logs
         run: python validation/trajectory.py
+      - name: Optical constants, band centres and k-paths vs analytic models
+        run: python validation/optical.py
 
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})
