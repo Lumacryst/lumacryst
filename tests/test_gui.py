@@ -546,8 +546,9 @@ def test_path_trace_dialog_renders_and_saves(window, h2o_file, tmp_path):
     assert dlg.status.text() == "Stopped." and dlg.image.shape == (48, 64, 4)
     assert dlg.render_button.isEnabled()
 
-    window.actions["render.lighting"].trigger()  # reuses the same dialog
+    window.actions["render.pathtrace"].trigger()  # reuses the same dialog
     assert window._pathtrace is dlg
+    assert dlg.lighting.currentData() == window.style_.lighting  # the style sets it
     dlg.close()
 
 
@@ -2736,3 +2737,116 @@ def test_feedback_dialog_builds_a_request(window):
     assert "feature_request.yml" in request.url
     assert "%5BFeature%5D" in request.url  # the title is prefixed once
     assert dialog.last_url is None, "nothing opens until the user asks for it"
+
+
+def test_bond_distribution_window(window, tmp_path):
+    """M06: bond lengths and angles over the frames of a run, with the table."""
+    import numpy as np
+    from ase.build import bulk
+    from ase.io import write as ase_write
+
+    rng = np.random.default_rng(3)
+    base = bulk("Si", "diamond", a=5.43, cubic=True)
+    frames = []
+    for _ in range(4):
+        atoms = base.copy()
+        atoms.positions += rng.normal(scale=0.05, size=atoms.positions.shape)
+        frames.append(atoms)
+    path = tmp_path / "si.extxyz"
+    ase_write(path, frames, format="extxyz")
+    assert window.open_file(path)
+
+    win = window.show_distributions()
+    assert win.n_frames == 4
+    assert win.compute()
+    assert win.result.frames == 4
+    assert win.result.total.mean == pytest.approx(2.35, abs=0.05)
+    assert "Si–Si" in win.chosen_groups()
+    assert "bond lengths over 4 frames" in win.summary.toPlainText()
+
+    win.kind.setCurrentIndex(win.kind.findData("angle"))
+    assert win.result is None, "switching what is measured clears the old answer"
+    assert win.compute()
+    assert win.result.kind == "angle"
+    assert win.result.total.mean == pytest.approx(109.5, abs=1.5)
+
+    csv = win.export_data(tmp_path / "dist.csv")
+    assert csv is not None and csv.read_text(encoding="utf-8").startswith("angle (°)")
+    assert win.export_figure(tmp_path / "dist.png").stat().st_size > 1000
+
+
+def test_materials_dialog(window, h2o_file):
+    """G12: a material per surface and a lighting preset, shown at once."""
+    from lumacryst.gui.materials_dialog import MaterialsDialog
+    from lumacryst.visual import materials as library
+
+    assert window.open_file(h2o_file)
+    before = window.graph.render_scene.shading.specular
+
+    dialog = MaterialsDialog(window)
+    assert set(dialog.pickers) == set(library.SURFACES)
+    dialog.pickers["atoms"].setCurrentIndex(dialog.pickers["atoms"].findData("matte"))
+    assert dict(window.style_.materials)["atoms"] == "matte"
+    assert window.graph.render_scene.shading.specular < before
+
+    dialog.pickers["polyhedra"].setCurrentIndex(dialog.pickers["polyhedra"].findData("glass"))
+    assert dict(window.style_.materials)["polyhedra"] == "glass"
+
+    dialog.lighting.setCurrentIndex(dialog.lighting.findData("rim"))
+    assert window.style_.lighting == "rim"
+
+    dialog.defaults()
+    assert dict(window.style_.materials) == library.DEFAULTS
+    assert window.style_.lighting == "studio"
+
+    dialog.pickers["atoms"].setCurrentIndex(dialog.pickers["atoms"].findData("metallic"))
+    dialog.cancel()  # back to what the style held before the dialog opened
+    assert library.as_dict(window.style_.materials) == library.DEFAULTS
+    assert window.graph.render_scene.shading.specular == pytest.approx(before)
+
+
+def test_movie_dialog(window, tmp_path):
+    """G05: a run playing and a structure turning, written from the window's style."""
+    import numpy as np
+    from ase.build import bulk
+    from ase.io import write as ase_write
+    from PIL import Image, ImageSequence
+
+    from lumacryst.gui.movie_dialog import MovieDialog
+    from lumacryst.render.export import movie as movies
+
+    rng = np.random.default_rng(5)
+    base = bulk("Cu", cubic=True)
+    frames = []
+    for _ in range(6):
+        atoms = base.copy()
+        atoms.positions += rng.normal(scale=0.05, size=atoms.positions.shape)
+        frames.append(atoms)
+    path = tmp_path / "run.extxyz"
+    ase_write(path, frames, format="extxyz")
+    assert window.open_file(path)
+
+    dialog = MovieDialog(window)
+    assert [dialog.subject.itemData(k) for k in range(dialog.subject.count())] == [
+        "trajectory",
+        "rotation",
+    ]
+    assert [dialog.format.itemData(k) for k in range(dialog.format.count())] == list(
+        movies.formats()
+    )
+    dialog.size.setCurrentIndex(0)
+    dialog.stride.setValue(2)
+    assert dialog.how_many() == 3
+    written = dialog.save(tmp_path / "run.gif")
+    assert written is not None and written.exists()
+    with Image.open(written) as gif:
+        assert sum(1 for _ in ImageSequence.Iterator(gif)) == 3
+
+    turning = MovieDialog(window)
+    turning.subject.setCurrentIndex(turning.subject.findData("rotation"))
+    turning.size.setCurrentIndex(0)
+    turning.turns.setValue(0.25)
+    assert not turning.range_row.isEnabled() and turning.turns.isEnabled()
+    assert turning.how_many() == movies.MovieSpec(turns=0.25).rotation_steps
+    spin = turning.save(tmp_path / "spin.gif")
+    assert spin is not None and spin.stat().st_size > 500

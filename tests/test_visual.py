@@ -222,3 +222,69 @@ def test_presets_and_recipes(tmp_path):
     (tmp_path / "new.lcrecipe").write_text('{"format": 99, "style": {}}')
     with pytest.raises(recipes.RecipeError, match="newer version"):
         recipes.load(tmp_path / "new.lcrecipe")
+
+
+def test_material_library():
+    """G12: a material per surface, in the viewport's terms and the renderer's."""
+    from lumacryst.visual import materials as library
+
+    assert set(library.SURFACES) == {"atoms", "bonds", "polyhedra", "isosurfaces"}
+    assert set(library.LIBRARY) >= {"matte", "glossy", "metallic", "glass", "translucent"}
+    assert library.of("nonsense").name == "glossy"  # an unknown name is not an error
+
+    # an assignment may be pairs, a mapping, or one name for everything
+    pairs = library.as_pairs({"atoms": "matte", "polyhedra": "glass"})
+    assert dict(pairs)["atoms"] == "matte" and dict(pairs)["bonds"] == "glossy"
+    assert library.chosen(pairs, "polyhedra").name == "glass"
+    assert library.chosen("metallic", "bonds").name == "metallic"
+    assert library.as_dict(()) == library.DEFAULTS
+    with pytest.raises(KeyError):
+        library.chosen(pairs, "walls")
+
+    # the viewport's shading follows the atoms' finish
+    from lumacryst.visual.scene import Shading
+
+    matte = library.shading_for(library.of("matte"), Shading())
+    glossy = library.shading_for(library.of("glossy"), Shading())
+    metallic = library.shading_for(library.of("metallic"), Shading())
+    assert matte.specular < glossy.specular < metallic.specular
+    assert matte.shininess < glossy.shininess
+    assert metallic.diffuse < glossy.diffuse  # a metal takes its colour from reflection
+    # line art and flat shading answer to the render mode, not to the material
+    banded = Shading(bands=3, outline=0.3)
+    assert library.shading_for(library.of("metallic"), banded) == banded
+
+    # only a see-through material changes what a mesh lets through
+    assert library.opacity_for(pairs, "isosurface", 0.5) == pytest.approx(0.5)
+    assert library.opacity_for(pairs, "polyhedron", 0.5) < 0.5
+    assert library.opacity_for({"polyhedra": "translucent"}, "polyhedron", 0.8) == pytest.approx(
+        0.8 * 0.45
+    )
+
+    # the BSDF is a plain dictionary, and glass is described by its index of refraction
+    glass = library.bsdf(library.of("glass"), (0.4, 0.5, 0.6))
+    assert glass["type"] == "principled" and glass["spec_trans"] > 0.5
+    assert "eta" in glass and "specular" not in glass
+    assert "specular" in library.bsdf(library.of("matte"), (0.4, 0.5, 0.6))
+
+
+def test_materials_reach_the_scene():
+    from ase.spacegroup import crystal
+
+    from lumacryst.visual import materials as library
+
+    rutile = crystal(["Ti", "O"], basis=[(0, 0, 0), (0.3049, 0.3049, 0)], spacegroup=136,
+                     cellpar=[4.594, 4.594, 2.959, 90, 90, 90])  # fmt: skip
+    rutile_data = data_of(rutile)
+    plain = build_scene(rutile_data, Style(show_polyhedra=True))
+    glassy = build_scene(rutile_data, Style(show_polyhedra=True,
+                                            materials=(("polyhedra", "glass"),)))  # fmt: skip
+    assert dict(glassy.materials)["polyhedra"] == "glass"
+    assert dict(plain.materials)["polyhedra"] == library.DEFAULTS["polyhedra"]
+    before = [m.color[3] for m in plain.meshes if m.role == "polyhedron"]
+    after = [m.color[3] for m in glassy.meshes if m.role == "polyhedron"]
+    assert after and all(a < b for a, b in zip(after, before, strict=True))
+
+    # the atoms' material shows up in the shading the scene carries
+    matte = build_scene(rutile_data, Style(materials=(("atoms", "matte"),)))
+    assert matte.shading.specular < plain.shading.specular

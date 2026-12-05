@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from lumacryst.gui import theme
+from lumacryst.gui.materials_dialog import LIGHTING_LABELS
 from lumacryst.render.pathtrace import mitsuba_backend as mb
 from lumacryst.render.pathtrace.process import render_in_process
 
@@ -40,12 +41,7 @@ MATERIAL_LABELS = {
     "glossy": "Glossy",
     "matte": "Matte",
     "metallic": "Metallic (metals only)",
-}
-LIGHTING_LABELS = {
-    "studio": "Studio: key and fill",
-    "soft": "Soft: even, low contrast",
-    "dramatic": "Dramatic: strong key, deep shadows",
-}
+}  # the whole picture at once; Render → Materials sets one per surface
 BACKGROUNDS = {
     "White": (1.0, 1.0, 1.0, 1.0),
     "Transparent": None,
@@ -104,6 +100,10 @@ class PathTraceDialog(QDialog):
         self.quality = self._combo(QUALITY_LABELS, "good")
         self.material = self._combo(MATERIAL_LABELS, "glossy")
         self.lighting = self._combo(LIGHTING_LABELS, "studio")
+        # Render → Materials sets the lighting for both renderers; follow it here
+        chosen = getattr(getattr(window, "style_", None), "lighting", "studio")
+        if self.lighting.findData(chosen) >= 0:
+            self.lighting.setCurrentIndex(self.lighting.findData(chosen))
         self.background = QComboBox()
         for name, value in BACKGROUNDS.items():
             self.background.addItem(name, value)
@@ -187,11 +187,17 @@ class PathTraceDialog(QDialog):
         return box
 
     # ------------------------------------------------------------------ settings
+    def surface_materials(self) -> tuple[tuple[str, str], ...]:
+        """What Render → Materials chose for each surface, if anything (G12)."""
+        style = getattr(self.window_, "style_", None)
+        return tuple(getattr(style, "materials", ()) or ())
+
     def settings(self) -> mb.PathTraceSettings:
         return mb.PathTraceSettings(
             size=self.size_box.currentData(),
             spp=mb.QUALITY[self.quality.currentData()],
             material=self.material.currentData(),
+            materials=self.surface_materials(),
             lighting=self.lighting.currentData(),
             background=self.background.currentData(),
             denoise=self.denoise.isChecked(),

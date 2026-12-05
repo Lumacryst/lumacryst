@@ -11,6 +11,7 @@ from lumacryst.analysis.dimensionality import classify
 from lumacryst.core.data import DataCollection
 from lumacryst.io.occupancy import sites_from
 from lumacryst.visual import cut as cut_plane
+from lumacryst.visual import materials as material_library
 from lumacryst.visual.colormaps import DEFAULT_MAP
 from lumacryst.visual.elements import DEFAULT_SCHEME, covalent_radius, element_colors, vdw_radius
 from lumacryst.visual.isosurface import IsoSettings, IsosurfaceUnavailable, cached_isosurfaces
@@ -106,6 +107,11 @@ class Style:
     #: Vectors worked out elsewhere and handed to the scene, by name: the window puts
     #: the displacements from a reference frame here (M04).
     vector_extra: object = None
+    #: What each surface is made of (G12): (surface, material) pairs, or a single
+    #: name for everything. See :mod:`lumacryst.visual.materials`.
+    materials: tuple[tuple[str, str], ...] = ()
+    #: Lighting preset shared by the viewport and the path tracer (G12).
+    lighting: str = "studio"
     #: Coordination polyhedra (E05) around these elements; empty = automatic (cations
     #: bonded only to more electronegative neighbours).
     show_polyhedra: bool = False
@@ -286,7 +292,13 @@ RENDER_MODES = {
 
 
 def shading_for(style: Style) -> Shading:
-    """The lighting a style asks for, with outlines that show up on its canvas."""
+    """The lighting a style asks for, with outlines that show up on its canvas.
+
+    The render mode decides the kind of shading (shaded, line art, flat); within the
+    shaded one, the atoms' material (G12) decides how the highlight sits.
+    """
+    from lumacryst.visual import materials as material_library
+
     outline_color = foreground_for(style.background)[:3]
     if style.render_mode == "line-art":
         return Shading(ambient=0.62, diffuse=0.38, specular=0.0, edge_darkening=0.0,
@@ -294,7 +306,8 @@ def shading_for(style: Style) -> Shading:
     if style.render_mode == "flat":
         return Shading(ambient=1.0, diffuse=0.0, specular=0.0, edge_darkening=0.0,
                        bands=1, outline=0.22, outline_color=outline_color)  # fmt: skip
-    return Shading()
+    atoms = material_library.chosen(style.materials, "atoms")
+    return material_library.shading_for(atoms, Shading())
 
 
 def _occupancy_meshes(data, style, disp, radii, colors):
@@ -392,6 +405,19 @@ def _vector_field(data, style) -> tuple[VectorField, float | None, float] | None
     return field, style.vector_scale, threshold
 
 
+def _apply_materials(scene, style) -> None:
+    """Dim the meshes a see-through material covers (G12).
+
+    Only the alpha is touched here: the shape, the colour and the user's own opacity
+    are theirs, and the path tracer does the real work of glass. A polyhedron made
+    of glass is drawn in the viewport as the translucent thing it approximately is.
+    """
+    for mesh in scene.meshes:
+        alpha = material_library.opacity_for(style.materials, mesh.role, mesh.color[3])
+        if alpha != mesh.color[3]:
+            mesh.color = (*mesh.color[:3], alpha)
+
+
 def build_scene(
     data: DataCollection, style: Style | None = None, selection=None, markers=None,
     hidden=None,
@@ -403,7 +429,8 @@ def build_scene(
     atom indices not to draw (E11), with their bonds, labels and polyhedra.
     """
     style = style or Style()
-    scene = RenderScene(background=style.background, shading=shading_for(style))
+    scene = RenderScene(background=style.background, shading=shading_for(style),
+                        materials=material_library.as_pairs(style.materials))  # fmt: skip
     s = data.structure
     if s is None or len(s) == 0:
         return scene
@@ -479,6 +506,7 @@ def build_scene(
 
     if style.show_iso and data.volumetric is not None:
         scene.meshes.extend(_iso_meshes(data, style, scene.warnings))
+    _apply_materials(scene, style)
 
     if cut is not None and style.cut_show_plane and s.has_cell:
         scene.meshes.extend(_cut_plane_meshes(s.cell, style, cut))
