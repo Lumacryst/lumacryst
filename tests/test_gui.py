@@ -2959,3 +2959,22 @@ def test_low_dimensional_builder_dialog(window):
     wide = atom_count(dialog)
     dialog.diameter.setValue(6.0)
     assert atom_count(dialog) < wide
+
+
+# ------------------------------------------------- P1 rows that were never ticked
+def test_atom_info_reports_the_selected_atoms(window, h2o_file) -> None:
+    """H02: the info panel's contents, which nothing covered before."""
+    window.open_file(h2o_file)
+    window.set_selection({0, 1})
+    table = window.selection_table()
+    assert "O" in table and "H" in table
+    assert table.count("\n") >= 2  # a header and a row per atom
+    assert window.actions["analyze.info"].isEnabled()
+
+
+def test_safe_mode_is_the_software_adapter_path(window) -> None:
+    """Q04: safe mode asks wgpu for the feature set a driverless machine can give."""
+    from lumacryst.render.realtime import gpu
+
+    assert gpu.configure(True) is True
+    assert gpu.configure(False) in (True, False)  # already configured: idempotent

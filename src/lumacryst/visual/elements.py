@@ -2,13 +2,43 @@
 
 from __future__ import annotations
 
+import logging
+
 import numpy as np
 from ase.data import covalent_radii, vdw_radii
 from ase.data.colors import cpk_colors, jmol_colors
 
+log = logging.getLogger(__name__)
+
+
+def _vesta_table() -> np.ndarray:
+    """VESTA's element colours, as pymatgen tabulates them (E09).
+
+    These are the colours a crystallographer coming from VESTA expects — pale yellow
+    sodium, scarlet oxygen — and they are not ours to retype: pymatgen ships the table
+    (MIT) in ``pymatgen.vis.structure_vtk.EL_COLORS``, so we read it from there, which
+    is also the rule everywhere else in this project. Elements the table does not name
+    fall back to Jmol's colour rather than to magenta, since a missing entry in a
+    hand-kept table is not the same as an element nobody has a colour for.
+    """
+    table = np.asarray(jmol_colors, dtype=np.float32).copy()
+    try:
+        from ase.data import atomic_numbers
+        from pymatgen.vis.structure_vtk import EL_COLORS
+
+        for symbol, rgb in EL_COLORS["VESTA"].items():
+            z = atomic_numbers.get(symbol)
+            if z is not None and z < len(table):
+                table[z] = np.asarray(rgb, dtype=np.float32) / 255.0
+    except Exception as error:  # pragma: no cover - a pymatgen without the table
+        log.warning("VESTA colours are not available (%s); using Jmol's", error)
+    return table
+
+
 COLOR_SCHEMES: dict[str, np.ndarray] = {
     "jmol": np.asarray(jmol_colors, dtype=np.float32),
     "cpk": np.asarray(cpk_colors, dtype=np.float32),
+    "vesta": _vesta_table(),
 }
 DEFAULT_SCHEME = "jmol"
 #: Colours chosen per structure so that its elements stay distinct for colour-blind

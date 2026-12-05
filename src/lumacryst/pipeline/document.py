@@ -179,26 +179,65 @@ def source_from_dict(d: dict[str, Any]) -> Source:
 # --------------------------------------------------------------------------- state
 @dataclass(frozen=True)
 class PipelineState:
+    """A source and the steps on it, in order (O02).
+
+    ``enabled`` says which steps are switched on, one flag per step. A step that is
+    off stays in the list with its parameters — turning it back on is how a user
+    compares *with* and *without* an edit — but it is skipped when the pipeline runs,
+    and the evaluator's cache keys on the steps that actually ran, so toggling one
+    costs nothing the second time.
+
+    The flags are written into the step's own JSON (``"enabled": false``) and only
+    when a step is off, so a pipeline with everything on reads and writes exactly as
+    it did before this field existed: old projects open unchanged.
+    """
+
     source: Source
     steps: tuple[Step, ...] = ()
+    enabled: tuple[bool, ...] = ()
+
+    def __post_init__(self):
+        flags = tuple(bool(e) for e in self.enabled)
+        if len(flags) != len(self.steps):  # a state built without flags: all on
+            flags = flags[: len(self.steps)] + (True,) * (len(self.steps) - len(flags))
+        object.__setattr__(self, "enabled", flags)
+
+    @property
+    def active(self) -> tuple[Step, ...]:
+        """The steps that run, in order."""
+        return tuple(s for s, on in zip(self.steps, self.enabled, strict=True) if on)
 
     def with_step(self, step: Step) -> PipelineState:
-        return PipelineState(self.source, (*self.steps, step))
+        return PipelineState(self.source, (*self.steps, step), (*self.enabled, True))
+
+    def with_steps(self, steps, enabled=None) -> PipelineState:
+        """The same source with another list of steps (reorder, edit, remove)."""
+        steps = tuple(steps)
+        return PipelineState(self.source, steps, tuple(enabled) if enabled else None or ())
 
     def to_dict(self) -> dict[str, Any]:
+        steps = []
+        for step, on in zip(self.steps, self.enabled, strict=True):
+            d = step.to_dict()
+            if not on:
+                d["enabled"] = False
+            steps.append(d)
         return {
             "lumacryst_pipeline": FORMAT_VERSION,
             "source": self.source.to_dict(),
-            "steps": [s.to_dict() for s in self.steps],
+            "steps": steps,
         }
 
     @staticmethod
     def from_dict(d: dict[str, Any]) -> PipelineState:
         if d.get("lumacryst_pipeline") != FORMAT_VERSION:
             raise ValueError("not a LumaCryst pipeline (or an unsupported version)")
-        return PipelineState(
-            source_from_dict(d["source"]), tuple(Step.from_dict(s) for s in d["steps"])
-        )
+        steps, enabled = [], []
+        for entry in d["steps"]:
+            entry = dict(entry)
+            enabled.append(bool(entry.pop("enabled", True)))
+            steps.append(Step.from_dict(entry))
+        return PipelineState(source_from_dict(d["source"]), tuple(steps), tuple(enabled))
 
     def to_json(self) -> str:
         return json.dumps(self.to_dict(), indent=2)
@@ -229,10 +268,13 @@ class Evaluator:
 
     def evaluate(self, state: PipelineState, frame: int = 0) -> DataCollection:
         """The pipeline's result for ``frame`` of a trajectory (frame 0 otherwise)."""
-        # Find the longest cached prefix, then apply the remaining steps.
+        # Find the longest cached prefix, then apply the remaining steps. Only the
+        # steps that are switched on run, and the cache keys on those, so switching
+        # one off returns to a result that is usually already cached (O02).
+        steps = state.active
         start, data = 0, None
-        for k in range(len(state.steps), -1, -1):
-            data = self._get((state.source, frame, state.steps[:k]))
+        for k in range(len(steps), -1, -1):
+            data = self._get((state.source, frame, steps[:k]))
             if data is not None:
                 start = k
                 break
@@ -246,9 +288,9 @@ class Evaluator:
 
                 data = frame_data(data, frame)
                 self._put((state.source, frame, ()), data)
-        for k in range(start, len(state.steps)):
-            data = state.steps[k].apply(data)
-            self._put((state.source, frame, state.steps[: k + 1]), data)
+        for k in range(start, len(steps)):
+            data = steps[k].apply(data)
+            self._put((state.source, frame, steps[: k + 1]), data)
         return data
 
 
@@ -300,6 +342,83 @@ class Document:
         self._redo.clear()
         self.state, self.data = new_state, data
         return data
+
+    def _change(self, state: PipelineState, label: str) -> DataCollection:
+        """Swap in another state, keeping it undoable (O02).
+
+        Every pipeline edit goes through here: the data is evaluated *before* the
+        history is touched, so a change the pipeline refuses leaves the document
+        exactly as it was.
+        """
+        data = self.evaluator.evaluate(state, self.frame)
+        self._undo.append((self.state, label))
+        del self._undo[: -self.max_history]
+        self._redo.clear()
+        self.state, self.data = state, data
+        return data
+
+    def remove_step(self, index: int) -> DataCollection:
+        """Take a step out of the pipeline (O02)."""
+        steps, flags, step = self._without(index)
+        return self._change(PipelineState(self.state.source, steps, flags),
+                            f"Remove {step.describe()}")  # fmt: skip
+
+    def replace_step(self, index: int, step: Step) -> DataCollection:
+        """Change a step's parameters, leaving it where it is (O02)."""
+        self._check(index)
+        steps = list(self.state.steps)
+        was = steps[index]
+        steps[index] = step
+        return self._change(PipelineState(self.state.source, tuple(steps), self.state.enabled),
+                            f"Edit {was.describe()}")  # fmt: skip
+
+    def move_step(self, index: int, to: int) -> DataCollection:
+        """Move a step to another position (O02).
+
+        Steps are not commutative — a supercell after a delete is not the same as
+        before it — which is the point of being able to reorder them.
+        """
+        self._check(index)
+        steps, flags, step = self._without(index)
+        to = max(0, min(int(to), len(steps)))
+        steps = (*steps[:to], step, *steps[to:])
+        flags = (*flags[:to], self.state.enabled[index], *flags[to:])
+        return self._change(PipelineState(self.state.source, steps, flags),
+                            f"Move {step.describe()}")  # fmt: skip
+
+    def enable_step(self, index: int, on: bool) -> DataCollection:
+        """Switch a step on or off without losing its parameters (O02)."""
+        self._check(index)
+        flags = list(self.state.enabled)
+        flags[index] = bool(on)
+        step = self.state.steps[index]
+        verb = "Enable" if on else "Disable"
+        return self._change(PipelineState(self.state.source, self.state.steps, tuple(flags)),
+                            f"{verb} {step.describe()}")  # fmt: skip
+
+    def _check(self, index: int) -> None:
+        if not 0 <= int(index) < len(self.state.steps):
+            raise IndexError(f"there is no step {index}")
+
+    def _without(self, index: int):
+        self._check(index)
+        steps = list(self.state.steps)
+        flags = list(self.state.enabled)
+        step = steps.pop(index)
+        flags.pop(index)
+        return tuple(steps), tuple(flags), step
+
+    @property
+    def history(self) -> list[tuple[str, bool]]:
+        """What undo would walk back through (H05): (label, is the current state).
+
+        Oldest first, then the current state, then anything redo would walk forward
+        to — the list a history panel shows.
+        """
+        past = [(label, False) for _, label in self._undo]
+        now = [("Now", True)]
+        ahead = [(label, False) for _, label in reversed(self._redo)]
+        return past + now + ahead
 
     def undo(self) -> str | None:
         if not self._undo:

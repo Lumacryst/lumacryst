@@ -19,9 +19,11 @@ from lumacryst.visual.periodic import periodic_display
 from lumacryst.visual.scene import (
     CameraSpec,
     CylinderBatch,
+    Legend,
     LineSegments,
     MeshBatch,
     RenderScene,
+    ScaleBar,
     Shading,
     SphereBatch,
 )
@@ -134,6 +136,11 @@ class Style:
     #: and how far from a point a neighbour may be and still shade it, in Å.
     ambient_occlusion: float = 0.0
     ao_radius: float = 2.5
+    #: Element key and scale bar in a corner of the view (E10).
+    show_legend: bool = False
+    legend_corner: str = "top-right"
+    show_scale_bar: bool = False
+    scale_bar_corner: str = "bottom-right"
     #: Soft shadows in the viewport (G01): how dark a shadow gets, 0 to 1, and how
     #: far a blocker may stand from a point and still shade it, in Å.
     shadows: float = 0.0
@@ -195,7 +202,9 @@ STRUCTURE_FIELDS = ("repeat", "range_lo", "range_hi", "complete_bonds", "show_is
 REMEMBERED_FIELDS = ("background_mode", "background", "background_top_mode",
                      "background_top_custom", "mode", "color_scheme", "show_axes",
                      "render_mode", "projection", "atom_scale", "bond_radius",
-                     "ambient_occlusion", "ao_radius", "shadows", "shadow_reach")  # fmt: skip
+                     "ambient_occlusion", "ao_radius", "shadows", "shadow_reach",
+                     "show_legend", "legend_corner", "show_scale_bar",
+                     "scale_bar_corner")  # fmt: skip
 
 
 def remembered(style: Style) -> dict:
@@ -578,6 +587,8 @@ def build_scene(
     scene.camera = CameraSpec(
         center=tuple(float(x) for x in center), radius=radius, projection=style.projection
     )
+    if style.show_scale_bar:  # its length comes from the camera, so it waits for one
+        scene.scale_bar = _scale_bar(scene.camera, style)
     return scene
 
 
@@ -599,6 +610,61 @@ def _without(disp, dbonds, keep: np.ndarray):
                          disp.kind[keep])  # fmt: skip
     return atoms, DisplayBonds(full.reshape(-1, 2), half, half_end.reshape(-1, 3),
                                full_kind, half_kind)  # fmt: skip
+
+
+def _legend(data: DataCollection, style: Style) -> Legend | None:
+    """One row per element, in the colours the atoms are actually drawn in (E10).
+
+    Colouring by a property paints atoms from a colour map instead of by element, and
+    then an element key would be a lie, so none is made: the colour bar of the Colour
+    dialog is what explains that view.
+    """
+    from lumacryst.visual.scene import Legend
+
+    if style.color_by:
+        return None
+    s = data.structure
+    if s is None or not len(s):
+        return None
+    numbers = np.asarray(s.numbers)
+    present = sorted({int(z) for z in numbers})
+    colors = element_colors(np.array(present), style.color_scheme)
+    counts = {int(z): int((numbers == z).sum()) for z in present}
+    from ase.data import chemical_symbols
+
+    entries = tuple(
+        (f"{chemical_symbols[z]} ({counts[z]})", tuple(float(c) for c in rgba))
+        for z, rgba in zip(present, colors, strict=True)
+    )
+    return Legend(entries=entries, corner=style.legend_corner,
+                  color=foreground_for(style.background))  # fmt: skip
+
+
+#: Lengths a scale bar is allowed to be, in Å: a round number, as on a map.
+BAR_STEPS = (0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000)
+#: The bar aims to be about this fraction of the width of the view.
+BAR_SHARE = 0.25
+
+
+def _scale_bar(camera, style: Style) -> ScaleBar | None:
+    """A bar of a round length, about a quarter of the view wide (E10).
+
+    The camera decides what a given length looks like on screen, so the length is
+    chosen from the camera rather than fixed: the bar stays a sensible size as the
+    user zooms, and always reads as a round number.
+    """
+    from lumacryst.visual.scene import ScaleBar
+
+    if camera is None:
+        return None
+    across = 2.0 * float(getattr(camera, "radius", 0.0) or 0.0)
+    if across <= 0:
+        return None
+    wanted = across * BAR_SHARE
+    length = min(BAR_STEPS, key=lambda step: abs(np.log(step / wanted)))
+    label = f"{length:g} Å" if length < 10 else f"{length / 10:g} nm"
+    return ScaleBar(length=float(length), label=label, corner=style.scale_bar_corner,
+                    color=foreground_for(style.background))  # fmt: skip
 
 
 def _decorations(scene: RenderScene, data: DataCollection, style: Style, disp, colors) -> None:
@@ -633,6 +699,8 @@ def _decorations(scene: RenderScene, data: DataCollection, style: Style, disp, c
             scene.labels.append(LabelBatch(disp.positions[idx], texts,
                                            color=foreground_for(style.background),
                                            size=style.label_size))  # fmt: skip
+    if style.show_legend:
+        scene.legend = _legend(data, style)
     if style.show_axes:
         if s.has_cell and np.linalg.matrix_rank(s.cell) == 3:
             scene.axes = (np.asarray(s.cell, float), ("a", "b", "c"))

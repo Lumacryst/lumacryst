@@ -168,6 +168,43 @@ class Shading:
 
 
 @dataclass
+class Legend:
+    """Which element is which colour (E10), drawn in a corner of the view.
+
+    ``entries`` are (label, sRGBA) in the order they should be listed. The visual
+    layer decides the order and the wording; a backend only draws them.
+    """
+
+    entries: tuple[tuple[str, tuple[float, float, float, float]], ...] = ()
+    #: Which corner: "top-left", "top-right", "bottom-left", "bottom-right".
+    corner: str = "top-right"
+    #: Text height in screen pixels.
+    size: float = 13.0
+    color: tuple[float, float, float, float] = (0.1, 0.1, 0.1, 1.0)
+
+    def __len__(self) -> int:
+        return len(self.entries)
+
+
+@dataclass
+class ScaleBar:
+    """How long something is on screen (E10): a bar of ``length`` Å, with its label.
+
+    The length is chosen by the visual layer from the camera, so it is a round number
+    of ångströms (or nanometres for a large cell) rather than whatever the width of
+    the window happens to be.
+    """
+
+    length: float = 10.0
+    label: str = "10 Å"
+    corner: str = "bottom-right"
+    size: float = 13.0
+    color: tuple[float, float, float, float] = (0.1, 0.1, 0.1, 1.0)
+    #: Thickness of the bar in screen pixels.
+    thickness: float = 3.0
+
+
+@dataclass
 class RenderScene:
     spheres: list[SphereBatch] = field(default_factory=list)
     cylinders: list[CylinderBatch] = field(default_factory=list)
@@ -186,6 +223,10 @@ class RenderScene:
     #: Direction of the axis triad drawn in a corner of the view (E10): rows a, b, c
     #: (or x, y, z), with their names; None = no triad.
     axes: tuple[np.ndarray, tuple[str, str, str]] | None = None
+    #: Element key drawn in a corner (E10); None = none.
+    legend: Legend | None = None
+    #: Scale bar drawn in a corner (E10); None = none.
+    scale_bar: ScaleBar | None = None
     #: Things the viewer should be told about this scene, such as a part that could
     #: not be drawn. The structure itself is always complete.
     warnings: list[str] = field(default_factory=list)

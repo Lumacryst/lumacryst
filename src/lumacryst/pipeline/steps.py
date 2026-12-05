@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import numpy as np
+from ase.units import Bohr
 
 from lumacryst.analysis.bonding import BondRule, detect_bonds, rule_of
 from lumacryst.core.data import DataCollection, Structure
@@ -1279,3 +1280,273 @@ class ResolveDisorder(Step):
     def describe(self):
         return ("Resolve disorder (majority)" if self.mode == "majority"
                 else f"Resolve disorder (random, seed {self.seed})")  # fmt: skip
+
+
+@register_step
+@dataclass(frozen=True)
+class SetStructure(Step):
+    """Replace the structure with one given outright (O01): the console's edits.
+
+    The console hands back plain ``ase.Atoms``, which no other step can express, so
+    the atoms themselves are the step's parameters. That keeps a console edit on the
+    same footing as every other edit: undoable, replayed on each frame of a
+    trajectory, saved in a project and written out by the Python export.
+
+    A snapshot of a very large structure would make a step heavier than the file it
+    came from, so above ``LIMIT`` atoms the step refuses and the console says to work
+    on a file instead.
+    """
+
+    type_name: ClassVar[str] = "set_structure"
+    #: Atoms above which a snapshot is refused.
+    LIMIT: ClassVar[int] = 200_000
+
+    symbols: tuple[str, ...] = ()
+    positions: tuple[tuple[float, float, float], ...] = ()
+    cell: tuple[tuple[float, float, float], ...] = ()
+    pbc: tuple[bool, bool, bool] = (False, False, False)
+    #: What the user did, for the undo label.
+    label: str = "Console edit"
+
+    def __post_init__(self):
+        object.__setattr__(self, "symbols", tuple(str(s) for s in self.symbols))
+        object.__setattr__(self, "positions",
+                           tuple(tuple(float(x) for x in p) for p in self.positions))  # fmt: skip
+        object.__setattr__(self, "cell",
+                           tuple(tuple(float(x) for x in row) for row in self.cell))  # fmt: skip
+        object.__setattr__(self, "pbc", tuple(bool(p) for p in self.pbc))
+
+    @classmethod
+    def of(cls, atoms, label: str = "Console edit") -> SetStructure:
+        """The step that reproduces ``atoms``."""
+        if len(atoms) > cls.LIMIT:
+            raise StepError(
+                f"{len(atoms)} atoms is too many to keep in the history "
+                f"(limit {cls.LIMIT}); save them to a file and open it instead"
+            )
+        return cls(
+            symbols=tuple(str(s) for s in atoms.symbols),
+            positions=tuple(tuple(float(x) for x in p) for p in atoms.positions),
+            cell=tuple(tuple(float(x) for x in row) for row in np.asarray(atoms.cell)),
+            pbc=tuple(bool(p) for p in atoms.pbc),
+            label=str(label),
+        )
+
+    def apply(self, data):
+        from ase import Atoms
+        from ase.data import atomic_numbers
+
+        if len(self.symbols) != len(self.positions):
+            raise StepError("give one position per atom")
+        for sym in set(self.symbols):
+            if sym not in atomic_numbers or sym == "X":
+                raise StepError(f"{sym!r} is not an element")
+        atoms = Atoms(
+            symbols=list(self.symbols),
+            positions=np.array(self.positions, float).reshape(-1, 3),
+            cell=np.array(self.cell, float).reshape(3, 3) if self.cell else None,
+            pbc=self.pbc,
+        )
+        # the atoms are wholly new: no moments, grid or bands can be assumed to fit
+        return _rebuild(data, atoms, magnetism=None)
+
+    def python(self):
+        return ["from ase import Atoms",
+                f"atoms = Atoms(symbols={list(self.symbols)!r}, "
+                f"positions={[list(p) for p in self.positions]!r}, "
+                f"cell={[list(r) for r in self.cell]!r}, pbc={list(self.pbc)!r})"]  # fmt: skip
+
+    def describe(self):
+        return self.label or "Console edit"
+
+
+@register_step
+@dataclass(frozen=True)
+class Center(Step):
+    """Put the atoms in the middle of the cell, or of their own box (B14).
+
+    Three things are called centring and they are not the same:
+
+    * **in the cell** — the atoms are moved so that their centre sits at the middle of
+      the cell that is already there. The cell does not change. This is what a user
+      wants for a molecule that was written at the origin and now straddles a face.
+    * **about the origin** — the centre of the atoms goes to (0, 0, 0), which is what
+      a cluster wants before it is rotated.
+    * **with vacuum** — a new cell is fitted around the atoms with a gap on every
+      side, which is :class:`SetVacuum`'s job along c; here it is all three axes.
+
+    ``axes`` says which directions to work on, so a slab can be centred in a and b
+    while its c is left alone.
+    """
+
+    type_name: ClassVar[str] = "center"
+    #: "cell", "origin" or "vacuum".
+    about: str = "cell"
+    #: Gap on each side when ``about`` is "vacuum", in Å.
+    vacuum: float = 10.0
+    axes: tuple[bool, bool, bool] = (True, True, True)
+
+    def __post_init__(self):
+        object.__setattr__(self, "about", str(self.about))
+        object.__setattr__(self, "axes", tuple(bool(a) for a in self.axes))
+
+    def _which(self) -> tuple[int, ...]:
+        return tuple(k for k, on in enumerate(self.axes) if on)
+
+    def apply(self, data):
+        s = _structure(data)
+        which = self._which()
+        if not which:
+            raise StepError("choose at least one direction to centre along")
+        if self.about not in ("cell", "origin", "vacuum"):
+            raise StepError(f"{self.about!r} is not a way to centre (cell, origin, vacuum)")
+        if self.about in ("cell", "vacuum") and not s.has_cell and self.about == "cell":
+            raise StepError("centring in the cell needs a unit cell")
+        if self.about == "vacuum" and not 0 <= self.vacuum <= 200:
+            raise StepError("vacuum must be between 0 and 200 Å")
+        atoms = s.to_ase()
+        if self.about == "origin":
+            middle = atoms.get_positions().mean(axis=0)
+            shift = np.zeros(3)
+            shift[list(which)] = -middle[list(which)]
+            atoms.translate(shift)
+        else:
+            axis = which[0] if len(which) == 1 else tuple(which)
+            if self.about == "vacuum":
+                atoms.center(vacuum=float(self.vacuum), axis=axis)
+            else:
+                atoms.center(axis=axis)
+        return _rebuild(data, atoms)
+
+    def python(self):
+        which = self._which()
+        axis = repr(which[0] if len(which) == 1 else which)
+        if self.about == "origin":
+            return ["import numpy as np",
+                    f"_axes = list({which!r})",
+                    "_shift = np.zeros(3)",
+                    "_shift[_axes] = -atoms.get_positions().mean(axis=0)[_axes]",
+                    "atoms.translate(_shift)"]  # fmt: skip
+        if self.about == "vacuum":
+            return [f"atoms.center(vacuum={float(self.vacuum)!r}, axis={axis})"]
+        return [f"atoms.center(axis={axis})"]
+
+    def describe(self):
+        names = "".join("abc"[k] for k in self._which())
+        where = {"cell": "in the cell", "origin": "on the origin",
+                 "vacuum": f"with {self.vacuum:g} Å vacuum"}[self.about]  # fmt: skip
+        return f"Centre {where}" + ("" if names == "abc" else f" along {names}")
+
+
+#: Ångströms per unit, for reading coordinates written in something else (A13).
+LENGTH_UNITS: dict[str, float] = {"angstrom": 1.0, "nm": 10.0, "pm": 0.01, "bohr": Bohr}
+
+
+@register_step
+@dataclass(frozen=True)
+class ConvertUnits(Step):
+    """Read this structure's coordinates as ``unit`` and convert them to Å (A13).
+
+    Everything inside LumaCryst is in ångströms — radii, bond cut-offs, grids, every
+    analysis — so this step does not change what the app works in. What it fixes is a
+    file whose numbers were in something else and were read as ångströms anyway: a
+    CP2K geometry in Bohr, a coordinate list in nanometres. After it, the structure is
+    right, and a nanometre-wide cell no longer looks like a crystal of one atom.
+
+    Going the other way (seeing or exporting the numbers in nanometres) is not an edit
+    to the structure and belongs where the numbers are shown, not here.
+    """
+
+    type_name: ClassVar[str] = "convert_units"
+    unit: str = "bohr"
+    #: Scale the cell with the atoms. Off leaves a cell that was already in Å alone.
+    cell: bool = True
+
+    def __post_init__(self):
+        object.__setattr__(self, "unit", str(self.unit).lower())
+
+    def factor(self) -> float:
+        if self.unit not in LENGTH_UNITS:
+            raise StepError(
+                f"{self.unit!r} is not a length unit ({', '.join(sorted(LENGTH_UNITS))})"
+            )
+        return float(LENGTH_UNITS[self.unit])
+
+    def apply(self, data):
+        s = _structure(data)
+        factor = self.factor()
+        atoms = s.to_ase()
+        if factor == 1.0:
+            return _rebuild(data, atoms)
+        atoms.set_positions(atoms.get_positions() * factor)
+        if self.cell and s.has_cell:
+            atoms.set_cell(np.asarray(atoms.cell) * factor, scale_atoms=False)
+        return _rebuild(data, atoms)
+
+    def python(self):
+        factor = LENGTH_UNITS.get(self.unit)
+        if factor is None:
+            return None
+        lines = [f"atoms.set_positions(atoms.get_positions() * {factor!r})"]
+        if self.cell:
+            lines.append(f"atoms.set_cell(atoms.cell * {factor!r}, scale_atoms=False)")
+        return lines
+
+    def describe(self):
+        return f"Read coordinates as {self.unit} → Å"
+
+
+@register_step
+@dataclass(frozen=True)
+class RoundCoordinates(Step):
+    """Round the coordinates to ``decimals`` places (A13).
+
+    A relaxation leaves positions like 2.4999999873 where the symmetry wants 2.5, and
+    a CIF written from one looks disordered to anything that compares coordinates.
+    Rounding the *fractional* coordinates is usually what is meant — the special
+    positions of a space group are simple fractions — so that is the default, and
+    Cartesian rounding is there for structures with no cell.
+
+    This is a blunt instrument: it moves atoms to whatever grid it is given, with no
+    regard for symmetry. :class:`Symmetrize` is the one to reach for when the point is
+    to recover a space group (C03); this one is for tidying a file.
+    """
+
+    type_name: ClassVar[str] = "round_coordinates"
+    decimals: int = 4
+    fractional: bool = True
+    #: Round the cell lengths and angles too.
+    cell: bool = False
+
+    def apply(self, data):
+        s = _structure(data)
+        if not 0 <= int(self.decimals) <= 12:
+            raise StepError("round to between 0 and 12 decimal places")
+        if self.fractional and not s.has_cell:
+            raise StepError("rounding fractional coordinates needs a unit cell")
+        decimals = int(self.decimals)
+        atoms = s.to_ase()
+        if self.cell and s.has_cell:
+            atoms.set_cell(np.round(np.asarray(atoms.cell), decimals), scale_atoms=False)
+        if self.fractional:
+            fractional = np.round(atoms.get_scaled_positions(wrap=False), decimals)
+            atoms.set_scaled_positions(fractional)
+        else:
+            atoms.set_positions(np.round(atoms.get_positions(), decimals))
+        return _rebuild(data, atoms)
+
+    def python(self):
+        decimals = int(self.decimals)
+        lines = ["import numpy as np"]
+        if self.cell:
+            lines.append(f"atoms.set_cell(np.round(atoms.cell, {decimals}), scale_atoms=False)")
+        if self.fractional:
+            rounded = f"np.round(atoms.get_scaled_positions(wrap=False), {decimals})"
+            lines.append(f"atoms.set_scaled_positions({rounded})")
+        else:
+            lines.append(f"atoms.set_positions(np.round(atoms.get_positions(), {decimals}))")
+        return lines
+
+    def describe(self):
+        what = "fractional" if self.fractional else "Cartesian"
+        return f"Round {what} coordinates to {int(self.decimals)} dp"

@@ -22,10 +22,13 @@ from PySide6.QtWidgets import (
 
 from lumacryst.gui import theme
 from lumacryst.pipeline.steps import (
+    Center,
+    ConvertUnits,
     MergeStructures,
     OrientCrystal,
     Rattle,
     RemoveDuplicates,
+    RoundCoordinates,
     Separate,
     SetElement,
     SortAtoms,
@@ -169,7 +172,10 @@ class CleanDialog(_StepDialog):
     """Sort the atoms, drop duplicates, rename an element (B15)."""
 
     ACTIONS = (("Sort the atoms", "sort"), ("Remove duplicate atoms", "duplicates"),
-               ("Rename an element", "rename"))  # fmt: skip
+               ("Rename an element", "rename"),
+               ("Round the coordinates", "round"),
+               ("Read the coordinates as another unit", "units"))  # fmt: skip
+    UNITS = (("bohr", "bohr"), ("nanometres", "nm"), ("picometres", "pm"))
     ORDERS = (("by element", "element"), ("along x", "x"), ("along y", "y"), ("along z", "z"),
               ("along a", "a"), ("along b", "b"), ("along c", "c"))  # fmt: skip
 
@@ -185,6 +191,15 @@ class CleanDialog(_StepDialog):
         self.tolerance = _spin(0.001, 5.0, 0.1, 0.01, " Å")
         self.same = QCheckBox("Only atoms of the same element")
         self.same.setChecked(True)
+        self.decimals = QSpinBox()
+        self.decimals.setRange(0, 12)
+        self.decimals.setValue(4)
+        self.fractional = QCheckBox("Fractional coordinates")
+        self.fractional.setChecked(True)
+        self.round_cell = QCheckBox("The cell too")
+        self.unit = QComboBox()
+        for label, key in self.UNITS:
+            self.unit.addItem(label, key)
         self.old = QComboBox()
         self.new = QComboBox()
         for symbol in sorted(set(self.structure.symbols)) if self.structure else []:
@@ -198,11 +213,14 @@ class CleanDialog(_StepDialog):
         self.form.addRow("Within", self.tolerance)
         self.form.addRow("", self.same)
         self.form.addRow("Rename", _row(self.old, QLabel("→"), self.new))
+        self.form.addRow("Decimals", _row(self.decimals, self.fractional, self.round_cell))
+        self.form.addRow("Written in", self.unit)
         self.action.currentIndexChanged.connect(self._action_changed)
-        for w in (self.order, self.old, self.new):
+        for w in (self.order, self.old, self.new, self.unit):
             w.currentIndexChanged.connect(self._update)
         self.tolerance.valueChanged.connect(self._update)
-        for c in (self.reverse, self.same):
+        self.decimals.valueChanged.connect(self._update)
+        for c in (self.reverse, self.same, self.fractional, self.round_cell):
             c.toggled.connect(self._update)
         self._action_changed()
 
@@ -214,6 +232,9 @@ class CleanDialog(_StepDialog):
             w.setVisible(key == "duplicates")
         for w in (self.old, self.new):
             w.setVisible(key == "rename")
+        for w in (self.decimals, self.fractional, self.round_cell):
+            w.setVisible(key == "round")
+        self.unit.setVisible(key == "units")
         self._update()
 
     def step(self) -> Step:
@@ -222,6 +243,11 @@ class CleanDialog(_StepDialog):
             return SortAtoms(self.order.currentData(), self.reverse.isChecked())
         if key == "duplicates":
             return RemoveDuplicates(round(self.tolerance.value(), 4), self.same.isChecked())
+        if key == "round":
+            return RoundCoordinates(int(self.decimals.value()), self.fractional.isChecked(),
+                                    self.round_cell.isChecked())  # fmt: skip
+        if key == "units":
+            return ConvertUnits(self.unit.currentData())
         s = self.structure
         old, new = self.old.currentData(), self.new.currentData()
         if s is None or not old:
@@ -235,12 +261,53 @@ class CleanDialog(_StepDialog):
 
     def preview(self, step: Step) -> str:
         s = self.structure
+        if isinstance(step, ConvertUnits) and s is not None and s.has_cell:
+            import numpy as np
+
+            a = float(np.linalg.norm(s.cell[0]))
+            return f"a: {a:g} Å → {a * step.factor():g} Å"
         if isinstance(step, RemoveDuplicates) and s is not None:
             n = len(step.duplicates(s))
             if not n:
                 raise StepError("No atoms are within that distance of one another.")
             return f"{n} atom(s) would go, {len(s) - n} left"
         return step.describe()
+
+
+class CenterDialog(_StepDialog):
+    """Centre the atoms in the cell, on the origin, or in new vacuum (B14)."""
+
+    WAYS = (("In the unit cell", "cell"), ("On the origin", "origin"),
+            ("In a box of vacuum", "vacuum"))  # fmt: skip
+
+    def __init__(self, main):
+        super().__init__(main, "Centre")
+        self.about = QComboBox()
+        for label, key in self.WAYS:
+            self.about.addItem(label, key)
+        self.vacuum = _spin(0.0, 100.0, 10.0, 0.5, " Å")
+        self.axes = [QCheckBox(name) for name in ("a", "b", "c")]
+        for box in self.axes:
+            box.setChecked(True)
+        self.form.addRow("Centre", self.about)
+        self.form.addRow("Vacuum each side", self.vacuum)
+        self.form.addRow("Along", _row(*self.axes))
+        self.about.currentIndexChanged.connect(self._way_changed)
+        self.vacuum.valueChanged.connect(self._update)
+        for box in self.axes:
+            box.toggled.connect(self._update)
+        self._way_changed()
+
+    def _way_changed(self, *_):
+        self.vacuum.setVisible(self.about.currentData() == "vacuum")
+        self._update()
+
+    def step(self) -> Step:
+        return Center(
+            about=self.about.currentData(),
+            vacuum=round(self.vacuum.value(), 3),
+            axes=tuple(box.isChecked() for box in self.axes),
+        )
 
 
 class OrientDialog(_StepDialog):

@@ -39,6 +39,16 @@ class SceneGraph:
         self.triad_camera.local.position = (0, 0, 10)
         self._triad_texts: list[gfx.WorldObject] = []
         self.has_triad = False
+        #: Legend and scale bar (E10): a flat scene drawn in screen space over a
+        #: corner, like the triad. Screen-space text does not render on the software
+        #: adapter, so these are world-space objects seen by an orthographic camera
+        #: whose units are pixels — which also makes their size exact.
+        self.overlay = gfx.Scene()
+        self.overlay.add(gfx.AmbientLight(intensity=1.0))
+        self.overlay_camera = gfx.OrthographicCamera(100, 100)
+        self.overlay_camera.local.position = (0, 0, 10)
+        self.has_overlay = False
+        self._overlay_spec: tuple = (None, None, (0, 0))
 
     def set_scene(self, rs: RenderScene) -> None:
         self.render_scene = rs
@@ -76,6 +86,8 @@ class SceneGraph:
                 self.content.add(obj)
                 self._billboards.append(obj)
         self._set_triad(rs.axes)
+        self._overlay_spec = (rs.legend, rs.scale_bar, (0, 0))
+        self.has_overlay = rs.legend is not None or rs.scale_bar is not None
         self.set_background(rs.background, rs.background_top)
 
     def _set_triad(self, axes) -> None:
@@ -98,6 +110,72 @@ class SceneGraph:
             text.local.position = tuple(float(x) for x in d * 1.18)
             self.triad.add(text)
             self._triad_texts.append(text)
+
+    # ------------------------------------------------------------------ overlays
+    def render_overlay(self, renderer, camera=None) -> None:
+        """Draw the legend and the scale bar over what was just rendered (E10).
+
+        The bar's length on screen follows the camera, so the overlay is rebuilt when
+        the view has changed; everything else about it is fixed.
+        """
+        if not self.has_overlay:
+            return
+        width, height = renderer.logical_size
+        width, height = int(width), int(height)
+        legend, bar, built_for = self._overlay_spec
+        per_angstrom = _pixels_per_angstrom(camera, height) if bar is not None else 0.0
+        signature = (width, height, round(per_angstrom, 3))
+        if built_for != signature:
+            self._build_overlay(legend, bar, width, height, per_angstrom)
+            self._overlay_spec = (legend, bar, signature)
+        self.overlay_camera.width = max(width, 1)
+        self.overlay_camera.height = max(height, 1)
+        self.overlay_camera.local.position = (width / 2, -height / 2, 10)
+        # clear=False: the overlay goes over the frame that was just drawn
+        renderer.render(self.overlay, self.overlay_camera, rect=(0, 0, width, height),
+                        clear=False)  # fmt: skip
+
+    def _build_overlay(self, legend, bar, width: int, height: int, per_angstrom: float) -> None:
+        """Lay the overlay out in pixels, with y downwards from the top-left corner."""
+        self.overlay.clear()
+        self.overlay.add(gfx.AmbientLight(intensity=1.0))
+        margin = 14.0
+        if legend is not None and len(legend):
+            size = float(legend.size)
+            step = size * 1.55
+            block = step * len(legend)
+            right = legend.corner.endswith("right")
+            x = width - margin if right else margin
+            y = margin if legend.corner.startswith("top") else height - margin - block
+            for k, (label, rgba) in enumerate(legend.entries):
+                top = y + k * step
+                swatch = gfx.Mesh(
+                    gfx.plane_geometry(size, size),
+                    gfx.MeshBasicMaterial(color=tuple(float(c) for c in rgba)),
+                )
+                sx = x - size / 2 if right else x + size / 2
+                swatch.local.position = (sx, -(top + size / 2), 0)
+                self.overlay.add(swatch)
+                text = _flat_text(label, size, legend.color,
+                                  "middle-right" if right else "middle-left")  # fmt: skip
+                tx = x - size - 6 if right else x + size + 6
+                text.local.position = (tx, -(top + size / 2), 0)
+                self.overlay.add(text)
+        if bar is not None and per_angstrom > 0:
+            length = float(bar.length) * per_angstrom
+            length = max(10.0, min(length, width - 2 * margin))
+            right = bar.corner.endswith("right")
+            x1 = width - margin if right else margin + length
+            x0 = x1 - length
+            y = margin + bar.size if bar.corner.startswith("top") else height - margin
+            tint = tuple(float(c) for c in bar.color)
+            material = gfx.LineSegmentMaterial(thickness=float(bar.thickness), aa=True, color=tint)
+            points = np.array([[x0, -y, 0], [x1, -y, 0]], np.float32)
+            line = gfx.Line(gfx.Geometry(positions=points), material)
+            self.overlay.add(line)
+            text = _flat_text(bar.label, float(bar.size), bar.color, "bottom-center")
+            text.local.position = ((x0 + x1) / 2, -(y - bar.thickness - 3), 0)
+            self.overlay.add(text)
 
     def face(self, camera: gfx.Camera) -> None:
         """Turn labels towards the camera and align the triad with it (call per frame)."""
@@ -160,6 +238,42 @@ class SceneGraph:
             self.background.material.set_colors(bottom)
         else:
             self.background.material.set_colors(bottom, tuple(float(x) for x in top))
+
+
+def _flat_text(text: str, size: float, color, anchor: str) -> gfx.Text:
+    """Text for the pixel-space overlay: no billboarding, no depth test (E10)."""
+    material = gfx.TextMaterial(
+        color=tuple(float(c) for c in color) if not isinstance(color, str) else color,
+        outline_color="#00000000", outline_thickness=0.0, depth_test=False,
+    )  # fmt: skip
+    obj = gfx.Text(text=text, font_size=size, anchor=anchor, material=material)
+    obj.render_order = 30
+    return obj
+
+
+def _pixels_per_angstrom(camera, height_px: int) -> float:
+    """How many pixels an ångström covers at the centre of the view."""
+    if camera is None or height_px <= 0:
+        return 0.0
+    try:
+        state = camera.get_state()
+    except Exception:  # pragma: no cover - not a camera
+        return 0.0
+    fov = float(state.get("fov", 0.0) or 0.0)
+    if fov < 1e-6:  # orthographic: the view height is in world units
+        world = float(state.get("height", 0.0) or 0.0)
+        return height_px / world if world > 0 else 0.0
+    position = np.asarray(state.get("position", (0.0, 0.0, 1.0)), float)
+    target = state.get("target")
+    distance = (
+        float(np.linalg.norm(position - np.asarray(target, float)))
+        if target is not None
+        else float(np.linalg.norm(position))
+    )
+    if distance <= 0:
+        return 0.0
+    world = 2.0 * distance * np.tan(np.radians(fov) / 2.0)
+    return height_px / world if world > 0 else 0.0
 
 
 def _label(text: str, size: float, color) -> gfx.Text:
@@ -287,7 +401,15 @@ def render_image(
         from lumacryst.render.realtime import shadows as soft_shadows
 
         soft_shadows.apply_to(renderer, camera, shadows, shadow_reach, 1.0, h)
-    canvas.request_draw(lambda: renderer.render(graph.root, camera))
+
+    def draw() -> None:
+        corners = graph.has_triad or graph.has_overlay
+        renderer.render(graph.root, camera, flush=not corners)
+        if corners:  # the legend and the scale bar belong in a saved picture too (E10)
+            graph.render_triad(renderer)
+            graph.render_overlay(renderer, camera)
+
+    canvas.request_draw(draw)
     img = np.asarray(canvas.draw()).copy()
     if transparent:
         img = _unpremultiply(img)
