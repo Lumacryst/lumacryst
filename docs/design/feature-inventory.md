@@ -167,7 +167,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | E12 | Slice / cutoff planes ✅ | VESTA, OVITO | — | **Write** | P2 | H |
 | E13 | Overlay or side-by-side comparison of structures | VESTA, OVITO Pro | — | **Write** | P3 | M |
 | E14 | Partial occupancy display (pie-chart spheres) ✅ | VESTA | — | **Write** | P2 | M |
-| E15 | Trajectory lines | OVITO | — | **Write** | P3 | M |
+| E15 | Trajectory lines ✅ | OVITO | — | **Write** | P3 | M |
 | E16 | Surface mesh / solvent-accessible surface | OVITO | — | **Write** (alpha shapes) | P4 | L |
 | E17 | Phonon / vibrational mode animation | — | phonopy / ASE Vibrations eigenvectors | **Write** | P4 | M |
 
@@ -290,12 +290,12 @@ This document lists every feature we intend to cover, where the idea comes from 
 | M04 | Displacement vectors | OVITO | — | **Write** | P3 | M |
 | M05 | Atomic strain | OVITO | — | **Write** | P4 | L |
 | M06 | Bond-length and bond-angle distributions | OVITO Pro | — | **Write** | P3 | M |
-| M07 | Unwrap, centre-of-mass correction, smoothing, time averaging | OVITO | — | **Write** | P3 | M |
-| M08 | Histogram, scatter plot, time series, spatial binning | OVITO | — | **Write** | P3 | M |
+| M07 | Unwrap, centre-of-mass correction, smoothing, time averaging ✅ | OVITO | — | **Write** | P3 | M |
+| M08 | Histogram, scatter plot, time series, spatial binning ✅ | OVITO | — | **Write** | P3 | M |
 | M09 | Cluster analysis | OVITO | `dep: SciPy / NetworkX` | **Write** | P4 | L |
 | M10 | Spatial correlation, structure factor | OVITO | — | **Write** | P4 | L |
 | M11 | Velocity autocorrelation → vibrational DOS | — | — | **Write** | P4 | L |
-| M12 | Energy / temperature / pressure vs time | VASPKIT | pmg `Oszicar, Outcar`; LAMMPS log parse | Plots | P3 | M |
+| M12 | Energy / temperature / pressure vs time ✅ | VASPKIT | pmg `Oszicar, Outcar`; LAMMPS log parse | Plots | P3 | M |
 
 ## N. Structure identification and defect analysis
 

@@ -65,6 +65,7 @@ from lumacryst.pipeline.steps import (
     FixAtoms,
     FixLayers,
     GrainBoundary,
+    ProcessTrajectory,
     Roll,
     SetElement,
     SetVacuum,
@@ -171,6 +172,11 @@ class MainWindow(QMainWindow):
         self.display_dialog = None
         self.rdf_window = None
         self.diffraction_window = None
+        self.plots_window = None
+        #: Trajectory lines (E15): whether they are drawn, and the cached paths.
+        self.show_trails = False
+        self._trails = None
+        self.trail_smoothing = 1
         self.stm_window = None
         self.coverage_window = None
         self.coordination_window = None
@@ -343,6 +349,9 @@ class MainWindow(QMainWindow):
         overlay = self._measure_overlay()
         if overlay is not None:
             rs.lines.append(overlay)
+        trail = self._trail_overlay()
+        if trail is not None:
+            rs.lines.append(trail)
         self._update_title()
         self._show_scene_warnings(rs)
         self.graph.set_scene(rs)
@@ -1086,6 +1095,37 @@ class MainWindow(QMainWindow):
         self.stm_window.raise_()
         return self.stm_window
 
+    def show_plots(self, tab: int = 0):
+        """Distributions of per-atom data, and the run log (M08, M12)."""
+        from lumacryst.gui.plots_window import PlotsWindow
+
+        if self.data is None and tab != 3:
+            QMessageBox.information(self, "Distributions", "Open a structure first.")
+            return None
+        self.note_use("plots")
+        if self.plots_window is None:
+            self.plots_window = PlotsWindow(self)
+        self.plots_window.tabs.setCurrentIndex(int(tab))
+        self.plots_window.set_data(self.data)
+        self.plots_window.show()
+        self.plots_window.raise_()
+        return self.plots_window
+
+    def process_trajectory_dialog(self):
+        """Unwrap, hold the centre of mass still, smooth or time-average (M07)."""
+        if self.data is None or self.data.trajectory is None:
+            QMessageBox.information(
+                self, "Clean Up a Trajectory",
+                "This works on a trajectory: open a multi-frame file first.",
+            )  # fmt: skip
+            return None
+        from lumacryst.gui.trajectory_dialog import TrajectoryDialog
+
+        dlg = TrajectoryDialog(self.data, self)
+        if exec_modal(dlg):
+            self.apply_step(ProcessTrajectory(**dlg.params()))
+        return dlg
+
     def show_rdf(self):
         """RDF window (M02)."""
         from lumacryst.gui.md_windows import RDFWindow
@@ -1177,6 +1217,48 @@ class MainWindow(QMainWindow):
             self.measure_panel.blockSignals(True)
             self.measure_panel.reset()
             self.measure_panel.blockSignals(False)
+
+    # ------------------------------------------------------------------ trails (E15)
+    def toggle_trails(self, on: bool | None = None) -> bool:
+        """Draw the path each atom took over the trajectory (E15)."""
+        if on is None:
+            on = not self.show_trails
+        on = bool(on)
+        if on and (self.data is None or self.data.trajectory is None):
+            self.statusBar().showMessage(
+                "Trails need a trajectory: open a multi-frame file first.", 8000
+            )
+            self.actions["dyn.trails"].setChecked(False)
+            return False
+        self.show_trails = on
+        self._trails = None  # recomputed on the next draw
+        self.actions["dyn.trails"].setChecked(on)
+        self.refresh()
+        return on
+
+    def _trail_overlay(self):
+        """The trajectory lines, computed once and kept until the trajectory changes."""
+        if not self.show_trails or self.data is None:
+            return None
+        reader = self.data.trajectory
+        if reader is None or len(reader) < 2:
+            return None
+        from lumacryst.visual.scene import LineSegments
+
+        if self._trails is None:
+            from lumacryst.analysis.trajectory_tools import TrajectoryToolError, trails
+
+            try:
+                positions, cells, _frames = reader.positions(step=max(1, len(reader) // 400))
+                self._trails = trails(positions, cells, window=self.trail_smoothing)
+            except (TrajectoryToolError, ValueError, OSError) as error:
+                self.statusBar().showMessage(f"Could not draw the trails: {error}", 8000)
+                self.show_trails = False
+                return None
+        segments = self._trails.segments()
+        if not len(segments):
+            return None
+        return LineSegments(segments, color=(0.20, 0.45, 0.85, 0.75), width=1.2)
 
     def _measure_overlay(self):
         from lumacryst.visual.scene import LineSegments
@@ -2906,6 +2988,10 @@ class MainWindow(QMainWindow):
         r.bind("analyze.stm", self.show_stm)
         r.bind("export.3d", self.model_export_dialog)
         r.bind("export.code", self.code_export_dialog)
+        r.bind("dyn.plots", self.show_plots)
+        r.bind("dyn.runlog", lambda: self.show_plots(3))
+        r.bind("dyn.trails", self.toggle_trails)
+        r.bind("dyn.process", self.process_trajectory_dialog)
         r.bind("build.roll", self.roll_dialog)
         r.bind("build.twist", self.twist_dialog)
         r.bind("dyn.velocities", self.velocities_dialog)

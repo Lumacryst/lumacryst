@@ -623,6 +623,93 @@ class SetVelocities(Step):
 
 @register_step
 @dataclass(frozen=True)
+class ProcessTrajectory(Step):
+    """Unwrap, hold the centre of mass still, smooth or time-average a run (M07).
+
+    Each correction is well defined for a single frame given the frames around it, so
+    this behaves like any other step: it runs on whichever frame is being shown, is
+    undoable, and is saved in a project. Unwrapping frame *k* needs frames 0…*k*,
+    smoothing needs the window around it, and the time average needs all of them —
+    which is why the average is capped and says so rather than reading a 40 GB file.
+    """
+
+    type_name: ClassVar[str] = "process_trajectory"
+    #: Frames above which the time average refuses rather than reading the lot.
+    LIMIT: ClassVar[int] = 5_000
+
+    unwrap: bool = True
+    centre: bool = False
+    window: int = 1
+    average: bool = False
+
+    def apply(self, data):
+        from lumacryst.analysis.trajectory_tools import TrajectoryToolError, process
+
+        s = _structure(data)
+        reader = data.trajectory
+        if reader is None or len(reader) < 2:
+            raise StepError("this works on a trajectory: open a multi-frame file first")
+        frame = int(data.metadata.get("frame", 0) or 0)
+        if self.average and len(reader) > self.LIMIT:
+            raise StepError(
+                f"averaging {len(reader)} frames would read the whole file "
+                f"(the limit is {self.LIMIT}); use a trajectory with fewer frames, or "
+                "gather every Nth frame first with `lumacryst gather`"
+            )
+        start, stop, step = self._range(frame, len(reader))
+        try:
+            positions, cells, numbers = reader.positions(start, stop, step)
+            out, report = process(
+                positions, cells,
+                pbc=tuple(bool(v) for v in s.pbc), masses=s.to_ase().get_masses(),
+                unwrap_jumps=bool(self.unwrap), centre=bool(self.centre),
+                window=int(self.window), average=bool(self.average),
+            )  # fmt: skip
+        except (TrajectoryToolError, ValueError) as error:
+            raise StepError(str(error)) from error
+        atoms = s.to_ase()
+        if len(out[0]) != len(atoms):
+            raise StepError(
+                f"frame {frame} has {len(atoms)} atoms but the frames used have "
+                f"{len(out[0])}; a trajectory whose atom count changes cannot be "
+                "processed this way"
+            )
+        which = 0 if self.average else int(np.argmin(np.abs(numbers - frame)))
+        atoms.set_positions(out[which])
+        built = _rebuild(data, atoms)
+        return built.replace(metadata={**built.metadata, "trajectory": report.summary()})
+
+    def _range(self, frame: int, total: int) -> tuple[int, int, int]:
+        """Which frames this correction needs: all of them, or a window."""
+        if self.average or self.unwrap or self.centre:
+            return 0, total, 1  # unwrapping and drift are measured from the start
+        half = max(int(self.window) // 2, 0)
+        return max(0, frame - half), min(total, frame + half + 1), 1
+
+    def python(self):
+        return [
+            "from lumacryst.analysis.trajectory_tools import process",
+            "positions, cells, _frames = reader.positions()",
+            f"positions, report = process(positions, cells, unwrap_jumps={bool(self.unwrap)!r},",
+            f"                            centre={bool(self.centre)!r}, "
+            f"window={int(self.window)}, average={bool(self.average)!r})",
+        ]
+
+    def describe(self):
+        parts = []
+        if self.unwrap:
+            parts.append("unwrapped")
+        if self.centre:
+            parts.append("centre of mass held")
+        if int(self.window) > 1:
+            parts.append(f"smoothed over {int(self.window)}")
+        if self.average:
+            parts.append("time-averaged")
+        return "Trajectory: " + (", ".join(parts) if parts else "unchanged")
+
+
+@register_step
+@dataclass(frozen=True)
 class Wrap(Step):
     """Move atoms back into the unit cell along periodic directions (B14)."""
 
