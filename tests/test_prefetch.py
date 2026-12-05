@@ -247,3 +247,46 @@ def test_the_worker_setting_is_read_and_bounded() -> None:
     assert read_workers() == 32, "and there is a ceiling"
     settings.set(READ_WORKERS_SETTING, "lots")
     assert read_workers() == prefetch.WORKERS, "rubbish falls back to the default"
+
+
+# ------------------------------------------------------------------ portability
+def test_the_windows_path_reads_the_same_bytes(big, monkeypatch) -> None:
+    """Windows has no os.pread, so each thread seeks in a handle of its own."""
+    monkeypatch.setattr(prefetch, "HAS_PREAD", False)
+    with prefetch.Prefetcher(big, chunk=1 << 16, workers=4, adaptive=False) as reader:
+        assert _read_all(reader) == big.read_bytes()
+
+
+def test_per_thread_handles_are_closed(big, monkeypatch) -> None:
+    monkeypatch.setattr(prefetch, "HAS_PREAD", False)
+    reader = prefetch.Prefetcher(big, chunk=1 << 16, workers=3, adaptive=False)
+    reader.open()
+    _read_all(reader)
+    opened = list(reader._extra_fds)
+    assert opened, "no extra handles were opened"
+    reader.close()
+    for fd in opened:
+        with pytest.raises(OSError):
+            os.fstat(fd)
+
+
+def test_a_short_read_is_finished_not_mistaken_for_the_end(big) -> None:
+    """Network filesystems answer short all the time; a shrunken block would look
+    like the end of the file to the indexer."""
+
+    def dribble(fd, size, offset):
+        return os.pread(fd, min(size, 97), offset)  # never a whole block
+
+    reader = prefetch.Prefetcher(big, chunk=1 << 13, workers=1, reader=dribble)
+    reader.open()
+    blocks = []
+    offset = 0
+    while True:
+        block = reader.block_at(offset)
+        if not block:
+            break
+        blocks.append(block)
+        offset += len(block)
+    reader.close()
+    assert b"".join(blocks) == big.read_bytes()
+    assert len(blocks[0]) == 1 << 13, "the first block was not completed"

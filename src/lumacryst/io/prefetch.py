@@ -12,11 +12,13 @@ whatever the bandwidth is. On a mount 40 ms away, 8 MiB per round trip comes out
 (NFS ``rsize``, sshfs's default 128 KiB) turns one wait into dozens, and a few
 megabytes a second is exactly what that looks like.
 
-The fix is to have several reads outstanding at once. ``os.pread`` reads at an
-absolute offset without moving the file position and releases the interpreter lock
-while it waits, so a handful of threads can keep the link busy. Nothing else about
-the indexer changes: it still asks for one block at a time, in order, and this class
-has usually fetched the next few already.
+The fix is to have several reads outstanding at once. On Unix ``os.pread`` reads at
+an absolute offset without moving the file position and releases the interpreter lock
+while it waits, so a handful of threads can keep the link busy. Windows has no
+``pread``, so each thread gets a handle of its own and seeks in it — the same effect,
+one more file descriptor per worker. Nothing else about the indexer changes: it still
+asks for one block at a time, in order, and this class has usually fetched the next
+few already.
 
 On local storage this costs nothing measurable — the kernel's own readahead is
 already doing the same job — so there is no need to detect what kind of filesystem a
@@ -25,12 +27,17 @@ file is on, which cannot be done portably anyway.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 
 log = logging.getLogger(__name__)
+
+#: Whether this platform can read at an offset without moving the file position.
+#: Windows cannot, and gets a handle per thread instead.
+HAS_PREAD = hasattr(os, "pread")
 
 #: Blocks to keep in flight ahead of the one being read. Four is enough to hide a
 #: round trip on the mounts this was measured on; more costs memory for no gain.
@@ -75,6 +82,10 @@ class Prefetcher:
         self._pool: ThreadPoolExecutor | None = None
         self._pending: dict[int, Future] = {}
         self._lock = threading.Lock()
+        #: One handle per worker thread where there is no ``pread`` (Windows), since
+        #: seeking in a shared handle from several threads would read the wrong bytes.
+        self._local = threading.local()
+        self._extra_fds: list[int] = []
         self.size = 0
         #: How many blocks were ready when they were asked for, and how many were not.
         self.hits = 0
@@ -113,6 +124,16 @@ class Prefetcher:
             )  # fmt: skip
             self._start_pool()
 
+    def _thread_fd(self) -> int:
+        """A file descriptor this thread may seek in."""
+        fd = getattr(self._local, "fd", None)
+        if fd is None:
+            fd = os.open(self.path, os.O_RDONLY)
+            self._local.fd = fd
+            with self._lock:
+                self._extra_fds.append(fd)
+        return fd
+
     def close(self) -> None:
         pool, self._pool = self._pool, None
         with self._lock:
@@ -124,13 +145,41 @@ class Prefetcher:
         if self._fd is not None:
             os.close(self._fd)
             self._fd = None
+        with self._lock:
+            extra, self._extra_fds = self._extra_fds, []
+        for fd in extra:
+            with contextlib.suppress(OSError):  # already gone
+                os.close(fd)
+        self._local = threading.local()
 
     # ------------------------------------------------------------------ reading
     def _read(self, offset: int) -> bytes:
-        """One block, read now, on whichever thread asks."""
-        if self._read_at is not None:
-            return self._read_at(self._fd, self.chunk, offset)
-        return os.pread(self._fd, self.chunk, offset)
+        """One whole block, read now, on whichever thread asks.
+
+        A read may come back short — on a network filesystem it often does — so this
+        asks again until it has the block or reaches the end of the file. Without that
+        a block would silently shrink and the indexer would mistake it for the end.
+        """
+        out = bytearray()
+        while len(out) < self.chunk:
+            want = self.chunk - len(out)
+            at = offset + len(out)
+            if at >= self.size:
+                break
+            got = self._read_once(at, want)
+            if not got:
+                break
+            out += got
+        return bytes(out)
+
+    def _read_once(self, offset: int, size: int) -> bytes:
+        if self._read_at is not None:  # the tests' stand-in for the real read
+            return self._read_at(self._fd, size, offset)
+        if HAS_PREAD:
+            return os.pread(self._fd, size, offset)
+        fd = self._thread_fd()  # Windows: this thread's own handle, so seeking is safe
+        os.lseek(fd, offset, os.SEEK_SET)
+        return os.read(fd, size)
 
     def block_at(self, offset: int) -> bytes:
         """The block beginning at ``offset``; empty at or past the end of the file."""
