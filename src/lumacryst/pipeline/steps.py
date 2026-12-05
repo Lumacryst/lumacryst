@@ -1016,6 +1016,37 @@ class OrientCrystal(Step):
 
 @register_step
 @dataclass(frozen=True)
+class Passivate(Step):
+    """Cap dangling bonds with hydrogen (B25).
+
+    An atom is short of neighbours when it has fewer than the most any atom of that
+    element has in this structure; a hydrogen goes where the missing neighbours
+    would have been. Useful on a wire, a ribbon, a cluster or a slab that is about
+    to be handed to a molecular code.
+    """
+
+    type_name: ClassVar[str] = "passivate"
+    element: str = "H"
+    bond: float = 0.0  # Å; 0 means the usual length for the element being capped
+    slack: float = 0.45  # Å beyond the covalent radii that still counts as a bond
+
+    def apply(self, data):
+        from lumacryst.builders.lowdim import passivate
+
+        s = _structure(data)
+        if len(s) == 0:
+            raise StepError("there are no atoms to cap")
+        atoms = passivate(s.to_ase(), self.element, self.bond or None, self.slack)
+        if len(atoms) == len(s):
+            raise StepError("every atom already has as many neighbours as its element does")
+        return _rebuild(data, atoms)
+
+    def describe(self):
+        return f"Cap dangling bonds with {self.element}"
+
+
+@register_step
+@dataclass(frozen=True)
 class Rattle(Step):
     """Displace atoms at random (B31), e.g. to break a symmetry before a relaxation."""
 

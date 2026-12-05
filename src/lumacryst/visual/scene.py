@@ -175,6 +175,9 @@ class RenderScene:
     meshes: list[MeshBatch] = field(default_factory=list)
     labels: list[LabelBatch] = field(default_factory=list)
     background: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0)
+    #: The colour at the top of the canvas when the background is a gradient (G12);
+    #: None for a flat one. ``background`` is then the colour at the bottom.
+    background_top: tuple[float, float, float, float] | None = None
     shading: Shading = field(default_factory=Shading)
     #: Material of each surface (G12), as (surface, material) pairs; see
     #: :mod:`lumacryst.visual.materials`.

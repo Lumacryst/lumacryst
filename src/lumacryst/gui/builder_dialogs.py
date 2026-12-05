@@ -717,3 +717,131 @@ class MoleculeDialog(_BuilderDialog):
         cell = (f", box {atoms.cell.lengths()[0]:.1f} × {atoms.cell.lengths()[1]:.1f} × "
                 f"{atoms.cell.lengths()[2]:.1f} Å" if atoms.cell.rank == 3 else "")  # fmt: skip
         self._show(True, f"{atoms.get_chemical_formula()}, {len(atoms)} atoms{cell}")
+
+
+# -------------------------------------------------------- tubes, ribbons, wires (B08, B22, B20)
+class LowDimensionalDialog(_BuilderDialog):
+    """A nanotube, a nanoribbon or a nanowire, with a picture of what you will get."""
+
+    KINDS = (("tube", "Nanotube"), ("ribbon", "Nanoribbon"), ("wire", "Nanowire"))
+
+    def __init__(self, parent=None):
+        from PySide6.QtWidgets import QStackedWidget
+
+        from lumacryst.builders.lowdim import EDGES, SECTIONS
+
+        super().__init__("Nanotube, Ribbon or Wire", parent, picture=True)
+        self.kind = QComboBox()
+        for key, label in self.KINDS:
+            self.kind.addItem(label, key)
+
+        self.symbol = QLineEdit("C")
+        self.n, self.m = _ispin(1, 60, 6), _ispin(0, 60, 6)
+        self.length = _ispin(1, 40, 2)
+        self.width = _ispin(1, 40, 3)
+        self.ribbon_length = _ispin(1, 40, 4)
+        self.edge = QComboBox()
+        for name in EDGES:
+            self.edge.addItem(name.capitalize(), name)
+
+        self.wire_symbol = QLineEdit("Si")
+        self.structure = QComboBox()
+        for name in ("diamond", "fcc", "bcc", "hcp", "sc"):
+            self.structure.addItem(name, name)
+        self.a = _spin(1.0, 20.0, 5.43, 0.01, " Å")
+        self.direction = [_ispin(-9, 9, v) for v in (0, 0, 1)]
+        self.diameter = _spin(2.0, 100.0, 12.0, 0.5, " Å")
+        self.wire_length = _ispin(1, 20, 2)
+        self.section = QComboBox()
+        for name in SECTIONS:
+            self.section.addItem(name.capitalize(), name)
+
+        self.vacuum = _spin(0.0, 50.0, 10.0, 0.5, " Å")
+        self.cap = QCheckBox("Cap the dangling bonds with hydrogen")
+
+        direction_row = QWidget()
+        row = QHBoxLayout(direction_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        for box in self.direction:
+            row.addWidget(box)
+
+        self.pages = QStackedWidget()
+        for rows in (
+            (("Element", self.symbol), ("n", self.n), ("m", self.m), ("Length", self.length)),
+            (
+                ("Element", self.symbol),
+                ("Width", self.width),
+                ("Length", self.ribbon_length),
+                ("Edge", self.edge),
+            ),
+            (
+                ("Element", self.wire_symbol),
+                ("Crystal", self.structure),
+                ("a", self.a),
+                ("Along [uvw]", direction_row),
+                ("Diameter", self.diameter),
+                ("Length", self.wire_length),
+                ("Cross-section", self.section),
+            ),
+        ):
+            page = QWidget()
+            form = QFormLayout(page)
+            form.setContentsMargins(0, 0, 0, 0)
+            for label, widget in rows:
+                form.addRow(label, widget)
+            self.pages.addWidget(page)
+
+        self.form.addRow("Build", self.kind)
+        self.form.addRow(self.pages)
+        self.form.addRow("Vacuum", self.vacuum)
+        self.form.addRow("", self.cap)
+
+        for widget in (self.n, self.m, self.length, self.width, self.ribbon_length,
+                       self.a, self.diameter, self.wire_length, self.vacuum,
+                       *self.direction):  # fmt: skip
+            widget.valueChanged.connect(self._update)
+        for widget in (self.kind, self.edge, self.structure, self.section):
+            widget.currentIndexChanged.connect(self._update)
+        for widget in (self.symbol, self.wire_symbol):
+            widget.textChanged.connect(self._update)
+        self.cap.toggled.connect(self._update)
+        self._update()
+
+    def params(self) -> dict:
+        kind = self.kind.currentData()
+        common = {"kind": kind, "vacuum": round(self.vacuum.value(), 3),
+                  "passivate": self.cap.isChecked()}  # fmt: skip
+        if kind == "tube":
+            return {**common, "n": self.n.value(), "m": self.m.value(),
+                    "length": self.length.value(),
+                    "symbol": self.symbol.text().strip() or "C"}  # fmt: skip
+        if kind == "ribbon":
+            return {**common, "n": self.width.value(), "m": self.ribbon_length.value(),
+                    "edge": self.edge.currentData(),
+                    "symbol": self.symbol.text().strip() or "C"}  # fmt: skip
+        return {**common, "bulk_name": self.wire_symbol.text().strip() or "Si",
+                "bulk_crystalstructure": self.structure.currentData(),
+                "bulk_a": round(self.a.value(), 6),
+                "bulk_cubic": True,
+                "direction": tuple(box.value() for box in self.direction),
+                "diameter": round(self.diameter.value(), 3),
+                "length": self.wire_length.value(),
+                "section": self.section.currentData()}  # fmt: skip
+
+    def _update(self, *_):
+        from lumacryst.builders.lowdim import BuildError as LowDimError
+        from lumacryst.builders.lowdim import build_from_params, tube_diameter
+
+        self.pages.setCurrentIndex(self.kind.currentIndex())
+        params = self.params()
+        try:
+            atoms = build_from_params(**params)
+        except (LowDimError, BuildError, ValueError, RuntimeError) as e:
+            self._show(False, str(e))
+            return
+        note = f"{atoms.get_chemical_formula()} · {len(atoms)} atoms"
+        if params["kind"] == "tube":
+            note += f" · {tube_diameter(atoms):.2f} Å across"
+        extent = np.ptp(atoms.positions[:, 2]) if len(atoms) else 0.0
+        self._show(True, f"{note} · {extent:.1f} Å long")
+        self.show_structure(atoms)

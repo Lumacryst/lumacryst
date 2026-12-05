@@ -149,6 +149,12 @@ def _molecule(**p):
     return build_molecule(**p)
 
 
+def _lowdim(**p):
+    from lumacryst.builders.lowdim import build_from_params
+
+    return build_from_params(**p)
+
+
 def _spacegroup(**p):
     from lumacryst.builders.spacegroup import build_from_spacegroup
 
@@ -156,7 +162,8 @@ def _spacegroup(**p):
 
 
 BUILDERS = {"bulk": _bulk, "surface": _surface, "nanoparticle": _nanoparticle,
-            "spacegroup": _spacegroup, "molecule": _molecule, "moire": _moire}  # fmt: skip
+            "spacegroup": _spacegroup, "molecule": _molecule, "moire": _moire,
+            "lowdim": _lowdim}  # fmt: skip
 
 Source = FileSource | MemorySource | BuildSource
 

@@ -273,12 +273,21 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ rendering
     def _draw(self) -> None:
+        self._apply_occlusion()
         self.graph.face(self.camera)
         if self.graph.has_triad:
             self.renderer.render(self.graph.root, self.camera, flush=False)
             self.graph.render_triad(self.renderer)
         else:
             self.renderer.render(self.graph.root, self.camera)
+
+    def _apply_occlusion(self) -> None:
+        """Keep the ambient-occlusion pass in step with the style and the camera (G01)."""
+        from lumacryst.render.realtime import occlusion
+
+        _width, height = self.canvas.get_physical_size()
+        occlusion.apply_to(self.renderer, self.camera, self.style_.ambient_occlusion,
+                           self.style_.ao_radius, 1.0, max(1, int(height)))  # fmt: skip
 
     def refresh(self, reset_camera: bool = False) -> None:
         if self.data is None:
@@ -1916,6 +1925,31 @@ class MainWindow(QMainWindow):
         if exec_modal(dlg):
             self.build_new("bulk", **dlg.params())
 
+    def lowdim_dialog(self) -> None:
+        """Build → Nanotube / Nanoribbon / Nanowire (B08, B22, B20)."""
+        from lumacryst.gui.builder_dialogs import LowDimensionalDialog
+
+        dlg = LowDimensionalDialog(self)
+        if exec_modal(dlg):
+            self.build_new("lowdim", **dlg.params())
+        return dlg
+
+    def passivate_structure(self) -> None:
+        """Build → Passivate (B25): hydrogen on whatever bonds are left dangling."""
+        from lumacryst.pipeline.steps import Passivate
+
+        if self.data is None:
+            return None
+        before = len(self.data.structure)
+        self.apply_step(Passivate())
+        if self.data is not None:
+            added = len(self.data.structure) - before
+            self.statusBar().showMessage(
+                f"Capped {added} dangling bond{'s' if added != 1 else ''} with hydrogen", 6000
+            )
+        self.note_use("B25")
+        return None
+
     def nanoparticle_dialog(self) -> None:
         from lumacryst.gui.builder_dialogs import NanoparticleDialog
 
@@ -2156,6 +2190,23 @@ class MainWindow(QMainWindow):
         self.note_use("G05")
         return dlg
 
+    def background_dialog(self):
+        """View → Background (G12): a colour or a gradient behind the structure."""
+        from lumacryst.gui.background_dialog import BackgroundDialog
+
+        dlg = BackgroundDialog(self)
+        exec_modal(dlg)
+        return dlg
+
+    def occlusion_dialog(self):
+        """Render → Ambient Occlusion (G01)."""
+        from lumacryst.gui.occlusion_dialog import OcclusionDialog
+
+        dlg = OcclusionDialog(self)
+        exec_modal(dlg)
+        self.note_use("G01")
+        return dlg
+
     def materials_dialog(self, focus: str = "material"):
         """Render → Materials (G12): what each surface is made of, and the lighting."""
         from lumacryst.gui.materials_dialog import MaterialsDialog
@@ -2321,6 +2372,9 @@ class MainWindow(QMainWindow):
         r.bind("build.spacegroup", self.spacegroup_dialog)
         r.bind("build.molecule", self.molecule_dialog)
         r.bind("build.moire", self.moire_dialog)
+        for cid in ("build.nanotube", "build.ribbon", "build.nanowire"):
+            r.bind(cid, self.lowdim_dialog)
+        r.bind("build.passivate", self.passivate_structure)
         r.bind("file.batch_convert", self.batch_convert_dialog)
         r.bind("build.defect", self.defect_dialog)
         r.bind("analyze.compare", self.show_compare)
@@ -2355,6 +2409,8 @@ class MainWindow(QMainWindow):
         r.bind("surface.free_energy", self.show_thermo)
         r.bind("elec.kpoints", lambda: self.show_vasp_inputs("kpoints"))
         r.bind("elec.magmom", lambda: self.show_vasp_inputs("magnetism"))
+        r.bind("render.ao", self.occlusion_dialog)
+        r.bind("view.background", self.background_dialog)
         r.bind("render.materials", self.materials_dialog)
         r.bind("render.lighting", lambda: self.materials_dialog("lighting"))
         r.bind("export.cite", self.cite_dialog)

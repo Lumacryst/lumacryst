@@ -18,6 +18,7 @@ from lumacryst.pipeline.steps import (
     FixLayers,
     MergeStructures,
     OrientCrystal,
+    Passivate,
     PointDefect,
     Rattle,
     RemoveDuplicates,
@@ -194,6 +195,7 @@ def test_every_step_type_roundtrips():
         "separate": Separate(0.9, 10),
         "resolve_disorder": ResolveDisorder("random", 4),
         "merge": MergeStructures("other.cif", "stack", 1, 1.5, (0.0, 0.0, 0.0), False, 0.3),
+        "passivate": Passivate("H", 1.1, 0.4),
     }
     assert set(examples) == set(STEP_TYPES)
     for step in examples.values():

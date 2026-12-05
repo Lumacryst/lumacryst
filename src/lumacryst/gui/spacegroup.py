@@ -10,6 +10,7 @@ once the answer is in.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 
 from PySide6.QtCore import QObject, QThreadPool, Signal
@@ -46,7 +47,8 @@ class SpaceGroupLookup(QObject):
             log.exception("space group lookup failed")
         finally:
             self._busy.discard(id(structure))
-            self.found.emit(structure, label)
+            with contextlib.suppress(RuntimeError):
+                self.found.emit(structure, label)  # the window may have closed
 
     def wait(self, ms: int = 10_000) -> bool:
         """Wait for the searches to finish (tests)."""
