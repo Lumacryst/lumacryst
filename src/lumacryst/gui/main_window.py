@@ -65,12 +65,16 @@ from lumacryst.pipeline.steps import (
     FixAtoms,
     FixLayers,
     GrainBoundary,
+    Roll,
     SetElement,
     SetVacuum,
+    SetVelocities,
     StackWith,
     Step,
     StepError,
     Supercell,
+    TidyCell,
+    Twist,
     Wrap,
 )
 from lumacryst.render.realtime import gpu
@@ -2417,6 +2421,43 @@ class MainWindow(QMainWindow):
         else:
             self.build_new("stack", **dlg.params())
 
+    def cell_dialog(self) -> None:
+        """Reduce, unskew or rebox the cell (B34)."""
+        if not self.data or self.data.structure is None:
+            return
+        from lumacryst.gui.deform_dialogs import CellDialog
+
+        dlg = CellDialog(self.data.structure, self)
+        if exec_modal(dlg):
+            self.apply_step(TidyCell(**dlg.params()))
+
+    def roll_dialog(self) -> None:
+        """Roll a sheet into a tube or bend it to a radius (B29)."""
+        self._deform_dialog("roll")
+
+    def twist_dialog(self) -> None:
+        """Twist about an axis (B29)."""
+        self._deform_dialog("twist")
+
+    def _deform_dialog(self, mode: str) -> None:
+        if not self.data or self.data.structure is None:
+            return
+        from lumacryst.gui.deform_dialogs import DeformDialog
+
+        dlg = DeformDialog(self.data.structure, self, mode=mode)
+        if exec_modal(dlg):
+            self.apply_step(Twist(**dlg.params()) if mode == "twist" else Roll(**dlg.params()))
+
+    def velocities_dialog(self) -> None:
+        """Draw initial velocities from a Maxwell-Boltzmann distribution (B36)."""
+        if not self.data or self.data.structure is None:
+            return
+        from lumacryst.gui.deform_dialogs import VelocityDialog
+
+        dlg = VelocityDialog(self.data.structure, self)
+        if exec_modal(dlg):
+            self.apply_step(SetVelocities(**dlg.params()))
+
     def vacuum_dialog(self) -> None:
         if not self.data:
             return
@@ -2766,6 +2807,10 @@ class MainWindow(QMainWindow):
         r.bind("surface.cleave", self.cleave_dialog)
         r.bind("build.grain_boundary", self.boundary_dialog)
         r.bind("build.interface", self.interface_dialog)
+        r.bind("build.tidy_cell", self.cell_dialog)
+        r.bind("build.roll", self.roll_dialog)
+        r.bind("build.twist", self.twist_dialog)
+        r.bind("dyn.velocities", self.velocities_dialog)
         r.bind("build.vdw_stack", self.stack_dialog)
         r.bind("surface.vacuum", self.vacuum_dialog)
         r.bind("surface.fix_layers", self.fix_layers_dialog)

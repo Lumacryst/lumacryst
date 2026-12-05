@@ -103,14 +103,14 @@ This document lists every feature we intend to cover, where the idea comes from 
 | B26 | Polycrystals by Voronoi tessellation (grain count/size, random or given orientations) | Atomsk | — | **Write** | P3 | M |
 | B27 | Orient crystal along arbitrary [hkl] axes; find an equivalent orthogonal cell ✅ | Atomsk | partial (pmg transformations) | **Write** | P2 | H |
 | B28 | Selection-based transforms: rotate, mirror, shift part of the system, swap axes ✅ (swap axes still to do) | Atomsk | ASE `rotate`, `translate` | Gizmo-based UI | P2 | H |
-| B29 | Roll/bend sheets around an axis; apply torsion | Atomsk | — | **Write** | P3 | M |
+| B29 | Roll/bend sheets around an axis; apply torsion ✅ | Atomsk | — | **Write** | P3 | M |
 | B30 | Merge / stack systems along an axis ✅ | Atomsk | `ASE ase.build.stack` | UI | P2 | H |
 | B31 | Random displacements (rattle); separate atoms that are too close ✅ | Atomsk | `ASE Atoms.rattle` | **Write** separate | P2 | M |
 | B32 | Cracks (mode I/II/III displacement fields) | Atomsk | — | **Write** | P4 | L |
 | B33 | Apply stress (via elastic tensor) rather than strain | Atomsk | pmg `ElasticTensor` | **Write** | P4 | L |
-| B34 | Unskew / reduce / rebox cells | Atomsk | partial | **Write** | P3 | L |
+| B34 | Unskew / reduce / rebox cells ✅ | Atomsk | partial | **Write** | P3 | L |
 | B35 | Core–shell models for shell-model potentials (add, bind, remove shells) | Atomsk | — | **Write** | Later | L |
-| B36 | Initial velocities from a Maxwell–Boltzmann distribution | Atomsk | `ASE MaxwellBoltzmannDistribution` | UI | P3 | M |
+| B36 | Initial velocities from a Maxwell–Boltzmann distribution ✅ | Atomsk | `ASE MaxwellBoltzmannDistribution` | UI | P3 | M |
 
 ## C. Symmetry and crystallography
 

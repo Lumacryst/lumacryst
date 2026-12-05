@@ -441,6 +441,188 @@ class StackWith(Step):
 
 @register_step
 @dataclass(frozen=True)
+class TidyCell(Step):
+    """Reduce, unskew or rebox the cell without touching the crystal (B34).
+
+    Every operation here is lattice-preserving: the matrix taking the old lattice
+    vectors to the new ones is an integer matrix of determinant ±1, so the crystal is
+    the same crystal, described differently.
+    """
+
+    type_name: ClassVar[str] = "tidy_cell"
+    #: ``reduce``, ``unskew`` or ``rebox``.
+    operation: str = "reduce"
+    #: For ``reduce``: ``minkowski`` or ``niggli``.
+    method: str = "minkowski"
+    #: For ``unskew``: also rotate into the lower-triangular form MD codes store.
+    orient: bool = False
+    #: For ``rebox`` on a finite structure: the margin around the atoms.
+    padding: float = 10.0
+    cubic: bool = False
+
+    def apply(self, data):
+        from lumacryst.builders.cells import CellError, rebox, reduce_cell, unskew
+
+        s = _structure(data)
+        atoms = s.to_ase()
+        try:
+            if self.operation == "reduce":
+                out, report = reduce_cell(atoms, self.method)
+            elif self.operation == "unskew":
+                out, report = unskew(atoms, orient=bool(self.orient))
+            elif self.operation == "rebox":
+                out, report = rebox(atoms, padding=float(self.padding), cubic=bool(self.cubic))
+            else:
+                raise StepError(
+                    f"unknown cell operation {self.operation!r}; use reduce, unskew or rebox"
+                )
+        except CellError as error:
+            raise StepError(str(error)) from error
+        built = _rebuild(data, out)
+        return built.replace(metadata={**built.metadata, "cell": report.summary()})
+
+    def python(self):
+        if self.operation == "reduce":
+            return ["from lumacryst.builders.cells import reduce_cell",
+                    f"atoms, report = reduce_cell(atoms, {self.method!r})"]  # fmt: skip
+        if self.operation == "unskew":
+            return ["from lumacryst.builders.cells import unskew",
+                    f"atoms, report = unskew(atoms, orient={bool(self.orient)!r})"]  # fmt: skip
+        return ["from lumacryst.builders.cells import rebox",
+                f"atoms, report = rebox(atoms, padding={float(self.padding)!r}, "
+                f"cubic={bool(self.cubic)!r})"]  # fmt: skip
+
+    def describe(self):
+        if self.operation == "reduce":
+            return f"Reduce the cell ({self.method})"
+        if self.operation == "unskew":
+            return "Unskew the cell" + (" and orient it" if self.orient else "")
+        return f"Rebox ({float(self.padding):g} Å margin)"
+
+
+@register_step
+@dataclass(frozen=True)
+class Roll(Step):
+    """Roll or bend a sheet about an axis (B29).
+
+    A full 360° turn closes a sheet into a tube; less than that bends it. Give
+    ``radius`` instead of ``turn`` to bend to a particular radius.
+    """
+
+    type_name: ClassVar[str] = "roll"
+    along: int = 0
+    normal: int = 2
+    turn: float = 360.0
+    vacuum: float = 12.0
+    radius: float = 0.0
+
+    def apply(self, data):
+        from lumacryst.builders.deform import DeformError, roll
+
+        s = _structure(data)
+        try:
+            out, report = roll(
+                s.to_ase(), along=int(self.along), normal=int(self.normal),
+                turn=float(self.turn), vacuum=float(self.vacuum),
+                radius=float(self.radius) if self.radius else None,
+            )  # fmt: skip
+        except DeformError as error:
+            raise StepError(str(error)) from error
+        built = _rebuild(data, out, magnetism=None)
+        return built.replace(metadata={**built.metadata, "deformation": report.summary()})
+
+    def python(self):
+        radius = f", radius={float(self.radius)!r}" if self.radius else ""
+        return [
+            "from lumacryst.builders.deform import roll",
+            f"atoms, report = roll(atoms, along={int(self.along)}, "
+            f"normal={int(self.normal)}, turn={float(self.turn)!r}{radius})",
+        ]
+
+    def describe(self):
+        if self.radius:
+            return f"Bend to a {float(self.radius):g} Å radius"
+        if float(self.turn) >= 359.999:
+            return "Roll into a tube"
+        return f"Bend through {float(self.turn):g}°"
+
+
+@register_step
+@dataclass(frozen=True)
+class Twist(Step):
+    """Twist about an axis: each slice rotated by an angle set by its position (B29)."""
+
+    type_name: ClassVar[str] = "twist"
+    axis: int = 2
+    turn: float = 360.0
+
+    def apply(self, data):
+        from lumacryst.builders.deform import DeformError, twist
+
+        s = _structure(data)
+        try:
+            out, report = twist(s.to_ase(), axis=int(self.axis), turn=float(self.turn))
+        except DeformError as error:
+            raise StepError(str(error)) from error
+        built = _rebuild(data, out, magnetism=None)
+        return built.replace(metadata={**built.metadata, "deformation": report.summary()})
+
+    def python(self):
+        return [
+            "from lumacryst.builders.deform import twist",
+            f"atoms, report = twist(atoms, axis={int(self.axis)}, turn={float(self.turn)!r})",
+        ]
+
+    def describe(self):
+        return f"Twist {float(self.turn):g}° about {'xyz'[int(self.axis) % 3]}"
+
+
+@register_step
+@dataclass(frozen=True)
+class SetVelocities(Step):
+    """Draw initial velocities from a Maxwell–Boltzmann distribution (B36).
+
+    ``seed`` is kept in the step so a project reopened later has the same velocities
+    it had when it was saved; without it a replay of the pipeline would quietly give
+    a different starting point every time.
+    """
+
+    type_name: ClassVar[str] = "set_velocities"
+    temperature: float = 300.0
+    stationary: bool = True
+    no_rotation: bool = False
+    exact: bool = False
+    seed: int = 0
+
+    def apply(self, data):
+        from lumacryst.builders.deform import DeformError, maxwell_boltzmann
+
+        s = _structure(data)
+        try:
+            out, report = maxwell_boltzmann(
+                s.to_ase(), temperature=float(self.temperature),
+                stationary=bool(self.stationary), no_rotation=bool(self.no_rotation),
+                exact=bool(self.exact), seed=int(self.seed),
+            )  # fmt: skip
+        except DeformError as error:
+            raise StepError(str(error)) from error
+        built = _rebuild(data, out)
+        return built.replace(metadata={**built.metadata, "velocities": report.summary()})
+
+    def python(self):
+        return [
+            "from lumacryst.builders.deform import maxwell_boltzmann",
+            f"atoms, report = maxwell_boltzmann(atoms, {float(self.temperature)!r}, "
+            f"stationary={bool(self.stationary)!r}, exact={bool(self.exact)!r}, "
+            f"seed={int(self.seed)})",
+        ]
+
+    def describe(self):
+        return f"Velocities at {float(self.temperature):g} K"
+
+
+@register_step
+@dataclass(frozen=True)
 class Wrap(Step):
     """Move atoms back into the unit cell along periodic directions (B14)."""
 
