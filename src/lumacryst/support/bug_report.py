@@ -1,8 +1,9 @@
-"""Build pre-filled GitHub bug reports.
+"""Build pre-filled GitHub bug reports and feature requests (Q02, Q05).
 
-LumaCryst never sends anything itself: we build a URL to the repository's
-issue form, the user reviews it in their browser and decides whether to submit.
-Field names must match the ``id`` values in ``.github/ISSUE_TEMPLATE/bug_report.yml``.
+LumaCryst never sends anything itself: we build a URL to the repository's issue
+form, the user reviews it in their browser and decides whether to submit. Field
+names must match the ``id`` values in the matching ``.github/ISSUE_TEMPLATE`` file,
+which a test checks.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from lumacryst.core.paths import redact_home
 
 REPO_URL = "https://github.com/Lumacryst/lumacryst"
 TEMPLATE = "bug_report.yml"
+FEATURE_TEMPLATE = "feature_request.yml"
 
 #: Browsers and GitHub reject very long URLs; stay well below common limits.
 MAX_URL_LENGTH = 7500
@@ -22,6 +24,11 @@ FIELD_DESCRIPTION = "description"
 FIELD_STEPS = "steps"
 FIELD_SYSTEM_INFO = "system-info"
 FIELD_LOGS = "logs"
+
+#: Fields of the feature-request form.
+FIELD_PROBLEM = "problem"
+FIELD_PROPOSAL = "proposal"
+FIELD_REFERENCES = "references"
 
 _TRUNCATION_NOTE = "\n…(truncated; the full text was copied to your clipboard)"
 
@@ -85,3 +92,48 @@ def build_bug_report(
         overflow_parts.insert(0, f"### {key}\n\n{original}")
 
     return BugReport(url, "\n\n".join(overflow_parts) or None)
+
+
+def build_feature_request(
+    title: str = "",
+    problem: str = "",
+    proposal: str = "",
+    references: str = "",
+    repo_url: str = REPO_URL,
+    max_length: int = MAX_URL_LENGTH,
+) -> BugReport:
+    """The feature-request form, pre-filled (Q05).
+
+    Nothing about the machine goes in: a feature request is about the work the user
+    wants to do, and the less of their setup travels with it the better.
+    """
+
+    def make(fields: dict[str, str]) -> str:
+        params = {"template": FEATURE_TEMPLATE, "labels": "enhancement"}
+        if title:
+            params["title"] = title
+        params.update({k: v for k, v in fields.items() if v})
+        return f"{repo_url}/issues/new?{urlencode(params)}"
+
+    fields = {
+        FIELD_PROBLEM: redact_home(problem),
+        FIELD_PROPOSAL: redact_home(proposal),
+        FIELD_REFERENCES: redact_home(references),
+    }
+    url = make(fields)
+    if len(url) <= max_length:
+        return BugReport(url)
+    overflow = []
+    for key in (FIELD_REFERENCES, FIELD_PROPOSAL, FIELD_PROBLEM):
+        if len(url) <= max_length:
+            break
+        original = fields[key]
+        if not original:
+            continue
+        lines = original.splitlines()
+        while lines and len(url) > max_length:
+            lines.pop()
+            fields[key] = "\n".join(lines) + _TRUNCATION_NOTE
+            url = make(fields)
+        overflow.insert(0, f"### {key}\n\n{original}")
+    return BugReport(url, "\n\n".join(overflow) or None)

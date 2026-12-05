@@ -107,29 +107,51 @@ def _edges(inst_atom, inst_off, w, dst, shift, starts, which):
     return src_inst, partner, partner_off, which[b]
 
 
+def drawing_range(repeat, lo=None, hi=None, pbc=None) -> tuple[np.ndarray, np.ndarray]:
+    """The fractional box to draw, as (lo, hi) in units of the cell (E03).
+
+    Without a range of its own, a structure is drawn from the origin to its repeat
+    count, which is what it has always done; a range given by the user replaces that,
+    and may be fractional or start before the origin, as VESTA's boundary does.
+    """
+    pbc = np.ones(3, bool) if pbc is None else np.asarray(pbc, bool)
+    reps = np.where(pbc, np.maximum(np.asarray(repeat, int), 1), 1)
+    low = np.zeros(3) if lo is None else np.asarray(lo, float)
+    high = reps.astype(float) if hi is None else np.asarray(hi, float)
+    if lo is None and hi is None:
+        return low, high
+    high = np.maximum(high, low)
+    return np.where(pbc, low, 0.0), np.where(pbc, high, 0.0)
+
+
 def periodic_display(
     structure: Structure,
     bonds: Bonds | None,
     boundary: bool = True,
     repeat: tuple[int, int, int] = (1, 1, 1),
     complete_bonds: bool = False,
+    range_lo=None,
+    range_hi=None,
 ) -> tuple[DisplayAtoms, DisplayBonds]:
     n = len(structure)
     w, fw = _wrap_shift(structure)
     pbc = np.array(structure.pbc) if structure.has_cell else np.zeros(3, bool)
     cell = structure.cell if structure.has_cell else np.eye(3)
-    reps = np.where(pbc, np.maximum(np.asarray(repeat, int), 1), 1)
+    lo, hi_f = drawing_range(repeat, range_lo, range_hi, pbc)
 
-    # --- images inside the drawing range [0, r] (inclusive when boundary is on)
-    ranges = [range(-1, r + 1) if p else range(0, 1) for p, r in zip(pbc, reps, strict=True)]
+    # --- images inside the drawing range (inclusive of its faces when boundary is on)
+    ranges = [range(int(np.floor(a)) - 1, int(np.ceil(b)) + 1) if p else range(0, 1)
+              for p, a, b in zip(pbc, lo, hi_f, strict=True)]  # fmt: skip
     atoms, offsets, kinds = [], [], []
     for na in ranges[0]:
         for nb in ranges[1]:
             for nc in ranges[2]:
                 off = np.array([na, nb, nc])
                 f = fw + off
-                hi = reps + (_FRAC_EPS if boundary else -_FRAC_EPS)
-                inside = np.all(~pbc | ((f >= -_FRAC_EPS) & (f <= hi)), axis=1)
+                # the near face is always included (those are the home atoms); the
+                # far face only when boundary atoms are being drawn
+                edge = _FRAC_EPS if boundary else -_FRAC_EPS
+                inside = np.all(~pbc | ((f >= lo - _FRAC_EPS) & (f <= hi_f + edge)), axis=1)
                 idx = np.flatnonzero(inside)
                 if len(idx):
                     atoms.append(idx)

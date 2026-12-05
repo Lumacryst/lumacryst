@@ -583,6 +583,22 @@ def _file_size(f) -> int:
     return size
 
 
+def _copy(atoms):
+    """A copy of a frame that keeps what the calculation attached to it.
+
+    ``Atoms.copy()`` drops the calculator, and with it the forces, the energy and the
+    stress a relaxation step or an MD frame carries — the very things a trajectory
+    off a cluster is read for. The results are copied onto the new atoms instead.
+    """
+    from ase.calculators.singlepoint import SinglePointCalculator
+
+    made = atoms.copy()
+    results = getattr(getattr(atoms, "calc", None), "results", None)
+    if results:
+        made.calc = SinglePointCalculator(made, **results)
+    return made
+
+
 class TrajectoryReader:
     """Frames of a trajectory file. ``reader[k]`` is an ASE Atoms (a copy)."""
 
@@ -822,12 +838,12 @@ class TrajectoryReader:
             raise IndexError(f"frame {k} of {n}")
         if k in self._cache:
             self._cache.move_to_end(k)
-            return self._cache[k].copy()
+            return _copy(self._cache[k])
         atoms = self._read(k)
         self._cache[k] = atoms
         while len(self._cache) > self._cache_size:
             self._cache.popitem(last=False)
-        return atoms.copy()
+        return _copy(atoms)
 
     def _read(self, k: int):
         from ase.io import read

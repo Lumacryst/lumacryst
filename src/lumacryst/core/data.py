@@ -23,7 +23,25 @@ class Structure:
 
     def __init__(self, atoms: Atoms):
         self._atoms = atoms.copy()
+        self._keep_results(atoms)
         self._atoms.calc = None
+
+    def _keep_results(self, atoms: Atoms) -> None:
+        """Keep what a calculation attached to the atoms.
+
+        A relaxation step read from an extended-XYZ or an OUTCAR carries its forces on
+        a calculator, which this wrapper does not hold. Per-atom results become
+        ordinary per-atom properties (so forces can be drawn, coloured by and written
+        out) and the rest go to ``info``, where the energy of a frame belongs.
+        """
+        results = getattr(getattr(atoms, "calc", None), "results", None) or {}
+        for name, value in results.items():
+            array = np.asarray(value)
+            if array.ndim >= 1 and array.shape[0] == len(atoms):
+                if name not in self._atoms.arrays:
+                    self._atoms.set_array(name, array)
+            elif name not in self._atoms.info:
+                self._atoms.info[name] = value
 
     # --- construction / conversion -------------------------------------------------
     @classmethod

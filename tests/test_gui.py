@@ -2616,3 +2616,123 @@ def test_playback_does_not_wait_for_symmetry(window, tmp_path):
     window._spacegroup.wait(30_000)
     assert sym.known_spacegroup_label(window.data.structure) == "Fm-3m (225)"
     assert "Space group Fm-3m (225)" in window._describe(window.data)
+
+
+def test_vectors_and_displacements_dialogs(window, tmp_path):
+    """E07 and M04: arrows for what a file carries, and for what moved since a frame."""
+    import numpy as np
+    from ase.build import bulk
+    from ase.calculators.singlepoint import SinglePointCalculator
+    from ase.io import write as ase_write
+
+    from lumacryst.gui.vectors_dialog import VectorsDialog
+
+    rng = np.random.default_rng(1)
+    base = bulk("Cu", cubic=True) * (2, 2, 2)
+    frames = []
+    for k in range(3):
+        atoms = base.copy()
+        atoms.positions += rng.normal(scale=0.05, size=atoms.positions.shape)
+        atoms.calc = SinglePointCalculator(atoms, energy=-float(k),
+                                           forces=rng.normal(size=(len(atoms), 3)))  # fmt: skip
+        frames.append(atoms)
+    path = tmp_path / "relax.extxyz"
+    ase_write(path, frames, format="extxyz")
+    assert window.open_file(path)
+    # the forces of a frame survive the reader, the cache and the data model
+    assert "forces" in window.data.structure.property_names
+
+    dialog = VectorsDialog(window)
+    offered = [dialog.source.itemData(i) for i in range(dialog.source.count())]
+    assert "forces" in offered and "displacements" in offered
+
+    before = sum(len(c) for c in window.graph.render_scene.cylinders)
+    dialog.source.setCurrentIndex(dialog.source.findData("forces"))
+    assert window.style_.vector_source == "forces"
+    assert sum(len(c) for c in window.graph.render_scene.cylinders) > before
+    assert any(m.role == "arrow" for m in window.graph.render_scene.meshes)
+    assert "eV/Å" in dialog.summary()
+
+    # displacements from a chosen frame, worked out against the frame on screen
+    window.set_frame(2)
+    moves = VectorsDialog(window, "displacements")
+    assert window.style_.vector_source == "displacements"
+    assert "displacements" in (window.style_.vector_extra or {})
+    assert "moved more than" in moves.summary()
+    assert any(m.role == "arrow" for m in window.graph.render_scene.meshes)
+
+    moves.cancel()  # cancelling puts the view back the way it was
+    assert window.style_.vector_source == "forces"
+
+
+def test_drawing_range_dialog(window, tmp_path):
+    """E03: a fractional box to draw, and nothing else changed."""
+    from ase.build import bulk
+
+    from lumacryst.gui.range_dialog import DrawingRangeDialog
+
+    path = tmp_path / "nacl.cif"
+    write(path, bulk("NaCl", "rocksalt", a=5.64, cubic=True))
+    assert window.open_file(path)
+    atoms_before = sum(len(b.centers) for b in window.graph.render_scene.spheres)
+    structure_before = len(window.data.structure)
+
+    dialog = DrawingRangeDialog(window)
+    for box in dialog.highs:
+        box.setValue(2.0)
+    assert window.style_.range_hi == (2.0, 2.0, 2.0)
+    assert sum(len(b.centers) for b in window.graph.render_scene.spheres) > atoms_before
+    assert len(window.data.structure) == structure_before, "drawing only, not the structure"
+
+    dialog.whole_cells()  # Reset goes back to the repeat count
+    assert window.style_.range_lo is None and window.style_.range_hi is None
+    assert sum(len(b.centers) for b in window.graph.render_scene.spheres) == atoms_before
+
+    for box in dialog.highs:
+        box.setValue(1.5)
+    dialog.cancel()
+    assert window.style_.range_hi is None
+    assert sum(len(b.centers) for b in window.graph.render_scene.spheres) == atoms_before
+
+
+def test_polarity_dialog_reports_a_polar_slab(window, tmp_path):
+    """D03: the check, the report, and the advice that goes with it."""
+    from ase.build import bulk
+    from ase.io import write as ase_write
+
+    from lumacryst.analysis.polarity import check
+    from lumacryst.gui.polarity_dialog import PolarityDialog, report_text
+
+    slab = bulk("NaCl", "rocksalt", a=5.64, cubic=True) * (1, 1, 3)
+    slab.center(vacuum=8.0, axis=2)
+    slab.pbc = (True, True, True)
+    height = slab.positions[:, 2]
+    del slab[[i for i, a in enumerate(slab) if a.symbol == "Cl" and height[i] > height.max() - 1]]
+    path = tmp_path / "polar.cif"
+    ase_write(path, slab)
+    assert window.open_file(path)
+
+    report = check(window.data.structure)
+    assert report.polar
+    dialog = PolarityDialog(window, report)
+    assert "polar" in dialog.windowTitle().lower() or "Polarity" in dialog.windowTitle()
+    body = dialog.body.toPlainText()
+    assert "Dipole" in body and "e·Å" in body
+    assert "dipole correction" in body
+    dialog.copy()
+    assert "Dipole" in report_text(report)
+
+
+def test_feedback_dialog_builds_a_request(window):
+    """Q05: Help → Feedback opens a pre-filled request, and sends nothing itself."""
+    from lumacryst.gui.feedback_dialog import FeedbackDialog
+
+    dialog = FeedbackDialog(window)
+    dialog.title.setText("Nanowire builder")
+    dialog.problem.setPlainText("Cut a wire along [110] from a bulk cell")
+    dialog.proposal.setPlainText("A dialog with a cross-section")
+    request = dialog.build()
+    assert request.url.startswith("https://github.com/Lumacryst/lumacryst/issues/new?")
+    assert "feature_request.yml" in request.url
+    assert "%5BFeature%5D" in request.url  # the title is prefixed once
+    assert dialog.last_url is None, "nothing opens until the user asks for it"
