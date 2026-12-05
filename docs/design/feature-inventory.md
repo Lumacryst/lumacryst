@@ -66,7 +66,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | A07 | Session/project file (scene, styles, pipeline) ✅ | VESTA .vesta, OVITO .ovito | — | **Write** (JSON + NumPy archive) | P1 | H |
 | A08 | Tabs, multiple windows, recent files ✅ | VESTA | — | Qt | P0 | H |
 | A09 | Open remote files over SSH (e.g. CHGCAR on a cluster) · reading a large file *from* a mounted remote filesystem at speed ✅ | — | — | **Write** (differentiator) | P4 | M |
-| A10 | Gather snapshots into one file / split multi-frame files; convert whole file lists | Atomsk | ASE io | Batch dialog + CLI | P2 | M |
+| A10 | Gather snapshots into one file / split multi-frame files; convert whole file lists ✅ | Atomsk | ASE io | Batch dialog + CLI | P2 | M |
 | A11 | Match atom IDs between two systems; copy per-atom properties across | Atomsk | — | **Write** | P3 | M |
 | A12 | Per-atom auxiliary properties (charges, forces, velocities, custom) — import, edit, remove, colour by ✅ | Atomsk, OVITO | ASE `Atoms.arrays` | Property table UI | P1 | H |
 | A13 | Unit conversion (Å, nm, Bohr) and round-off of coordinates ✅ | Atomsk | — | **Write** (trivial) | P1 | M |
@@ -75,31 +75,31 @@ This document lists every feature we intend to cover, where the idea comes from 
 
 | ID | Feature | Seen in | Backbone | Our work | Phase | Pri |
 |---|---|---|---|---|---|---|
-| B01 | Bulk crystals from prototypes (fcc, bcc, hcp, rocksalt, perovskite, …) | ASE | `ASE ase.build.bulk` | Builder dialog | P2 | H |
+| B01 | Bulk crystals from prototypes (fcc, bcc, hcp, rocksalt, perovskite, …) ✅ | ASE | `ASE ase.build.bulk` | Builder dialog | P2 | H |
 | B02 | Crystal from space group + Wyckoff positions ✅ | VESTA | `ASE ase.spacegroup.crystal`, `pmg Structure.from_spacegroup` | Form-based editor | P2 | H |
 | B03 | Supercell / arbitrary transformation matrix ✅ | VESTA, VASPKIT | `ASE make_supercell`, `pmg make_supercell` | Matrix dialog with live preview | P1 | H |
 | B04 | Primitive ↔ conventional; Niggli reduction ✅ (primitive/conventional) | VASPKIT | `pmg SpacegroupAnalyzer`, `ASE niggli_reduce` | Menu actions | P2 | H |
 | B05 | Add / delete / move / substitute atoms; edit occupancy ✅ (occupancy still to do) | VESTA | ASE Atoms | Interactive editing tools + undo/redo | P2 | H |
 | B06 | Molecule library; SMILES input ✅ | ASE | `ASE molecule` (G2 set); `dep: RDKit` | Search box | P2 | M |
 | B07 | Nanoparticles: Wulff, icosahedron, decahedron, octahedron ✅ | ASE | `ASE ase.cluster.*`, `wulff_construction` | Builder dialog | P2 | H |
-| B08 | Nanotubes, nanoribbons, 2D TMDs | ASE | `ASE nanotube, graphene_nanoribbon, mx2` | Builder dialog | P2 | M |
+| B08 | Nanotubes, nanoribbons, 2D TMDs ✅ | ASE | `ASE nanotube, graphene_nanoribbon, mx2` | Builder dialog | P2 | M |
 | B09 | Special quasirandom structures (SQS) | — | `pmg SQSTransformation` (needs mcsqs); `dep: icet` | Wrap icet | P3 | M |
 | B10 | Enumerate orderings of disordered sites | — | `pmg EnumerateStructureTransformation` (needs enumlib binary) | Ship enumlib or use icet | P3 | M |
 | B11 | Point defects: vacancies, substitutions, interstitials ✅ (charged-defect inputs still to do) | VASPKIT | `dep: pymatgen-analysis-defects` | Defect builder | P2 | H |
 | B12 | Apply strain / deform cell ✅ | VASPKIT | ASE `set_cell(scale_atoms)`, pmg `apply_strain` | Dialog | P2 | M |
-| B13 | Fix atoms / selective dynamics by layer or selection | VASPKIT | `ASE FixAtoms`, pmg Poscar selective dynamics | Layer picker GUI | P2 | H |
+| B13 | Fix atoms / selective dynamics by layer or selection ✅ | VASPKIT | `ASE FixAtoms`, pmg Poscar selective dynamics | Layer picker GUI | P2 | H |
 | B14 | Wrap, center, add vacuum ✅ | VASPKIT | `ASE center, wrap` | Menu actions | P1 | H |
 | B15 | Sort atoms, remove duplicates, rename species ✅ | VESTA | partial | **Write** small utilities | P2 | M |
 | B16 | NEB image interpolation (linear, IDPP) and path preview | VASPKIT | `ASE NEB.interpolate(method='idpp')` | Path visualization | P3 | M |
 | B17 | Heterostructure / interface builder with lattice matching | — | `pmg CoherentInterfaceBuilder, ZSLGenerator` | Builder wizard | P3 | M |
 | B18 | Grain boundaries: CSL tilt/twist builder, Σ list, GB plane selection | — | `pmg GrainBoundaryGenerator` | GB wizard with Σ browser | P3 | M |
 | B19 | Dislocations: insert edge/screw/mixed dislocations (anisotropic elastic displacement field) | Atomsk | `dep: matscipy` (LGPL) dislocation tools | Builder dialog; pairs with DXA (N08) | P4 | M |
-| B20 | Nanowires: cut along [uvw] with circular/hexagonal/faceted cross-section | — | — | **Write** | P2 | M |
+| B20 | Nanowires: cut along [uvw] with circular/hexagonal/faceted cross-section ✅ | — | — | **Write** | P2 | M |
 | B21 | Faceted nanocrystals of any material (Wulff or user facets, cut from bulk) | — | `pmg WulffShape` for shape | **Write** bulk carving (extends B07 beyond metals) | P3 | M |
-| B22 | Generic 2D nanoribbons (any 2D sheet, zigzag/armchair/chiral edges) | — | `ASE graphene_nanoribbon` covers graphene only | **Write** general version | P2 | M |
+| B22 | Generic 2D nanoribbons (any 2D sheet, zigzag/armchair/chiral edges) ✅ | — | `ASE graphene_nanoribbon` covers graphene only | **Write** general version | P2 | M |
 | B23 | Twisted bilayers and hexagonal moiré superlattices (commensurate-angle search, strain report) ✅ | — | — | **Write** (differentiator) | P3 | H |
 | B24 | 2D van der Waals stacking: layer order, registry (AA/AB), interlayer spacing | — | builds on B17 | **Write** | P3 | M |
-| B25 | Passivate dangling bonds (H or pseudo-H) on wires, ribbons, slabs, clusters | — | — | **Write** | P2 | M |
+| B25 | Passivate dangling bonds (H or pseudo-H) on wires, ribbons, slabs, clusters ✅ | — | — | **Write** | P2 | M |
 | B26 | Polycrystals by Voronoi tessellation (grain count/size, random or given orientations) | Atomsk | — | **Write** | P3 | M |
 | B27 | Orient crystal along arbitrary [hkl] axes; find an equivalent orthogonal cell ✅ | Atomsk | partial (pmg transformations) | **Write** | P2 | H |
 | B28 | Selection-based transforms: rotate, mirror, shift part of the system, swap axes ✅ (swap axes still to do) | Atomsk | ASE `rotate`, `translate` | Gizmo-based UI | P2 | H |
@@ -130,13 +130,13 @@ This document lists every feature we intend to cover, where the idea comes from 
 
 | ID | Feature | Seen in | Backbone | Our work | Phase | Pri |
 |---|---|---|---|---|---|---|
-| D01 | Cleave slab by (hkl): terminations, thickness, vacuum | VASPKIT | `pmg SlabGenerator`, `ASE surface` | Slab wizard with termination preview | P2 | H |
-| D02 | Standard metal surfaces incl. stepped (fcc111, fcc211, bcc110, hcp0001…) | ASE | `ASE fcc111, fcc211, …` | Builder | P2 | H |
-| D03 | Polar / symmetric slab checks | — | pmg `Slab.is_polar, is_symmetric` | Warnings in wizard | P2 | H |
-| D04 | Adsorption-site identification on slabs (top/bridge/fcc/hcp/4-fold, steps) | ACAT, pmg | `ACAT SlabAdsorptionSites`, `pmg AdsorbateSiteFinder` | — | P2 | H |
+| D01 | Cleave slab by (hkl): terminations, thickness, vacuum ✅ | VASPKIT | `pmg SlabGenerator`, `ASE surface` | Slab wizard with termination preview | P2 | H |
+| D02 | Standard metal surfaces incl. stepped (fcc111, fcc211, bcc110, hcp0001…) ✅ | ASE | `ASE fcc111, fcc211, …` | Builder | P2 | H |
+| D03 | Polar / symmetric slab checks ✅ | — | pmg `Slab.is_polar, is_symmetric` | Warnings in wizard | P2 | H |
+| D04 | Adsorption-site identification on slabs (top/bridge/fcc/hcp/4-fold, steps) ✅ | ACAT, pmg | `ACAT SlabAdsorptionSites`, `pmg AdsorbateSiteFinder` | — | P2 | H |
 | D05 | Adsorption sites on nanoparticles ✅ | ACAT | `ACAT ClusterAdsorptionSites` | — | P2 | H |
-| D06 | **Site overlay**: coloured markers per site type, clickable | — | site list from D04/D05 | **Write** | P2 | H |
-| D07 | Place adsorbate on a clicked site with orientation control | ACAT, ASE | `ACAT add_adsorbate_to_site`, `ASE add_adsorbate` | Click-to-place UI | P2 | H |
+| D06 | **Site overlay**: coloured markers per site type, clickable ✅ | — | site list from D04/D05 | **Write** | P2 | H |
+| D07 | Place adsorbate on a clicked site with orientation control ✅ | ACAT, ASE | `ACAT add_adsorbate_to_site`, `ASE add_adsorbate` | Click-to-place UI | P2 | H |
 | D08 | Identify adsorbate coverage on relaxed structures ✅ | ACAT | `ACAT SlabAdsorbateCoverage, ClusterAdsorbateCoverage` | Coverage report | P3 | H |
 | D09 | Random adlayer patterns with minimum-distance rules | ACAT | `ACAT RandomPatternGenerator` | Batch generator UI | P3 | M |
 | D10 | Systematic enumeration of unique adsorbate configurations | ACAT, pmg | `ACAT SystematicPatternGenerator`, pmg `generate_adsorption_structures` | Gallery view of results | P3 | M |
@@ -176,14 +176,14 @@ This document lists every feature we intend to cover, where the idea comes from 
 | ID | Feature | Seen in | Backbone | Our work | Phase | Pri |
 |---|---|---|---|---|---|---|
 | F01 | Isosurfaces (±levels, colours, smoothing) ✅ | VESTA, OVITO | `dep: scikit-image marching_cubes` | GPU mesh rendering | P1 | H |
-| F02 | 2D sections / slices with colour maps and contours | VESTA | — | **Write** | P2 | H |
+| F02 | 2D sections / slices with colour maps and contours ✅ | VESTA | — | **Write** | P2 | H |
 | F03 | Volumetric arithmetic (charge-density difference A − B − C) ✅ | VESTA, VASPKIT | pmg `VolumetricData` +/− | Dialog | P2 | H |
-| F04 | Spin density (up − down) | VASPKIT | pmg Chgcar spin data | Toggle | P2 | H |
+| F04 | Spin density (up − down) ✅ | VASPKIT | pmg Chgcar spin data | Toggle | P2 | H |
 | F05 | Planar and macroscopic averages ✅ | VASPKIT | pmg planar average | **Write** macroscopic average | P3 | H |
 | F06 | Isosurface coloured by a second field (e.g. potential on density) | VESTA | — | **Write** | P3 | M |
 | F07 | Direct volume rendering | — | — | **Write** (differentiator) | P4 | M |
 | F08 | Bader charge integration | OVITO Pro | pmg `bader_analysis_from_path` (needs bader binary) | Bundle or reimplement | P3 | M |
-| F09 | ELF display | VASPKIT | as F01 | — | P2 | H |
+| F09 | ELF display ✅ | VASPKIT | as F01 | — | P2 | H |
 | F10 | Wavefunctions / partial charge in real space from WAVECAR | VASPKIT | `pmg Wavecar` | UI | P3 | M |
 | F11 | Grid conversion (CHGCAR ↔ cube ↔ XSF) ✅ | VASPKIT | ASE / pmg | Menu action | P2 | H |
 | F12 | Wavefunction analysis: band- and k-resolved partial charge, orbital character, inverse participation ratio (localization) ✅ | VASPKIT | `pmg Wavecar, Procar` | **Write** IPR + selector UI | P3 | M |
@@ -196,7 +196,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | G01 | Real-time PBR materials, SSAO, soft shadows, outlines ✅ | OVITO (AO) | `dep: pygfx` | **Write** custom passes | P0–P1 | H |
 | G02 | Export above screen resolution (offscreen / tiled) ✅ | VESTA | — | **Write** | P1 | H |
 | G03 | Publication path tracer: physically based, spectral, global illumination, soft shadows, glass/metal materials | OVITO Pro (OSPRay) | `dep: Mitsuba 3` (BSD; CPU everywhere, NVIDIA GPU via CUDA) | Scene translator from our renderer to Mitsuba | P3 | H |
-| G04 | Transparent PNG; SVG/PDF for 2D plots and views | VESTA | Matplotlib for plots | **Write** | P2 | M |
+| G04 | Transparent PNG; SVG/PDF for 2D plots and views ✅ | VESTA | Matplotlib for plots | **Write** | P2 | M |
 | G05 | Movies (MP4/GIF) of trajectories and rotations | OVITO | `dep: imageio-ffmpeg` | **Write** | P3 | M |
 | G06 | Cover-art mode: depth of field, ground plane with reflections, gradient/HDRI backgrounds | — | Mitsuba 3 | **Write** presets | P4 | M |
 | G07 | Journal-ready style presets; saved themes ✅ | — | — | **Write** | P2 | H |
@@ -204,7 +204,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | G09 | Multi-viewport layouts | OVITO | — | Qt docking | P3 | M |
 | G10 | AI denoising so path-traced images converge in seconds | — | `dep: oidn` (Intel Open Image Denoise, Apache-2.0) | Integration | P3 | H |
 | G11 | Progressive path tracing inside the viewport ("render mode" toggle) | — | — | **Write** (wgpu compute) | P4 | M |
-| G12 | Material library (matte, glossy, metallic, glass, translucent polyhedra/isosurfaces) + lighting presets (studio three-point, HDRI environments) | — | — | **Write** | P2 | H |
+| G12 | Material library (matte, glossy, metallic, glass, translucent polyhedra/isosurfaces) + lighting presets (studio three-point, HDRI environments) ✅ (HDRI environments still to do) | — | — | **Write** | P2 | H |
 | G13 | Line-art / outline mode with silhouette edges for print journals ✅ | — | — | **Write** shader | P2 | H |
 | G14 | Colour-blind-safe and greyscale-safe palettes with a checker ✅ | — | — | **Write** | P2 | H |
 | G15 | Figure composer: multi-panel layouts, (a)(b) labels, identical scale/camera across panels, export at journal column widths and 300/600 DPI ✅ | — | — | **Write** (differentiator) | P3 | H |
@@ -319,15 +319,15 @@ This document lists every feature we intend to cover, where the idea comes from 
 | O01 | **Embedded Python console synced live with the viewer** ✅ | OVITO Pro | — | **Write** — this is how "all ASE/pymatgen/ACAT functions" become available | P1 | H |
 | O02 | **Non-destructive pipeline** (every operation is an editable, reorderable step) ✅ | OVITO | — | **Write** — must be designed in P0 | P1 | H |
 | O03 | Generate Python code from GUI actions (reproducibility) ✅ | OVITO Pro | — | **Write** | P2 | H |
-| O04 | Plugin API (panels, readers, pipeline steps) + plugin manager | OVITO extensions | — | **Write** | P2 | H |
+| O04 | Plugin API (panels, readers, pipeline steps) + plugin manager ✅ | OVITO extensions | — | **Write** | P2 | H |
 | O05 | Headless CLI with chainable Atomsk-style options (`lumacryst in.cif --duplicate 2 2 1 --orient ... -o out.vasp`) and batch rendering | VESTA, OVITO, Atomsk | — | **Write** | P3 | H |
 | O06 | Jupyter widget | OVITO | — | **Write** | P4 | L |
 | O07 | Command palette (Ctrl/Cmd+K) to search every action and builder ✅ | — | — | **Write** | P1 | H |
 | O08 | **"Cite what you used"**: auto-generated BibTeX for every library/method used in a session, plus draft Methods-section text ✅ | — | — | **Write** (differentiator) | P2 | H |
 | O09 | Structure history with named snapshots and diffs between versions | — | — | **Write** | P3 | M |
-| O10 | Example gallery and built-in interactive tutorials | — | — | **Write** | P2 | H |
+| O10 | Example gallery and built-in interactive tutorials ✅ | — | — | **Write** | P2 | H |
 | O11 | Light/dark themes, HiDPI, translations (i18n) (light/dark window chrome ✅, follows the desktop ✅, dark canvas ✅, remembered between sessions ✅; translations: the groundwork is in (language choice, Qt's own translations, locale-aware numbers), the app's own strings are not translated yet) | — | Qt | **Write** | P1 | M |
-| O12 | Update checker (notifies; never auto-installs) | — | — | **Write** | P2 | M |
+| O12 | Update checker (notifies; never auto-installs) ✅ | — | — | **Write** | P2 | M |
 
 ## P. External databases
 
@@ -415,6 +415,7 @@ The heaviest original work is in **E/F/G (rendering)**, **O (pipeline + console)
 | 5 Dec 2026 | **Ambient occlusion, gradient canvases, and nanostructures.** **G01** Render → Ambient Occlusion darkens what the light cannot reach — the gap between two shells of atoms, a channel through a framework, a step on a slab — from the depth buffer, with the reach set in Å; it needs a working GPU backend and says so plainly where there is none (a path-traced render has true occlusion anyway). **G12** View → Background adds a gradient between two colours to the presets and the custom colour. **B08/B22/B20** Build → Nanotube, Nanoribbon and Nanowire make an (n, m) tube of any element, a zigzag or armchair ribbon (or a strip of any 2D sheet you have open), and a wire cut out of a crystal along [uvw] with a round, hexagonal or square cross-section — each with a picture of what you will get before you build it. **B25** Build → Passivate caps whatever bonds are left dangling with hydrogen, as an undoable step. |
 | 5 Dec 2026 | **Every P0 feature is now done.** **A01** The Open and Save dialogs, the batch converter and the diagnostics all list the formats the installed ASE actually supports — 77 to open, 59 to save — instead of the dozen that were written out by hand; CASTEP, Gaussian, FHI-aims, Quantum ESPRESSO and the rest of the row's list are there, POSCAR and CONTCAR are still recognised by name, and a file whose extension two codes share (`.in`) is tried as the other one rather than refused. **A08** File → Open Recent remembers the last ten files between sessions, greying out any that have gone, and File → New Window (Ctrl+Shift+N) opens a second window with its own tabs, undo history and camera. **E01** View → Style gains **Wireframe** (bonds as coloured lines, atoms as vertices: the cheapest way to look at a cell too large for cylinders) and **Polyhedral** (coordination polyhedra with the bonds hidden and the atoms shrunk back); where a structure has no polyhedron the bonds come back with a note saying why. **G01** Render → Occlusion & Shadows now has both: soft shadows march the depth buffer towards the key light, so an atom resting on a slab darkens it instead of floating over it. Both effects go into a saved picture, both need a GPU backend that can read depth and say so plainly where there is none. |
 | 5 Dec 2026 | **The P1 features themselves.** **O01** View → Python Console (Ctrl+`): the open structure as `atoms`, with ASE, pymatgen and NumPy to hand. Change it and the change appears in the view and in the undo history like any other edit; `scene.show(...)` puts something else on screen, `app.run("view.cell")` works any tool by name, `app.help()` lists the rest. **O02, H05** View → Pipeline: the steps behind the structure, with a checkbox each — switch one off to see the structure without it, with its settings kept — and buttons to reorder, edit or remove. Order matters: a delete above a supercell is one hole, below it is a hole in every copy. Underneath is the history, oldest first, with the current state marked; click an entry to go there. **E09** View → Colours gains **VESTA**, the colours a VESTA user expects. **E10** View → Show gains a **Legend** (each element with how many of it there are, in the colours on screen) and a **Scale Bar** (a round number of Å or nm, about a quarter of the view wide), in any corner, in the window and in saved pictures. **B14** Build → Centre: in the unit cell, on the origin, or in a box of vacuum, along any of a, b, c. **A13** Build → Tidy Up gains **Round the coordinates** (fractional or Cartesian, to any number of places, cleaning up relaxation noise such as 2.4999999873) and **Read the coordinates as another unit** (Bohr, nanometres, picometres → Å, for a file whose numbers were never ångströms). **O11** View → Language remembers a language and uses Qt's own translations for standard buttons and file dialogs, and numbers are written the way the chosen locale writes them; LumaCryst's own labels are not translated yet, and the dialog says so. |
+| 5 Dec 2026 | **P2 is done: plugins, examples, updates and vector figures.** **O04** A plugin is a single .py file in your plugin folder, or an installed package that declares an entry point; it can add readers, writers, pipeline steps, builders, exporters, colour schemes, tools and panels, and what it adds behaves like the app's own — a plugin's step undoes, saves in a project and replays on every frame. Help → Plugins lists what loaded, what each one added, and **why** one did not: a plugin that is broken, out of date or asking for a newer LumaCryst is explained rather than silently missing. **O10** Help → Examples has thirteen structures to open — crystals, slabs, an adsorbate, a ribbon, a tube, a cluster, a molecule, a 24-frame run — each saying what it is good for trying, and five short tutorials whose steps are buttons that run the tool they name. **O12** Help → Check for Updates asks GitHub for the latest release when you press the button, and never before: no check at startup, nothing about your machine sent, and nothing ever installed. **A10** `lumacryst gather` writes a folder of snapshots into one multi-frame file you can scrub through (skipping and naming any file that cannot be read), and `lumacryst split` writes one file per frame, every Nth if you like. **G04** The view saves as **real vector art** — SVG, PDF or EPS, with every atom a circle and every bond a polygon — so a figure can be recoloured and relabelled in Illustrator or Inkscape and scaled to any size. Also ticked after checking them against the code: B01, B08, B13, B20, B22, B25, D01–D04, D06, D07, F02, F04, F09 and G12, all built in earlier sessions but never marked. |
 | 5 Dec 2026 | **Large files on a far-away mount (A05, A09).** The 2.6 GB trajectory that read at about 2.9 MB/s from HPC storage, against OVITO's ~130 MB/s from the same folder, was never a parsing problem — the same file indexes at 2.2 GB/s locally. It was **waiting**: one 8 MB request at a time, each one idle for a round trip. LumaCryst now keeps several reads in flight while it indexes, and decides for itself whether to: it times the first block, and only spreads the reads over threads when that block came back slower than 60 MB/s, so a local disk pays nothing (measured: on a cached file, four threads are 2.5× *slower* than one). Simulated at a 20 ms round trip, reading is 3.3× faster with four threads and 5× with eight. XDATCAR indexing no longer reads the file a line at a time either. **`lumacryst benchmark-read FILE`** measures your own storage over a grid of block sizes and thread counts and says which setting is fastest, so the HPC number can be checked rather than guessed; `read_workers` in the settings file overrides the choice. |
 | 2 Dec 2026 | **K04** equation-of-state fits (pymatgen's seven forms) of E(V) from VASP runs (folders, vasprun.xml, OUTCAR), multi-frame files with energies or a table; per atom or per cell (primitive and conventional cells together); V0, E0, B0, B0', RMS, residual panel, a0 of the scaled reference cell; checks (points, minimum inside the range, ±range); strained VASP inputs for bulk crystals (V_0.940 …) · Equation of State window, `lumacryst eos`, `lumacryst eos-inputs` — validated in `validation/eos.py` |
 | 2 Dec 2026 | **F03** density differences: current grid + Σ weight × other files (default AB − A − B) as an undoable pipeline step, with grid/cell checks and electron counts of every term; charge displacement Δq(z); results written as CHGCAR-style files or cube; Density Difference dialog, `lumacryst density-difference` — validated in `validation/volumetric.py` |

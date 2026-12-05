@@ -43,6 +43,12 @@ KNOWN_FORMATS: dict[str, str] = {
 }
 VASP_NAMES = ("POSCAR", "CONTCAR")
 
+#: Readers added by plugins (O04): suffix -> (read(path), format name). Consulted
+#: before our own table and ASE's, so a plugin can support a format we do not know —
+#: but not replace one we do, since :meth:`lumacryst.api.Extensions.add_reader`
+#: refuses a suffix that is already taken.
+PLUGIN_READERS: dict[str, tuple] = {}
+
 #: The patterns this app knows by name rather than by extension, and the ones its
 #: own readers handle (volumes, trajectories, VASP output).
 OWN_PATTERNS = (
@@ -184,6 +190,35 @@ def _read_trajectory(path: Path, fmt: str, index: int, bonds: bool,
     )
 
 
+def _read_with_plugin(path: Path, read, format: str, bonds: bool = True) -> DataCollection:
+    """Read a file with a plugin's reader (O04), whatever shape it hands back.
+
+    A plugin may return a whole DataCollection (a reader that also brings a grid or
+    bands), our Structure, or plain ase.Atoms; all three are accepted so the simplest
+    possible reader is a one-liner. Anything it raises becomes a ReadError, so a
+    plugin cannot crash the open dialog.
+    """
+    from lumacryst.core.data import DataCollection as Collection
+
+    try:
+        result = read(path)
+    except Exception as error:
+        raise ReadError(f"Could not read {path.name}: {error}") from error
+    if isinstance(result, Collection):
+        data = result
+    else:
+        atoms = result.to_ase() if hasattr(result, "to_ase") else result
+        if atoms is None or not hasattr(atoms, "get_positions"):
+            raise ReadError(f"the reader for {path.suffix} returned {type(result).__name__}")
+        data = Collection(structure=Structure.from_ase(atoms))
+    if data.structure is None or not len(data.structure):
+        raise ReadError(f"{path.name} contains no atoms")
+    metadata = {"format": format, **dict(data.metadata or {})}
+    if bonds and data.bonds is None and not too_many_for_bonds(data.structure):
+        data = data.replace(bonds=detect_bonds(data.structure))
+    return data.replace(metadata=metadata)
+
+
 def _second_guess(
     path: Path, index, fmt: str | None, first: Exception
 ) -> tuple[object, str | None]:
@@ -257,6 +292,9 @@ def read_structure(
         data = _read_trajectory(path, traj_fmt, index, bonds, progress)
         if data is not None:
             return data
+    plugin = PLUGIN_READERS.get(path.suffix.lower()) if not format else None
+    if plugin is not None:
+        return _read_with_plugin(path, *plugin, bonds=bonds)
     fmt = format or guess_format(path)
     kwargs = {}
     if fmt == "lammps-data":

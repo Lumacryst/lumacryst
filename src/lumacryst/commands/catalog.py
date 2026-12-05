@@ -106,8 +106,14 @@ def standard_commands() -> list[Command]:
           "Open a pre-filled bug report (you review it before anything is sent)"),
         P("help.feedback", "Feedback", "Home", "Help", "message-square-heart",
           "Suggest a feature", "Q05"),
-        P("help.tutorials", "Tutorials", "Home", "Help", "graduation-cap",
-          "Examples and step-by-step tutorials", "O10"),
+        C("help.tutorials", "Examples", "Home", "Help", "graduation-cap",
+          "Structures to open and short walks through the app (O10)"),
+        C("help.updates", "Check for Updates", "Home", "Help", "cloud",
+          "Ask GitHub whether there is a newer release. Nothing is sent until you "
+          "press the button, and nothing is ever installed (O12)", size="small"),
+        C("help.plugins", "Plugins", "Home", "Help", "box",
+          "What plugins are loaded, what they add, and why one did not load (O04)",
+          size="small"),
         C("help.palette", "Find Tool", "Home", "Help", "search",
           "Search every tool by name", shortcut="Ctrl+K", size="small"),
         # ================================================================ View
@@ -444,7 +450,24 @@ def standard_commands() -> list[Command]:
 
 
 def build_registry() -> CommandRegistry:
+    """The standard catalogue, plus whatever plugins added (O04).
+
+    A plugin's tool is registered here rather than bolted on afterwards, so it is in
+    the ribbon, the menus and the command palette on the same terms as the rest. One
+    that cannot be registered — a duplicate id, an unknown tab — is logged and
+    skipped: a bad plugin must not stop the window from opening.
+    """
+    import logging
+
+    from lumacryst.commands.registry import PLUGIN_COMMANDS
+
+    log = logging.getLogger(__name__)
     reg = CommandRegistry()
     for cmd in standard_commands():
         reg.register(cmd)
+    for cmd, _handler in PLUGIN_COMMANDS:
+        try:
+            reg.register(cmd)
+        except Exception as error:
+            log.warning("could not add the plugin tool %r: %s", getattr(cmd, "id", cmd), error)
     return reg

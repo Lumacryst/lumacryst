@@ -182,6 +182,7 @@ class MainWindow(QMainWindow):
         # --- commands -------------------------------------------------------------
         self.registry = build_registry()
         self._bind_handlers()
+        self._bind_plugin_tools()
         self._build_command_actions()
 
         # --- ribbon + viewport ------------------------------------------------------
@@ -411,6 +412,56 @@ class MainWindow(QMainWindow):
         if warning:
             self.statusBar().showMessage(warning, 10000)
         return True
+
+    def _bind_plugin_tools(self) -> None:
+        """Bind the handlers of the tools plugins added (O04).
+
+        The commands themselves are already in the registry (``build_registry``), so
+        all that is left is to connect each to its plugin. A handler that cannot be
+        bound is reported and skipped: one bad tool must not stop the window opening.
+        """
+        from lumacryst.commands.registry import PLUGIN_COMMANDS
+
+        for command, handler in PLUGIN_COMMANDS:
+            if handler is None:
+                continue
+            try:
+                self.registry.bind(command.id, lambda *_a, _h=handler: _h(self))
+            except Exception as error:
+                log.warning("could not bind the plugin tool %s: %s", command.id, error)
+
+    def open_example(self, key: str) -> bool:
+        """Open one of the built-in examples in a new tab (O10)."""
+        from lumacryst.pipeline.document import Document
+        from lumacryst.support import gallery
+
+        try:
+            example = gallery.by_key(key)
+            data = example.build()
+        except Exception as error:
+            QMessageBox.warning(self, "Examples", f"Could not build that example: {error}")
+            return False
+        self.activate(Document.from_data(data, key=example.name), example.name)
+        self.statusBar().showMessage(f"{example.name} — {example.description}", 10000)
+        return True
+
+    def gallery_dialog(self) -> None:
+        """Help → Examples: structures to open and short tutorials (O10)."""
+        from lumacryst.gui.gallery_dialog import GalleryDialog
+
+        GalleryDialog(self).exec()
+
+    def updates_dialog(self) -> None:
+        """Help → Check for Updates (O12). Nothing is sent until the button is pressed."""
+        from lumacryst.gui.update_dialog import UpdateDialog
+
+        UpdateDialog(self).exec()
+
+    def plugins_dialog(self) -> None:
+        """Help → Plugins: what loaded, what did not, and why (O04)."""
+        from lumacryst.gui.plugin_dialog import PluginDialog
+
+        PluginDialog(self).exec()
 
     def language_dialog(self) -> None:
         """Choose the language of the window (O11)."""
@@ -1268,22 +1319,70 @@ class MainWindow(QMainWindow):
         if not exec_modal(dlg):
             return
         path, _ = QFileDialog.getSaveFileName(
-            self, "Save Image", "structure.png", "PNG image (*.png)"
+            self,
+            "Save Image",
+            "structure.png",
+            "PNG image (*.png);;SVG drawing (*.svg);;PDF drawing (*.pdf);;EPS drawing (*.eps)",
         )
         if path:
             self.export_image(path, scale.currentData(), transparent.isChecked())
 
     def export_image(self, path: str | Path, scale: int = 2, transparent: bool = False) -> Path:
+        """Save the view. A vector suffix writes real vector art, not a wrapped PNG (G04)."""
         from PIL import Image
 
+        from lumacryst.render.export import vector
+
+        path = Path(path)
         w, h = self.canvas.get_logical_size()
         size = (max(16, int(w * scale)), max(16, int(h * scale)))
         rs = build_scene(self.data, self.style_)
+        if path.suffix.lower() in vector.FORMATS:
+            page = (max(16, int(w)), max(16, int(h)))  # vector art needs no up-scaling
+            scene = replace(rs, camera=self._camera_spec(rs))
+            _written, warnings = vector.write(scene, path, size=page, transparent=transparent)
+            for why in warnings:
+                self.statusBar().showMessage(why, 12000)
+            if not warnings:
+                self.statusBar().showMessage(f"Saved {path.name} as vector art", 6000)
+            return path
         img = render_image(rs, size=size, camera_state=self.camera.get_state(),
                            transparent=transparent, style=self.style_)  # fmt: skip
         Image.fromarray(img).save(path)
-        self.statusBar().showMessage(f"Saved {Path(path).name} ({size[0]} × {size[1]})", 6000)
-        return Path(path)
+        self.statusBar().showMessage(f"Saved {path.name} ({size[0]} × {size[1]})", 6000)
+        return path
+
+    def _camera_spec(self, rs):
+        """The scene's camera moved to where the user is actually looking from (G04).
+
+        ``build_scene`` works out a camera that frames the structure; the window's
+        camera is wherever the user has dragged it to. A vector export has to use the
+        second, or the figure is not the view.
+        """
+        import numpy as np
+
+        state = self.camera.get_state()
+        spec = rs.camera
+        if spec is None or not state:
+            return spec
+        position = np.asarray(state.get("position", (0.0, 0.0, 1.0)), float)
+        centre = np.asarray(spec.center, float)
+        forward = centre - position
+        if np.linalg.norm(forward) < 1e-9:
+            return spec
+        rotation = state.get("rotation")
+        up = spec.up
+        if rotation is not None:  # the camera's own up vector, from its rotation
+            import pylinalg as la
+
+            up = tuple(float(v) for v in la.vec_transform_quat((0.0, 1.0, 0.0), rotation))
+        return replace(
+            spec,
+            view_dir=tuple(float(v) for v in forward / np.linalg.norm(forward)),
+            up=up,
+            projection="orthographic" if float(state.get("fov", 0) or 0) < 1e-6 else "perspective",
+            fov=float(state.get("fov", spec.fov) or spec.fov),
+        )
 
     def pathtrace_dialog(self, focus: str | None = None):
         """Open the Path Trace dialog (G03). ``focus`` is "material" or "lighting"."""
@@ -2647,6 +2746,9 @@ class MainWindow(QMainWindow):
         r.bind("render.ao", self.occlusion_dialog)
         r.bind("view.console", self.toggle_console)
         r.bind("view.pipeline", self.toggle_pipeline)
+        r.bind("help.plugins", self.plugins_dialog)
+        r.bind("help.tutorials", self.gallery_dialog)
+        r.bind("help.updates", self.updates_dialog)
         r.bind("view.language", self.language_dialog)
         r.bind("view.legend", lambda on: self.set_style(show_legend=on))
         r.bind("view.scale_bar", lambda on: self.set_style(show_scale_bar=on))

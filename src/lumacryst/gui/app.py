@@ -22,6 +22,10 @@ def create_window(files=(), safe_mode: bool = False):
     crash.install()
     theme.apply_mode()  # the light or dark window chrome the user chose (O11)
     language.apply_language()  # and the language, before any widget is built (O11)
+
+    from lumacryst.core import plugins
+
+    plugins.load_all()  # third-party tools, readers and steps (O04)
     active = gpu.configure(safe_mode)
     log.info("Starting GUI (safe mode: %s)", active)
 
