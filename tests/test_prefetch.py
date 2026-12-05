@@ -24,12 +24,18 @@ def big(tmp_path):
     return path
 
 
-def _slow(delay: float):
-    """A reader that waits before answering, like a mount a round trip away."""
+def _slow(path, delay: float):
+    """A reader that waits before answering, like a mount a round trip away.
 
-    def read(fd, size, offset):
+    It opens its own descriptor per call rather than using the one it is handed,
+    which keeps it both thread-safe and portable: Windows has no ``pread``, so a
+    shared descriptor would have to be seeked, and several threads seeking one
+    descriptor read each other's bytes.
+    """
+
+    def read(_fd, size, offset):
         time.sleep(delay)
-        return os.pread(fd, size, offset)
+        return _read_block(path, size, offset)
 
     return read
 
@@ -95,14 +101,16 @@ def test_blocks_helper_walks_the_whole_file(big) -> None:
 def test_waiting_is_overlapped_when_it_dominates(big) -> None:
     delay = 0.01
     chunk = 1 << 18  # 16 blocks
-    serial = prefetch.Prefetcher(big, chunk=chunk, workers=1, reader=_slow(delay))
+    serial = prefetch.Prefetcher(big, chunk=chunk, workers=1, reader=_slow(big, delay))
     serial.open()
     start = time.perf_counter()
     _read_all(serial)
     one = time.perf_counter() - start
     serial.close()
 
-    parallel = prefetch.Prefetcher(big, chunk=chunk, workers=4, reader=_slow(delay), adaptive=False)
+    parallel = prefetch.Prefetcher(
+        big, chunk=chunk, workers=4, reader=_slow(big, delay), adaptive=False
+    )
     parallel.open()
     start = time.perf_counter()
     _read_all(parallel)
@@ -115,7 +123,9 @@ def test_waiting_is_overlapped_when_it_dominates(big) -> None:
 
 
 def test_most_blocks_are_ready_when_asked_for(big) -> None:
-    reader = prefetch.Prefetcher(big, chunk=1 << 18, workers=4, reader=_slow(0.005), adaptive=False)
+    reader = prefetch.Prefetcher(
+        big, chunk=1 << 18, workers=4, reader=_slow(big, 0.005), adaptive=False
+    )
     reader.open()
     _read_all(reader)
     total = reader.hits + reader.misses
@@ -151,7 +161,7 @@ def test_a_measurement_is_always_taken(big) -> None:
 
 
 def test_slow_storage_turns_the_threads_on(big) -> None:
-    reader = prefetch.Prefetcher(big, chunk=1 << 16, workers=4, reader=_slow(0.02))
+    reader = prefetch.Prefetcher(big, chunk=1 << 16, workers=4, reader=_slow(big, 0.02))
     reader.open()
     _read_all(reader)
     assert reader.parallel, "a slow first block should have switched them on"
@@ -161,7 +171,7 @@ def test_slow_storage_turns_the_threads_on(big) -> None:
 
 
 def test_the_first_block_is_not_wasted_on_the_measurement(big) -> None:
-    reader = prefetch.Prefetcher(big, chunk=1 << 16, workers=4, reader=_slow(0.02))
+    reader = prefetch.Prefetcher(big, chunk=1 << 16, workers=4, reader=_slow(big, 0.02))
     reader.open()
     first = reader.block_at(0)
     reader.close()
@@ -302,8 +312,8 @@ def test_a_short_read_is_finished_not_mistaken_for_the_end(big) -> None:
     """Network filesystems answer short all the time; a shrunken block would look
     like the end of the file to the indexer."""
 
-    def dribble(fd, size, offset):
-        return os.pread(fd, min(size, 97), offset)  # never a whole block
+    def dribble(_fd, size, offset):
+        return _read_block(big, min(size, 97), offset)  # never a whole block
 
     reader = prefetch.Prefetcher(big, chunk=1 << 13, workers=1, reader=dribble)
     reader.open()
