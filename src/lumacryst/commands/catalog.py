@@ -362,6 +362,9 @@ def standard_commands() -> list[Command]:
           "k-point meshes and paths", "I02", CELL),
         P("elec.magmom", "MAGMOM / +U", "Electronic", "Setup", "magnet",
           "Magnetic moments and DFT+U", "I04", S),
+        C("elec.neb", "Interpolate a Path", "Electronic", "Setup", "git-commit-horizontal",
+          "NEB images between two structures, linear or IDPP, with a preview (B16)",
+          CELL, size="large"),
         C("elec.other_codes", "Other Codes", "Electronic", "Setup", "file-code",
           "Quantum ESPRESSO, LAMMPS, CASTEP, ABINIT, FHI-aims and more, with the "
           "preparation each needs (I05)", S),

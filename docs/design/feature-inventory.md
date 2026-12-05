@@ -67,7 +67,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | A08 | Tabs, multiple windows, recent files ✅ | VESTA | — | Qt | P0 | H |
 | A09 | Open remote files over SSH (e.g. CHGCAR on a cluster) · reading a large file *from* a mounted remote filesystem at speed ✅ | — | — | **Write** (differentiator) | P4 | M |
 | A10 | Gather snapshots into one file / split multi-frame files; convert whole file lists ✅ | Atomsk | ASE io | Batch dialog + CLI | P2 | M |
-| A11 | Match atom IDs between two systems; copy per-atom properties across | Atomsk | — | **Write** | P3 | M |
+| A11 | Match atom IDs between two systems; copy per-atom properties across ✅ | Atomsk | — | **Write** | P3 | M |
 | A12 | Per-atom auxiliary properties (charges, forces, velocities, custom) — import, edit, remove, colour by ✅ | Atomsk, OVITO | ASE `Atoms.arrays` | Property table UI | P1 | H |
 | A13 | Unit conversion (Å, nm, Bohr) and round-off of coordinates ✅ | Atomsk | — | **Write** (trivial) | P1 | M |
 
@@ -90,7 +90,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | B13 | Fix atoms / selective dynamics by layer or selection ✅ | VASPKIT | `ASE FixAtoms`, pmg Poscar selective dynamics | Layer picker GUI | P2 | H |
 | B14 | Wrap, center, add vacuum ✅ | VASPKIT | `ASE center, wrap` | Menu actions | P1 | H |
 | B15 | Sort atoms, remove duplicates, rename species ✅ | VESTA | partial | **Write** small utilities | P2 | M |
-| B16 | NEB image interpolation (linear, IDPP) and path preview | VASPKIT | `ASE NEB.interpolate(method='idpp')` | Path visualization | P3 | M |
+| B16 | NEB image interpolation (linear, IDPP) and path preview ✅ | VASPKIT | `ASE NEB.interpolate(method='idpp')` | Path visualization | P3 | M |
 | B17 | Heterostructure / interface builder with lattice matching ✅ | — | `pmg CoherentInterfaceBuilder, ZSLGenerator` | Builder wizard | P3 | M |
 | B18 | Grain boundaries: CSL tilt/twist builder, Σ list, GB plane selection ✅ | — | `pmg GrainBoundaryGenerator` | GB wizard with Σ browser | P3 | M |
 | B19 | Dislocations: insert edge/screw/mixed dislocations (anisotropic elastic displacement field) | Atomsk | `dep: matscipy` (LGPL) dislocation tools | Builder dialog; pairs with DXA (N08) | P4 | M |

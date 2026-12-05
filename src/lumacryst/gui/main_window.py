@@ -2674,6 +2674,16 @@ class MainWindow(QMainWindow):
         self.wulff_window.raise_()
         return self.wulff_window
 
+    def path_dialog(self):
+        """Interpolate NEB images between the open structure and another (B16)."""
+        if self.data is None or self.data.structure is None:
+            return None
+        from lumacryst.gui.path_dialog import PathDialog
+
+        dlg = PathDialog(self.data.structure, self)
+        exec_modal(dlg)
+        return dlg
+
     def vacuum_dialog(self) -> None:
         if not self.data:
             return
@@ -3034,6 +3044,7 @@ class MainWindow(QMainWindow):
         r.bind("dyn.trails", self.toggle_trails)
         r.bind("dyn.process", self.process_trajectory_dialog)
         r.bind("elec.optical", self.show_optical)
+        r.bind("elec.neb", self.path_dialog)
         for cid in ("surface.wulff", "build.nanocrystal", "build.polycrystal"):
             r.bind(cid, self.wulff_dialog)
         r.bind("surface.dband", lambda: self.show_optical(1))

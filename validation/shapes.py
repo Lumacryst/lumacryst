@@ -358,8 +358,97 @@ def polycrystals() -> bool:
     return ok
 
 
+def paths() -> bool:
+    """IDPP against linear, on cases where the difference is the whole point (B16, A11)."""
+    from ase.build import add_adsorbate, fcc111, molecule
+
+    from lumacryst.builders.path import (
+        PathError,
+        copy_property,
+        interpolate,
+        match_atoms,
+        reorder,
+    )
+
+    ok = True
+    # a rotating molecule: linear interpolation squashes the bonds, IDPP does not
+    water = molecule("H2O")
+    water.center(vacuum=6.0)
+    water.pbc = True
+    turned = water.copy()
+    turned.rotate(150, "z", center="COM")
+    _chain, linear = interpolate(water, turned, images=7, method="linear")
+    _chain, idpp = interpolate(water, turned, images=7, method="idpp")
+    squashed = linear.closest < 0.7 * linear.closest_at_ends
+    ok &= check("linear interpolation squashes a rotating molecule",
+                f"well under {linear.closest_at_ends:.3f} Å",
+                f"{linear.closest:.3f} Å", squashed)  # fmt: skip
+    ok &= check("IDPP keeps its bonds", f"{idpp.closest_at_ends:.3f} Å",
+                f"{idpp.closest:.3f} Å",
+                abs(idpp.closest - idpp.closest_at_ends) < 1e-6)  # fmt: skip
+    ok &= check("and linear says so", "a warning",
+                f"{len(linear.warnings)} warning(s)",
+                any("Linear" in why for why in linear.warnings))  # fmt: skip
+
+    # two identical atoms swapping: linear drives them through each other
+    from ase import Atoms
+
+    start = Atoms("Ar2", positions=[[0, 0, 0], [4.0, 0, 0]], cell=[14, 14, 14], pbc=True)
+    end = Atoms("Ar2", positions=[[4.0, 0, 0], [0, 0, 0]], cell=[14, 14, 14], pbc=True)
+    _chain, swap = interpolate(start, end, images=7, method="linear")
+    ok &= check("linear drives swapping atoms through each other", "< 0.1 Å",
+                f"{swap.closest:.3f} Å", swap.closest < 0.1)  # fmt: skip
+    refused = False
+    try:
+        interpolate(start, end, images=7, method="idpp")
+    except PathError as error:
+        refused = "no usable coordinates" in str(error)
+    ok &= check("IDPP refuses that rather than returning NaN coordinates", "refused",
+                "refused" if refused else "returned something", refused)  # fmt: skip
+
+    # the end points are reproduced exactly, and every image is finite
+    slab = fcc111("Pt", (2, 2, 3), vacuum=8.0)
+    first, last = slab.copy(), slab.copy()
+    add_adsorbate(first, "C", 1.8, "ontop")
+    add_adsorbate(last, "C", 1.8, "fcc")
+    for method in ("linear", "idpp"):
+        chain, report = interpolate(first, last, images=5, method=method)
+        untouched = bool(
+            np.allclose(chain[0].get_positions(), first.get_positions())
+            and np.allclose(chain[-1].get_positions(), last.get_positions())
+        )
+        ok &= check(f"{method}: the end points come back untouched", "exactly",
+                    "exactly" if untouched else "moved", untouched)  # fmt: skip
+        finite = all(np.all(np.isfinite(image.get_positions())) for image in chain)
+        ok &= check(f"{method}: every image has real coordinates", "all finite",
+                    "all finite" if finite else "some NaN", finite)  # fmt: skip
+        ok &= check(f"{method}: the right number of images", "7",
+                    f"{report.images}", report.images == 7)  # fmt: skip
+
+    # matching a shuffled copy must be the inverse permutation, exactly
+    generator = np.random.default_rng(0)
+    order = generator.permutation(len(first))
+    shuffled = first[order.tolist()]
+    found = match_atoms(first, shuffled)
+    ok &= check("a shuffled structure matches back exactly", "0 Å",
+                f"furthest {found.worst:.2e} Å",
+                found.one_to_one and found.worst < 1e-9)  # fmt: skip
+    back = reorder(shuffled, found)
+    ok &= check("and reordering recovers the original", "identical",
+                "identical" if np.allclose(back.get_positions(), first.get_positions())
+                else "different",
+                bool(np.allclose(back.get_positions(), first.get_positions())))  # fmt: skip
+    shuffled.set_array("charge", np.arange(len(shuffled), dtype=float))
+    values = copy_property(first, shuffled, "charge", found)
+    wanted = np.array([float(np.flatnonzero(order == i)[0]) for i in range(len(first))])
+    ok &= check("a per-atom property travels across the match", "the right values",
+                f"largest error {float(np.abs(values - wanted).max()):.2e}",
+                bool(np.allclose(values, wanted)))  # fmt: skip
+    return ok
+
+
 def main() -> int:
-    ok = habits() & carving() & polycrystals()
+    ok = habits() & carving() & polycrystals() & paths()
     width = max(len(r[0]) for r in rows)
     ref = max(len(r[1]) for r in rows)
     for label, reference, ours, good in rows:
