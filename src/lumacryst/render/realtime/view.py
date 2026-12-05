@@ -76,7 +76,7 @@ class SceneGraph:
                 self.content.add(obj)
                 self._billboards.append(obj)
         self._set_triad(rs.axes)
-        self.set_background(rs.background)
+        self.set_background(rs.background, rs.background_top)
 
     def _set_triad(self, axes) -> None:
         self.triad.clear()
@@ -152,9 +152,14 @@ class SceneGraph:
         hit = self.pick(info)
         return hit[1] if hit and hit[0] == "atom" else None
 
-    def set_background(self, rgba) -> None:
+    def set_background(self, rgba, top=None) -> None:
+        """A flat canvas, or a gradient from ``rgba`` at the bottom to ``top`` (G12)."""
         # Background colours are given in sRGB; pygfx takes them as such.
-        self.background.material.set_colors(tuple(float(x) for x in rgba))
+        bottom = tuple(float(x) for x in rgba)
+        if top is None:
+            self.background.material.set_colors(bottom)
+        else:
+            self.background.material.set_colors(bottom, tuple(float(x) for x in top))
 
 
 def _label(text: str, size: float, color) -> gfx.Text:
@@ -242,6 +247,8 @@ def render_image(
     camera_state: dict | None = None,
     transparent: bool = False,
     safe_mode: bool = False,
+    ambient_occlusion: float = 0.0,
+    ao_radius: float = 2.5,
 ) -> np.ndarray:
     """Render headlessly; returns an (H, W, 4) uint8 sRGBA image."""
     from rendercanvas.offscreen import RenderCanvas
@@ -259,6 +266,10 @@ def render_image(
         camera.set_state(camera_state)
     graph.attach_camera(camera)
     graph.face(camera)
+    if ambient_occlusion > 0:  # so a saved picture matches the window (G01)
+        from lumacryst.render.realtime import occlusion
+
+        occlusion.apply_to(renderer, camera, ambient_occlusion, ao_radius, 1.0, h)
     canvas.request_draw(lambda: renderer.render(graph.root, camera))
     img = np.asarray(canvas.draw()).copy()
     if transparent:

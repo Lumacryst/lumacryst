@@ -112,6 +112,14 @@ class Style:
     materials: tuple[tuple[str, str], ...] = ()
     #: Lighting preset shared by the viewport and the path tracer (G12).
     lighting: str = "studio"
+    #: A gradient canvas (G12): the colour at the top, with ``background`` at the
+    #: bottom. None, or the same colour, is a flat canvas.
+    background_top_mode: str = "none"
+    background_top_custom: tuple[float, float, float, float] = (0.55, 0.62, 0.72, 1.0)
+    #: Ambient occlusion in the viewport (G01): how dark a crevice gets, 0 to 1,
+    #: and how far from a point a neighbour may be and still shade it, in Å.
+    ambient_occlusion: float = 0.0
+    ao_radius: float = 2.5
     #: Coordination polyhedra (E05) around these elements; empty = automatic (cations
     #: bonded only to more electronegative neighbours).
     show_polyhedra: bool = False
@@ -166,8 +174,10 @@ STRUCTURE_FIELDS = ("repeat", "range_lo", "range_hi", "complete_bonds", "show_is
 
 
 #: Settings remembered between sessions (O11): how the user likes the canvas to look.
-REMEMBERED_FIELDS = ("background_mode", "background", "mode", "color_scheme", "show_axes",
-                     "render_mode", "projection", "atom_scale", "bond_radius")  # fmt: skip
+REMEMBERED_FIELDS = ("background_mode", "background", "background_top_mode",
+                     "background_top_custom", "mode", "color_scheme", "show_axes",
+                     "render_mode", "projection", "atom_scale", "bond_radius",
+                     "ambient_occlusion", "ao_radius")  # fmt: skip
 
 
 def remembered(style: Style) -> dict:
@@ -405,6 +415,18 @@ def _vector_field(data, style) -> tuple[VectorField, float | None, float] | None
     return field, style.vector_scale, threshold
 
 
+def background_top(style) -> tuple[float, float, float, float] | None:
+    """The colour at the top of a gradient canvas, or None for a flat one (G12)."""
+    mode = getattr(style, "background_top_mode", "none")
+    if mode in ("none", ""):
+        return None
+    if mode == "custom":
+        return tuple(float(x) for x in style.background_top_custom)
+    if mode in BACKGROUNDS:
+        return BACKGROUNDS[mode]
+    return None
+
+
 def _apply_materials(scene, style) -> None:
     """Dim the meshes a see-through material covers (G12).
 
@@ -430,7 +452,8 @@ def build_scene(
     """
     style = style or Style()
     scene = RenderScene(background=style.background, shading=shading_for(style),
-                        materials=material_library.as_pairs(style.materials))  # fmt: skip
+                        materials=material_library.as_pairs(style.materials),
+                        background_top=background_top(style))  # fmt: skip
     s = data.structure
     if s is None or len(s) == 0:
         return scene

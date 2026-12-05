@@ -2850,3 +2850,112 @@ def test_movie_dialog(window, tmp_path):
     assert turning.how_many() == movies.MovieSpec(turns=0.25).rotation_steps
     spin = turning.save(tmp_path / "spin.gif")
     assert spin is not None and spin.stat().st_size > 500
+
+
+def test_ambient_occlusion_dialog(window, h2o_file):
+    """G01: strength and reach, applied at once, and honest when it cannot run."""
+    from lumacryst.gui.occlusion_dialog import OcclusionDialog
+    from lumacryst.render.realtime import occlusion
+
+    assert window.open_file(h2o_file)
+    assert window.style_.ambient_occlusion == 0.0
+
+    dialog = OcclusionDialog(window)
+    usable, why = occlusion.available()
+    assert dialog.strength.isEnabled() is usable
+    if not usable:
+        assert why[:20] in dialog.note.text()
+
+    dialog.strength.setValue(70)
+    dialog.radius.setValue(3.5)
+    assert window.style_.ambient_occlusion == pytest.approx(0.7)
+    assert window.style_.ao_radius == pytest.approx(3.5)
+    assert "70%" in dialog.amount.text()
+
+    window._draw()  # the pass is only attached where the backend can run it
+    names = [type(p).__name__ for p in window.renderer.effect_passes]
+    assert ("AmbientOcclusionPass" in names) is usable
+
+    dialog.cancel()
+    assert window.style_.ambient_occlusion == 0.0
+    window._draw()
+    assert "AmbientOcclusionPass" not in [type(p).__name__ for p in window.renderer.effect_passes]
+
+
+def test_background_dialog(window, h2o_file):
+    """G12: a flat canvas or a gradient, shown at once and remembered."""
+    import numpy as np
+
+    from lumacryst.gui.background_dialog import BackgroundDialog
+    from lumacryst.render.realtime.view import render_image
+
+    assert window.open_file(h2o_file)
+    dialog = BackgroundDialog(window)
+    assert dialog.top_mode.itemData(0) == "none"  # no gradient, unless one is chosen
+    assert window.graph.render_scene.background_top is None
+
+    dialog.top_mode.setCurrentIndex(dialog.top_mode.findData("dark"))
+    assert window.style_.background_top_mode == "dark"
+    assert window.graph.render_scene.background_top is not None
+
+    # the canvas really is a gradient: the top of a saved picture differs from the foot
+    picture = render_image(window.graph.render_scene, size=(64, 48))
+    assert not np.allclose(picture[1, 1, :3], picture[-2, 1, :3], atol=8)
+
+    dialog.mode.setCurrentIndex(dialog.mode.findData("black"))
+    assert window.style_.background == (0.0, 0.0, 0.0, 1.0)
+    assert not dialog.colour.isEnabled()  # a preset needs no colour of its own
+
+    dialog.cancel()
+    assert window.style_.background_top_mode == "none"
+    assert window.graph.render_scene.background_top is None
+
+    # the setting is one a session is remembered by
+    from lumacryst.visual.build import REMEMBERED_FIELDS
+
+    assert "background_top_mode" in REMEMBERED_FIELDS
+
+
+def test_low_dimensional_builder_dialog(window):
+    """B08, B22, B20, B25: tube, ribbon and wire from one dialog, with a picture."""
+    from lumacryst.gui.builder_dialogs import LowDimensionalDialog
+
+    dialog = LowDimensionalDialog(window)
+    assert [dialog.kind.itemData(k) for k in range(dialog.kind.count())] == [
+        "tube",
+        "ribbon",
+        "wire",
+    ]
+    from PySide6.QtWidgets import QDialogButtonBox
+
+    def buildable(dlg) -> bool:
+        return dlg.buttons.button(QDialogButtonBox.StandardButton.Ok).isEnabled()
+
+    assert dialog.params()["kind"] == "tube"
+    assert buildable(dialog)
+    assert "48 atoms" in dialog.preview.text()  # it says what it will build
+
+    window.build_new("lowdim", **dialog.params())
+    assert len(window.data.structure) == 48  # a (6, 6) tube two units long
+
+    dialog.kind.setCurrentIndex(dialog.kind.findData("wire"))
+    dialog.diameter.setValue(10.0)
+    assert dialog.params()["section"] == "round"
+    window.build_new("lowdim", **dialog.params())
+    wire_atoms = len(window.data.structure)
+    assert wire_atoms > 0
+
+    # capping is a step, so it can be undone like any other
+    window.passivate_structure()
+    assert len(window.data.structure) > wire_atoms
+    assert "H" in window.data.structure.to_ase().get_chemical_symbols()
+    window.undo()
+    assert len(window.data.structure) == wire_atoms
+
+    # the preview follows the settings
+    def atom_count(dlg) -> int:
+        return int(dlg.preview.text().split(" atoms")[0].split("·")[-1])
+
+    wide = atom_count(dialog)
+    dialog.diameter.setValue(6.0)
+    assert atom_count(dialog) < wide

@@ -1,0 +1,312 @@
+"""Tubes, ribbons and wires (B08, B22, B20), and hydrogen on their edges (B25).
+
+Three ways of taking a structure down a dimension:
+
+* a **nanotube** — a sheet rolled up, named by the (n, m) that say which direction
+  of the sheet goes round the circumference. ASE builds the carbon case; other
+  elements are the same geometry with a different bond length.
+* a **nanoribbon** — a strip of a sheet, zigzag or armchair, cut from graphene by
+  ASE or from any 2D sheet of your own by cutting it here.
+* a **nanowire** — a rod cut out of a bulk crystal along [uvw], with a round,
+  hexagonal or square cross-section, periodic along its length.
+
+What they share is the dangling bonds left at the surface, so
+:func:`passivate` (B25) puts hydrogen on them: for every atom short of its usual
+neighbours, an H is placed along the direction the missing neighbours would have
+been, at a sensible bond length.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+from ase import Atoms
+
+#: Cross-sections a wire can be cut with.
+SECTIONS = ("round", "hexagonal", "square")
+#: Edges a ribbon can be cut along.
+EDGES = ("zigzag", "armchair")
+#: Bond length to use for a tube of each element, where it is not carbon (Å).
+TUBE_BONDS = {"C": 1.42, "Si": 2.22, "Ge": 2.33, "B": 1.60, "N": 1.45}
+#: X–H bond lengths used when capping (Å); anything else gets the default.
+H_BONDS = {"C": 1.09, "Si": 1.48, "Ge": 1.53, "O": 0.97, "N": 1.01, "S": 1.34}
+DEFAULT_H_BOND = 1.2
+#: How much further than the sum of covalent radii two atoms may be and still count
+#: as neighbours when looking for dangling bonds.
+BOND_SLACK = 0.45
+
+
+class BuildError(Exception):
+    """Something about the request does not make a structure."""
+
+
+@dataclass(frozen=True)
+class WireReport:
+    """What came out of cutting a wire."""
+
+    atoms: int
+    #: The periodic repeat along the wire (Å), not the span of the atoms in it.
+    length: float
+    diameter: float
+    direction: tuple[int, int, int]
+
+    def text(self) -> str:
+        u, v, w = self.direction
+        return (f"{self.atoms} atoms, {self.diameter:.2f} Å across and {self.length:.2f} Å "
+                f"long along [{u}{v}{w}]")  # fmt: skip
+
+
+def nanotube(n: int = 6, m: int = 6, length: int = 1, symbol: str = "C",
+             bond: float | None = None, vacuum: float = 10.0) -> Atoms:  # fmt: skip
+    """A single-walled (n, m) nanotube (B08).
+
+    (n, 0) is zigzag, (n, n) is armchair, anything else is chiral.
+    """
+    from ase.build import nanotube as ase_nanotube
+
+    if n < 1 or m < 0:
+        raise BuildError("a tube needs n ≥ 1 and m ≥ 0")
+    if length < 1:
+        raise BuildError("a tube needs at least one unit along its length")
+    made = ase_nanotube(
+        n, m, length=length, symbol=symbol,
+        bond=bond or TUBE_BONDS.get(symbol, 1.42), vacuum=vacuum or None,
+    )  # fmt: skip
+    made.pbc = (False, False, True)
+    return made
+
+
+def tube_diameter(atoms: Atoms, axis: int = 2) -> float:
+    """The diameter of a tube, across the two directions it is not periodic in."""
+    others = [k for k in range(3) if k != axis]
+    middle = atoms.positions[:, others].mean(axis=0)
+    radius = np.linalg.norm(atoms.positions[:, others] - middle, axis=1)
+    return float(2 * radius.mean())
+
+
+def nanoribbon(n: int = 4, m: int = 6, edge: str = "zigzag", symbol: str = "C",
+               bond: float | None = None, saturated: bool = False,
+               vacuum: float = 10.0) -> Atoms:  # fmt: skip
+    """A ribbon of a honeycomb sheet, ``n`` wide and ``m`` long (B22).
+
+    ``edge`` is how the long edges are cut: zigzag or armchair.
+    """
+    from ase.build import graphene_nanoribbon
+
+    if edge not in EDGES:
+        raise BuildError(f"an edge is {' or '.join(EDGES)}, not {edge!r}")
+    if n < 1 or m < 1:
+        raise BuildError("a ribbon needs at least one unit each way")
+    made = graphene_nanoribbon(n, m, type=edge, saturated=saturated,
+                               C_C=bond or TUBE_BONDS.get(symbol, 1.42),
+                               vacuum=vacuum or None, main_element=symbol)  # fmt: skip
+    # ASE lays a ribbon in the xz plane; keep its long axis along z and the vacuum
+    # across the other two, so it plays by the same rules as a tube
+    made.pbc = (False, False, True)
+    return made
+
+
+def ribbon_from_sheet(sheet: Atoms, width: int = 4, length: int = 1, axis: int = 0,
+                      vacuum: float = 10.0) -> Atoms:  # fmt: skip
+    """A ribbon cut from any 2D sheet (B22): ``width`` cells across, ``length`` along.
+
+    The sheet must be periodic in two directions; the ribbon keeps the periodicity
+    of the one it is cut along and loses the other.
+    """
+    periodic = [k for k in range(3) if sheet.pbc[k]]
+    if len(periodic) != 2:
+        raise BuildError("a ribbon is cut from a sheet that is periodic two ways")
+    if axis not in periodic:
+        raise BuildError(f"the sheet is not periodic along {'abc'[axis]}")
+    along = next(k for k in periodic if k != axis)
+    counts = [1, 1, 1]
+    counts[axis] = max(1, int(width))
+    counts[along] = max(1, int(length))
+    made = sheet.repeat(tuple(counts))
+    pbc = [False, False, False]
+    pbc[along] = True
+    made.pbc = tuple(pbc)
+    if vacuum:
+        for k in range(3):
+            if not made.pbc[k]:
+                made.center(vacuum=vacuum, axis=k)
+    return made
+
+
+def _along_z(bulk: Atoms, direction, max_index: int = 6) -> Atoms:
+    """``bulk`` re-cut so that the lattice direction ``direction`` runs along z.
+
+    The other two axes are as close to perpendicular as the lattice allows, so the
+    cross-section of the wire is cut in a plane rather than a shear.
+    """
+    from ase.build import cut
+
+    from lumacryst.builders.orient import orthogonal_cell
+
+    found = orthogonal_cell(np.asarray(bulk.cell, float), direction, max_index)
+    if found is None:
+        raise BuildError(
+            f"No cell with c along {tuple(int(x) for x in direction)} and the other two "
+            f"axes perpendicular, up to index {max_index}. Try a simpler direction."
+        )
+    a, b, c = found
+    rod = cut(bulk, a=a, b=b, c=c)
+    # stand it up: the third cell vector along z, the first along x
+    rod.rotate(np.asarray(rod.cell, float)[2], "z", rotate_cell=True)
+    rod.rotate(np.asarray(rod.cell, float)[0], "x", rotate_cell=True)
+    rod.wrap()
+    return rod
+
+
+def nanowire(bulk: Atoms, direction=(0, 0, 1), diameter: float = 10.0, length: int = 1,
+             section: str = "round", vacuum: float = 10.0) -> tuple[Atoms, WireReport]:  # fmt: skip
+    """A wire cut out of a bulk crystal along ``direction`` (B20).
+
+    The crystal is first oriented so that ``direction`` runs along z, then repeated
+    far enough to cover the cross-section, and everything outside it is removed.
+    """
+    if section not in SECTIONS:
+        raise BuildError(f"a cross-section is {', '.join(SECTIONS)}, not {section!r}")
+    if diameter <= 0:
+        raise BuildError("a wire needs a diameter greater than zero")
+    if not any(int(x) for x in direction):
+        raise BuildError("a direction of [000] points nowhere")
+
+    rod = _along_z(bulk, direction)
+    cell = np.asarray(rod.cell, float)
+    across = [np.linalg.norm(cell[0]), np.linalg.norm(cell[1])]
+    repeats = [int(np.ceil(diameter / max(a, 1e-6))) + 2 for a in across]
+    rod = rod.repeat((repeats[0], repeats[1], max(1, int(length))))
+
+    middle = rod.positions[:, :2].mean(axis=0)
+    offset = rod.positions[:, :2] - middle
+    radius = diameter / 2
+    if section == "round":
+        keep = np.linalg.norm(offset, axis=1) <= radius
+    elif section == "square":
+        keep = np.all(np.abs(offset) <= radius, axis=1)
+    else:
+        x, y = np.abs(offset[:, 0]), np.abs(offset[:, 1])
+        keep = (y <= radius * np.sqrt(3) / 2) & (x <= radius - y / np.sqrt(3))
+    if not keep.any():
+        raise BuildError(
+            f"nothing is left: {diameter:.1f} Å across is smaller than one cell "
+            f"({max(across):.1f} Å). Ask for a wider wire."
+        )
+    wire = rod[keep]
+    wire.pbc = (False, False, True)
+    if vacuum:
+        wire.center(vacuum=vacuum, axis=(0, 1))
+    spread = wire.positions[:, :2] - wire.positions[:, :2].mean(axis=0)
+    # the length that matters is the periodic repeat, not the span of the atoms
+    report = WireReport(len(wire), float(np.linalg.norm(np.asarray(wire.cell, float)[2])),
+                        float(2 * np.linalg.norm(spread, axis=1).max()),
+                        tuple(int(x) for x in direction))  # fmt: skip
+    return wire, report
+
+
+# ----------------------------------------------------------------------- capping
+def passivate(atoms: Atoms, element: str = "H", bond: float | None = None,
+              slack: float = BOND_SLACK) -> Atoms:  # fmt: skip
+    """Cap the dangling bonds of a wire, ribbon, slab or cluster with H (B25).
+
+    An atom is short of neighbours when it has fewer than the same element has in
+    the thick of the structure. The cap goes where the missing neighbours are not:
+    along the direction opposite the sum of the bonds the atom does have.
+    """
+    from ase.data import atomic_numbers, covalent_radii
+
+    if len(atoms) == 0:
+        return atoms.copy()
+    neighbours = _neighbours(atoms, slack)
+    symbols = atoms.get_chemical_symbols()
+    usual: dict[str, int] = {}
+    for symbol in set(symbols):
+        counts = [len(neighbours[k]) for k in range(len(atoms)) if symbols[k] == symbol]
+        usual[symbol] = int(max(counts)) if counts else 0
+
+    capped = atoms.copy()
+    added: list[tuple[str, np.ndarray]] = []
+    cap_radius = covalent_radii[atomic_numbers[element]]
+    for k, symbol in enumerate(symbols):
+        missing = usual[symbol] - len(neighbours[k])
+        if missing <= 0:
+            continue
+        arms = [_arm(atoms, k, j) for j in neighbours[k]]
+        if not arms:
+            continue
+        away = -np.sum(arms, axis=0)
+        size = np.linalg.norm(away)
+        if size < 1e-6:
+            continue
+        away = away / size
+        distance = bond or H_BONDS.get(symbol, DEFAULT_H_BOND)
+        if bond is None and symbol not in H_BONDS:
+            distance = covalent_radii[atomic_numbers[symbol]] + cap_radius
+        for cap in _cap_directions(away, arms, missing):
+            added.append((element, atoms.positions[k] + cap * distance))
+    for symbol, position in added:
+        capped += Atoms(symbol, positions=[position])
+    return capped
+
+
+def _cap_directions(away: np.ndarray, arms: list[np.ndarray], missing: int) -> list[np.ndarray]:
+    """Where the missing neighbours would have been: one cap straight out, two
+    spread about the plane of the bonds that are there."""
+    if missing == 1 or len(arms) < 2:
+        return [away]
+    # spread the caps either side of the opening, in the plane the bonds make
+    normal = np.cross(arms[0], arms[-1])
+    if np.linalg.norm(normal) < 1e-6:
+        normal = np.cross(away, [0.0, 0.0, 1.0])
+    if np.linalg.norm(normal) < 1e-6:
+        normal = np.array([1.0, 0.0, 0.0])
+    normal = normal / np.linalg.norm(normal)
+    out = []
+    for sign in (1, -1):
+        angle = np.radians(54.75) * sign
+        c, s = np.cos(angle), np.sin(angle)
+        turned = away * c + np.cross(normal, away) * s + normal * np.dot(normal, away) * (1 - c)
+        out.append(turned / np.linalg.norm(turned))
+    return out[:missing]
+
+
+def _arm(atoms: Atoms, i: int, j: int) -> np.ndarray:
+    """The unit vector from atom i to its neighbour j, by the shortest image."""
+    delta = atoms.positions[j] - atoms.positions[i]
+    if any(atoms.pbc):
+        cell = np.asarray(atoms.cell, float)
+        fractional = delta @ np.linalg.pinv(cell)
+        shift = np.where(np.asarray(atoms.pbc, bool), np.round(fractional), 0.0)
+        delta = (fractional - shift) @ cell
+    size = np.linalg.norm(delta)
+    return delta / size if size > 1e-9 else delta
+
+
+def _neighbours(atoms: Atoms, slack: float) -> list[list[int]]:
+    from ase.data import covalent_radii
+    from ase.neighborlist import NeighborList
+
+    radii = [covalent_radii[z] + slack / 2 for z in atoms.numbers]
+    found = NeighborList(radii, self_interaction=False, bothways=True, skin=0.0)
+    found.update(atoms)
+    return [list(found.get_neighbors(k)[0]) for k in range(len(atoms))]
+
+
+def build_from_params(kind: str = "tube", **params) -> Atoms:
+    """One entry point for the pipeline: ``kind`` picks tube, ribbon or wire."""
+    saturate = bool(params.pop("passivate", False))
+    if kind == "tube":
+        made = nanotube(**params)
+    elif kind == "ribbon":
+        made = nanoribbon(**params)
+    elif kind == "wire":
+        from lumacryst.builders.crystals import build_bulk
+
+        bulk_params = {k: params.pop(k) for k in list(params) if k.startswith("bulk_")}
+        source = build_bulk(**{k[5:]: v for k, v in bulk_params.items()})
+        made, _report = nanowire(source, **params)
+    else:
+        raise BuildError(f"unknown kind {kind!r}: choose tube, ribbon or wire")
+    return passivate(made) if saturate else made
