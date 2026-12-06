@@ -376,12 +376,23 @@ def standard_commands() -> list[Command]:
           "aperture", "Single-crystal SAED patterns down any beam direction (H09)", CELL),
         C("analyze.stm", "STM Image", "Analyze", "Simulated Experiments", "scan-line",
           "Tersoff-Hamann STM images from a partial charge density (H08)", VOL),
-        P("analyze.cna", "Common Neighbour", "Analyze", "Structure ID", "fingerprint",
-          "Adaptive common neighbour analysis", "N01", S),
-        P("analyze.voronoi", "Voronoi", "Analyze", "Structure ID", "hexagon",
-          "Voronoi analysis", "N06", S),
-        P("analyze.centrosymmetry", "Centrosymmetry", "Analyze", "Structure ID", "focus",
-          "Centrosymmetry parameter", "N03", S),
+        C("analyze.structure_id", "Identify", "Analyze", "Structure ID", "fingerprint",
+          "Name the local crystal structure of every atom: common neighbour "
+          "analysis, Ackland-Jones, diamond, centrosymmetry, Steinhardt q6, "
+          "Voronoi volume or Wigner-Seitz defects (N01, N03-N07)",
+          S),
+        C("analyze.cna", "Common Neighbour", "Analyze", "Structure ID", "boxes",
+          "Adaptive common neighbour analysis: fcc, hcp, bcc or icosahedral per "
+          "atom, with the cutoff chosen for each one (N01)",
+          S),
+        C("analyze.voronoi", "Voronoi", "Analyze", "Structure ID", "hexagon",
+          "Voronoi cell volume and coordination per atom: the free volume that "
+          "shows porosity and local density (N06)",
+          S),
+        C("analyze.centrosymmetry", "Centrosymmetry", "Analyze", "Structure ID", "focus",
+          "How far each atom's surroundings depart from a centre of symmetry: "
+          "near zero in the bulk, large at a defect or a surface (N03)",
+          S),
         P("analyze.rings", "Rings", "Analyze", "Structure ID", "circle-dot-dashed",
           "Ring statistics", "N10", S),
         # ================================================================ Electronic

@@ -79,6 +79,8 @@ jobs:
         run: python validation/calculate.py
       - name: Headless chain against the pipeline, and snapshot round-trips
         run: python validation/workflow.py
+      - name: Structure identification vs stacking faults, vacancies and Voronoi forms
+        run: python validation/structure_id.py
       - name: Cell tidying, rolling, twisting and Maxwell-Boltzmann velocities
         run: python validation/deformation.py
       - name: Diffraction and STM vs Bragg's law and analytic densities

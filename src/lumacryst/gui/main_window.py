@@ -357,6 +357,23 @@ class MainWindow(QMainWindow):
         SnapshotDialog(self, store).exec()
         self.note_use("O09")
 
+    def structure_id_window(self, method: str | None = None) -> None:
+        """Identify the local crystal structure of every atom (N01, N03-N07).
+
+        One window serves every method; the ribbon's named buttons open it with
+        theirs already chosen, since those are the ones people reach for.
+        """
+        from lumacryst.gui.structure_id_window import StructureIdWindow
+
+        if self.data is None:
+            return
+        dialog = StructureIdWindow(self)
+        if method:
+            index = dialog.method.findData(method)
+            if index >= 0:
+                dialog.method.setCurrentIndex(index)
+        dialog.exec()
+
     def _set_crash_reporting(self, on: bool) -> None:
         """Turn opt-in crash reporting on or off (Q06), saying what that means.
 
@@ -3456,6 +3473,10 @@ class MainWindow(QMainWindow):
         for _name in ("single", "two", "four"):
             r.bind(f"view.viewports.{_name}",
                    lambda on, which=_name: self.set_layout(which) if on else None)  # fmt: skip
+        r.bind("analyze.structure_id", self.structure_id_window)
+        r.bind("analyze.cna", lambda: self.structure_id_window("cna"))
+        r.bind("analyze.voronoi", lambda: self.structure_id_window("voronoi_volume"))
+        r.bind("analyze.centrosymmetry", lambda: self.structure_id_window("centrosymmetry"))
         r.bind("help.crash_reporting", self._set_crash_reporting)
         r.bind("file.import_db", self.database_window)
         r.bind("view.snapshots", self.snapshot_dialog)

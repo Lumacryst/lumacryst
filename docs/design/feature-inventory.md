@@ -301,13 +301,13 @@ This document lists every feature we intend to cover, where the idea comes from 
 
 | ID | Feature | Seen in | Backbone | Our work | Phase | Pri |
 |---|---|---|---|---|---|---|
-| N01 | (Adaptive) common neighbour analysis | OVITO | — | **Write** | P4 | L |
+| N01 | (Adaptive) common neighbour analysis ✅ | OVITO | — | **Write** | P4 | L |
 | N02 | Polyhedral template matching | OVITO | — | **Write** (complex) | Later | L |
-| N03 | Centrosymmetry parameter | OVITO | — | **Write** | P4 | L |
-| N04 | Ackland–Jones, diamond identification, Chill+ | OVITO | — | **Write** | P4 | L |
-| N05 | Steinhardt order parameters | OVITO Pro | — | **Write** | P4 | L |
-| N06 | Voronoi analysis | OVITO | `pmg VoronoiNN` (slow), SciPy | **Write** fast version | P4 | L |
-| N07 | Wigner–Seitz defect analysis | OVITO | — | **Write** | P4 | L |
+| N03 | Centrosymmetry parameter ✅ | OVITO | — | **Write** | P4 | L |
+| N04 | Ackland–Jones, diamond identification, Chill+ ✅ (Ackland–Jones and diamond; Chill+ still to do) | OVITO | — | **Write** | P4 | L |
+| N05 | Steinhardt order parameters ✅ | OVITO Pro | — | **Write** | P4 | L |
+| N06 | Voronoi analysis ✅ | OVITO | `pmg VoronoiNN` (slow), SciPy | **Write** fast version | P4 | L |
+| N07 | Wigner–Seitz defect analysis ✅ | OVITO | — | **Write** | P4 | L |
 | N08 | Dislocation analysis (DXA) | OVITO | — | **Write** (very hard) | Later | L |
 | N09 | Grain segmentation | OVITO | — | **Write** | Later | L |
 | N10 | Ring statistics | OVITO Pro | `dep: NetworkX` | **Write** | P4 | L |

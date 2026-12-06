@@ -2290,3 +2290,78 @@ class Relax(Step):
         return (
             f"Relax ({self.calculator}, {self.optimiser.upper()}, {self.steps_taken} steps, {how})"
         )
+
+
+@register_step
+@dataclass(frozen=True)
+class IdentifyStructure(Step):
+    """Name each atom's local crystal structure, as a per-atom property (N01-N07).
+
+    Unlike :class:`SetProperty` this stores the *method*, not the values, and
+    recomputes them every time it is applied. That is deliberate on three counts:
+    a million stored values would dominate the project file, the answer stays
+    right after a later edit changes the atoms, and on a trajectory the step
+    replays per frame, so scrubbing the timeline reclassifies each frame rather
+    than showing frame 0's labels over frame 900's atoms.
+    """
+
+    type_name: ClassVar[str] = "identify_structure"
+    method: str = "cna"
+    cutoff: float = 0.0  # 0 = let the method choose
+    reference_file: str = ""  # Wigner-Seitz compares against a perfect lattice
+
+    def apply(self, data):
+        from lumacryst.analysis import structure_id as sid
+
+        s = _structure(data)
+        reference = None
+        if self.reference_file:
+            from lumacryst.io.readers import read_structure
+
+            try:
+                reference = read_structure(self.reference_file).structure.to_ase()
+            except Exception as e:
+                raise StepError(
+                    f"could not read the reference structure {self.reference_file}: {e}"
+                ) from e
+        try:
+            report = sid.identify(
+                s.to_ase(),
+                self.method,
+                reference=reference,
+                cutoff=self.cutoff or None,
+            )
+        except sid.StructureIdError as e:
+            raise StepError(str(e)) from e
+
+        atoms = s.to_ase()
+        column = report.codes if report.codes is not None else report.values
+        atoms.set_array(self.property_name(), np.asarray(column, float), float)
+        out = _rebuild(data, atoms)
+        # The label names travel with the data so the colour bar and the legend
+        # can say "fcc" rather than "2".
+        named = dict(out.metadata.get("structure_id", {}))
+        named[self.property_name()] = {
+            "method": self.method,
+            "labels": list(report.method.labels),
+            "unit": report.method.unit,
+        }
+        out.metadata["structure_id"] = named
+        return out
+
+    def property_name(self) -> str:
+        return self.method
+
+    def file_paths(self):
+        return (self.reference_file,) if self.reference_file else ()
+
+    def relocate(self, mapping):
+        if self.reference_file and self.reference_file in mapping:
+            return replace(self, reference_file=mapping[self.reference_file])
+        return self
+
+    def describe(self):
+        from lumacryst.analysis import structure_id as sid
+
+        spec = sid.METHODS.get(self.method)
+        return f"Identify: {spec.title}" if spec else f"Identify ({self.method})"
