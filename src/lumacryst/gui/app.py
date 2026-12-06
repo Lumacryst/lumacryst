@@ -3,9 +3,42 @@
 from __future__ import annotations
 
 import logging
+import os
 import sys
 
 log = logging.getLogger(__name__)
+
+
+#: Set this in the environment to start in safe mode (Q04). An installed app has
+#: no command line, so ``--safe-mode`` cannot be reached from a desktop icon.
+SAFE_MODE_ENV = "LUMACRYST_SAFE_MODE"
+
+
+def _safe_mode_asked_for(app) -> bool:
+    """Whether to start in safe mode, by any of the three ways of asking (Q04).
+
+    Safe mode exists for a machine whose GPU driver crashes the window, and on
+    such a machine the usual ways of asking are no help: someone who installed
+    the MSI has no ``lumacryst`` command to pass ``--safe-mode`` to, and the app
+    they would change a setting in is the one that will not open. So the
+    environment variable and the Shift key are read here too. Shift is checked
+    after the QApplication exists but before the GPU is touched, which is the
+    only window in which it can still make a difference.
+    """
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QGuiApplication
+
+    if os.environ.get(SAFE_MODE_ENV, "").strip().lower() not in ("", "0", "false", "no"):
+        log.info("safe mode: asked for by %s", SAFE_MODE_ENV)
+        return True
+    try:
+        held = QGuiApplication.queryKeyboardModifiers()
+    except Exception:
+        return False
+    if held & Qt.KeyboardModifier.ShiftModifier:
+        log.info("safe mode: Shift was held at startup")
+        return True
+    return False
 
 
 def create_window(files=(), safe_mode: bool = False):
@@ -15,6 +48,7 @@ def create_window(files=(), safe_mode: bool = False):
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName("LumaCryst")
     app.setOrganizationName("LumaCryst")
+    safe_mode = safe_mode or _safe_mode_asked_for(app)
 
     from lumacryst.gui import crash, language, theme
     from lumacryst.render.realtime import gpu
