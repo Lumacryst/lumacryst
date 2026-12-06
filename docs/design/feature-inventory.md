@@ -182,9 +182,9 @@ This document lists every feature we intend to cover, where the idea comes from 
 | F05 | Planar and macroscopic averages ✅ | VASPKIT | pmg planar average | **Write** macroscopic average | P3 | H |
 | F06 | Isosurface coloured by a second field (e.g. potential on density) | VESTA | — | **Write** | P3 | M |
 | F07 | Direct volume rendering | — | — | **Write** (differentiator) | P4 | M |
-| F08 | Bader charge integration | OVITO Pro | pmg `bader_analysis_from_path` (needs bader binary) | Bundle or reimplement | P3 | M |
+| F08 | Bader charge integration ✅ | OVITO Pro | pmg `bader_analysis_from_path` (needs bader binary) | Bundle or reimplement | P3 | M |
 | F09 | ELF display ✅ | VASPKIT | as F01 | — | P2 | H |
-| F10 | Wavefunctions / partial charge in real space from WAVECAR | VASPKIT | `pmg Wavecar` | UI | P3 | M |
+| F10 | Wavefunctions / partial charge in real space from WAVECAR ✅ | VASPKIT | `pmg Wavecar` | UI | P3 | M |
 | F11 | Grid conversion (CHGCAR ↔ cube ↔ XSF) ✅ | VASPKIT | ASE / pmg | Menu action | P2 | H |
 | F12 | Wavefunction analysis: band- and k-resolved partial charge, orbital character, inverse participation ratio (localization) ✅ | VASPKIT | `pmg Wavecar, Procar` | **Write** IPR + selector UI | P3 | M |
 | F13 | Potential analysis: electrostatic-potential alignment for defects and band offsets, site-averaged potentials ✅ | VASPKIT | `pmg Locpot` | **Write** | P3 | M |
@@ -255,7 +255,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | J07 | 3D band structures (2D materials) | VASPKIT | — | **Write** | P4 | L |
 | J08 | COHP / COOP from LOBSTER | — | `pmg CompleteCohp` | Plots | P4 | L |
 | J09 | Spin texture, Berry curvature, Wannier-based | VASPKIT (advanced) | — | **Write** | Later | L |
-| J10 | Semiconductor defects: formation energies, charge-transition levels, finite-size corrections (Freysoldt) | — | `dep: pymatgen-analysis-defects FormationEnergyDiagram, get_freysoldt_correction` | Plots + workflow | P3 | M |
+| J10 | Semiconductor defects: formation energies, charge-transition levels, finite-size corrections (Freysoldt) ✅ | — | `dep: pymatgen-analysis-defects FormationEnergyDiagram, get_freysoldt_correction` | Plots + workflow | P3 | M |
 | J11 | Band alignment and offsets at interfaces; deformation potentials ✅ | VASPKIT | uses F13 | **Write** | P3 | M |
 
 ## K. Mechanical and thermodynamic properties
@@ -269,7 +269,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | K05 | Phonons: displacements, bands, DOS, thermal properties | VASPKIT (phonopy) | `dep: phonopy` | UI + mode animation (E17) | P4 | M |
 | K06 | Vibrational frequencies + thermochemistry | VASPKIT | `ASE Vibrations`, thermochemistry | Panel | P3 | M |
 | K07 | Phase diagrams, formation energies, Pourbaix diagrams | — | `pmg PhaseDiagram, PourbaixDiagram` | Interactive plots | P4 | L |
-| K08 | Piezoelectric tensors: read from OUTCAR, convert e ↔ d, 3D tensor-surface plot | — | `pmg PiezoTensor`, `Outcar.read_piezo_tensor` | **Write** visualization | P3 | M |
+| K08 | Piezoelectric tensors: read from OUTCAR, convert e ↔ d, 3D tensor-surface plot ✅ | — | `pmg PiezoTensor`, `Outcar.read_piezo_tensor` | **Write** visualization | P3 | M |
 
 ## L. Optical, transport and magnetic
 
@@ -436,6 +436,7 @@ The heaviest original work is in **E/F/G (rendering)**, **O (pipeline + console)
 | 5 Dec 2026 | **A trajectory is read as what it is, and shows before it is counted (A05, A01).** A `dump.xyz` was being read as a LAMMPS text dump because of its name, so a perfectly good 2.6 GB file came back as "check the file, or split it first"; the format now comes from the file's own first lines, and a LAMMPS dump named `.xyz` is read correctly too. Opening a trajectory in the window no longer waits for the whole file to be indexed: the first frame is drawn as soon as it can be read, the rest are found on a thread, and the timeline and status bar fill in as they arrive, so a multi-gigabyte run off a cluster is on screen at once and the app stays usable while it finishes. |
 | 5 Dec 2026 | **Adlayer patterns, chemical orderings and oxide surfaces (D09, D10, D11, D13).** Surface → Coverage Patterns fills a slab at a coverage you choose, keeping the adsorbates a set distance apart, as many different arrangements as you ask for. Surface → Unique Configurations gives instead *every* arrangement the surface's symmetry keeps distinct, which is the set worth computing when the question is which is most stable. Surface → Chemical Ordering colours an alloy at random to a composition, or one element per layer, shell or symmetry orbit, which is where core-shell and skin-terminated particles come from. Each one applies as an undoable step or opens as its own tab. And a surface can now say which elements it is made of, so an oxide such as rutile TiO2(110) stops having its own bridging oxygens mistaken for adsorbates. |
 | 5 Dec 2026 | **Alloy structures: SQS and every ordering (B09, B10).** Build → SQS anneals a supercell of the open lattice towards the correlations of a random alloy, at a composition you choose, and says how many of its orbits actually came out random rather than claiming the result is random. Build → Orderings lists every decoration of the lattice that symmetry keeps distinct, cell size by cell size, with an optional composition window. Both need icet, which is an optional install (`pip install lumacryst[alloys]`) and says so when it is missing. |
+| 5 Dec 2026 | **Bader charges, wavefunctions, defect energies and piezoelectrics (F08, F10, J10, K08).** Electronic → Bader Charges partitions the density with your own copy of the `bader` program (LumaCryst does not ship it) and reports charges rather than populations when it is given the POTCAR to get ZVAL from. Electronic → Wavefunction Grid puts one state of a WAVECAR on the structure, as a partial charge or as signed lobes for bonding and antibonding. Electronic → Defect Energies turns calculated charge states into formation energies against the Fermi level and the charge-transition levels where they cross. Electronic → Piezoelectric reads e from a LEPSILON run — total, ionic and electronic apart — and converts it to d when an elastic tensor is given. |
 
 ## Decision log
 

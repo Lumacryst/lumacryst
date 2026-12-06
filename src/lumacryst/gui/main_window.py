@@ -269,6 +269,55 @@ class MainWindow(QMainWindow):
     def _n_atoms(self) -> int:
         return getattr(self, "_atoms_before", 0)
 
+    def show_grid(self, grid) -> None:
+        """Put a grid on the open structure and show it.
+
+        For a grid that was computed rather than read (F10): it belongs to this
+        structure, so it goes on this tab's data rather than opening another.
+        """
+        if self.document is None or self.data is None:
+            return
+        self.document.data = self.data.replace(volumetric=grid)
+        self.data = self.document.data
+        self._reset_panels()
+        self.refresh()
+        self.update_commands()
+
+    def bader_window(self) -> None:
+        """Bader charges through the user's own program (F08)."""
+        from lumacryst.gui.electronic_extras import BaderWindow
+
+        if self.data is None or self.data.structure is None:
+            return
+        BaderWindow(self.data.structure, self).exec()
+        self.note_use("F08")
+
+    def wavefunction_grid_window(self) -> None:
+        """One state of a WAVECAR, put on the structure as a grid (F10)."""
+        from lumacryst.gui.electronic_extras import WavefunctionWindow
+
+        if self.data is None or self.data.structure is None:
+            return
+        window = WavefunctionWindow(self.data.structure, self)
+        window.exec()
+        if window.grid is not None:
+            self.show_grid(window.grid)
+            self.note_use("F10")
+
+    def piezo_window(self) -> None:
+        """Piezoelectric tensors from a LEPSILON run (K08)."""
+        from lumacryst.gui.electronic_extras import PiezoWindow
+
+        PiezoWindow(self).exec()
+        self.note_use("K08")
+
+    def defect_energy_window(self) -> None:
+        """Defect formation energies and transition levels (J10)."""
+        from lumacryst.gui.electronic_extras import DefectEnergyWindow
+
+        DefectEnergyWindow(self).exec()
+        self.note_use("J10")
+
     def sqs_dialog(self) -> None:
         """A special quasirandom structure on this lattice (B09)."""
         from lumacryst.gui.alloy_dialogs import SqsDialog
@@ -3158,6 +3207,10 @@ class MainWindow(QMainWindow):
         r.bind("build.defect", self.defect_dialog)
         r.bind("analyze.compare", self.show_compare)
         r.bind("surface.identify", self.show_coverage)
+        r.bind("elec.bader", self.bader_window)
+        r.bind("elec.parchg", self.wavefunction_grid_window)
+        r.bind("elec.piezo", self.piezo_window)
+        r.bind("elec.defect_energy", self.defect_energy_window)
         r.bind("build.sqs", self.sqs_dialog)
         r.bind("build.orderings", self.enumerate_dialog)
         r.bind("surface.coverage", self.adlayer_dialog)
