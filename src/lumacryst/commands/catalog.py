@@ -64,8 +64,9 @@ def standard_commands() -> list[Command]:
           shortcut="Ctrl+W", size="small"),
         C("file.export_python", "Python Script", "Home", "File", "file-code",
           "The steps so far as a script you can run (O03)", S, size="small"),
-        P("file.import_db", "From Database", "Home", "File", "database",
-          "Materials Project, COD, OPTIMADE", "P01"),
+        C("file.import_db", "From Database", "Home", "File", "database",
+          "Find a structure in the Materials Project, OPTIMADE, or a local ASE "
+          "database (P01, P02, P03)"),
         P("file.export_structure", "Export Structure", "Home", "File", "file-output",
           "Save as CIF, POSCAR, XYZ, ...", "A06", S),
         C("file.batch_convert", "Batch Convert", "Home", "File", "folder-sync",
@@ -114,6 +115,9 @@ def standard_commands() -> list[Command]:
         C("help.updates", "Check for Updates", "Home", "Help", "cloud",
           "Ask GitHub whether there is a newer release. Nothing is sent until you "
           "press the button, and nothing is ever installed (O12)", size="small"),
+        C("help.crash_reporting", "Crash Reporting", "Home", "Help", "shield",
+          "Send crashes to the developers, or do not: off unless you turn it on (Q06)",
+          checkable=True),
         C("help.plugins", "Plugins", "Home", "Help", "box",
           "What plugins are loaded, what they add, and why one did not load (O04)",
           size="small"),
@@ -356,6 +360,10 @@ def standard_commands() -> list[Command]:
         C("analyze.overlay", "Compare in the View", "Analyze", "Crystallography",
           "layers-2",
           "Draw another structure behind this one, over the top or beside it (E13)",
+          S),
+        C("view.snapshots", "Snapshots", "View", "History", "bookmark",
+          "Name a state of this structure, come back to it, and see what changed "
+          "since (O09)",
           S),
         C("view.ellipsoids", "Thermal Ellipsoids", "View", "Show", "ellipsis",
           "Draw the displacement ellipsoids a refined CIF carries, in place of the "

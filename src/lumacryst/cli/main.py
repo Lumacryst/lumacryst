@@ -1305,7 +1305,16 @@ def main(argv: list[str] | None = None) -> int:
     setup_logging()
     as_program = argv is None
     argv = list(sys.argv[1:] if argv is None else argv)
-    # `lumacryst` and `lumacryst file.cif` open the GUI.
+    # `lumacryst` and `lumacryst file.cif` open the GUI; the same file followed by
+    # operations is a headless chain instead (O05).
+    if argv and argv[0] not in SUBCOMMANDS and argv[0] not in ("-h", "--help", "--version"):
+        from lumacryst.cli import chain
+
+        if chain.looks_like_a_chain(argv):
+            from lumacryst.core import plugins
+
+            plugins.load_all()  # a plugin's step must work in a chain too (O04)
+            return chain.run(argv)
     if not argv or (argv[0] not in SUBCOMMANDS and argv[0] not in ("-h", "--help", "--version")):
         argv = ["gui", *argv]
     args = build_parser().parse_args(argv)
