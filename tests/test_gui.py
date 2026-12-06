@@ -12,6 +12,7 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pygfx")
 wgpu = pytest.importorskip("wgpu")
 
+from ase.build import fcc111 as _fcc111  # noqa: E402
 from ase.build import molecule  # noqa: E402
 from ase.io import write  # noqa: E402
 
@@ -148,13 +149,15 @@ def test_tools_enable_with_context(window, h2o_file, tmp_path):
     window.actions["view.along_c"].trigger()  # top view, must not raise
     # A tool that is not built yet keeps its place but cannot be clicked, and its
     # tooltip names the feature it belongs to.
-    coverage = window.actions["surface.coverage"]
-    assert not coverage.isEnabled()
-    assert "future version" in coverage.toolTip() and "D09" in coverage.toolTip()
-    assert coverage.isVisible() or True  # still in the ribbon, just greyed out
+    # (whichever tool this names has to be one that is still planned: when it gets
+    # built, this test is the reminder to point it at another one)
+    planned = window.actions["surface.ga"]
+    assert not planned.isEnabled()
+    assert "future version" in planned.toolTip() and "D12" in planned.toolTip()
+    assert planned.isVisible() or True  # still in the ribbon, just greyed out
 
     window.open_file(h2o_file)  # a molecule: surface tools don't apply either way
-    assert not coverage.isEnabled()
+    assert not planned.isEnabled()
     built = window.actions["surface.sites"]  # built, and needs a slab or cluster
     assert not built.isEnabled() and "slab or cluster" in built.toolTip()
 
@@ -3028,3 +3031,84 @@ def test_safe_mode_is_decided_once_and_reported(window) -> None:
     assert gpu.is_safe_mode() is decided
     assert gpu.configure(True) is decided, "the decision does not change under us"
     assert gpu.configure(False) is decided
+
+
+# --------------------------------- adlayer and ordering dialogs (D09-D11)
+def test_the_adlayer_dialog_makes_patterns_and_a_step(window, tmp_path):
+    """The dialog's output has to be a step, so a pattern can be undone and saved."""
+    from ase.io import write
+
+    from lumacryst.gui.pattern_dialogs import AdlayerDialog
+
+    path = tmp_path / "slab.xyz"
+    write(path, _fcc111("Pt", size=(3, 3, 3), vacuum=10.0))
+    window.open_file(path)
+
+    dialog = AdlayerDialog(window.data.structure, window)
+    dialog.species.setCurrentText("CO")
+    dialog.count.setValue(2)
+    dialog.patterns.setValue(3)
+    dialog._generate()
+    assert dialog.results, dialog.preview.text()
+    assert dialog.choices.count() == len(dialog.results)
+
+    before = len(window.data.structure)
+    assert window.apply_step(dialog.step_for(0))
+    assert len(window.data.structure) == before + 4  # two CO
+    assert window.document.undo()
+    assert len(window.data.structure) == before
+
+
+def test_the_adlayer_dialog_reports_a_refusal_rather_than_raising(window, tmp_path):
+    from ase.io import write
+
+    from lumacryst.gui.pattern_dialogs import AdlayerDialog
+
+    path = tmp_path / "slab.xyz"
+    write(path, _fcc111("Pt", size=(2, 2, 3), vacuum=10.0))
+    window.open_file(path)
+    dialog = AdlayerDialog(window.data.structure, window)
+    dialog.count.setValue(500)
+    dialog._generate()  # must not raise
+    assert not dialog.results
+    assert "sites are available" in dialog.preview.text()
+
+
+def test_the_ordering_dialog_makes_an_undoable_step(window, tmp_path):
+    from ase.io import write
+
+    from lumacryst.gui.pattern_dialogs import OrderingDialog
+
+    path = tmp_path / "slab.xyz"
+    write(path, _fcc111("Pt", size=(2, 2, 4), vacuum=10.0))
+    window.open_file(path)
+    dialog = OrderingDialog(window.data.structure, window)
+    dialog.elements.setText("Pt Ni")
+    dialog.kind.setCurrentIndex(dialog.kind.findData("shells"))
+    dialog._generate()
+    assert dialog.results, dialog.preview.text()
+
+    assert window.apply_step(dialog.step_for(0))
+    symbols = set(window.data.structure.symbols)
+    assert "Ni" in symbols
+    assert window.document.undo()
+    assert set(window.data.structure.symbols) == {"Pt"}
+
+
+def test_a_generated_pattern_can_open_in_its_own_tab(window, tmp_path):
+    from ase.io import write
+
+    from lumacryst.gui.pattern_dialogs import AdlayerDialog
+
+    path = tmp_path / "slab.xyz"
+    write(path, _fcc111("Pt", size=(3, 3, 3), vacuum=10.0))
+    window.open_file(path)
+    tabs_before = window.doc_tabs.count()
+    dialog = AdlayerDialog(window.data.structure, window)
+    dialog.count.setValue(1)
+    dialog.patterns.setValue(2)
+    dialog._generate()
+    assert window.apply_step_in_new_tab(dialog.step_for(0), "pattern 1")
+    assert window.doc_tabs.count() == tabs_before + 1
+    # the new tab keeps the pipeline it came from, so the step undoes back to the slab
+    assert window.document.undo()

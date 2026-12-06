@@ -2138,3 +2138,103 @@ class RoundCoordinates(Step):
     def describe(self):
         what = "fractional" if self.fractional else "Cartesian"
         return f"Round {what} coordinates to {int(self.decimals)} dp"
+
+
+@register_step
+@dataclass(frozen=True)
+class AddAdlayer(Step):
+    """Place a whole adlayer at once: one pattern from D09 or D10.
+
+    The sites are carried in the step rather than found again when it replays,
+    because the generators choose at random or enumerate: finding them again could
+    give a different arrangement, and a step has to mean the same thing every time it
+    runs -- on another frame, after an edit, or when a project is reopened.
+    """
+
+    type_name: ClassVar[str] = "add_adlayer"
+    species: tuple[str, ...] = ()
+    positions: tuple[tuple[float, float, float], ...] = ()
+    normals: tuple[tuple[float, float, float], ...] = ()
+    heights: tuple[float, ...] = ()
+    label: str = ""
+
+    def __post_init__(self):
+        object.__setattr__(self, "species", tuple(str(s) for s in self.species))
+        object.__setattr__(
+            self, "positions", tuple(tuple(float(x) for x in p) for p in self.positions)
+        )
+        object.__setattr__(self, "normals", tuple(tuple(float(x) for x in n) for n in self.normals))
+        object.__setattr__(self, "heights", tuple(float(h) for h in self.heights))
+
+    def apply(self, data):
+        from lumacryst.builders.adsorption import SiteError, place_adsorbate
+
+        n = len(self.species)
+        if not n:
+            raise StepError("the adlayer is empty")
+        if not len(self.positions) == len(self.normals) == len(self.heights) == n:
+            raise StepError("the adlayer's species, sites, normals and heights disagree")
+        atoms = _structure(data).to_ase()
+        try:
+            for species, position, normal, height in zip(
+                self.species, self.positions, self.normals, self.heights, strict=True
+            ):
+                atoms = place_adsorbate(atoms, species, position, normal, height)
+        except SiteError as e:
+            raise StepError(str(e)) from e
+        return _rebuild(data, atoms)
+
+    def describe(self):
+        if self.label:
+            return self.label
+        counts: dict[str, int] = {}
+        for name in self.species:
+            counts[name] = counts.get(name, 0) + 1
+        what = ", ".join(f"{v}x{k}" if v > 1 else k for k, v in sorted(counts.items()))
+        return f"Adlayer ({what})"
+
+
+@register_step
+@dataclass(frozen=True)
+class SetOrdering(Step):
+    """Give chosen atoms chosen elements: one chemical ordering (D11).
+
+    Like the adlayer, the assignment travels in the step: a random ordering that
+    looked itself up again when it replayed would not be the same structure.
+    """
+
+    type_name: ClassVar[str] = "set_ordering"
+    indices: tuple[int, ...] = ()
+    elements: tuple[str, ...] = ()
+    label: str = ""
+
+    def __post_init__(self):
+        object.__setattr__(self, "indices", tuple(int(i) for i in self.indices))
+        object.__setattr__(self, "elements", tuple(str(e) for e in self.elements))
+
+    def apply(self, data):
+        if len(self.indices) != len(self.elements):
+            raise StepError("the ordering has a different number of atoms and elements")
+        if not self.indices:
+            raise StepError("the ordering is empty")
+        s = _structure(data)
+        atoms = s.to_ase().copy()
+        if max(self.indices) >= len(atoms):
+            raise StepError(
+                f"the ordering names atom {max(self.indices)}, and the structure has "
+                f"{len(atoms)}: it was made for a different structure"
+            )
+        symbols = list(atoms.get_chemical_symbols())
+        for index, element in zip(self.indices, self.elements, strict=True):
+            symbols[index] = element
+        atoms.set_chemical_symbols(symbols)
+        return _rebuild(data, atoms)
+
+    def describe(self):
+        if self.label:
+            return self.label
+        counts: dict[str, int] = {}
+        for element in self.elements:
+            counts[element] = counts.get(element, 0) + 1
+        what = " ".join(f"{k}{v}" for k, v in sorted(counts.items()))
+        return f"Ordering ({what})"

@@ -72,11 +72,35 @@ class Site:
 
 
 # ------------------------------------------------------------------------- substrate
-def substrate_mask(structure: Structure, normal: np.ndarray | None = None) -> np.ndarray:
+def substrate_mask(structure: Structure, normal: np.ndarray | None = None,
+                   substrate=None) -> np.ndarray:  # fmt: skip
     """True for substrate atoms. On slabs, non-metal atoms more than 0.5 Å above the
     highest metal atom are adsorbates; on particles, all non-metal atoms are; structures
-    without metals are all substrate."""
+    without metals are all substrate.
+
+    ``substrate`` names the elements the surface is made of, for a surface the metal
+    rule gets wrong (D13). On an oxide the rule counts the topmost oxygens as
+    adsorbates, because they are non-metal atoms above the highest metal -- on TiO2
+    they are the surface. Giving ``["Ti", "O"]`` says so, and anything else on the
+    slab is then the adsorbate.
+    """
     numbers = np.asarray(structure.numbers)
+    if substrate:
+        from ase.data import atomic_numbers
+
+        names = [substrate] if isinstance(substrate, str) else list(substrate)
+        wanted = set()
+        for name in names:
+            if name not in atomic_numbers:
+                raise SiteError(f"{name!r} is not an element")
+            wanted.add(atomic_numbers[name])
+        mask = np.isin(numbers, sorted(wanted))
+        if not mask.any():
+            raise SiteError(
+                "none of the elements given are in this structure: "
+                f"it holds {', '.join(sorted(set(structure.symbols)))}"
+            )
+        return mask
     metal = ~np.isin(numbers, list(_METALLOID_AND_NONMETAL))
     if not metal.any():
         return np.ones(len(numbers), bool)
@@ -103,17 +127,25 @@ def find_sites(
     engine: str = "lumacryst",
     surface: str | None = None,
     bond_factor: float = 1.3,
+    substrate=None,
 ) -> list[Site]:
-    """Adsorption sites on the top side of a slab."""
+    """Adsorption sites on the top side of a slab.
+
+    ``substrate`` names the elements the surface itself is made of, for surfaces the
+    metal rule does not fit -- oxides and mixed oxides (D13). See
+    :func:`substrate_mask`.
+    """
     if engine == "acat":
         if not surface:
             raise SiteError("the ACAT engine needs the facet, e.g. 'fcc111'")
+        if substrate:
+            raise SiteError("a custom surface is ours to find; it has no ACAT facet")
         return _find_sites_acat(structure, surface)
     if engine != "lumacryst":
         raise ValueError(f"unknown engine {engine!r}")
     if is_particle(structure):
-        return find_cluster_sites(structure, bond_factor)
-    return _find_sites_generic(structure, bond_factor)
+        return find_cluster_sites(structure, bond_factor, substrate=substrate)
+    return _find_sites_generic(structure, bond_factor, substrate=substrate)
 
 
 def is_particle(structure: Structure) -> bool:
@@ -124,7 +156,8 @@ def is_particle(structure: Structure) -> bool:
 
 
 # ------------------------------------------------------------------------- particles (D05)
-def find_cluster_sites(structure: Structure, bond_factor: float = 1.3) -> list[Site]:
+def find_cluster_sites(structure: Structure, bond_factor: float = 1.3,
+                       substrate=None) -> list[Site]:  # fmt: skip
     """Sites on a nanoparticle (D05). Surface atoms are those within 0.6 Å of a plane of
     the convex hull; they are triangulated through their directions from the centre
     (so the particle must be star-shaped, as faceted particles are). Edges and triangles
@@ -138,6 +171,11 @@ def find_cluster_sites(structure: Structure, bond_factor: float = 1.3) -> list[S
     from lumacryst.analysis.thermo import whole_molecule
 
     atoms = whole_molecule(structure.to_ase())
+    #: A custom surface (D13) says which elements the particle itself is made of, so
+    #: the hull is of those atoms and the indices still refer to the whole structure.
+    keep = np.flatnonzero(substrate_mask(structure, None, substrate)) if substrate else None
+    if keep is not None:
+        atoms = atoms[keep]
     p = atoms.positions
     n = len(p)
     if n < 4:
@@ -231,9 +269,22 @@ def find_cluster_sites(structure: Structure, bond_factor: float = 1.3) -> list[S
     order = {k: i for i, k in enumerate(SITE_KINDS)}
     sites.sort(key=lambda s: (order.get(s.kind, 99), names.index(s.morphology)))
     # positions back in the structure's frame (whole_molecule may have shifted images)
-    shift = structure.positions - p
+    shift = (structure.positions[keep] if keep is not None else structure.positions) - p
     if np.abs(shift).max() > 1e-9:
         sites = [_shift_site(s, shift) for s in sites]
+    if keep is not None:
+        # the hull was of the substrate alone, so the atom numbers in each site are
+        # into that subset; put them back into the whole structure
+        sites = [
+            Site(
+                t.kind,
+                t.position,
+                t.normal,
+                tuple(int(keep[i]) for i in t.atoms),
+                t.morphology,
+            )
+            for t in sites
+        ]
     return sites
 
 
@@ -254,11 +305,12 @@ def _merge_planes(equations: np.ndarray, tol: float = 0.05) -> np.ndarray:
     return np.array(planes)
 
 
-def _find_sites_generic(structure: Structure, bond_factor: float) -> list[Site]:
+def _find_sites_generic(structure: Structure, bond_factor: float,
+                        substrate=None) -> list[Site]:  # fmt: skip
     from scipy.spatial import Delaunay
 
     n = surface_normal(structure)
-    sub = np.flatnonzero(substrate_mask(structure, n))
+    sub = np.flatnonzero(substrate_mask(structure, n, substrate))
     if len(sub) < 3:
         raise SiteError("too few substrate atoms to find sites")
     cell = structure.cell
