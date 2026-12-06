@@ -594,3 +594,51 @@ def test_distribution_export(tmp_path):
     assert "Group,Count,Mean" in "\n".join(text)
     numbers = [line for line in text if line.startswith("all,")]
     assert numbers and numbers[0].split(",")[1] == str(found.total.n)
+
+
+# ----------------------------------------------- the format comes from the file
+_XYZ_FRAME = (
+    '2\nLattice="10 0 0 0 10 0 0 0 10" Properties=species:S:1:pos:R:3\n'
+    "Fe 0.0 0.0 0.0\nMn 1.0 1.0 1.0\n"
+)
+_LAMMPS_FRAME = (
+    "ITEM: TIMESTEP\n0\nITEM: NUMBER OF ATOMS\n1\n"
+    "ITEM: BOX BOUNDS pp pp pp\n0 1\n0 1\n0 1\n"
+    "ITEM: ATOMS id type x y z\n1 1 0 0 0\n"
+)
+
+
+def test_a_dump_xyz_is_read_as_xyz_not_as_a_lammps_dump(tmp_path):
+    """LAMMPS writes XYZ frames to dump.xyz as readily as its own text format.
+
+    The name rule used to read any ``dump.*`` as a LAMMPS text dump, so a 2.6 GB
+    dump.xyz was scanned for ITEM: TIMESTEP, no frames were found, and the user was
+    told to check or split a file that was perfectly good.
+    """
+    path = tmp_path / "dump.xyz"
+    path.write_text(_XYZ_FRAME * 3)
+    assert trajectory_format(path) == "extxyz"
+    assert len(TrajectoryReader(path)) == 3
+
+
+def test_a_lammps_dump_named_xyz_is_read_as_a_lammps_dump(tmp_path):
+    """And the other way round: the contents decide, not the extension."""
+    path = tmp_path / "weird.xyz"
+    path.write_text(_LAMMPS_FRAME * 2)
+    assert trajectory_format(path) == "lammps-dump-text"
+    assert len(TrajectoryReader(path)) == 2
+
+
+def test_the_name_still_decides_when_the_file_cannot_be_read(tmp_path):
+    """A Save dialog asks about names of files that are not there yet."""
+    assert trajectory_format(tmp_path / "nothing-here" / "dump.prod") == "lammps-dump-text"
+    assert trajectory_format(tmp_path / "nothing-here" / "XDATCAR.npt") == "vasp-xdatcar"
+    assert trajectory_format(tmp_path / "nothing-here" / "POSCAR") is None
+
+
+def test_the_contents_are_read_through_compression(tmp_path):
+    import gzip
+
+    path = tmp_path / "dump.xyz.gz"
+    path.write_bytes(gzip.compress((_XYZ_FRAME * 2).encode()))
+    assert trajectory_format(path) == "extxyz"

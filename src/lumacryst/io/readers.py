@@ -159,10 +159,13 @@ def _read_trajectory(path: Path, fmt: str, index: int, bonds: bool,
     except Exception as e:  # not indexable: the plain reader tries, and reports errors
         log.warning("%s: read as a single structure (%s)", path.name, e)
         if path.stat().st_size > HUGE_FILE:
+            tried = f"the {fmt} format" if fmt else "a format it recognises"
             raise ReadError(
-                f"{path.name} is {path.stat().st_size / 1e9:.1f} GB and its frames could "
-                f"not be indexed ({e}). Reading it in one piece would need more memory "
-                "than most machines have; check the file, or split it first."
+                f"{path.name} is {path.stat().st_size / 1e9:.1f} GB and holds no frames "
+                f"of {tried} ({e}), and a file this large cannot be read in one piece "
+                "instead. The format is worked out from the first lines of the file, so "
+                "if those are a kind LumaCryst does not know yet, please report it with "
+                "the first few lines attached."
             ) from e
         return None
     if len(reader) < 2:

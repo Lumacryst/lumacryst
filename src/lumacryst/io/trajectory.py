@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import atexit
 import contextlib
+import importlib
 import io
 import logging
 import re
@@ -104,21 +105,73 @@ class TrajectoryTooLarge(TrajectoryError):
 def trajectory_format(path: Path) -> str | None:
     """Format if the file is a kind that can hold several frames, else None.
 
+    The file's own first bytes decide wherever they can, because the name often
+    cannot: LAMMPS writes XYZ frames to ``dump.xyz`` as readily as it writes its own
+    text format to ``dump.lammpstrj``, and a name rule that reads ``dump.`` as the
+    latter finds no frames at all in the former -- which, on a file too large to read
+    whole, came back to the user as "check the file, or split it first" about a file
+    that was perfectly good. The name is the fallback, for a path that is not there to
+    be read (a Save dialog asking about a name) or whose first bytes settle nothing.
+
     A compression suffix is ignored: ``md.extxyz.gz`` off a cluster is a trajectory.
     """
+    named = _format_from_name(path)
+    sniffed = _format_from_content(path)
+    if sniffed is not None and sniffed != named:
+        log.debug("%s: read as %s, not %s: its contents say so", path.name, sniffed, named)
+    return sniffed or named
+
+
+def _format_from_name(path: Path) -> str | None:
+    """What the file is called suggests. Only a suggestion: see above."""
     name = path.name
     if path.suffix.lower() in COMPRESSION:
         name = name[: -len(path.suffix)]
     low = name.lower()
     if name.upper().startswith("XDATCAR"):
         return "vasp-xdatcar"
-    if low.endswith((".lammpstrj", ".dump")) or low.startswith("dump."):
-        return "lammps-dump-text"
     if low.endswith((".xyz", ".extxyz")):
         return "extxyz"
+    if low.endswith((".lammpstrj", ".dump")) or low.startswith("dump."):
+        return "lammps-dump-text"
     if low.endswith(".traj"):
         return None if path.suffix.lower() in COMPRESSION else "traj"
     return None
+
+
+def _format_from_content(path: Path) -> str | None:
+    """What the first lines of the file actually are, or None if they settle nothing.
+
+    Cheap on any size: one small read, and a compressed file gives up its first block
+    without the rest being unpacked. A file that cannot be opened settles nothing.
+    """
+    try:
+        head = _first_bytes(path, 4096)
+    except OSError:
+        return None
+    lines = [line.strip() for line in head.splitlines()[:12]]
+    lines = [line for line in lines if line]
+    if not lines:
+        return None
+    if any(line.startswith(b"ITEM:") for line in lines[:2]):
+        return "lammps-dump-text"
+    if any(line.lower().startswith((b"direct configuration", b"cartesian configuration"))
+           for line in lines):  # fmt: skip
+        return "vasp-xdatcar"
+    if lines[0].isdigit():  # an XYZ frame opens with its atom count, alone on the line
+        return "extxyz"
+    return None
+
+
+def _first_bytes(path: Path, count: int) -> bytes:
+    """The first ``count`` bytes, through any compression the suffix names."""
+    kind = COMPRESSION.get(path.suffix.lower())
+    if kind is None:
+        with open(path, "rb") as f:
+            return f.read(count)
+    module = importlib.import_module(kind)
+    with module.open(path, "rb") as f:
+        return f.read(count)
 
 
 #: The column kinds of the extended-XYZ specification (real, integer, string,
