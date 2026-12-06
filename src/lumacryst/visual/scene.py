@@ -105,6 +105,11 @@ class MeshBatch:
     normals: np.ndarray  # (N, 3) unit
     color: tuple[float, float, float, float]  # sRGB + opacity
     role: str = "isosurface"
+    #: Optional (N, 4) sRGBA, one per vertex: an isosurface painted with a second
+    #: field (F06). When it is None the flat ``color`` is used, which is every
+    #: other mesh. A backend that cannot do per-vertex colour falls back to the
+    #: flat one rather than refusing to draw.
+    vertex_colors: np.ndarray | None = None
 
     def __post_init__(self):
         self.vertices = _f32(self.vertices, (3,))
@@ -112,6 +117,10 @@ class MeshBatch:
         self.faces = np.ascontiguousarray(self.faces, dtype=np.int32).reshape(-1, 3)
         if len(self.normals) != len(self.vertices):
             raise ValueError("MeshBatch needs one normal per vertex")
+        if self.vertex_colors is not None:
+            self.vertex_colors = _f32(self.vertex_colors, (4,))
+            if len(self.vertex_colors) != len(self.vertices):
+                raise ValueError("MeshBatch needs one colour per vertex, or none")
 
     def __len__(self) -> int:
         return len(self.faces)

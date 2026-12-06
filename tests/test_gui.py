@@ -3112,3 +3112,43 @@ def test_a_generated_pattern_can_open_in_its_own_tab(window, tmp_path):
     assert window.doc_tabs.count() == tabs_before + 1
     # the new tab keeps the pipeline it came from, so the step undoes back to the slab
     assert window.document.undo()
+
+
+# ------------------------------------------------- several views at once (G09)
+def test_switching_to_four_views_keeps_the_view_you_had(window, tmp_path):
+    from ase.io import write as ase_write
+
+    path = tmp_path / "cu.xyz"
+    ase_write(path, _fcc111("Cu", size=(2, 2, 2), vacuum=6.0))
+    window.open_file(path)
+    assert window.layout_name == "single"
+    before = tuple(window.camera.local.position)
+
+    window.set_layout("four")
+    assert window.layout_name == "four"
+    assert len(window.pane_cameras) == 4
+    # the first pane is the camera that was already there, not a new one
+    assert window.pane_cameras[0] is window.camera
+    assert tuple(window.pane_cameras[0].local.position) == before
+    # and the others look somewhere else
+    assert any(tuple(c.local.position) != before for c in window.pane_cameras[1:])
+
+    window.set_layout("single")
+    assert window.layout_name == "single" and window.pane_cameras == []
+
+
+def test_the_controller_follows_the_active_pane(window, tmp_path):
+    from ase.io import write as ase_write
+
+    path = tmp_path / "cu.xyz"
+    ase_write(path, _fcc111("Cu", size=(2, 2, 2), vacuum=6.0))
+    window.open_file(path)
+    window.set_layout("four")
+    assert window.active_pane == 0
+    window.set_active_pane(2)
+    assert window.active_pane == 2
+    # exactly one camera is attached, and it is that pane's
+    attached = list(window.controller.cameras)
+    assert len(attached) == 1 and attached[0] is window.pane_cameras[2]
+    window.set_active_pane(9)  # out of range: left alone rather than crashing
+    assert window.active_pane == 2

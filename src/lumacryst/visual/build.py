@@ -79,6 +79,10 @@ class Style:
     show_bonds: bool = True
     show_cell: bool = True
     show_fixed: bool = True  # draw fixed atoms muted
+    #: E08: draw the displacement ellipsoids a refined CIF carries, instead of
+    #: plain spheres, at this probability.
+    show_ellipsoids: bool = False
+    ellipsoid_probability: float = 0.5
     #: None = a colour that shows up against the background.
     cell_color: tuple[float, float, float, float] | None = None
     background: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0)
@@ -474,13 +478,16 @@ def _apply_materials(scene, style) -> None:
 
 def build_scene(
     data: DataCollection, style: Style | None = None, selection=None, markers=None,
-    hidden=None,
+    hidden=None, reference=None,
 ) -> RenderScene:  # fmt: skip
     """Build the scene.
 
     ``selection``: atom indices to highlight. ``markers``: an extra SphereBatch
     (role "site") such as adsorption-site markers, drawn with the atoms. ``hidden``:
     atom indices not to draw (E11), with their bonds, labels and polyhedra.
+    ``reference``: ``(structure, mode, align)`` to draw a second structure behind
+    this one for comparison (E13) -- it is passed in rather than kept on the style,
+    because a whole structure does not belong in something a recipe serialises.
     """
     style = style or Style()
     scene = RenderScene(background=style.background, shading=shading_for(style),
@@ -573,6 +580,8 @@ def build_scene(
 
     if style.show_iso and data.volumetric is not None:
         scene.meshes.extend(_iso_meshes(data, style, scene.warnings))
+    _add_ellipsoids(scene, data, style)
+    _add_reference(scene, reference, style)
     _apply_materials(scene, style)
 
     if cut is not None and style.cut_show_plane and s.has_cell:
@@ -838,13 +847,29 @@ def _iso_meshes(data: DataCollection, style: Style,
         ra, rb, rc = (max(1, int(r)) for r in style.repeat)
         shifts = [np.array([i, j, k], float) @ grid.cell
                   for i in range(ra) for j in range(rb) for k in range(rc)]  # fmt: skip
+    painted = getattr(style.iso, "color_by", None)
     out = []
     for mesh, rgba in surfaces:
         verts = np.concatenate([mesh.vertices + sh for sh in shifts])
         n = len(mesh.vertices)
         faces = np.concatenate([mesh.faces + n * i for i in range(len(shifts))])
         normals = np.tile(mesh.normals, (len(shifts), 1))
-        out.append(MeshBatch(verts, faces, normals, rgba))
+        colors = None
+        if painted and painted in grid.channels:
+            # F06: the surface of one field, painted with the value of another.
+            # Sampled on the home-cell vertices and tiled, so a repeated cell costs
+            # nothing extra and every copy is coloured identically.
+            from lumacryst.visual.isosurface import paint
+
+            home, _range = paint(
+                mesh, grid, painted,
+                colormap=getattr(style.iso, "color_map", "viridis"),
+                low=getattr(style.iso, "color_low", None),
+                high=getattr(style.iso, "color_high", None),
+                opacity=float(rgba[3]),
+            )  # fmt: skip
+            colors = np.tile(home, (len(shifts), 1))
+        out.append(MeshBatch(verts, faces, normals, rgba, vertex_colors=colors))
     return out
 
 
@@ -871,3 +896,72 @@ def _plane_mesh(cell, plane, repeat) -> MeshBatch:
     normal = plane_frame(cell, plane)[3]
     faces = np.array([[0, 1, 2], [0, 2, 3]])
     return MeshBatch(corners, faces, np.tile(normal, (4, 1)), PLANE_COLOR, role="plane")
+
+
+def _add_reference(scene: RenderScene, reference, style: Style) -> None:
+    """Draw a second structure behind this one, for comparison (E13).
+
+    Faded and shrunken, and never pickable: it is there to be looked at, not worked
+    on, and a click should always land on the structure that is actually open.
+    """
+    if reference is None:
+        return
+    from lumacryst.visual.overlay import OverlayError, place, reference_batch
+
+    other, mode, align = reference
+    if other is None or scene.spheres is None:
+        return
+    try:
+        positions, _report = place(_ReferenceHost(scene), other, mode=mode, align=align)
+    except OverlayError as e:
+        scene.warnings.append(str(e))
+        return
+    scene.spheres.append(reference_batch(other, positions, style.color_scheme, style.atom_scale))
+
+
+class _ReferenceHost:
+    """The positions already in the scene, as something :func:`place` can measure."""
+
+    def __init__(self, scene: RenderScene):
+        import numpy as _np
+
+        batches = [b.centers for b in scene.spheres if getattr(b, "role", "atom") == "atom"]
+        self.positions = _np.concatenate(batches) if batches else _np.zeros((0, 3))
+
+
+def _add_ellipsoids(scene: RenderScene, data: DataCollection, style: Style) -> None:
+    """Displacement ellipsoids from a refined CIF (E08), in place of the spheres.
+
+    In place of, not as well as: a sphere inside its own ellipsoid is just a muddle.
+    The atoms are left out of the scene only when there are ellipsoids to replace
+    them, so a file without displacement parameters is unaffected.
+    """
+    if not style.show_ellipsoids:
+        return
+    raw = (data.metadata or {}).get("adps")
+    if not raw or data.structure is None:
+        return
+    import numpy as _np
+
+    from lumacryst.analysis.adp import Adps
+    from lumacryst.visual.ellipsoids import meshes as ellipsoid_meshes
+
+    adps = Adps(
+        tensors=_np.asarray(raw.get("tensors", []), float),
+        anisotropic=_np.asarray(raw.get("anisotropic", []), bool),
+        labels=tuple(raw.get("labels", ())),
+    )
+    if len(adps) == 0:
+        return
+    try:
+        built = ellipsoid_meshes(
+            data.structure, adps, probability=style.ellipsoid_probability,
+            scheme=style.color_scheme,
+        )  # fmt: skip
+    except Exception as e:
+        scene.warnings.append(f"the displacement ellipsoids could not be drawn: {e}")
+        return
+    if not built:
+        return
+    scene.spheres[:] = [b for b in scene.spheres if getattr(b, "role", "atom") != "atom"]
+    scene.meshes.extend(built)

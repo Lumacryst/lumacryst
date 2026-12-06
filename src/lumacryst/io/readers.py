@@ -336,6 +336,20 @@ def read_structure(
                 "its majority element. Build → Resolve Disorder makes an ordered copy."
             )
             log.info("%s: %s", path.name, occ.summary(sites))
+        # displacement parameters, which ASE's CIF reader drops (E08)
+        try:
+            from lumacryst.analysis.adp import AdpError, read_cif
+
+            adps = read_cif(path)
+            metadata["adps"] = {
+                "tensors": adps.tensors.tolist(),
+                "anisotropic": adps.anisotropic.tolist(),
+                "labels": list(adps.labels),
+            }
+        except AdpError:
+            pass  # most CIFs are not refined structures; this is not a problem
+        except Exception as e:
+            log.debug("%s: displacement parameters not read (%s)", path.name, e)
     if fmt == "lammps-data" and not atoms.has("masses"):
         # Without a Masses section, LAMMPS types cannot be mapped to elements.
         metadata["warning"] = "No Masses section: atom types shown as elements 1, 2, 3, ..."
