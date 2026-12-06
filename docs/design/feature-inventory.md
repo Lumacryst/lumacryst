@@ -240,7 +240,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | I05 | Inputs for other codes (QE, CP2K, LAMMPS, CASTEP, GPAW, …) ✅ | — | ASE io / calculators | Export menu | P3 | M |
 | I06 | HSE band-structure inputs via zero-weight k-points ✅ | VASPKIT | spglib | **Write** | P3 | M |
 | I07 | HPC job scripts (SLURM/PBS templates) | — | — | **Write** | P4 | L |
-| I08 | Quick in-app relaxation with EMT or ML potentials (MACE, CHGNet…) | — | ASE calculators + optional ML packages | Optional plugin (differentiator) | P3 | M |
+| I08 | Quick in-app relaxation with EMT or ML potentials (MACE, CHGNet…) ✅ | — | ASE calculators + optional ML packages | Optional plugin (differentiator) | P3 | M |
 
 ## J. Electronic-structure post-processing
 
@@ -267,7 +267,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | K03 | 3D elastic anisotropy surfaces (Young's modulus, etc.) | VASPKIT | — | **Write** | P4 | L |
 | K04 | Equation-of-state fits (Birch–Murnaghan, Vinet, …) ✅ | VASPKIT | `ASE EquationOfState`, `pmg EOS` | Plot + workflow | P3 | H |
 | K05 | Phonons: displacements, bands, DOS, thermal properties | VASPKIT (phonopy) | `dep: phonopy` | UI + mode animation (E17) | P4 | M |
-| K06 | Vibrational frequencies + thermochemistry | VASPKIT | `ASE Vibrations`, thermochemistry | Panel | P3 | M |
+| K06 | Vibrational frequencies + thermochemistry ✅ | VASPKIT | `ASE Vibrations`, thermochemistry | Panel | P3 | M |
 | K07 | Phase diagrams, formation energies, Pourbaix diagrams | — | `pmg PhaseDiagram, PourbaixDiagram` | Interactive plots | P4 | L |
 | K08 | Piezoelectric tensors: read from OUTCAR, convert e ↔ d, 3D tensor-surface plot ✅ | — | `pmg PiezoTensor`, `Outcar.read_piezo_tensor` | **Write** visualization | P3 | M |
 
@@ -437,6 +437,7 @@ The heaviest original work is in **E/F/G (rendering)**, **O (pipeline + console)
 | 5 Dec 2026 | **Adlayer patterns, chemical orderings and oxide surfaces (D09, D10, D11, D13).** Surface → Coverage Patterns fills a slab at a coverage you choose, keeping the adsorbates a set distance apart, as many different arrangements as you ask for. Surface → Unique Configurations gives instead *every* arrangement the surface's symmetry keeps distinct, which is the set worth computing when the question is which is most stable. Surface → Chemical Ordering colours an alloy at random to a composition, or one element per layer, shell or symmetry orbit, which is where core-shell and skin-terminated particles come from. Each one applies as an undoable step or opens as its own tab. And a surface can now say which elements it is made of, so an oxide such as rutile TiO2(110) stops having its own bridging oxygens mistaken for adsorbates. |
 | 5 Dec 2026 | **Alloy structures: SQS and every ordering (B09, B10).** Build → SQS anneals a supercell of the open lattice towards the correlations of a random alloy, at a composition you choose, and says how many of its orbits actually came out random rather than claiming the result is random. Build → Orderings lists every decoration of the lattice that symmetry keeps distinct, cell size by cell size, with an optional composition window. Both need icet, which is an optional install (`pip install lumacryst[alloys]`) and says so when it is missing. |
 | 5 Dec 2026 | **Bader charges, wavefunctions, defect energies and piezoelectrics (F08, F10, J10, K08).** Electronic → Bader Charges partitions the density with your own copy of the `bader` program (LumaCryst does not ship it) and reports charges rather than populations when it is given the POTCAR to get ZVAL from. Electronic → Wavefunction Grid puts one state of a WAVECAR on the structure, as a partial charge or as signed lobes for bonding and antibonding. Electronic → Defect Energies turns calculated charge states into formation energies against the Fermi level and the charge-transition levels where they cross. Electronic → Piezoelectric reads e from a LEPSILON run — total, ionic and electronic apart — and converts it to d when an elastic tensor is given. |
+| 5 Dec 2026 | **Relaxing and vibrating in the app (I08, K06).** Electronic → Quick Relax pushes a structure downhill with EMT or, if you have installed one, a machine-learned potential — for settling a rattled cell or a hand-placed adsorbate before you write inputs, with the cell held fixed unless you ask and the atoms you fixed staying fixed. Electronic → Vibrations computes frequencies by finite differences over the atoms that are free to move and feeds them into the same thermochemistry as D16, giving ZPE, entropy and free energies without queueing a job. Both say plainly what the potential is worth, and refuse elements it was never fitted to rather than returning numbers that look fine. |
 
 ## Decision log
 

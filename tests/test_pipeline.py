@@ -29,6 +29,7 @@ from lumacryst.pipeline.steps import (
     PointDefect,
     ProcessTrajectory,
     Rattle,
+    Relax,
     RemoveDuplicates,
     RemoveProperty,
     ResolveDisorder,
@@ -241,6 +242,14 @@ def test_every_step_type_roundtrips():
         ),
         "set_ordering": SetOrdering(
             indices=(0, 3), elements=("Ni", "Ni"), label="Ordering (Ni2 Pt2)"
+        ),
+        "relax": Relax(
+            positions=((0.0, 0.0, 0.0), (1.36, 1.36, 1.36)),
+            calculator="emt",
+            optimiser="bfgs",
+            fmax=0.05,
+            steps_taken=12,
+            converged=True,
         ),
         "set_structure": SetStructure(
             symbols=("Si", "Si"),
