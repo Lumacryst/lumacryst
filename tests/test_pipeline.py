@@ -23,6 +23,7 @@ from lumacryst.pipeline.steps import (
     FixAtoms,
     FixLayers,
     GrainBoundary,
+    IdentifyStructure,
     MergeStructures,
     OrientCrystal,
     Passivate,
@@ -194,6 +195,7 @@ def test_every_step_type_roundtrips():
         "tidy_cell": TidyCell("reduce", "minkowski", False, 10.0, False),
         "roll": Roll(0, 2, 360.0, 12.0, 0.0),
         "twist": Twist(2, 180.0),
+        "identify_structure": IdentifyStructure("cna", 0.0, ""),
         "set_velocities": SetVelocities(300.0, True, False, False, 7),
         "build_interface": BuildInterface(
             film_symbols=("Ag",),

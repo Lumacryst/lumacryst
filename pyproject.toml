@@ -43,6 +43,9 @@ dependencies = [
     "matplotlib>=3.8",
     "pillow>=10",  # GIF movies (G05); matplotlib brings it anyway, we use it directly
     "seekpath>=2.1",
+    # Structure identification (N01, N03-N07). BSD-3, C++ backed, with wheels
+    # for every Python and platform we support, so it costs nobody a compiler.
+    "pyscal3>=4.1",
     "platformdirs>=4.2",
 ]
 
@@ -140,6 +143,7 @@ requires = [
     "pymatgen>=2025.1.9",
     "pymatgen-core<2026.12",
     "spglib>=2.5",
+    "pyscal3>=4.1",
     "scipy>=1.11",
     "scikit-image>=0.22",
     "matplotlib>=3.8",
