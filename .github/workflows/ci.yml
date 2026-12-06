@@ -36,7 +36,7 @@ jobs:
           python-version: "3.13"
       - run: |
           python -m pip install --upgrade pip
-          pip install -e ".[catalysis,dev]"
+          pip install -e ".[catalysis,alloys,dev]"
       - name: Adsorption sites vs ACAT
         run: python validation/adsorption_sites.py
       - name: Volumetric data and isosurfaces vs analytic references
@@ -71,6 +71,8 @@ jobs:
         run: python validation/interfaces.py
       - name: Adlayer patterns and orderings vs hand counts, Burnside and ACAT
         run: python validation/patterns.py
+      - name: SQS and ordering enumeration vs pymatgen and brute force
+        run: python validation/alloys.py
       - name: Cell tidying, rolling, twisting and Maxwell-Boltzmann velocities
         run: python validation/deformation.py
       - name: Diffraction and STM vs Bragg's law and analytic densities
@@ -136,7 +138,7 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[gui,pathtrace,dev]"
+          pip install -e ".[gui,pathtrace,catalysis,alloys,dev]"
       - name: GPU adapters
         run: lumacryst info
       - name: Test (render and GUI tests skip if no GPU adapter is available)

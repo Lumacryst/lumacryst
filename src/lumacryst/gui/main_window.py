@@ -269,6 +269,30 @@ class MainWindow(QMainWindow):
     def _n_atoms(self) -> int:
         return getattr(self, "_atoms_before", 0)
 
+    def sqs_dialog(self) -> None:
+        """A special quasirandom structure on this lattice (B09)."""
+        from lumacryst.gui.alloy_dialogs import SqsDialog
+
+        if self.data is None or self.data.structure is None:
+            return
+        dialog = SqsDialog(self.data.structure, self)
+        if dialog.exec() and dialog.result is not None:
+            self.show_atoms(dialog.result, dialog.result.get_chemical_formula() + " (SQS)")
+            self.note_use("B09")
+
+    def enumerate_dialog(self) -> None:
+        """Every distinct ordering of this lattice (B10)."""
+        from lumacryst.gui.alloy_dialogs import EnumerateDialog
+
+        if self.data is None or self.data.structure is None:
+            return
+        dialog = EnumerateDialog(self.data.structure, self)
+        if dialog.exec():
+            chosen = dialog.selected()
+            if chosen is not None:
+                self.show_atoms(chosen, chosen.get_chemical_formula())
+                self.note_use("B10")
+
     def adlayer_dialog(self, mode: str = "random") -> None:
         """Random adlayers (D09) and the complete set (D10) share one window."""
         from lumacryst.gui.pattern_dialogs import AdlayerDialog
@@ -296,6 +320,23 @@ class MainWindow(QMainWindow):
         if dialog.exec() and dialog.results:
             self.apply_step(dialog.step_for(dialog.selected_index()))
             self.note_use("D11")
+
+    def show_atoms(self, atoms, title: str) -> bool:
+        """Open a loose structure in a tab of its own.
+
+        For a generator whose results are structures rather than edits of the open
+        one (B09, B10): they are built from the lattice, not from the decoration, so
+        there is no step that turns this tab into that one.
+        """
+        from lumacryst.core.data import DataCollection, Structure
+
+        try:
+            document = Document.from_data(DataCollection(structure=Structure.from_ase(atoms)))
+        except Exception as e:
+            QMessageBox.warning(self, "Could not open that", str(e))
+            return False
+        self.activate(document, title)
+        return True
 
     def tab_title(self) -> str:
         """What the active tab is called, for naming one made from it."""
@@ -3117,6 +3158,8 @@ class MainWindow(QMainWindow):
         r.bind("build.defect", self.defect_dialog)
         r.bind("analyze.compare", self.show_compare)
         r.bind("surface.identify", self.show_coverage)
+        r.bind("build.sqs", self.sqs_dialog)
+        r.bind("build.orderings", self.enumerate_dialog)
         r.bind("surface.coverage", self.adlayer_dialog)
         r.bind("surface.enumerate", self.unique_adlayer_dialog)
         r.bind("surface.ordering", self.ordering_dialog)
