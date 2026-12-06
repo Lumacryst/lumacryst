@@ -642,3 +642,105 @@ def test_the_contents_are_read_through_compression(tmp_path):
     path = tmp_path / "dump.xyz.gz"
     path.write_bytes(gzip.compress((_XYZ_FRAME * 2).encode()))
     assert trajectory_format(path) == "extxyz"
+
+
+# ------------------------------------------- showing a frame before the scan ends
+def _many_xyz_frames(path, frames=400, atoms=400):
+    head = f'{atoms}\nLattice="40 0 0 0 40 0 0 0 40" Properties=species:S:1:pos:R:3\n'
+    body = "".join(f"Fe {i % 40}.0 {(i // 40) % 40}.0 0.0\n" for i in range(atoms))
+    with open(path, "w") as out:
+        for _ in range(frames):
+            out.write(head)
+            out.write(body)
+
+
+def test_the_first_frame_arrives_before_the_scan_has_finished(tmp_path):
+    """The point of the background scan: a structure to look at straight away.
+
+    Indexing a trajectory means reading all of it, which on a far-away mount is
+    minutes. The first frame needs only the first block, so it is published as soon
+    as its end is known and the rest of the scan carries on behind it.
+    """
+    path = tmp_path / "dump.xyz"
+    _many_xyz_frames(path)
+    reader = TrajectoryReader(path, background=True)
+    try:
+        assert reader.frames_known >= 1
+        assert len(reader[0]) == 400  # readable while the scan is still going
+        assert reader.wait_indexed(timeout=60)
+        assert reader.frames_known == 400
+    finally:
+        reader.close()
+
+
+def test_a_background_scan_finds_exactly_what_a_blocking_one_finds(tmp_path):
+    path = tmp_path / "dump.xyz"
+    _many_xyz_frames(path, frames=50)
+    blocking = TrajectoryReader(path)
+    background = TrajectoryReader(path, background=True)
+    try:
+        background.wait_indexed(timeout=60)
+        assert len(background) == len(blocking)
+        for k in (0, 7, len(blocking) - 1):
+            assert background[k].positions == pytest.approx(blocking[k].positions)
+    finally:
+        blocking.close()
+        background.close()
+
+
+def test_a_lammps_dump_is_scanned_in_the_background_too(tmp_path):
+    path = tmp_path / "run.lammpstrj"
+    path.write_text(_LAMMPS_FRAME * 30)
+    reader = TrajectoryReader(path, background=True)
+    try:
+        assert reader.frames_known >= 1
+        assert reader.wait_indexed(timeout=60)
+        assert len(reader) == 30
+    finally:
+        reader.close()
+
+
+def test_closing_during_a_scan_stops_it(tmp_path):
+    path = tmp_path / "dump.xyz"
+    _many_xyz_frames(path, frames=2000)
+    reader = TrajectoryReader(path, background=True)
+    reader.close()  # must not hang, and must leave no thread reading the file
+    assert not reader.indexing
+    assert reader._thread is None
+
+
+def test_a_file_with_no_frames_still_reports_itself(tmp_path):
+    """A background scan must fail the same way a blocking one does."""
+    path = tmp_path / "dump.xyz"
+    path.write_text("this is not a trajectory at all\n")
+    with pytest.raises(TrajectoryError):
+        TrajectoryReader(path, background=True)
+
+
+def test_a_document_opened_in_the_background_fills_in_its_frames(tmp_path):
+    """Document.open(background=True) hands back a drawable structure at once.
+
+    n_frames is what is known so far and grows to the real total, which is what lets
+    the window show frame 0 while the scan for the rest is still running.
+    """
+    from lumacryst.pipeline.document import Document
+
+    path = tmp_path / "dump.xyz"
+    _many_xyz_frames(path, frames=300)
+    doc = Document.open(path, background=True)
+    assert len(doc.data.structure) == 400  # drawable straight away
+    reader = doc.data.trajectory
+    assert reader.wait_indexed(timeout=60)
+    assert doc.n_frames == 300
+    reader.close()
+
+
+def test_the_count_is_final_when_the_background_was_not_asked_for(tmp_path):
+    """Every other caller -- the CLI, analyses, the tests -- still gets the total."""
+    from lumacryst.pipeline.document import Document
+
+    path = tmp_path / "dump.xyz"
+    _many_xyz_frames(path, frames=120)
+    doc = Document.open(path)
+    assert doc.n_frames == 120
+    assert not doc.data.trajectory.indexing

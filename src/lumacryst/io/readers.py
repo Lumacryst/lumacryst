@@ -137,7 +137,7 @@ HUGE_FILE = 256 << 20
 
 
 def _read_trajectory(path: Path, fmt: str, index: int, bonds: bool,
-                     progress=None) -> DataCollection | None:  # fmt: skip
+                     progress=None, background: bool = False) -> DataCollection | None:  # fmt: skip
     """Multi-frame files (A05): the frame ``index`` with the whole trajectory attached;
     None for a single frame (read as a plain structure)."""
     from lumacryst.io.trajectory import (
@@ -151,7 +151,14 @@ def _read_trajectory(path: Path, fmt: str, index: int, bonds: bool,
             progress(done, total, "Indexing frames")
 
     try:
-        reader = TrajectoryReader(path, fmt, progress=report)
+        # With ``background``, the scan runs behind us: the two frames needed to
+        # answer "is this a trajectory at all?" cost the first blocks of the file,
+        # not all of it, and the rest arrives while the structure is on screen. The
+        # frame count is then only what is known so far, so the caller has to follow
+        # the reader as it grows -- which is why this is not the default.
+        reader = TrajectoryReader(path, fmt, progress=report, background=background)
+        if background:
+            reader.wait_for_frames(2)
     except Cancelled:
         raise  # the user asked to stop: not a problem with the file
     except TrajectoryTooLarge as e:
@@ -168,8 +175,9 @@ def _read_trajectory(path: Path, fmt: str, index: int, bonds: bool,
                 "the first few lines attached."
             ) from e
         return None
-    if len(reader) < 2:
-        return None
+    if len(reader) < 2 and not reader.indexing:
+        reader.close()
+        return None  # one frame: an ordinary structure
     try:
         atoms = reader[index]
     except (IndexError, TrajectoryError) as e:
@@ -261,6 +269,7 @@ def read_structure(
     index: int = 0,
     bonds: bool = True,
     progress=None,
+    background: bool = False,
 ) -> DataCollection:
     """Read one frame of a structure file.
 
@@ -268,6 +277,10 @@ def read_structure(
     ----------
     format : ASE format name; guessed from the file name when omitted.
     index : frame to read from multi-frame files.
+    background : return as soon as the frame asked for can be read, and go on
+        finding the rest on a thread. ``metadata["n_frames"]`` is then the count
+        *so far*; follow ``data.trajectory.frames_known`` and ``.indexing`` for the
+        rest. Off by default, so every other caller still gets a final count.
     bonds : detect bonds with the default rule.
     """
     from ase.io import read
@@ -292,7 +305,7 @@ def read_structure(
         else (format if format in ("extxyz", "vasp-xdatcar", "lammps-dump-text", "traj") else None)
     )
     if traj_fmt is not None:
-        data = _read_trajectory(path, traj_fmt, index, bonds, progress)
+        data = _read_trajectory(path, traj_fmt, index, bonds, progress, background)
         if data is not None:
             return data
     plugin = PLUGIN_READERS.get(path.suffix.lower()) if not format else None

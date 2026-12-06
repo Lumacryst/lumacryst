@@ -93,14 +93,24 @@ from lumacryst.visual.elements import COLOR_SCHEMES
 log = logging.getLogger(__name__)
 
 MAX_ATOMS_FOR_SYMMETRY = 3000
+#: How often the window looks at a trajectory scan still running (ms). Often
+#: enough that the count looks live, seldom enough to cost nothing.
+_INDEX_POLL_MS = 250
+
 #: How much a frame's size may change before the camera frames it again (M01).
 RESHAPE_TOLERANCE = 0.25
 
 
 def _open_document(path, report):
-    """Read a file for the background loader, reporting progress while it indexes."""
+    """Read a file for the background loader, reporting progress while it indexes.
+
+    ``background=True`` means a trajectory comes back once its first frames are
+    readable: the worker finishes in moments however large the file is, and the scan
+    for the remaining frames goes on behind the window (see
+    :meth:`MainWindow._follow_indexing`).
+    """
     report(0, 0, "Opening")
-    return Document.open(path, progress=report)
+    return Document.open(path, progress=report, background=True)
 
 
 def _extent_of(structure) -> np.ndarray | None:
@@ -428,6 +438,7 @@ class MainWindow(QMainWindow):
         self.activate(document, Path(path).name)
         self.remember_recent(path)
         data = document.data
+        self._follow_indexing(data)
         warning = data.metadata.get("warning")
         if warning:
             self.statusBar().showMessage(warning, 10000)
@@ -730,6 +741,37 @@ class MainWindow(QMainWindow):
                 self.open_file(url.toLocalFile())
 
     # ------------------------------------------------------------------ trajectories
+    def _follow_indexing(self, data) -> None:
+        """Keep the timeline and the status bar up with a scan still running (A05).
+
+        The structure is already drawn: a trajectory is handed over as soon as its
+        first frames can be read, and the rest are found on a thread. All that is
+        left for the window is to notice the count growing. A timer does it rather
+        than a signal from the reader, because the reader is deliberately free of Qt
+        and a poll a few times a second is what the eye can follow anyway.
+        """
+        from lumacryst.gui import loader
+
+        reader = getattr(data, "trajectory", None)
+        if reader is None or not getattr(reader, "indexing", False):
+            return
+        name = Path(reader.path).name
+
+        def tick() -> None:
+            if self.data is not data:  # the user moved to another tab; let it be
+                return
+            known = reader.frames_known
+            self._sync_timeline()
+            if reader.indexing:
+                self.statusBar().showMessage(f"Reading {name}: {known} frames so far", 2000)
+                loader.later(_INDEX_POLL_MS, tick)
+            else:
+                self.statusBar().showMessage(f"{name}: {known} frames", 5000)
+                self._sync_timeline()
+                self.update_commands()
+
+        loader.later(_INDEX_POLL_MS, tick)
+
     def set_frame(self, frame: int) -> None:
         """Show frame ``frame`` of the trajectory (M01); the steps apply to every frame."""
         if self.document is None or self.document.n_frames < 2:

@@ -23,11 +23,14 @@ import importlib
 import io
 import logging
 import re
+import threading
 import warnings
 from collections import OrderedDict
 from pathlib import Path
 
 import numpy as np
+
+from lumacryst.core.cancel import Cancelled
 
 log = logging.getLogger(__name__)
 
@@ -715,7 +718,7 @@ class TrajectoryReader:
     """Frames of a trajectory file. ``reader[k]`` is an ASE Atoms (a copy)."""
 
     def __init__(self, path: str | Path, format: str | None = None, cache: int = 64,
-                 progress=None):  # fmt: skip
+                 progress=None, background: bool = False):  # fmt: skip
         self.path = Path(path)
         #: Called with (bytes read, bytes in total) while indexing, so a long file can
         #: show progress and be cancelled (raise from the callback to stop).
@@ -723,6 +726,15 @@ class TrajectoryReader:
         self.format = format or trajectory_format(self.path)
         if self.format is None:
             raise TrajectoryError(f"{self.path.name} is not a trajectory format")
+        #: Guards the published frame table while a background scan appends to it.
+        self._lock = threading.RLock()
+        #: Notified whenever a frame is published or the scan ends, so a caller can
+        #: wait for as many frames as it needs rather than for all of them.
+        self._grew = threading.Condition(self._lock)
+        self._stop = threading.Event()
+        self._done = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._error: BaseException | None = None
         self._cache: OrderedDict[int, object] = OrderedDict()
         self._cache_size = cache
         self._frames: list | None = None  # all frames, for formats read whole
@@ -736,7 +748,11 @@ class TrajectoryReader:
         if self.format in TEXT_FORMATS:
             if self.path.suffix.lower() in COMPRESSION:
                 self.source = self._decompress()
-            self._index()
+            if background:
+                self._index_in_background()
+            else:
+                self._index()
+                self._done.set()
         elif self.format == "traj":
             from ase.io.trajectory import Trajectory
 
@@ -745,7 +761,7 @@ class TrajectoryReader:
             from ase.io import read
 
             self._frames = read(self.path, index=":", format=self.format)
-        if len(self) == 0:
+        if len(self) == 0 and self._done.is_set():
             raise TrajectoryError(f"{self.path.name} contains no frames")
 
     # -------------------------------------------------------------- decompressing
@@ -809,7 +825,18 @@ class TrajectoryReader:
         return copy
 
     def close(self) -> None:
-        """Delete the decompressed copy, if this reader made one."""
+        """Stop any background scan and delete the decompressed copy, if we made one.
+
+        The copy cannot go while a thread is still reading it, so the scan is asked to
+        stop and waited for first.
+        """
+        self._stop.set()
+        thread, self._thread = self._thread, None
+        if thread is not None and thread.is_alive() and thread is not threading.current_thread():
+            thread.join(timeout=30)
+        self._done.set()
+        with self._grew:
+            self._grew.notify_all()
         if self._unpacked is not None:
             with contextlib.suppress(OSError):
                 self._unpacked.unlink()
@@ -821,6 +848,84 @@ class TrajectoryReader:
             self.close()
 
     # ------------------------------------------------------------------ indexing
+    # --------------------------------------------- indexing in the background
+    def _index_in_background(self) -> None:
+        """Scan the file on a thread, publishing frames as they are found.
+
+        The caller gets its first frame as soon as the first frame boundary is known
+        -- a few milliseconds into a file of any size -- and can draw it while the
+        rest of the scan goes on. ``frames_known`` grows as it does.
+        """
+
+        def run() -> None:
+            try:
+                self._index()
+            except BaseException as e:
+                self._error = e
+            finally:
+                self._done.set()
+                with self._grew:
+                    self._grew.notify_all()  # unblock waiters even if nothing was found
+
+        self._thread = threading.Thread(target=run, name=f"index {self.path.name}", daemon=True)
+        self._thread.start()
+        self.wait_for_first_frame()
+
+    def wait_for_frames(self, count: int = 1, timeout: float | None = None) -> bool:
+        """Block until ``count`` frames can be read, the scan ends, or ``timeout``.
+
+        True if that many frames are there. An error on the scanning thread is raised
+        here, so a background scan reports a bad file exactly as a blocking one does.
+
+        Waiting for two is how a caller tells a trajectory from a single structure
+        without waiting for the whole scan: it costs the first frames, not the file.
+        """
+
+        def enough() -> bool:
+            return len(self._offsets) >= count or self._done.is_set()
+
+        with self._grew:
+            self._grew.wait_for(enough, timeout)
+        if self._error is not None:
+            raise self._error
+        return len(self) >= count
+
+    def wait_for_first_frame(self, timeout: float | None = None) -> bool:
+        """Block until there is a frame to read. See :meth:`wait_for_frames`."""
+        return self.wait_for_frames(1, timeout)
+
+    def wait_indexed(self, timeout: float | None = None) -> bool:
+        """Block until every frame has been found. True if the scan finished.
+
+        Anything that needs the whole trajectory -- an MSD over all of it, writing it
+        out -- waits here first, rather than quietly using the part scanned so far.
+        """
+        self._done.wait(timeout)
+        if self._error is not None:
+            raise self._error
+        return self._done.is_set()
+
+    @property
+    def indexing(self) -> bool:
+        """Whether frames are still being found."""
+        return not self._done.is_set()
+
+    @property
+    def frames_known(self) -> int:
+        """Frames published so far; the total once :attr:`indexing` is False."""
+        return len(self)
+
+    def _publish(self, start: int, end: int) -> None:
+        """Make one more frame readable, and wake whoever is waiting for it."""
+        with self._grew:
+            self._offsets.append(start)
+            self._ends.append(end)
+            self._grew.notify_all()
+
+    def _check_stop(self) -> None:
+        if self._stop.is_set():
+            raise Cancelled(f"{self.path.name}: indexing stopped")
+
     def _index(self) -> None:
         import time
 
@@ -882,17 +987,19 @@ class TrajectoryReader:
             offset = lines.skip(start, n + 2)  # count line, comment line, atoms
             if offset is None:
                 raise TrajectoryError(f"{self.path.name}: the last frame is cut short")
-            self._offsets.append(start)
-            self._ends.append(offset)
+            self._publish(start, offset)
+            self._check_stop()
 
     def _index_marker(self, f, marker: bytes, reader=None) -> None:
         """Frames that begin with a marker line (LAMMPS dumps), found by scanning for
         the marker in large blocks rather than line by line."""
-        starts: list[int] = []
         size = self.source.stat().st_size
         chunk = INDEX_CHUNK
         tail = b""
         position = 0
+        # A frame runs to the start of the next one, so each is published once its
+        # successor is found, and the last one when the file ends.
+        pending: int | None = None
         f.seek(0)
         while True:
             block = reader.block_at(position) if reader is not None else f.read(chunk)
@@ -908,15 +1015,18 @@ class TrajectoryReader:
                 at = base + found
                 # a marker only starts a frame at the beginning of a line
                 if at == 0 or _byte_at(data, found - 1, base) == 0x0A:
-                    starts.append(at)
+                    if pending is not None:
+                        self._publish(pending, at)
+                    pending = at
                 index = found + 1
             keep = max(0, len(data) - len(marker))
             tail = data[keep:]
             position += len(block)
             if self._progress is not None:
                 self._progress(min(position, size), size)
-        self._offsets = starts
-        self._ends = [*starts[1:], size]
+            self._check_stop()
+        if pending is not None:
+            self._publish(pending, size)
 
     def _index_xdatcar(self, f, reader=None) -> None:
         lines = _line_table(f, reader)  # (offset, text) per line; XDATCAR lines are short
@@ -939,9 +1049,9 @@ class TrajectoryReader:
             end = lines[idx[n + 1] - 7][0] if n + 1 < len(idx) and \
                 _looks_like_header(lines[idx[n + 1] - 7 : idx[n + 1]]) else (
                 lines[idx[n + 1]][0] if n + 1 < len(idx) else end_of_file)  # fmt: skip
-            self._headers.append(header)
-            self._offsets.append(start)
-            self._ends.append(end)
+            with self._lock:
+                self._headers.append(header)
+            self._publish(start, end)
 
     # ------------------------------------------------------------------ access
     def __len__(self) -> int:
@@ -949,7 +1059,8 @@ class TrajectoryReader:
             return len(self._frames)
         if self._traj is not None:
             return len(self._traj)
-        return len(self._offsets)
+        with self._lock:
+            return len(self._offsets)
 
     def __getitem__(self, k: int):
         n = len(self)
@@ -973,15 +1084,20 @@ class TrajectoryReader:
             return self._frames[k]
         if self._traj is not None:
             return self._traj[k]
+        # The frame's byte range is taken once, under the lock, because a background
+        # scan may be appending to the table while this reads.
+        with self._lock:
+            start, end = self._offsets[k], self._ends[k]
+            header = self._headers[k] if self.format == "vasp-xdatcar" else None
         with open(self.source, "rb") as f:
-            if self.format == "vasp-xdatcar":
-                h0, h1 = self._headers[k]
+            if header is not None:
+                h0, h1 = header
                 f.seek(h0)
                 head = f.read(h1 - h0)
             else:
                 head = b""
-            f.seek(self._offsets[k])
-            block = head + f.read(self._ends[k] - self._offsets[k])
+            f.seek(start)
+            block = head + f.read(end - start)
         if self.format == "extxyz":
             atoms = _fast_xyz_frame(block)
             if atoms is not None:

@@ -2580,9 +2580,40 @@ def test_large_file_opens_in_the_background(window, tmp_path, monkeypatch):
     broken = tmp_path / "broken.xyz"
     broken.write_text("not a trajectory at all\n")
     monkeypatch.setattr("lumacryst.io.readers.HUGE_FILE", 4)
-    with pytest.raises(ReadError, match="could not be indexed"):
+    # the message names the format looked for and does not call the file broken:
+    # a name that suggested the wrong format was once the real cause of this
+    with pytest.raises(ReadError, match="holds no frames of the extxyz format") as caught:
         read_structure(broken)
+    assert "split it" not in str(caught.value)
     assert HUGE_FILE > 0
+
+
+def test_a_big_trajectory_is_shown_before_its_scan_has_finished(window, tmp_path):
+    """The structure appears first; the frames are counted behind it (A05).
+
+    This is what makes a multi-gigabyte run off a cluster usable: indexing it means
+    reading all of it, and there is no reason to watch a progress bar before seeing
+    the structure that is already there in the first block.
+    """
+    from lumacryst.gui import loader
+
+    path = tmp_path / "dump.xyz"
+    head = '200\nLattice="20 0 0 0 20 0 0 0 20" Properties=species:S:1:pos:R:3\n'
+    body = "".join(f"Fe {i % 20}.0 {(i // 20) % 20}.0 0.0\n" for i in range(200))
+    with open(path, "w") as out:
+        for _ in range(400):
+            out.write(head)
+            out.write(body)
+
+    assert window.open_file(path)
+    assert window.data is not None and len(window.data.structure) == 200
+    reader = window.data.trajectory
+    assert reader is not None
+    assert reader.wait_indexed(timeout=60)
+    window._sync_timeline()
+    assert window.document.n_frames == 400
+    assert window.timeline.isVisible()
+    assert loader.SMALL_FILE > 0
 
 
 def test_playback_does_not_wait_for_symmetry(window, tmp_path):
