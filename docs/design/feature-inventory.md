@@ -302,7 +302,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | ID | Feature | Seen in | Backbone | Our work | Phase | Pri |
 |---|---|---|---|---|---|---|
 | N01 | (Adaptive) common neighbour analysis ✅ | OVITO | — | **Write** | P4 | L |
-| N02 | Polyhedral template matching | OVITO | — | **Write** (complex) | Later | L |
+| N02 | Polyhedral template matching ✅ | OVITO | — | **Write** (complex) | Later | L |
 | N03 | Centrosymmetry parameter ✅ | OVITO | — | **Write** | P4 | L |
 | N04 | Ackland–Jones, diamond identification, Chill+ ✅ (Ackland–Jones and diamond; Chill+ still to do) | OVITO | — | **Write** | P4 | L |
 | N05 | Steinhardt order parameters ✅ | OVITO Pro | — | **Write** | P4 | L |

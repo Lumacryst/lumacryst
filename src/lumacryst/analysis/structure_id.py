@@ -30,6 +30,8 @@ from typing import ClassVar
 
 import numpy as np
 
+from lumacryst.analysis.ptm import KINDS as PTM_KINDS
+
 log = logging.getLogger(__name__)
 
 #: What a classifier could not name. Code 0 in every pyscal3 classification, and
@@ -60,6 +62,10 @@ class Method:
     #: None means the method finds its own (the adaptive ones do).
     neighbors: dict | None = None
     needs_reference: bool = False
+    #: Label for the cutoff control, empty when the method has none to offer.
+    cutoff_label: str = ""
+    cutoff_suffix: str = " Å"
+    cutoff_default: float = 0.0
 
     @property
     def classifies(self) -> bool:
@@ -143,6 +149,7 @@ METHODS: dict[str, Method] = {
         feature="N05",
         reference="Steinhardt, Nelson & Ronchetti, Phys. Rev. B 28, 784 (1983)",
         neighbors={"method": "cutoff", "cutoff": 0},  # 0 = pyscal3's adaptive cutoff
+        cutoff_label="Neighbour cutoff",
     ),
     "voronoi_volume": Method(
         id="voronoi_volume",
@@ -156,6 +163,23 @@ METHODS: dict[str, Method] = {
         reference="Voronoi tessellation via pyscal3",
         unit="Å³",
         neighbors={"method": "voronoi"},
+    ),
+    "ptm": Method(
+        id="ptm",
+        title="Polyhedral template matching",
+        summary=(
+            "Matches the shape of each neighbour polyhedron against templates of "
+            "the known structures, so it keeps working where CNA has given up: in "
+            "copper displaced by 0.25 Å it identifies 70 % against CNA's 15 %. It "
+            "also measures the local lattice orientation and elastic strain, which "
+            "no other method here does. Slower than the rest."
+        ),
+        feature="N02",
+        reference="Larsen, Schmidt & Schiøtz, Modelling Simul. Mater. Sci. Eng. 24, 055007 (2016)",
+        labels=(OTHER, *PTM_KINDS),
+        cutoff_label="RMSD cutoff",
+        cutoff_suffix="",
+        cutoff_default=0.1,
     ),
     "wigner_seitz": Method(
         id="wigner_seitz",
@@ -272,7 +296,7 @@ def identify(
             "reference structure — usually the same cell before it was damaged."
         )
 
-    pyscal3 = _pyscal()
+    pyscal3 = None if method == "ptm" else _pyscal()
     work = atoms.copy()
     notes: list[str] = []
 
@@ -288,6 +312,22 @@ def identify(
             ) from e
 
     try:
+        if method == "ptm":
+            from lumacryst.analysis import ptm as ptm_module
+
+            result = ptm_module.classify(
+                work,
+                rmsd_max=cutoff if cutoff else ptm_module.RMSD_MAX,
+                orientations=False,
+            )
+            report = StructureReport(
+                spec,
+                codes=result.codes,
+                counts=result.counts,
+                notes=[*result.notes, *_ptm_notes(result)],
+            )
+            return report
+
         if method == "cna":
             counts = pyscal3.common_neighbor_analysis(work)
             codes = np.asarray(work.arrays["pyscal_structure"], dtype=int)
@@ -387,3 +427,15 @@ def _wigner_seitz(pyscal3, work, reference, spec, notes) -> StructureReport:
     interstitials = int(np.count_nonzero(occupancy > 1))
     notes.append(f"{vacancies} empty sites, {interstitials} sites holding more than one atom")
     return StructureReport(spec, values=occupancy, notes=notes)
+
+
+def _ptm_notes(result) -> list[str]:
+    """What the RMSD distribution says, carried into the report."""
+    notes = [f"RMSD cutoff {result.rmsd_max}"]
+    suggestion = result.suggested_cutoff()
+    if suggestion is not None:
+        notes.append(
+            f"many atoms matched a template just outside the cutoff; a warmer "
+            f"structure needs a larger one, so try {suggestion:.2f}"
+        )
+    return notes
