@@ -1,0 +1,85 @@
+# Changelog
+
+All notable changes to LumaCryst are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[semantic versioning](https://semver.org/spec/v2.0.0.html) — while the major
+version is 0, a minor bump may change behaviour.
+
+## [Unreleased]
+
+## [0.1.0] — 2026-12-05
+
+First public pre-release: the first build that installs without a Python
+toolchain. Phases 0 through 3 of the development plan are complete — 170 of the
+211 planned features — and the remaining 41 are the P4 and later rows
+(phonons, Fermi surfaces, OVITO-style structure identification, volume
+rendering, dislocations).
+
+Treat it as a pre-release. It is tested — 1294 automated tests, 15 validation
+suites checking physics results against reference codes and published values, on
+Windows and Linux every commit and macOS nightly — but it has had very little
+use by anyone who did not write it, and the installers are unsigned.
+
+### Structures and files
+- Reads 77 formats and writes 59, taken from the installed ASE at run time
+  rather than a hand-written list; VASP outputs (vasprun.xml, OUTCAR, PROCAR,
+  CHGCAR and relatives), cube and XSF grids.
+- Trajectories of any size: frames are indexed by byte offset, the first frame
+  is drawn before the rest have been read, and the index continues on a
+  background thread. Compressed trajectories (`.gz`, `.bz2`, `.xz`) too.
+- Reading over a remote mount keeps several requests in flight, decided by
+  timing the first block, so a far-away filesystem is not held up by latency
+  while a local disk pays nothing. `lumacryst benchmark-read` measures yours.
+- Projects (`.lumacryst`) save the pipeline, the view and the data files.
+
+### Building and editing
+- Bulk crystals, space-group input, slabs with terminations, nanoparticles,
+  nanotubes, ribbons and wires, moiré bilayers, grain boundaries, interfaces,
+  van der Waals stacks, polycrystals, carved nanocrystals, point defects,
+  passivation, and the usual edits — all as undoable pipeline steps.
+- A non-destructive pipeline: every step can be switched off, reordered, edited
+  or removed, and written out as a Python script that runs on its own.
+
+### Analysis
+- Symmetry, coordination, polyhedron metrics, bond valence, XRD/neutron/SAED
+  patterns, STM images.
+- Electronic structure: bands, DOS, gaps, effective masses, Bader charges,
+  work functions, optical constants, defect formation energies, piezoelectric
+  and elastic tensors, equations of state, vibrational thermochemistry.
+- Molecular dynamics: RDF, MSD and diffusion, displacements, distributions,
+  run logs, trails, and trajectory corrections.
+
+### Rendering
+- Real-time GPU rendering of millions of atoms through ray-cast impostors, with
+  ambient occlusion, soft shadows and line art.
+- A physically based path tracer (Mitsuba 3) with AI denoising, a multi-panel
+  figure composer at journal column widths, vector export (SVG, PDF, EPS),
+  3D export (glTF, OBJ, STL, POV-Ray) and a self-contained interactive HTML page.
+
+### Workflow
+- Ribbon interface, command palette, embedded Python console synced with the
+  viewer, plugin system, example gallery and tutorials.
+- A chainable headless CLI: `lumacryst in.cif --duplicate 2 2 1 --vacuum c 15
+  -o slab.vasp`.
+- Database search (Materials Project, OPTIMADE, local ASE databases) and
+  "cite what I used", which writes the BibTeX for everything a session touched.
+
+### Privacy and support
+- No network call is ever made without a button press. Crash reporting is off
+  unless turned on, and sends an allow-listed, path-scrubbed report.
+- VASP POTCARs are never bundled; you point LumaCryst at your own library.
+
+### Known limitations
+- **The installers are unsigned**, so Windows and macOS warn on first run.
+- **No Intel-Mac installer**: Mitsuba and Open Image Denoise publish no wheels
+  for it. `pip install lumacryst[gui]` works there, without path tracing.
+- `pymatgen-core` is pinned below 2026.12: its 2026.12.3 release cannot build a
+  coherent interface in any workable time. Reported upstream; the pin lifts when
+  it is fixed.
+- MP4 export appears only where the machine already has ffmpeg, which is GPL and
+  so is not bundled. GIF and PNG sequences need nothing extra.
+- ACAT and icet are not in the standalone builds; `pip install
+  lumacryst[catalysis,alloys]` adds them.
+
+[Unreleased]: https://github.com/Lumacryst/lumacryst/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Lumacryst/lumacryst/releases/tag/v0.1.0

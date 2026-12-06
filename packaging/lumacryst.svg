@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- LumaCryst application icon.
+     A crystal splitting white light: "luma" (light) + "cryst".
+     Drawn at 1024x1024 so every raster size comes from one master. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#121a2b"/>
+      <stop offset="1" stop-color="#060910"/>
+    </linearGradient>
+    <!-- the prism body: cool glass, lit from the upper left -->
+    <linearGradient id="glassLeft" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#cfe6ff" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#5b86b8" stop-opacity="0.75"/>
+    </linearGradient>
+    <linearGradient id="glassRight" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7fa6d4" stop-opacity="0.80"/>
+      <stop offset="1" stop-color="#2d4a70" stop-opacity="0.9"/>
+    </linearGradient>
+    <linearGradient id="glassFace" x1="0" y1="0" x2="0.3" y2="1">
+      <stop offset="0" stop-color="#8fb4dd" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#28405c" stop-opacity="0.9"/>
+    </linearGradient>
+    <linearGradient id="beam" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.95"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1024" height="1024" rx="180" fill="url(#bg)"/>
+
+  <!-- incoming white beam, from the left into the crystal's left face -->
+  <path d="M 60 470 L 404 470 L 404 536 L 60 536 Z" fill="url(#beam)"/>
+
+  <!-- the dispersed fan, leaving the right face. Okabe-Ito hues, so the icon
+       still reads for a colour-blind viewer and in greyscale. -->
+  <g>
+    <path d="M 620 500 L 1000 318 L 1000 372 L 620 530 Z" fill="#e69f00" opacity="0.95"/>
+    <path d="M 620 504 L 1000 392 L 1000 446 L 620 534 Z" fill="#f0e442" opacity="0.95"/>
+    <path d="M 620 510 L 1000 466 L 1000 520 L 620 540 Z" fill="#009e73" opacity="0.95"/>
+    <path d="M 620 516 L 1000 540 L 1000 594 L 620 546 Z" fill="#56b4e9" opacity="0.95"/>
+    <path d="M 620 522 L 1000 614 L 1000 668 L 620 552 Z" fill="#0072b2" opacity="0.95"/>
+    <path d="M 620 528 L 1000 688 L 1000 742 L 620 558 Z" fill="#cc79a7" opacity="0.95"/>
+  </g>
+
+  <!-- the crystal: an octahedron seen in three-quarter view -->
+  <g>
+    <path d="M 512 196 L 318 512 L 512 828 L 512 196 Z" fill="url(#glassLeft)"/>
+    <path d="M 512 196 L 706 512 L 512 828 L 512 196 Z" fill="url(#glassFace)"/>
+    <path d="M 512 196 L 318 512 L 512 828 L 706 512 Z" fill="none"
+          stroke="#e8f3ff" stroke-width="10" stroke-opacity="0.85"
+          stroke-linejoin="round"/>
+    <path d="M 512 196 L 512 828" stroke="#e8f3ff" stroke-width="6" stroke-opacity="0.5"/>
+    <!-- the waist, dashed where it passes behind the near faces -->
+    <path d="M 318 512 L 706 512" stroke="#e8f3ff" stroke-width="6" stroke-opacity="0.35"/>
+    <!-- a highlight on the lit facet -->
+    <path d="M 500 250 L 372 486 L 500 300 Z" fill="#ffffff" opacity="0.45"/>
+  </g>
+</svg>

@@ -97,3 +97,98 @@ src = ["src", "tests"]
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 allowed-confusables = ["×", "–", "−", "·", "…", "→"]
+
+# ---------------------------------------------------------------------------
+# Briefcase: the standalone installers (MSI, .dmg, AppImage).
+#
+# `version` here must equal lumacryst.__version__; tests/test_packaging.py fails
+# if they drift, because Briefcase cannot read a dynamic version and a build
+# labelled with the wrong one is worse than no build.
+#
+# The bundled app carries the core, gui and pathtrace dependencies. The
+# catalysis (ACAT) and alloys (icet) extras are left out: a packaged app has no
+# pip to add them later, ACAT's fast path wants asap3, which has no Windows
+# build, and neither is needed to open, draw or export a structure. They stay
+# available to a pip install, and the installers' notes say so.
+# ---------------------------------------------------------------------------
+[tool.briefcase]
+project_name = "LumaCryst"
+bundle = "io.github.lumacryst"
+version = "0.1.0"
+url = "https://github.com/Lumacryst/lumacryst"
+author = "The LumaCryst Developers"
+author_email = "noreply@github.com"
+
+[tool.briefcase.app.lumacryst]
+formal_name = "LumaCryst"
+description = "Build, visualize and analyse crystal structures"
+long_description = """LumaCryst builds, visualizes and analyses crystal \
+structures and molecular-dynamics trajectories, and renders them to \
+publication quality. It wraps ASE, pymatgen and spglib rather than \
+reimplementing them, and prepares inputs for and reads outputs from VASP and \
+other plane-wave codes.
+"""
+icon = "packaging/lumacryst"
+sources = ["src/lumacryst"]
+test_sources = ["tests"]
+
+# Pinned the same way pyproject's own dependencies are; the interface-builder
+# pin in particular (see the core dependencies above) must hold here too.
+requires = [
+    "numpy>=2.0",
+    "ase>=3.24",
+    "pymatgen>=2025.1.9",
+    "pymatgen-core<2026.12",
+    "spglib>=2.5",
+    "scipy>=1.11",
+    "scikit-image>=0.22",
+    "matplotlib>=3.8",
+    "pillow>=10",
+    "seekpath>=2.1",
+    "platformdirs>=4.2",
+    "PySide6>=6.8",
+    "pygfx>=0.18",
+    "wgpu>=0.33",
+    "rendercanvas>=3.0",
+    "qtconsole>=5.6",
+    "ipykernel>=6.29",
+]
+test_requires = ["pytest>=8", "pyyaml>=6"]
+
+[tool.briefcase.app.lumacryst.macOS]
+universal_build = false  # arm64 only: Mitsuba and OIDN publish no Intel-Mac wheels
+requires = [
+    "std-nslog>=1.0.3",
+    "mitsuba>=3.6; platform_machine == 'arm64'",
+    "oidn>=0.2; platform_machine == 'arm64'",
+]
+
+[tool.briefcase.app.lumacryst.windows]
+requires = ["mitsuba>=3.6", "oidn>=0.2"]
+# The MSI is unsigned, so SmartScreen warns on first run. Signing needs a
+# certificate the project does not have yet; the release notes say so plainly
+# rather than letting people think the warning means the download is corrupt.
+
+[tool.briefcase.app.lumacryst.linux]
+requires = ["mitsuba>=3.6", "oidn>=0.2"]
+
+[tool.briefcase.app.lumacryst.linux.appimage]
+manylinux = "manylinux_2_28"
+system_requires = [
+    "libxkbcommon-devel",
+    "libxkbcommon-x11-devel",
+    "mesa-libGL-devel",
+    "mesa-libEGL-devel",
+    "vulkan-loader-devel",  # wgpu reaches the GPU through Vulkan on Linux
+    "xcb-util-cursor-devel",
+    "xcb-util-wm-devel",
+    "xcb-util-keysyms-devel",
+    "xcb-util-image-devel",
+    "xcb-util-renderutil-devel",
+]
+linuxdeploy_plugins = ["gtk"]
+
+[tool.briefcase.app.lumacryst.linux.flatpak]
+flatpak_runtime = "org.kde.Platform"
+flatpak_runtime_version = "6.8"
+flatpak_sdk = "org.kde.Sdk"

@@ -1,0 +1,124 @@
+name: Release
+
+# Installers are built on a tag, and by hand from the Actions tab so a build can
+# be checked before a tag exists. A tag build attaches its artifacts to a draft
+# GitHub release; nothing is published without someone pressing the button.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      draft_release:
+        description: "Also create a draft release (tag builds always do)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write # needed to create the draft release
+
+jobs:
+  wheel:
+    name: wheel and sdist
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build
+      - name: Check the metadata
+        run: |
+          python -m pip install twine
+          python -m twine check dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel
+          path: dist/*
+
+  installer:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false # one platform failing must not hide another's result
+      matrix:
+        include:
+          - name: Windows MSI
+            runs-on: windows-latest
+            platform: windows
+            format: app
+            artifact: dist/*.msi
+          # One macOS job per run: this account gets a single macOS runner at a
+          # time (decision log, 2 Dec 2026).
+          - name: macOS dmg (arm64)
+            runs-on: macos-latest
+            platform: macOS
+            format: app
+            artifact: dist/*.dmg
+          - name: Linux AppImage
+            runs-on: ubuntu-latest
+            platform: linux
+            format: appimage
+            artifact: dist/*.AppImage
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Briefcase
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install briefcase
+
+      - name: Build the installer
+        run: |
+          briefcase create ${{ matrix.platform }} ${{ matrix.format }} --no-input
+          briefcase build ${{ matrix.platform }} ${{ matrix.format }} --no-input
+          briefcase package ${{ matrix.platform }} ${{ matrix.format }} --no-input --adhoc-sign
+        # --adhoc-sign: the project has no signing certificate yet, so the
+        # installers are unsigned and the OS will warn on first run. Without
+        # this flag Briefcase stops and asks for an identity, which would just
+        # hang a headless build. RELEASE.md tells users what the warning means.
+
+      - name: Show what was built
+        shell: bash
+        run: ls -la dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.platform }}-installer
+          path: ${{ matrix.artifact }}
+          if-no-files-found: error
+
+  draft-release:
+    name: draft release
+    needs: [wheel, installer]
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.draft_release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Collect the files
+        run: |
+          mkdir -p release
+          find artifacts -type f \
+            \( -name '*.msi' -o -name '*.dmg' -o -name '*.AppImage' \
+               -o -name '*.whl' -o -name '*.tar.gz' \) \
+            -exec cp {} release/ \;
+          ls -la release/
+      - name: Draft the release
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true # never published automatically
+          generate_release_notes: true
+          files: release/*
+          body_path: .github/RELEASE_BODY.md

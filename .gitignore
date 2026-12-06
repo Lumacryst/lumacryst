@@ -3,6 +3,7 @@ __pycache__/
 *.egg-info/
 build/
 dist/
+logs/  # Briefcase writes its build logs here
 .venv/
 venv/
 .pytest_cache/
