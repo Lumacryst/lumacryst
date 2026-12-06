@@ -77,6 +77,26 @@ jobs:
         with:
           python-version: "3.13"
 
+      # Building a .deb natively (not in Docker) means Briefcase checks for the
+      # build and runtime libraries on the host and stops if any is absent.
+      # This is the union of system_requires and system_runtime_requires in
+      # pyproject; keep the three lists in step.
+      - name: Install the system libraries the .deb links against
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libxkbcommon-dev libxkbcommon0 \
+            libxkbcommon-x11-dev libxkbcommon-x11-0 \
+            libgl1-mesa-dev libgl1 \
+            libegl1-mesa-dev libegl1 \
+            libvulkan-dev libvulkan1 \
+            libxcb-cursor-dev libxcb-cursor0 \
+            libxcb-icccm4-dev libxcb-icccm4 \
+            libxcb-keysyms1-dev libxcb-keysyms1 \
+            libxcb-image0-dev libxcb-image0 \
+            libxcb-render-util0-dev libxcb-render-util0
+
       - name: Install Briefcase
         shell: bash
         run: |
