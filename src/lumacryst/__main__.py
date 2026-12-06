@@ -20,6 +20,8 @@ def main() -> int:
     # with "-" belongs to the shell or the OS (macOS adds -psn_... when an app
     # is launched from Finder), so it is not a file and is left alone.
     files = [a for a in sys.argv[1:] if not a.startswith("-")]
+    # run() also checks the environment and the Shift key; this is the flag for
+    # anyone who does have a command line.
     safe_mode = "--safe-mode" in sys.argv[1:]
     try:
         from lumacryst.gui.app import run

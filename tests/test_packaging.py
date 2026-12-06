@@ -98,3 +98,35 @@ def test_the_release_notes_exist_and_say_the_builds_are_unsigned():
     assert "not code-signed" in notes or "unsigned" in notes
     for topic in ("smartscreen", "potcar", "safe mode"):
         assert topic in notes, f"the release notes should mention {topic}"
+
+
+def test_building_a_window_never_reads_the_keyboard():
+    """Safe mode is decided at launch, not in the window constructor.
+
+    `create_window` is what the test fixtures call, so a keyboard query in it
+    makes the whole suite depend on what the machine's Shift key is doing. On a
+    Windows CI agent that switched the renderer to a software adapter partway
+    through a run and the process died with an access violation inside wgpu.
+    """
+    import inspect
+
+    from lumacryst.gui import app
+
+    source = inspect.getsource(app.create_window)
+    assert "queryKeyboardModifiers" not in source
+    assert "safe_mode_asked_for" not in source
+
+
+def test_a_launch_honours_the_three_ways_of_asking_for_safe_mode(monkeypatch):
+    """An installed app has no command line, so the flag alone is not enough."""
+    from lumacryst.gui import app
+
+    monkeypatch.setattr(app, "SAFE_MODE_ENV", "LUMACRYST_TEST_SAFE")
+    monkeypatch.delenv("LUMACRYST_TEST_SAFE", raising=False)
+    assert app.safe_mode_asked_for() is False
+    for asked in ("1", "true", "yes", "on"):
+        monkeypatch.setenv("LUMACRYST_TEST_SAFE", asked)
+        assert app.safe_mode_asked_for() is True, asked
+    for not_asked in ("0", "false", "no", ""):
+        monkeypatch.setenv("LUMACRYST_TEST_SAFE", not_asked)
+        assert app.safe_mode_asked_for() is False, not_asked

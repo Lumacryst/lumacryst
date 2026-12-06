@@ -14,16 +14,22 @@ log = logging.getLogger(__name__)
 SAFE_MODE_ENV = "LUMACRYST_SAFE_MODE"
 
 
-def _safe_mode_asked_for(app) -> bool:
-    """Whether to start in safe mode, by any of the three ways of asking (Q04).
+def safe_mode_asked_for() -> bool:
+    """Whether a *launch* asked for safe mode, other than by the CLI flag (Q04).
 
     Safe mode exists for a machine whose GPU driver crashes the window, and on
     such a machine the usual ways of asking are no help: someone who installed
     the MSI has no ``lumacryst`` command to pass ``--safe-mode`` to, and the app
-    they would change a setting in is the one that will not open. So the
-    environment variable and the Shift key are read here too. Shift is checked
-    after the QApplication exists but before the GPU is touched, which is the
-    only window in which it can still make a difference.
+    they would change a setting in is the one that will not open. So a launch
+    also honours the environment variable and the Shift key.
+
+    This is called from ``run()`` and from ``__main__``, deliberately not from
+    ``create_window()``: the tests build their windows through that function,
+    and reading the physical keyboard there made the whole suite depend on what
+    the machine's Shift key happened to be doing. On a Windows CI agent that
+    turned the renderer over to a software adapter mid-run and the process died
+    with an access violation. A constructor does what it is told; working out
+    what was asked for belongs at the entry point.
     """
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QGuiApplication
@@ -48,7 +54,6 @@ def create_window(files=(), safe_mode: bool = False):
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName("LumaCryst")
     app.setOrganizationName("LumaCryst")
-    safe_mode = safe_mode or _safe_mode_asked_for(app)
 
     from lumacryst.gui import crash, language, theme
     from lumacryst.render.realtime import gpu
@@ -78,6 +83,12 @@ def run(files=(), safe_mode: bool = False) -> int:
     interactive and its ``loop.run()`` returns at once; the Qt loop drives the
     render widgets either way, so we run it directly.
     """
-    app, window = create_window(files, safe_mode)
+    from PySide6.QtWidgets import QApplication
+
+    # The QApplication has to exist before the keyboard can be asked anything,
+    # and the answer has to be in hand before create_window configures the GPU.
+    # create_window reuses this instance rather than making a second one.
+    QApplication.instance() or QApplication(sys.argv[:1])
+    app, window = create_window(files, safe_mode or safe_mode_asked_for())
     window.show()
     return int(app.exec())
