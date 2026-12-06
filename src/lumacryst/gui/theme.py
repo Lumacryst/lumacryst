@@ -91,8 +91,13 @@ def apply_mode(value: str | None = None) -> str:
     if app is None:
         return value
     if value == "system":
+        # Restore the desktop's own palette, then forget it. Keeping it cached
+        # meant that every later return to "system" re-applied the palette as it
+        # was when the app started, so a desktop that had changed theme in the
+        # meantime was overwritten by the stale one.
         if _SYSTEM["palette"] is not None:
             app.setPalette(_SYSTEM["palette"])
+            _SYSTEM["palette"] = None
         return value
     if _SYSTEM["palette"] is None:  # remember the desktop's own colours once
         _SYSTEM["palette"] = app.palette()
