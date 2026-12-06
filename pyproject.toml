@@ -157,6 +157,11 @@ test_requires = ["pytest>=8", "pyyaml>=6"]
 
 [tool.briefcase.app.lumacryst.macOS]
 universal_build = false  # arm64 only: Mitsuba and OIDN publish no Intel-Mac wheels
+# Briefcase defaults to 11.0, and at that floor pip finds no wheel at all for
+# scipy (its oldest arm64 wheel is macosx_12_0) or for oidn, so the build fails
+# with a bare "no matching distribution". 12.0 is the binding constraint across
+# every compiled dependency, and Big Sur is out of support anyway.
+min_os_version = "12.0"
 requires = [
     "std-nslog>=1.0.3",
     "mitsuba>=3.6; platform_machine == 'arm64'",
@@ -172,21 +177,38 @@ requires = ["mitsuba>=3.6", "oidn>=0.2"]
 [tool.briefcase.app.lumacryst.linux]
 requires = ["mitsuba>=3.6", "oidn>=0.2"]
 
-[tool.briefcase.app.lumacryst.linux.appimage]
-manylinux = "manylinux_2_28"
+# A .deb, not an AppImage. Briefcase's AppImage backend fails outright here
+# ("'collections.OrderedDict object' has no attribute 'host_arch'"), and its own
+# documentation says AppImage is kept for historical reasons, is not built as
+# part of their release process, and that system packages or Flatpaks are much
+# more reliable. Linux users also all have a Python to pip install into, which
+# is the portable route the release notes point at; Flatpak is the next step for
+# distributions this .deb does not fit.
+[tool.briefcase.app.lumacryst.linux.system]
 system_requires = [
-    "libxkbcommon-devel",
-    "libxkbcommon-x11-devel",
-    "mesa-libGL-devel",
-    "mesa-libEGL-devel",
-    "vulkan-loader-devel",  # wgpu reaches the GPU through Vulkan on Linux
-    "xcb-util-cursor-devel",
-    "xcb-util-wm-devel",
-    "xcb-util-keysyms-devel",
-    "xcb-util-image-devel",
-    "xcb-util-renderutil-devel",
+    "libxkbcommon-dev",
+    "libxkbcommon-x11-dev",
+    "libgl1-mesa-dev",
+    "libegl1-mesa-dev",
+    "libvulkan-dev",  # wgpu reaches the GPU through Vulkan on Linux
+    "libxcb-cursor-dev",
+    "libxcb-icccm4-dev",
+    "libxcb-keysyms1-dev",
+    "libxcb-image0-dev",
+    "libxcb-render-util0-dev",
 ]
-linuxdeploy_plugins = ["gtk"]
+system_runtime_requires = [
+    "libxkbcommon0",
+    "libxkbcommon-x11-0",
+    "libgl1",
+    "libegl1",
+    "libvulkan1",
+    "libxcb-cursor0",
+    "libxcb-icccm4",
+    "libxcb-keysyms1",
+    "libxcb-image0",
+    "libxcb-render-util0",
+]
 
 [tool.briefcase.app.lumacryst.linux.flatpak]
 flatpak_runtime = "org.kde.Platform"

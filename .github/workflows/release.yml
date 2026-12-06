@@ -60,21 +60,34 @@ jobs:
             platform: macOS
             format: app
             artifact: dist/*.dmg
-          - name: Linux AppImage
+          - name: Linux deb
             runs-on: ubuntu-latest
             platform: linux
-            format: appimage
-            artifact: dist/*.AppImage
+            format: system
+            artifact: dist/*.deb
     steps:
       - uses: actions/checkout@v4
+
+      # A .deb links against the distribution's own Python, so Briefcase refuses
+      # to build one with any other interpreter -- including the one
+      # setup-python installs. The Linux job therefore uses the runner's system
+      # python3, in a venv made from it so pip is free of PEP 668.
       - uses: actions/setup-python@v5
+        if: matrix.platform != 'linux'
         with:
           python-version: "3.13"
 
       - name: Install Briefcase
+        shell: bash
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install briefcase
+          if [ "${{ matrix.platform }}" = "linux" ]; then
+            python3 -m venv .briefcase-venv
+            .briefcase-venv/bin/python -m pip install --upgrade pip briefcase
+            echo "$PWD/.briefcase-venv/bin" >> "$GITHUB_PATH"
+          else
+            python -m pip install --upgrade pip
+            python -m pip install briefcase
+          fi
 
       - name: Build the installer
         run: |
@@ -111,7 +124,7 @@ jobs:
         run: |
           mkdir -p release
           find artifacts -type f \
-            \( -name '*.msi' -o -name '*.dmg' -o -name '*.AppImage' \
+            \( -name '*.msi' -o -name '*.dmg' -o -name '*.deb' \
                -o -name '*.whl' -o -name '*.tar.gz' \) \
             -exec cp {} release/ \;
           ls -la release/
