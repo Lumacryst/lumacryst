@@ -80,8 +80,18 @@ class CoordinationWindow(QWidget):
         self.result = coordination(data, hydrogen_bonds=self.hydrogen.isChecked())
         res = self.result
         n_bonds = len(data.bonds) if data.bonds is not None else 0
-        self.summary.setText(f"{len(s)} atoms · {n_bonds} bonds · mean coordination "
-                             f"<b>{res.mean:.2f}</b>")  # fmt: skip
+        if not n_bonds:
+            # A reported "mean CN 0.00" is a wrong answer, not a missing one: it
+            # reads as a measurement. With no bonds there is nothing to count,
+            # and the useful thing is to say why and where to change it.
+            self.summary.setText(
+                f"{len(s)} atoms · <b>no bonds are drawn</b>, so there is no "
+                "coordination to report. Open Bond Rules to set a rule that "
+                "gives this structure bonds."
+            )
+        else:
+            self.summary.setText(f"{len(s)} atoms · {n_bonds} bonds · mean coordination "
+                                 f"<b>{res.mean:.2f}</b>")  # fmt: skip
         self.elements.setRowCount(len(res.elements))
         for r, row in enumerate(res.elements):
             cells = (row.element, str(row.n_atoms), f"{row.mean:.2f}", row.range_text,

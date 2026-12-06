@@ -1283,7 +1283,7 @@ class BondRules(Step):
     type_name: ClassVar[str] = "bond_rules"
     factor: float = 1.15
     min_distance: float = 0.4
-    include_metal_metal: bool = False
+    include_metal_metal: bool | None = None
     #: (element, element, shortest, longest) in Å; these override the covalent rule.
     pairs: tuple[tuple[str, str, float, float], ...] = ()
     hydrogen_bonds: bool = False

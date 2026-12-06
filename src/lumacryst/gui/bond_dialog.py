@@ -35,6 +35,24 @@ def _spin(lo, hi, value, step=0.05, suffix=" Å", decimals=2) -> QDoubleSpinBox:
     return s
 
 
+def _metal_state(value):
+    """The rule's tri-state metal flag as a checkbox state."""
+    from PySide6.QtCore import Qt
+
+    if value is None:
+        return Qt.CheckState.PartiallyChecked
+    return Qt.CheckState.Checked if value else Qt.CheckState.Unchecked
+
+
+def _metal_choice(state):
+    """The checkbox state back as the rule's tri-state flag."""
+    from PySide6.QtCore import Qt
+
+    if state == Qt.CheckState.PartiallyChecked:
+        return None
+    return state == Qt.CheckState.Checked
+
+
 class BondRulesDialog(QDialog):
     """Edit the rules and show how many bonds they give before applying them."""
 
@@ -49,7 +67,17 @@ class BondRulesDialog(QDialog):
                                "of the two covalent radii")  # fmt: skip
         self.shortest = _spin(0.0, 3.0, current.min_distance, 0.05)
         self.metal = QCheckBox("Bonds between two metals")
-        self.metal.setChecked(current.include_metal_metal)
+        # Three states, because the rule has three. Half-checked is the default
+        # and means "decide from the structure": off for an oxide, which is
+        # VESTA's look, and on for an alloy, which otherwise has no bonds at all
+        # and gave a coordination of zero.
+        self.metal.setTristate(True)
+        self.metal.setCheckState(_metal_state(current.include_metal_metal))
+        self.metal.setToolTip(
+            "Half-checked: decided from the structure — off where there is a "
+            "non-metal to bond to, on where the structure is all metal.\n"
+            "Checked: always. Unchecked: never."
+        )
         self.hydrogen = QCheckBox("Hydrogen bonds (D–H···A, drawn dashed)")
         self.hydrogen.setChecked(current.hydrogen_bonds)
         self.h_max = _spin(1.0, 5.0, current.hydrogen_max, 0.1)
@@ -146,7 +174,7 @@ class BondRulesDialog(QDialog):
         fresh = BondRules()
         self.factor.setValue(fresh.factor)
         self.shortest.setValue(fresh.min_distance)
-        self.metal.setChecked(fresh.include_metal_metal)
+        self.metal.setCheckState(_metal_state(fresh.include_metal_metal))
         self.hydrogen.setChecked(fresh.hydrogen_bonds)
         self.h_max.setValue(fresh.hydrogen_max)
         self.h_angle.setValue(fresh.hydrogen_angle)
@@ -170,7 +198,8 @@ class BondRulesDialog(QDialog):
             pairs.append((a, b, lo, hi))
         return BondRules(
             factor=round(self.factor.value(), 4), min_distance=round(self.shortest.value(), 4),
-            include_metal_metal=self.metal.isChecked(), pairs=tuple(pairs),
+            include_metal_metal=_metal_choice(self.metal.checkState()),
+            pairs=tuple(pairs),
             hydrogen_bonds=self.hydrogen.isChecked(),
             hydrogen_max=round(self.h_max.value(), 4),
             hydrogen_angle=round(self.h_angle.value(), 4),

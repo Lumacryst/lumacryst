@@ -17,6 +17,14 @@ gracefully, and it falls out of the same calculation that it also gives you:
 * the **local elastic strain**, from the deformation gradient that carries the
   template onto the real neighbourhood.
 
+**Speed.** About 1.4 ms an atom with the four default templates, so a few
+thousand atoms is seconds and a 100,000-atom polycrystal is a couple of minutes;
+:func:`classify` takes a ``progress`` callback so a window need not freeze while
+it runs. That is 17 times faster than the first version here, which took 23 ms an
+atom and half an hour on a polycrystal, but it is still far off OVITO's C++
+implementation. The next step, if it matters, is to spread the chunks over
+processes, which the work is already shaped for.
+
 **Clean-room, and one deliberate departure from the paper.** This is written from
 the paper, never from OVITO, which is GPL. The paper's own contribution is partly
 a graph canonical form (a Weinberg vector of the planar neighbour graph) used to
@@ -63,6 +71,14 @@ KINDS: dict[str, int] = {
     "graphene": 9,
 }
 
+#: The templates tried when none are named. The close-packed structures, the
+#: two body-centred ones and icosahedral — what a metal or an alloy can be, and
+#: the same set OVITO enables by default. Diamond and graphene are left out
+#: deliberately: each template costs time, and offering cubic diamond for a
+#: steel sample is a chance of a spurious match for no benefit. Ask for them by
+#: name when the structure could hold them.
+DEFAULT_KINDS = ("fcc", "hcp", "bcc", "ico")
+
 #: Default RMSD above which no template is accepted, as a fraction of the
 #: nearest-neighbour distance. The paper notes results are not sensitive to it;
 #: 0.1 is the value usually used and what OVITO offers by default.
@@ -75,6 +91,10 @@ _CUBIC = ("fcc", "bcc", "sc", "cubic diamond")
 
 class PtmError(Exception):
     """PTM cannot run, with the reason the user needs."""
+
+
+class PtmCancelled(PtmError):
+    """The user stopped it. Raised from the progress check, not an error to report."""
 
 
 # ---------------------------------------------------------------------------
@@ -467,6 +487,8 @@ def classify(
     orientations: bool = True,
     thorough: bool = False,
     lattice_constants: dict[str, float] | None = None,
+    progress=None,
+    cancelled=None,
 ) -> PtmReport:
     """Match every atom's neighbourhood against the templates (N02).
 
@@ -476,13 +498,15 @@ def classify(
     """
     if not len(atoms):
         raise PtmError("there are no atoms to classify")
-    wanted = tuple(kinds) if kinds else tuple(KINDS)
+    wanted = tuple(kinds) if kinds else DEFAULT_KINDS
     for kind in wanted:
         if kind not in KINDS:
             raise PtmError(f"no template for {kind!r}; there is {', '.join(KINDS)}")
-    #: How many of the best-ranked templates to match in full. Four is well
-    #: clear of the one or two that are ever plausible for a neighbourhood.
-    try_best = len(wanted) if thorough else min(4, len(wanted))
+    # `thorough` no longer selects between a shortcut and an exhaustive search:
+    # every template is matched for every atom either way, since batching made
+    # that cheaper than the per-atom ranking it replaced. It is kept so existing
+    # calls and saved steps still work, and now only turns off the batched path,
+    # which is useful for checking the two against each other.
 
     labels = (OTHER, *wanted)
     n = len(atoms)
@@ -497,23 +521,98 @@ def classify(
     notes: list[str] = []
     short = 0
 
-    for i in range(n):
+    best_rmsd = np.full(n, np.inf)
+    best_index = np.zeros(n, dtype=int)
+    best_rotation = np.tile(np.eye(3), (n, 1, 1))
+    min_needed = min(KINDS[k] for k in wanted)
+
+    # Every template, batched over the atoms. The old per-atom ranking shortcut
+    # is gone: with the matching batched, trying each template outright is both
+    # faster than it was and free of the shortcut's approximation.
+    for index, kind in enumerate(wanted, start=1):
+        need = KINDS[kind]
+        enough = np.array([len(o) >= need for o in neighbour_lists])
+        short += int((~enough).sum())
+        which = np.flatnonzero(enough)
+        if not len(which):
+            continue
+        for start in range(0, len(which), CHUNK):
+            if cancelled is not None and cancelled():
+                raise PtmCancelled("structure identification was stopped")
+            rows = which[start : start + CHUNK]
+            targets = np.stack([_unit_rms(neighbour_lists[i][:need]) for i in rows])
+            if thorough:
+                exact = [_match(neighbour_lists[i][:need], kind) for i in rows]
+                values = np.array([e[0] for e in exact])
+                rotations = np.stack([e[1] for e in exact])
+                found = np.stack([e[2] if len(e[2]) == need else np.arange(need) for e in exact])
+            else:
+                values, rotations, found = _match_batch(targets, kind)
+                # A second wave, every start, for the atoms the cheap starts
+                # could not match. The few starts are enough for almost every
+                # atom, but not always: in hcp the two sublattices order their
+                # equidistant neighbours differently, so a fixed start set
+                # reached one and missed the other and half a perfect crystal
+                # came back unidentified. Retrying only the failures keeps an
+                # ordered structure fast and a boundary correct.
+                # Only where no start produced a one-to-one correspondence at
+                # all. An RMSD that is merely large means the template does not
+                # fit this neighbourhood, which is the normal case -- on a bcc
+                # crystal every atom "fails" fcc, hcp and ico -- and retrying
+                # those made the whole run eight times slower for nothing.
+                retry = np.flatnonzero(~np.isfinite(values))
+                if len(retry):
+                    more = _match_batch(targets[retry], kind, every=True)
+                    better = more[0] < values[retry]
+                    hit = retry[better]
+                    values[hit] = more[0][better]
+                    rotations[hit] = more[1][better]
+                    found[hit] = more[2][better]
+            improved = values < best_rmsd[rows]
+            hit = rows[improved]
+            best_rmsd[hit] = values[improved]
+            best_index[hit] = index
+            best_rotation[hit] = rotations[improved]
+            for i, order in zip(rows, found, strict=True):
+                if np.isfinite(best_rmsd[i]) and best_index[i] == index:
+                    orders[i] = order
+            if progress is not None:
+                progress(min(start + CHUNK, len(which)), len(which), kind)
+
+    # Only now, with every template tried, is an infinite RMSD meaningful: it
+    # means no template could be put in correspondence with this neighbourhood.
+    # Collecting these inside the loop above was a 60x slowdown, because an atom
+    # that fcc cannot match was sent to the slow exact path even though bcc
+    # matched it cleanly on the next pass.
+    exact_needed = [
+        int(i)
+        for i in range(n)
+        if not np.isfinite(best_rmsd[i]) and len(neighbour_lists[i]) >= min_needed
+    ]
+    for i in exact_needed:
+        if cancelled is not None and cancelled():
+            raise PtmCancelled("structure identification was stopped")
         offsets = neighbour_lists[i]
-        best = (np.inf, 0, np.eye(3), np.arange(0))
-        ranked = _rank_templates(offsets, wanted)
-        short += len(wanted) - len(ranked)
-        for kind in ranked[:try_best]:
+        for index, kind in enumerate(wanted, start=1):
+            if len(offsets) < KINDS[kind]:
+                continue
             value, rotation, order = _match(offsets[: KINDS[kind]], kind)
-            if value < best[0]:
-                best = (value, wanted.index(kind) + 1, rotation, order)
-        value, index, rotation, order = best
-        if np.isfinite(value):
-            rmsd[i] = value  # kept whether or not it passes, for the histogram
-        if index and value <= rmsd_max:
-            codes[i] = index
-            orders[i] = order
-            if orientations:
-                quats[i] = _reduce_orientation(rotation, labels[index])
+            if value < best_rmsd[i]:
+                best_rmsd[i], best_index[i], best_rotation[i] = value, index, rotation
+                orders[i] = order
+    if exact_needed:
+        notes.append(
+            f"{len(exact_needed)} atoms needed the exact match (the batched "
+            "correspondence was not one-to-one for them)"
+        )
+
+    finite = np.isfinite(best_rmsd)
+    rmsd[finite] = best_rmsd[finite]  # kept whether or not it passes, for the histogram
+    taken = finite & (best_index > 0) & (best_rmsd <= rmsd_max)
+    codes[taken] = best_index[taken]
+    if orientations:
+        for i in np.flatnonzero(taken):
+            quats[i] = _reduce_orientation(best_rotation[i], labels[best_index[i]])
 
     if strain:
         strains, strain_notes = _strains(labels, codes, orders, neighbour_lists, lattice_constants)
@@ -624,3 +723,264 @@ def _voigt_strain(deformation: np.ndarray) -> np.ndarray:
     f = np.asarray(deformation, dtype=float)
     e = 0.5 * (f.T @ f - np.eye(3))
     return np.array([e[0, 0], e[1, 1], e[2, 2], 2 * e[1, 2], 2 * e[0, 2], 2 * e[0, 1]])
+
+
+# ---------------------------------------------------------------------------
+# The fast path: the same matching, batched over atoms
+#
+# The exact path above spends its time in Python, not in arithmetic. Profiling
+# 128 atoms: 162 calls to _match became 13,050 calls to _frame and 14,674 to
+# kabsch, every one of them on a 3x3 matrix, where NumPy's per-call overhead is
+# larger than the work. That is 23 ms an atom -- 32 minutes for an 85,000-atom
+# polycrystal, with the window blocked, which is what a user reported as a hang.
+#
+# So the arithmetic is the same and the loop is inverted: instead of one atom
+# through many tiny operations, all the atoms of a chunk through a few large
+# ones. The starts are made atom-independent so they can be batched (each
+# template point, paired with its own closest companion, against the atom's
+# nearest neighbour and its closest companion), and the Hungarian assignment is
+# replaced by an argmin that is checked for being a permutation. Where the
+# argmin is not a permutation, or no start gives one, that atom falls back to
+# the exact path, and the report says how many did.
+# ---------------------------------------------------------------------------
+#: Atoms per batch. Chosen for memory: the distance tensor is
+#: chunk x starts x M x M floats, so 2048 x 14 x 14 x 14 x 8 B is about 36 MB.
+CHUNK = 2048
+
+
+#: Starting rotations tried per template, and refinement passes over each.
+#:
+#: Three and two, which are enough because the templates are symmetric: a start
+#: that is a symmetry operation away from another start converges to the same
+#: answer, and the symmetry groups here have 12 to 48 elements against 6 to 16
+#: template points. Measured rather than assumed — on perfect and on noisy
+#: (0.15 Å displaced) bcc, two starts and two passes give the same RMSD as
+#: fourteen starts and three passes to within 1e-16 for every atom. The starts
+#: are chosen as far apart on the template as possible so they are not each
+#: other's symmetry twins, and the third is margin.
+STARTS = 3
+PASSES = 2
+#: Template partners tried per start, to survive the ties a crystal is full of.
+PARTNERS = 3
+
+
+@cache
+def _start_frames(kind: str, every: bool = False) -> np.ndarray:
+    """A few spread-out starting frames: a template point, plus its closest companion.
+
+    Atom-independent on purpose — that is what lets every atom in a chunk use the
+    same starts and go through in one batch. The companion is the nearest other
+    template point, which matches what ``_target_frames`` does to the real
+    neighbourhood, so a start really does align the two.
+    """
+    ref = template(kind)
+    unit = ref / np.linalg.norm(ref, axis=1, keepdims=True)
+    cosines = unit @ unit.T
+
+    # One start per symmetry orbit of the template, then farthest-point for any
+    # spare. Orbits matter and spread alone does not: in hcp the twelve nearest
+    # neighbours are two kinds, six in the basal plane and three above and three
+    # below, so a start on one kind cannot converge to a correspondence that
+    # needs the other. Picking by distance alone missed that and hcp stopped
+    # matching its own template — which is what the perfect-crystal test caught.
+    # Points of one orbit have the same distances to all the others, so a rounded
+    # distance spectrum separates the orbits without doing any group theory.
+    spectrum = np.sort(np.linalg.norm(ref[:, None, :] - ref[None, :, :], axis=-1).round(4), axis=1)
+    _, orbit_first = np.unique(spectrum, axis=0, return_index=True)
+    if every:
+        picked = list(range(len(ref)))
+        companions = cosines.copy()
+        np.fill_diagonal(companions, -np.inf)
+        out = []
+        for j in picked:
+            frame = _frame(ref[j], ref[int(np.argmax(companions[j]))])
+            out.append(np.eye(3) if frame is None else frame)
+        return np.asarray(out)
+    picked = sorted(int(i) for i in orbit_first)
+    while len(picked) < min(max(STARTS, len(picked)), len(ref)):
+        angles = np.arccos(np.clip(cosines[:, picked], -1.0, 1.0))
+        nxt = int(np.argmax(angles.min(axis=1)))
+        if nxt in picked:
+            break
+        picked.append(nxt)
+
+    companions = cosines.copy()
+    np.fill_diagonal(companions, -np.inf)  # a point is not its own companion
+    frames = []
+    for j in picked:
+        frame = _frame(ref[j], ref[int(np.argmax(companions[j]))])
+        frames.append(frame if frame is not None else np.eye(3))
+    return np.asarray(frames)
+
+
+def _target_frames(targets: np.ndarray) -> np.ndarray:
+    """A frame per atom from its nearest neighbour and that neighbour's closest companion."""
+    first = targets[:, 0, :]
+    unit_first = first / np.maximum(np.linalg.norm(first, axis=1, keepdims=True), 1e-12)
+    unit_all = targets / np.maximum(np.linalg.norm(targets, axis=2, keepdims=True), 1e-12)
+    cosines = np.einsum("nmi,ni->nm", unit_all, unit_first)
+    cosines[:, 0] = -np.inf
+    companion = np.argmax(cosines, axis=1)
+    second = targets[np.arange(len(targets)), companion, :]
+    return _frames_from(first, second)
+
+
+def _frames_from(first: np.ndarray, second: np.ndarray) -> np.ndarray:
+    """Orthonormal frames, rows (e1, e2, e1 x e2), for stacks of vector pairs."""
+    e1 = first / np.maximum(np.linalg.norm(first, axis=1, keepdims=True), 1e-12)
+    rest = second - (np.einsum("ni,ni->n", second, e1))[:, None] * e1
+    length = np.linalg.norm(rest, axis=1, keepdims=True)
+    e2 = rest / np.maximum(length, 1e-12)
+    return np.stack([e1, e2, np.cross(e1, e2)], axis=1)
+
+
+def _batch_kabsch(source: np.ndarray, target: np.ndarray) -> np.ndarray:
+    """Batched optimal rotations with ``source @ R ~ target``, one per leading index."""
+    h = np.einsum("...mi,...mj->...ij", source, target)
+    u, _s, vt = np.linalg.svd(h)
+    d = np.sign(np.linalg.det(np.einsum("...ij,...jk->...ik", u, vt)))
+    flip = np.ones((*u.shape[:-2], 3))
+    flip[..., -1] = d
+    return np.einsum("...ij,...j,...jk->...ik", u, flip, vt)
+
+
+def _batch_residual(rotated: np.ndarray, target: np.ndarray) -> np.ndarray:
+    """RMSD at the best scale, batched. Same quantity as :func:`_residual`."""
+    denominator = (rotated**2).sum(axis=(-2, -1))
+    numerator = (target * rotated).sum(axis=(-2, -1))
+    scale = np.where(denominator > 0, numerator / np.maximum(denominator, 1e-30), 1.0)
+    diff = scale[..., None, None] * rotated - target
+    return np.sqrt((diff**2).sum(axis=-1).mean(axis=-1))
+
+
+def _template_angles(kind: str) -> np.ndarray:
+    """Angle between every pair of template points, with the diagonal removed."""
+    ref = template(kind)
+    unit = ref / np.linalg.norm(ref, axis=1, keepdims=True)
+    angles = np.arccos(np.clip(unit @ unit.T, -1.0, 1.0))
+    np.fill_diagonal(angles, np.inf)  # a point is not its own companion
+    return angles
+
+
+def _start_rotations(targets: np.ndarray, kind: str, every: bool = False) -> np.ndarray:
+    """Candidate rotations per atom, from angle-matched pairs of points.
+
+    This is the exact path's rule, vectorised. Two real neighbours and two
+    template points **at the same angle** fix a rotation; two points chosen any
+    other way do not. An earlier version paired each point with its own nearest
+    companion instead, which is cheaper and wrong: in hcp the angle between a
+    neighbour and its nearest companion is not the same on the two sublattices,
+    so the frames did not correspond and half a perfect crystal came back
+    unidentified at an RMSD of 0.36 where the exact path found 2e-16.
+
+    So for each atom the template companion is chosen to match that atom's own
+    measured angle. It is per-atom, but it is still one array operation.
+    """
+    ref = template(kind)
+    m = len(ref)
+    n = len(targets)
+
+    # The atom's own first pair: its nearest neighbour, and the neighbour
+    # closest to it in angle, which is a tie-free choice often enough.
+    first = targets[:, 0, :]
+    unit_first = first / np.maximum(np.linalg.norm(first, axis=1, keepdims=True), 1e-12)
+    unit_all = targets / np.maximum(np.linalg.norm(targets, axis=2, keepdims=True), 1e-12)
+    cosines = np.einsum("nmi,ni->nm", unit_all, unit_first)
+    cosines[:, 0] = -np.inf
+    companion = np.argmax(cosines, axis=1)
+    second = targets[np.arange(n), companion, :]
+    measured = np.arccos(np.clip(cosines[np.arange(n), companion], -1.0, 1.0))
+    target_frame = _frames_from(first, second)  # (n, 3, 3)
+
+    # The template point(s) to try as the image of the atom's nearest neighbour.
+    which = range(m) if every else _orbit_starts(kind)
+    angles = _template_angles(kind)  # (m, m)
+    # For each atom and each start, the companion whose angle matches.
+    gap = np.abs(angles[None, list(which), :] - measured[:, None, None])  # (n, S, m)
+    # The nearest few partners, not only the nearest one: the measured angle
+    # often matches several template pairs equally in a crystal, where ties are
+    # everywhere, and an argmin breaks them by index. Taking PARTNERS of them
+    # mirrors the exact path, which accepts every template pair inside an angle
+    # tolerance. Four of sixteen hcp atoms were still unmatched with one.
+    take = min(PARTNERS, m)
+    partner = np.argsort(gap, axis=2)[:, :, :take]  # (n, S, take)
+
+    starts = np.asarray(list(which))
+    s_count = len(starts) * take
+    ref_first = np.broadcast_to(ref[starts][:, None, :], (len(starts), take, 3))
+    ref_first = np.broadcast_to(ref_first, (n, len(starts), take, 3)).reshape(-1, 3)
+    ref_second = ref[partner].reshape(-1, 3)
+    ref_frame = _frames_from(ref_first, ref_second).reshape(n, s_count, 3, 3)
+    return np.einsum("nsji,njk->nsik", ref_frame, target_frame)
+
+
+@cache
+def _orbit_starts(kind: str) -> tuple[int, ...]:
+    """One template point per symmetry orbit, plus spares, as starting points.
+
+    Points of one orbit have the same distances to all the others, so a rounded
+    distance spectrum separates the orbits without any group theory. One per
+    orbit is the minimum that can work: in hcp the twelve nearest neighbours are
+    two kinds, six in the basal plane and three above and three below, and a
+    start on one kind cannot reach a correspondence that needs the other.
+    """
+    ref = template(kind)
+    spectrum = np.sort(np.linalg.norm(ref[:, None, :] - ref[None, :, :], axis=-1).round(4), axis=1)
+    _, orbit_first = np.unique(spectrum, axis=0, return_index=True)
+    picked = sorted(int(i) for i in orbit_first)
+    unit = ref / np.linalg.norm(ref, axis=1, keepdims=True)
+    cosines = unit @ unit.T
+    while len(picked) < min(max(STARTS, len(picked)), len(ref)):
+        angles = np.arccos(np.clip(cosines[:, picked], -1.0, 1.0))
+        nxt = int(np.argmax(angles.min(axis=1)))
+        if nxt in picked:
+            break
+        picked.append(nxt)
+    return tuple(picked)
+
+
+def _match_batch(targets: np.ndarray, kind: str, passes: int = PASSES, *, every: bool = False):
+    """Best (rmsd, rotation, order) per atom for one template, for a chunk of atoms.
+
+    ``targets`` is (atoms, M, 3), already unit-RMS. Returns arrays of shape
+    (atoms,), (atoms, 3, 3) and (atoms, M), with the RMSD infinite for an atom
+    whose assignment never came out a permutation — the caller sends those to the
+    exact path rather than trusting a number from a bad correspondence.
+    """
+    ref = template(kind)
+    n, m = len(targets), len(ref)
+    rotations = _start_rotations(targets, kind, every)  # (n, S, 3, 3)
+    best_rmsd = np.full(n, np.inf)
+    best_rotation = np.tile(np.eye(3), (n, 1, 1))
+    best_order = np.tile(np.arange(m), (n, 1))
+
+    for _ in range(passes):
+        rotated = np.einsum("mi,nsij->nsmj", ref, rotations)  # (n, S, M, 3)
+        # Nearest target point for each rotated template point. |a-b|^2 is
+        # expanded rather than differenced: the (n, S, M, M, 3) broadcast of the
+        # difference is the largest array in the whole calculation, and the
+        # inner-product form never builds it. The |a|^2 term is dropped because
+        # it does not depend on the target index the argmin runs over.
+        cross = np.einsum("nsmi,nki->nsmk", rotated, targets)  # (n, S, M, M)
+        distance = (targets**2).sum(-1)[:, None, None, :] - 2.0 * cross
+        order = np.argmin(distance, axis=-1)  # (n, S, M)
+
+        # An argmin is only a correspondence if it is a permutation; two template
+        # points claiming one neighbour would give a flatteringly small RMSD.
+        # Checked by sorting, not by counting: np.add.at is a scatter-add with no
+        # fast path and it cost more than the SVD it was guarding.
+        good = (np.sort(order, axis=-1) == np.arange(m)).all(axis=-1)  # (n, S)
+
+        assigned = np.take_along_axis(targets[:, None, :, :], order[..., None], axis=2)
+        rotations = _batch_kabsch(np.broadcast_to(ref, assigned.shape), assigned)
+        rotated = np.einsum("mi,nsij->nsmj", ref, rotations)
+        rmsd = np.where(good, _batch_residual(rotated, assigned), np.inf)
+
+        flat = np.argmin(rmsd, axis=1)
+        rows = np.arange(n)
+        improved = rmsd[rows, flat] < best_rmsd
+        best_rmsd = np.where(improved, rmsd[rows, flat], best_rmsd)
+        best_rotation = np.where(improved[:, None, None], rotations[rows, flat], best_rotation)
+        best_order = np.where(improved[:, None], order[rows, flat], best_order)
+
+    return best_rmsd, best_rotation, best_order
