@@ -326,6 +326,84 @@ class MainWindow(QMainWindow):
         self.active_pane = index
         self._attach_controller(self.pane_cameras[index])
 
+    def go_to_state(self, state, label: str) -> bool:
+        """Put the document at ``state``, undoably (O09: going back to a snapshot)."""
+        if self.document is None:
+            return False
+        try:
+            self.document._change(state, label)
+        except Exception as e:
+            QMessageBox.warning(self, "Could not go back to that", str(e))
+            return False
+        self.data = self.document.data
+        self.selection = set()
+        self.hidden = set()
+        self.refresh()
+        self.update_commands()
+        self.statusBar().showMessage(label, 6000)
+        return True
+
+    def snapshot_dialog(self) -> None:
+        """Name states of this structure and compare them (O09)."""
+        from lumacryst.gui.snapshot_dialog import SnapshotDialog
+        from lumacryst.pipeline.snapshots import Snapshots
+
+        if self.document is None:
+            return
+        session = getattr(self, "_session", None)
+        if session is not None and getattr(session, "snapshots", None) is None:
+            session.snapshots = Snapshots()
+        store = getattr(session, "snapshots", None) or Snapshots()
+        SnapshotDialog(self, store).exec()
+        self.note_use("O09")
+
+    def _set_crash_reporting(self, on: bool) -> None:
+        """Turn opt-in crash reporting on or off (Q06), saying what that means.
+
+        Asked before it goes on, never before it goes off: turning something off
+        should not require reading a dialog.
+        """
+        from lumacryst.support import telemetry
+
+        if on:
+            answer = QMessageBox.question(
+                self,
+                "Crash reporting",
+                "Send crash reports to the developers?\n\n"
+                "What is sent: the error, the traceback, and version and platform "
+                "information — the same facts Report a Bug already shows you.\n\n"
+                "What is never sent: your structures, their file names or their "
+                "paths.\n\nThis is off until you say otherwise, and you can turn "
+                "it off again at any time.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                action = self.actions.get("help.crash_reporting")
+                if action is not None:
+                    action.setChecked(False)
+                return
+        telemetry.set_enabled(on)
+        self.statusBar().showMessage(telemetry.consent().text(), 10000)
+
+    def database_window(self) -> None:
+        """Find a structure in an outside database, or a local one (P01-P03)."""
+        from lumacryst.gui.database_window import DatabaseWindow
+
+        dialog = DatabaseWindow(self)
+        if not dialog.exec():
+            return
+        picked = dialog.selected()
+        if picked is None:
+            return
+        structure, entry = picked
+        self.show_atoms(structure.to_ase(), entry.label() or entry.identifier)
+        self.note_use("P01" if entry.source == "Materials Project" else "P02")
+        self.statusBar().showMessage(
+            f"{entry.label()} from {entry.source}" + (f" — {entry.url}" if entry.url else ""),
+            10000,
+        )
+
     def export_web_page(self) -> None:
         """One self-contained interactive page (G18)."""
         from lumacryst.render.export.web import WebExportError, write
@@ -3378,6 +3456,9 @@ class MainWindow(QMainWindow):
         for _name in ("single", "two", "four"):
             r.bind(f"view.viewports.{_name}",
                    lambda on, which=_name: self.set_layout(which) if on else None)  # fmt: skip
+        r.bind("help.crash_reporting", self._set_crash_reporting)
+        r.bind("file.import_db", self.database_window)
+        r.bind("view.snapshots", self.snapshot_dialog)
         r.bind("export.html", self.export_web_page)
         r.bind("analyze.overlay", self.compare_overlay)
         r.bind("elec.quick_relax", self.relax_dialog)

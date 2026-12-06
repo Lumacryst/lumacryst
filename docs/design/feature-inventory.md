@@ -320,11 +320,11 @@ This document lists every feature we intend to cover, where the idea comes from 
 | O02 | **Non-destructive pipeline** (every operation is an editable, reorderable step) ✅ | OVITO | — | **Write** — must be designed in P0 | P1 | H |
 | O03 | Generate Python code from GUI actions (reproducibility) ✅ | OVITO Pro | — | **Write** | P2 | H |
 | O04 | Plugin API (panels, readers, pipeline steps) + plugin manager ✅ | OVITO extensions | — | **Write** | P2 | H |
-| O05 | Headless CLI with chainable Atomsk-style options (`lumacryst in.cif --duplicate 2 2 1 --orient ... -o out.vasp`) and batch rendering | VESTA, OVITO, Atomsk | — | **Write** | P3 | H |
+| O05 | Headless CLI with chainable Atomsk-style options (`lumacryst in.cif --duplicate 2 2 1 --orient ... -o out.vasp`) and batch rendering ✅ | VESTA, OVITO, Atomsk | — | **Write** | P3 | H |
 | O06 | Jupyter widget | OVITO | — | **Write** | P4 | L |
 | O07 | Command palette (Ctrl/Cmd+K) to search every action and builder ✅ | — | — | **Write** | P1 | H |
 | O08 | **"Cite what you used"**: auto-generated BibTeX for every library/method used in a session, plus draft Methods-section text ✅ | — | — | **Write** (differentiator) | P2 | H |
-| O09 | Structure history with named snapshots and diffs between versions | — | — | **Write** | P3 | M |
+| O09 | Structure history with named snapshots and diffs between versions ✅ | — | — | **Write** | P3 | M |
 | O10 | Example gallery and built-in interactive tutorials ✅ | — | — | **Write** | P2 | H |
 | O11 | Light/dark themes, HiDPI, translations (i18n) (light/dark window chrome ✅, follows the desktop ✅, dark canvas ✅, remembered between sessions ✅; translations: the groundwork is in (language choice, Qt's own translations, locale-aware numbers), the app's own strings are not translated yet) | — | Qt | **Write** | P1 | M |
 | O12 | Update checker (notifies; never auto-installs) ✅ | — | — | **Write** | P2 | M |
@@ -333,9 +333,9 @@ This document lists every feature we intend to cover, where the idea comes from 
 
 | ID | Feature | Seen in | Backbone | Our work | Phase | Pri |
 |---|---|---|---|---|---|---|
-| P01 | Materials Project search and download | — | `pmg MPRester` / `dep: mp-api` | Search panel (user API key) | P3 | M |
-| P02 | COD, OQMD, AFLOW, … via OPTIMADE | — | `pmg OptimadeRester` | Same search panel | P3 | M |
-| P03 | Browse local ASE databases | — | `ASE ase.db` | Table browser | P3 | M |
+| P01 | Materials Project search and download ✅ | — | `pmg MPRester` / `dep: mp-api` | Search panel (user API key) | P3 | M |
+| P02 | COD, OQMD, AFLOW, … via OPTIMADE ✅ | — | `pmg OptimadeRester` | Same search panel | P3 | M |
+| P03 | Browse local ASE databases ✅ | — | `ASE ase.db` | Table browser | P3 | M |
 
 ## Q. Support, bug reporting and community
 
@@ -346,7 +346,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | Q03 | Diagnostics panel: "Copy system info", GPU capability test ✅ | — | — | **Write** | P0 | H |
 | Q04 | Safe mode: software-rendering fallback when the GPU driver fails ✅ | — | wgpu fallback adapter | **Write** | P1 | H |
 | Q05 | Feature-request / feedback button (GitHub Discussions) ✅ | — | — | **Write** | P1 | H |
-| Q06 | Opt-in anonymous crash reporting (default off) | — | `dep: sentry-sdk` (MIT) | Integration | P3 | L |
+| Q06 | Opt-in anonymous crash reporting (default off) ✅ | — | `dep: sentry-sdk` (MIT) | Integration | P3 | L |
 
 ---
 

@@ -29,6 +29,9 @@ class Session:
     camera: dict[str, Any] | None = None
     ribbon_tab: str | None = None
     used: set[str] = field(default_factory=set)  # features used, for citations (O08)
+    #: Named states of this tab (O09). Per tab, because a snapshot of one
+    #: structure means nothing in another.
+    snapshots: Any = None
 
     @property
     def is_modified(self) -> bool:
