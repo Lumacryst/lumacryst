@@ -269,6 +269,58 @@ class MainWindow(QMainWindow):
     def _n_atoms(self) -> int:
         return getattr(self, "_atoms_before", 0)
 
+    def adlayer_dialog(self, mode: str = "random") -> None:
+        """Random adlayers (D09) and the complete set (D10) share one window."""
+        from lumacryst.gui.pattern_dialogs import AdlayerDialog
+
+        if self.data is None or self.data.structure is None:
+            return
+        dialog = AdlayerDialog(self.data.structure, self)
+        index = dialog.mode.findData(mode)
+        if index >= 0:
+            dialog.mode.setCurrentIndex(index)
+        if dialog.exec() and dialog.results:
+            self.apply_step(dialog.step_for(dialog.selected_index()))
+            self.note_use("D10" if mode == "unique" else "D09")
+
+    def unique_adlayer_dialog(self) -> None:
+        self.adlayer_dialog("unique")
+
+    def ordering_dialog(self) -> None:
+        """Chemical orderings of an alloy (D11)."""
+        from lumacryst.gui.pattern_dialogs import OrderingDialog
+
+        if self.data is None or self.data.structure is None:
+            return
+        dialog = OrderingDialog(self.data.structure, self)
+        if dialog.exec() and dialog.results:
+            self.apply_step(dialog.step_for(dialog.selected_index()))
+            self.note_use("D11")
+
+    def tab_title(self) -> str:
+        """What the active tab is called, for naming one made from it."""
+        index = self.doc_tabs.currentIndex() if hasattr(self, "doc_tabs") else -1
+        return self.doc_tabs.tabText(index).rstrip("*") if index >= 0 else "Structure"
+
+    def apply_step_in_new_tab(self, step: Step, title: str) -> bool:
+        """Open a copy of this document with one more step, in a tab of its own.
+
+        A generator that makes several structures (D09-D11) needs somewhere to put
+        them. They are copies of the document rather than loose structures, so each
+        keeps the pipeline that led to it and each can be undone back to the slab it
+        came from.
+        """
+        if self.document is None:
+            return False
+        try:
+            document = Document.from_state(self.document.state)
+            document.apply(step)
+        except Exception as e:
+            QMessageBox.warning(self, "Could not build that", str(e))
+            return False
+        self.activate(document, title)
+        return True
+
     def apply_step(self, step: Step, quiet: bool = False) -> bool:
         """Apply an edit through the document so it can be undone.
 
@@ -3065,6 +3117,9 @@ class MainWindow(QMainWindow):
         r.bind("build.defect", self.defect_dialog)
         r.bind("analyze.compare", self.show_compare)
         r.bind("surface.identify", self.show_coverage)
+        r.bind("surface.coverage", self.adlayer_dialog)
+        r.bind("surface.enumerate", self.unique_adlayer_dialog)
+        r.bind("surface.ordering", self.ordering_dialog)
         r.bind("dyn.play", self.play)
         r.bind("dyn.rdf", self.show_rdf)
         r.bind("dyn.msd", self.show_msd)

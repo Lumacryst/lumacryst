@@ -8,6 +8,7 @@ from lumacryst.io.readers import ReadError
 from lumacryst.pipeline.document import Document, FileSource, PipelineState
 from lumacryst.pipeline.steps import (
     STEP_TYPES,
+    AddAdlayer,
     AddAdsorbate,
     AddAtoms,
     BondRules,
@@ -35,6 +36,7 @@ from lumacryst.pipeline.steps import (
     RoundCoordinates,
     Separate,
     SetElement,
+    SetOrdering,
     SetProperty,
     SetStructure,
     SetVacuum,
@@ -230,6 +232,16 @@ def test_every_step_type_roundtrips():
         "center": Center(about="cell", vacuum=10.0, axes=(True, True, False)),
         "convert_units": ConvertUnits("bohr", cell=True),
         "round_coordinates": RoundCoordinates(decimals=4, fractional=True, cell=False),
+        "add_adlayer": AddAdlayer(
+            species=("CO", "O"),
+            positions=((0.0, 0.0, 10.0), (2.8, 0.0, 10.0)),
+            normals=((0.0, 0.0, 1.0), (0.0, 0.0, 1.0)),
+            heights=(1.8, 1.5),
+            label="Adlayer (CO, O)",
+        ),
+        "set_ordering": SetOrdering(
+            indices=(0, 3), elements=("Ni", "Ni"), label="Ordering (Ni2 Pt2)"
+        ),
         "set_structure": SetStructure(
             symbols=("Si", "Si"),
             positions=((0.0, 0.0, 0.0), (1.36, 1.36, 1.36)),
