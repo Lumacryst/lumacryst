@@ -2238,3 +2238,55 @@ class SetOrdering(Step):
             counts[element] = counts.get(element, 0) + 1
         what = " ".join(f"{k}{v}" for k, v in sorted(counts.items()))
         return f"Ordering ({what})"
+
+
+@register_step
+@dataclass(frozen=True)
+class Relax(Step):
+    """A geometry relaxation done in the app (I08).
+
+    The relaxed positions travel in the step rather than being recomputed when it
+    replays. Rerunning an optimisation on every evaluation would make opening a
+    project slow, and with a different version of a machine-learned potential it
+    could give a different structure from the one that was saved -- a step has to
+    mean the same thing every time it runs. The settings are kept alongside so the
+    history says what was done, not merely that something was.
+    """
+
+    type_name: ClassVar[str] = "relax"
+    positions: tuple[tuple[float, float, float], ...] = ()
+    cell: tuple[tuple[float, float, float], ...] | None = None
+    calculator: str = "emt"
+    optimiser: str = "bfgs"
+    fmax: float = 0.05
+    steps_taken: int = 0
+    converged: bool = True
+    energy_change: float = 0.0
+
+    def __post_init__(self):
+        object.__setattr__(
+            self, "positions", tuple(tuple(float(x) for x in p) for p in self.positions)
+        )
+        if self.cell is not None:
+            object.__setattr__(
+                self, "cell", tuple(tuple(float(x) for x in row) for row in self.cell)
+            )
+
+    def apply(self, data):
+        s = _structure(data)
+        atoms = s.to_ase().copy()
+        if len(self.positions) != len(atoms):
+            raise StepError(
+                f"this relaxation moved {len(self.positions)} atoms and the structure "
+                f"has {len(atoms)}: it was made for a different structure"
+            )
+        atoms.set_positions(np.asarray(self.positions, float))
+        if self.cell is not None:
+            atoms.set_cell(np.asarray(self.cell, float))
+        return _rebuild(data, atoms)
+
+    def describe(self):
+        how = "converged" if self.converged else "stopped early"
+        return (
+            f"Relax ({self.calculator}, {self.optimiser.upper()}, {self.steps_taken} steps, {how})"
+        )

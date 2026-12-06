@@ -283,6 +283,28 @@ class MainWindow(QMainWindow):
         self.refresh()
         self.update_commands()
 
+    def relax_dialog(self) -> None:
+        """Quick relaxation with a cheap potential (I08)."""
+        from lumacryst.gui.calculate_dialogs import RelaxDialog
+
+        if self.data is None or self.data.structure is None:
+            return
+        dialog = RelaxDialog(self.data.structure, self)
+        dialog.exec()
+        step = dialog.step()
+        if step is not None:
+            self.apply_step(step)
+            self.note_use("I08")
+
+    def vibrations_dialog(self) -> None:
+        """Frequencies in the app, and the thermochemistry from them (K06)."""
+        from lumacryst.gui.calculate_dialogs import VibrationsDialog
+
+        if self.data is None or self.data.structure is None:
+            return
+        VibrationsDialog(self.data.structure, self).exec()
+        self.note_use("K06")
+
     def bader_window(self) -> None:
         """Bader charges through the user's own program (F08)."""
         from lumacryst.gui.electronic_extras import BaderWindow
@@ -3207,6 +3229,8 @@ class MainWindow(QMainWindow):
         r.bind("build.defect", self.defect_dialog)
         r.bind("analyze.compare", self.show_compare)
         r.bind("surface.identify", self.show_coverage)
+        r.bind("elec.quick_relax", self.relax_dialog)
+        r.bind("elec.vibrations", self.vibrations_dialog)
         r.bind("elec.bader", self.bader_window)
         r.bind("elec.parchg", self.wavefunction_grid_window)
         r.bind("elec.piezo", self.piezo_window)
