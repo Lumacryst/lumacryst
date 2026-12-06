@@ -148,4 +148,26 @@ jobs:
       - name: GPU adapters
         run: lumacryst info
       - name: Test (render and GUI tests skip if no GPU adapter is available)
+        if: runner.os != 'Windows'
         run: pytest -rs
+
+      # Windows CI has no GPU, so wgpu draws through Microsoft Basic Render
+      # Driver (WARP, CPU D3D12). Since the runner image moved from
+      # 20261111.635 to 20261129.326.1 that driver intermittently takes an
+      # access violation inside a draw, which kills the whole pytest process --
+      # a different GUI test each time, with no Python-level error. It is not
+      # reachable from our code and not reproducible off a Windows runner.
+      #
+      # So the suite is run again once, and the job fails only if it fails
+      # twice: a real regression fails both times, this flake does not. The
+      # retry is printed loudly rather than hidden, and the first failure's
+      # output is kept, so a genuine break still shows up in the log.
+      - name: Test, retrying once past the WARP driver crash (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          if pytest -rs; then exit 0; fi
+          echo "::warning::The first pass failed. Windows CI's software D3D12"\
+            " driver crashes intermittently on this runner image; running once"\
+            " more. If this second pass also fails, the failure is real."
+          pytest -rs
