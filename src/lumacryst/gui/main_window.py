@@ -202,6 +202,14 @@ class MainWindow(QMainWindow):
         self._selection_order: list[int] = []
         #: Atoms not drawn (E11); display only, forgotten when the atom count changes.
         self.hidden: set[int] = set()
+        #: (structure, mode, align) drawn behind this one for comparison (E13).
+        #: View state like the selection: not undoable, not saved.
+        self.reference: tuple | None = None
+        #: G09: "single", "two" or "four". View state, like the selection.
+        self.layout_name = "single"
+        self.pane_cameras: list = []
+        self._pane_rects: list = []
+        self.active_pane = 0
         self._pathtrace = None
         #: The active document tab (None when no structure is open).
         self._session: Session | None = None
@@ -268,6 +276,117 @@ class MainWindow(QMainWindow):
     @property
     def _n_atoms(self) -> int:
         return getattr(self, "_atoms_before", 0)
+
+    def set_layout(self, name: str) -> None:
+        """One, two or four views of the same structure (G09).
+
+        The first pane keeps the camera the user was already working in, so
+        switching to four views never loses the view they had; the others look down
+        the lattice vectors. View state, like the selection: not undoable, not saved.
+        """
+        from lumacryst.gui import viewports
+
+        if name not in viewports.LAYOUTS:
+            return
+        self.layout_name = name
+        self.pane_cameras = []
+        self.active_pane = 0
+        if name == "single":
+            self._attach_controller(self.camera)
+            self.canvas.update()
+            return
+        cell = None
+        if self.data is not None and self.data.structure is not None:
+            structure = self.data.structure
+            cell = structure.cell if structure.has_cell else None
+        for index, pane in enumerate(viewports.panes_for(name, cell)):
+            camera = self.camera if index == 0 else _copy_camera(self.camera)
+            where = viewports.direction_for(pane.down, cell)
+            if where is not None:
+                _look_along(camera, where[0], where[1], self.camera)
+            self.pane_cameras.append(camera)
+        self._attach_controller(self.pane_cameras[0])
+        self.canvas.update()
+        self.note_use("G09")
+
+    def _attach_controller(self, camera) -> None:
+        """Point the orbit controller at one pane: the one the mouse will move."""
+        for existing in list(getattr(self.controller, "cameras", []) or []):
+            # a camera already detached is not a problem worth raising about
+            with contextlib.suppress(Exception):
+                self.controller.remove_camera(existing)
+        self.controller.add_camera(camera)
+
+    def set_active_pane(self, index: int) -> None:
+        """Make the pane under the pointer the one the controller turns."""
+        if not self.pane_cameras or not 0 <= index < len(self.pane_cameras):
+            return
+        if index == self.active_pane:
+            return
+        self.active_pane = index
+        self._attach_controller(self.pane_cameras[index])
+
+    def export_web_page(self) -> None:
+        """One self-contained interactive page (G18)."""
+        from lumacryst.render.export.web import WebExportError, write
+
+        if self.data is None or self.data.structure is None:
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Interactive web page", f"{self.tab_title() or 'structure'}.html",
+            "Web page (*.html)",
+        )  # fmt: skip
+        if not path:
+            return
+        scene = build_scene(self.data, self.style_, reference=self.reference)
+        try:
+            report = write(path, scene, title=self.tab_title() or "Structure")
+        except (WebExportError, OSError) as e:
+            QMessageBox.warning(self, "Could not write the page", str(e))
+            return
+        self.note_use("G18")
+        self.statusBar().showMessage(report.text().splitlines()[0], 8000)
+
+    def _toggle_ellipsoids(self, on: bool) -> None:
+        """Draw displacement ellipsoids instead of spheres (E08).
+
+        Says plainly when the open file has none, rather than quietly doing nothing:
+        most CIFs are not refined structures, and the tool looks broken otherwise.
+        """
+        if on and not (self.data is not None and (self.data.metadata or {}).get("adps")):
+            self.statusBar().showMessage(
+                "This structure has no displacement parameters: they come from a "
+                "refined CIF (_atom_site_U_iso_or_equiv, or the aniso loop).",
+                8000,
+            )
+            action = self.actions.get("view.ellipsoids")
+            if action is not None:
+                action.setChecked(False)
+            return
+        self.set_style(show_ellipsoids=on)
+        if on:
+            self.note_use("E08")
+
+    def compare_overlay(self) -> None:
+        """Draw another structure behind this one, to see what moved (E13).
+
+        View state, like the selection: it changes what is drawn and not what the
+        structure is, so it is neither undoable nor saved with the project.
+        """
+        from lumacryst.gui.overlay_dialog import OverlayDialog
+
+        if self.data is None or self.data.structure is None:
+            return
+        dialog = OverlayDialog(self, current=self.reference)
+        if dialog.exec():
+            self.reference = dialog.reference()
+            self.refresh()
+            self.update_commands()
+            if self.reference is None:
+                self.statusBar().showMessage("Reference cleared", 4000)
+            else:
+                self.note_use("E13")
+                self.statusBar().showMessage(dialog.summary(), 8000)
 
     def show_grid(self, grid) -> None:
         """Put a grid on the open structure and show it.
@@ -488,12 +607,36 @@ class MainWindow(QMainWindow):
     def _draw(self) -> None:
         self._apply_occlusion()
         self._apply_shadows()
+        if self.layout_name != "single":
+            self._draw_panes()
+            return
         self.graph.face(self.camera)
         corners = self.graph.has_triad or self.graph.has_overlay
         self.renderer.render(self.graph.root, self.camera, flush=not corners)
         if corners:  # the triad, the legend and the scale bar go over the frame (E10)
             self.graph.render_triad(self.renderer)
             self.graph.render_overlay(self.renderer, self.camera)
+
+    def _draw_panes(self) -> None:
+        """The same scene from several directions, into sub-rectangles (G09).
+
+        One renderer and one scene drawn several times, not several renderers: a
+        second renderer would be a second copy of every buffer on the GPU, and the
+        scene here can be millions of atoms. The corner overlays are left to the
+        single-pane view, where there is room for them.
+        """
+        from lumacryst.gui import viewports
+
+        width, height = self.canvas.get_physical_size()
+        boxes = viewports.rects(self.layout_name, width, height)
+        self._pane_rects = boxes
+        self.graph.face(self.camera)
+        for index, (box, camera) in enumerate(zip(boxes, self.pane_cameras, strict=False)):
+            last = index == len(boxes) - 1
+            self.renderer.render(
+                self.graph.root, camera, rect=box, flush=last,
+                clear=index == 0,
+            )  # fmt: skip
 
     def _apply_occlusion(self) -> None:
         """Keep the ambient-occlusion pass in step with the style and the camera (G01)."""
@@ -521,7 +664,8 @@ class MainWindow(QMainWindow):
             markers = self.adsorption.markers(self.style_)
         n = len(self.data.structure) if self.data.structure is not None else 0
         self.hidden = {i for i in self.hidden if i < n}
-        rs = build_scene(self.data, self.style_, self.selection, markers, self.hidden)
+        rs = build_scene(self.data, self.style_, self.selection, markers, self.hidden,
+                         reference=self.reference)  # fmt: skip
         overlay = self._measure_overlay()
         if overlay is not None:
             rs.lines.append(overlay)
@@ -2423,6 +2567,7 @@ class MainWindow(QMainWindow):
         self.selection = set()
         self._selection_order = []
         self.hidden = set()
+        self.reference = None  # a reference belongs to the structure it was set on
         self.project_path = project_path
         self._title = title
         self.style_ = style if style is not None else style_for_new_structure(base)
@@ -3150,6 +3295,7 @@ class MainWindow(QMainWindow):
         for mode in STYLES:
             r.bind(f"view.style.{mode}", lambda _c=True, m=mode: self.set_style(mode=m))
         r.bind("view.cell", lambda on: self.set_style(show_cell=on))
+        r.bind("view.ellipsoids", self._toggle_ellipsoids)
         r.bind("view.bonds", lambda on: self.set_style(show_bonds=on))
         r.bind(
             "view.ortho",
@@ -3229,6 +3375,11 @@ class MainWindow(QMainWindow):
         r.bind("build.defect", self.defect_dialog)
         r.bind("analyze.compare", self.show_compare)
         r.bind("surface.identify", self.show_coverage)
+        for _name in ("single", "two", "four"):
+            r.bind(f"view.viewports.{_name}",
+                   lambda on, which=_name: self.set_layout(which) if on else None)  # fmt: skip
+        r.bind("export.html", self.export_web_page)
+        r.bind("analyze.overlay", self.compare_overlay)
         r.bind("elec.quick_relax", self.relax_dialog)
         r.bind("elec.vibrations", self.vibrations_dialog)
         r.bind("elec.bader", self.bader_window)
@@ -3592,3 +3743,29 @@ def snapshot_widget(window: MainWindow) -> np.ndarray:
     img = window.grab().toImage().convertToFormat(QImage.Format.Format_RGBA8888)
     ptr = img.constBits()
     return np.array(ptr, dtype=np.uint8).reshape(img.height(), img.width(), 4).copy()
+
+
+def _copy_camera(camera):
+    """A camera with the same settings, for another pane."""
+    import pygfx as gfx
+
+    made = gfx.PerspectiveCamera(getattr(camera, "fov", 50), getattr(camera, "aspect", 1.0))
+    made.local.position = camera.local.position
+    made.local.rotation = camera.local.rotation
+    made.width = getattr(camera, "width", 10.0)
+    made.height = getattr(camera, "height", 10.0)
+    made.zoom = getattr(camera, "zoom", 1.0)
+    return made
+
+
+def _look_along(camera, direction, up, like) -> None:
+    """Point a pane's camera down ``direction``, keeping the distance of ``like``."""
+    import numpy as _np
+
+    centre = _np.asarray(getattr(like, "_lumacryst_target", (0.0, 0.0, 0.0)), float)
+    distance = float(_np.linalg.norm(_np.asarray(like.local.position, float) - centre))
+    if distance < 1e-6:
+        distance = 10.0
+    camera.local.position = tuple(centre - _np.asarray(direction, float) * distance)
+    camera.look_at(tuple(centre))
+    camera.local.up = tuple(_np.asarray(up, float))

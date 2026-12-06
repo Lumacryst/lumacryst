@@ -291,8 +291,10 @@ def _mesh(m) -> gfx.Mesh:
     """Translucent, two-sided, unpickable mesh drawn after the opaque atoms."""
     r, g, b, a = (float(x) for x in m.color)
     opaque = a >= 0.999
+    painted = getattr(m, "vertex_colors", None) is not None
     material = gfx.MeshPhongMaterial(
         color=(r, g, b, 1.0),
+        color_mode="vertex" if painted else "auto",
         opacity=a,
         shininess=40,
         specular="#3a3a3a",
@@ -302,6 +304,10 @@ def _mesh(m) -> gfx.Mesh:
         depth_write=opaque,
     )
     geometry = gfx.Geometry(positions=m.vertices, indices=m.faces, normals=m.normals)
+    if painted:
+        # an isosurface painted with a second field (F06): the opacity stays the
+        # material's, so a translucent surface keeps its transparency
+        geometry.colors = np.ascontiguousarray(m.vertex_colors, dtype=np.float32)
     return gfx.Mesh(geometry, material)
 
 

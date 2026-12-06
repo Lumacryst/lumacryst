@@ -160,12 +160,12 @@ This document lists every feature we intend to cover, where the idea comes from 
 | E05 | Coordination polyhedra (transparency, edges) ✅ | VESTA, OVITO | pmg local env + SciPy ConvexHull | **Write** | P1 | H |
 | E06 | Lattice planes (hkl) with opacity ✅ | VESTA | — | **Write** | P1 | H |
 | E07 | Vectors on atoms: magnetic moments, forces, displacements (moments ✅) | VESTA | — | **Write** | P2 | H |
-| E08 | Thermal ellipsoids (ADPs) | VESTA | CIF ADP parsing partial | **Write** | P3 | M |
+| E08 | Thermal ellipsoids (ADPs) ✅ | VESTA | CIF ADP parsing partial | **Write** | P3 | M |
 | E09 | Colour schemes (CPK, Jmol, VESTA) + colour-by-property with colour bar ✅ | VESTA, OVITO | — | **Write** | P1 | H |
 | E10 | Labels, legend, axis triad, scale bar ✅ | VESTA, OVITO | — | **Write** | P1 | H |
 | E11 | Select / hide by type, index, or expression ✅ | OVITO | — | **Write** | P1 | H |
 | E12 | Slice / cutoff planes ✅ | VESTA, OVITO | — | **Write** | P2 | H |
-| E13 | Overlay or side-by-side comparison of structures | VESTA, OVITO Pro | — | **Write** | P3 | M |
+| E13 | Overlay or side-by-side comparison of structures ✅ | VESTA, OVITO Pro | — | **Write** | P3 | M |
 | E14 | Partial occupancy display (pie-chart spheres) ✅ | VESTA | — | **Write** | P2 | M |
 | E15 | Trajectory lines ✅ | OVITO | — | **Write** | P3 | M |
 | E16 | Surface mesh / solvent-accessible surface | OVITO | — | **Write** (alpha shapes) | P4 | L |
@@ -180,7 +180,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | F03 | Volumetric arithmetic (charge-density difference A − B − C) ✅ | VESTA, VASPKIT | pmg `VolumetricData` +/− | Dialog | P2 | H |
 | F04 | Spin density (up − down) ✅ | VASPKIT | pmg Chgcar spin data | Toggle | P2 | H |
 | F05 | Planar and macroscopic averages ✅ | VASPKIT | pmg planar average | **Write** macroscopic average | P3 | H |
-| F06 | Isosurface coloured by a second field (e.g. potential on density) | VESTA | — | **Write** | P3 | M |
+| F06 | Isosurface coloured by a second field (e.g. potential on density) ✅ | VESTA | — | **Write** | P3 | M |
 | F07 | Direct volume rendering | — | — | **Write** (differentiator) | P4 | M |
 | F08 | Bader charge integration ✅ | OVITO Pro | pmg `bader_analysis_from_path` (needs bader binary) | Bundle or reimplement | P3 | M |
 | F09 | ELF display ✅ | VASPKIT | as F01 | — | P2 | H |
@@ -201,7 +201,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | G06 | Cover-art mode: depth of field, ground plane with reflections, gradient/HDRI backgrounds | — | Mitsuba 3 | **Write** presets | P4 | M |
 | G07 | Journal-ready style presets; saved themes ✅ | — | — | **Write** | P2 | H |
 | G08 | Orthographic/perspective; view along [uvw] or normal to (hkl) ✅ | VESTA | — | **Write** | P1 | H |
-| G09 | Multi-viewport layouts | OVITO | — | Qt docking | P3 | M |
+| G09 | Multi-viewport layouts ✅ | OVITO | — | Qt docking | P3 | M |
 | G10 | AI denoising so path-traced images converge in seconds ✅ | — | `dep: oidn` (Intel Open Image Denoise, Apache-2.0) | Integration | P3 | H |
 | G11 | Progressive path tracing inside the viewport ("render mode" toggle) | — | — | **Write** (wgpu compute) | P4 | M |
 | G12 | Material library (matte, glossy, metallic, glass, translucent polyhedra/isosurfaces) + lighting presets (studio three-point, HDRI environments) ✅ (HDRI environments still to do) | — | — | **Write** | P2 | H |
@@ -210,7 +210,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | G15 | Figure composer: multi-panel layouts, (a)(b) labels, identical scale/camera across panels, export at journal column widths and 300/600 DPI ✅ | — | — | **Write** (differentiator) | P3 | H |
 | G16 | Render recipes: save camera + style + lighting as a file to regenerate a figure exactly ✅ | — | — | **Write** | P2 | H |
 | G17 | 3D export: glTF/GLB (web, AR), OBJ/STL (3D printing), Blender and POV-Ray scenes ✅ | VESTA, ASE | `dep: trimesh, pygltflib` (MIT); ASE POV-Ray writer | **Write** | P3 | M |
-| G18 | Interactive HTML export: one self-contained web page with a rotatable 3D model, for supplementary information | — | — | **Write** (differentiator) | P3 | H |
+| G18 | Interactive HTML export: one self-contained web page with a rotatable 3D model, for supplementary information ✅ | — | — | **Write** (differentiator) | P3 | H |
 | G19 | Batch rendering of many structures with one style ✅ | — | — | **Write** | P3 | M |
 
 ## H. Interaction and measurement
@@ -438,6 +438,7 @@ The heaviest original work is in **E/F/G (rendering)**, **O (pipeline + console)
 | 5 Dec 2026 | **Alloy structures: SQS and every ordering (B09, B10).** Build → SQS anneals a supercell of the open lattice towards the correlations of a random alloy, at a composition you choose, and says how many of its orbits actually came out random rather than claiming the result is random. Build → Orderings lists every decoration of the lattice that symmetry keeps distinct, cell size by cell size, with an optional composition window. Both need icet, which is an optional install (`pip install lumacryst[alloys]`) and says so when it is missing. |
 | 5 Dec 2026 | **Bader charges, wavefunctions, defect energies and piezoelectrics (F08, F10, J10, K08).** Electronic → Bader Charges partitions the density with your own copy of the `bader` program (LumaCryst does not ship it) and reports charges rather than populations when it is given the POTCAR to get ZVAL from. Electronic → Wavefunction Grid puts one state of a WAVECAR on the structure, as a partial charge or as signed lobes for bonding and antibonding. Electronic → Defect Energies turns calculated charge states into formation energies against the Fermi level and the charge-transition levels where they cross. Electronic → Piezoelectric reads e from a LEPSILON run — total, ionic and electronic apart — and converts it to d when an elastic tensor is given. |
 | 5 Dec 2026 | **Relaxing and vibrating in the app (I08, K06).** Electronic → Quick Relax pushes a structure downhill with EMT or, if you have installed one, a machine-learned potential — for settling a rattled cell or a hand-placed adsorbate before you write inputs, with the cell held fixed unless you ask and the atoms you fixed staying fixed. Electronic → Vibrations computes frequencies by finite differences over the atoms that are free to move and feeds them into the same thermochemistry as D16, giving ZPE, entropy and free energies without queueing a job. Both say plainly what the potential is worth, and refuse elements it was never fitted to rather than returning numbers that look fine. |
+| 5 Dec 2026 | **The rest of the visualization (F06, E13, E08, G18, G09).** An isosurface can be painted with a second field, so the potential on a charge-density surface is one picture. Analyze → Compare in the View draws another structure behind this one, over the top or beside it, faded so which is which is never in doubt. View → Thermal Ellipsoids draws the displacement ellipsoids a refined CIF carries, in place of the spheres, and says so plainly when the file has none. Home → Web Page writes one self-contained HTML file with the structure rotatable in any browser, with nothing loaded from the network — for supplementary information that still opens in ten years. And View → Layout gives one, two or four views of the same structure at once, the first keeping the view you already had and the rest looking down the lattice vectors. |
 
 ## Decision log
 

@@ -32,6 +32,12 @@ class IsoSettings:
     positive_color: tuple[float, float, float] = POSITIVE_COLOR
     negative_color: tuple[float, float, float] = NEGATIVE_COLOR
     max_points: int = 3_000_000  # grid points used for the viewport (0 = full grid)
+    #: F06: paint the surface with the value of another channel of the same grid --
+    #: the potential on a density surface, say. None keeps the flat colour.
+    color_by: str | None = None
+    color_map: str = "viridis"
+    color_low: float | None = None
+    color_high: float | None = None
 
 
 @dataclass
@@ -233,3 +239,65 @@ def cached_isosurfaces(grid: VolumetricGrid, settings: IsoSettings, full: bool =
     while len(_cache) > _CACHE_SIZE:
         _cache.popitem(last=False)
     return result
+
+
+# ---------------------------------------------------- F06: painted by a second field
+def sample_field(grid: VolumetricGrid, channel: str, points: np.ndarray) -> np.ndarray:
+    """A grid channel read at arbitrary Cartesian points, wrapping periodically.
+
+    Trilinear, in fractional coordinates, so it works in any cell and not only an
+    orthogonal one. This is how an isosurface of one field gets the value of
+    another at each of its vertices (F06): the electrostatic potential on a density
+    surface, or the ELF on a charge surface.
+    """
+    if channel not in grid.channels:
+        raise KeyError(f"this grid has no channel {channel!r}; it has {', '.join(grid.names)}")
+    values = np.asarray(grid.channels[channel], float)
+    shape = np.array(values.shape, float)
+    cell = np.asarray(grid.cell, float)
+    origin = np.asarray(grid.origin, float)
+
+    fractional = (np.atleast_2d(np.asarray(points, float)) - origin) @ np.linalg.pinv(cell)
+    if grid.periodic:
+        fractional = fractional - np.floor(fractional)
+    else:
+        fractional = np.clip(fractional, 0.0, 1.0 - 1e-9)
+    coordinate = fractional * shape
+
+    low = np.floor(coordinate).astype(int)
+    frac = coordinate - low
+    out = np.zeros(len(coordinate))
+    for corner in range(8):
+        offsets = np.array([(corner >> k) & 1 for k in range(3)])
+        index = low + offsets
+        index %= np.array(values.shape, int)  # wrap: the grid repeats
+        weight = np.prod(np.where(offsets == 1, frac, 1.0 - frac), axis=1)
+        out += weight * values[index[:, 0], index[:, 1], index[:, 2]]
+    return out
+
+
+def paint(
+    mesh: IsoMesh,
+    grid: VolumetricGrid,
+    channel: str,
+    colormap: str = "viridis",
+    low: float | None = None,
+    high: float | None = None,
+    opacity: float = 1.0,
+) -> tuple[np.ndarray, tuple[float, float]]:
+    """Per-vertex colours for ``mesh`` from another channel of the same grid (F06).
+
+    Returns ``(colors, (low, high))``: the range is given back because a colour bar
+    without one is decoration, and because the caller usually wants to keep it fixed
+    while the level is changed.
+    """
+    from lumacryst.visual.colormaps import colors_for, limits
+
+    values = sample_field(grid, channel, mesh.vertices)
+    if len(values) == 0:
+        return np.zeros((0, 4), np.float32), (0.0, 0.0)
+    given = None if (low is None or high is None) else (float(low), float(high))
+    lo, hi = limits(values, colormap, given)
+    colors = np.asarray(colors_for(values, colormap, (lo, hi)), np.float32).copy()
+    colors[:, 3] = float(opacity)  # the surface keeps the transparency it was given
+    return colors, (float(lo), float(hi))

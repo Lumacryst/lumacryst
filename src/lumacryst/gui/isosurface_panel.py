@@ -64,6 +64,11 @@ class IsosurfacePanel(QDockWidget):
         self.opacity.setRange(5, 100)
         self.pos_button = QPushButton("Positive")
         self.neg_button = QPushButton("Negative")
+        #: F06: paint the surface with a second field of the same grid.
+        self.paint_with = QComboBox()
+        self.paint_map = QComboBox()
+        for name in ("viridis", "plasma", "coolwarm", "RdBu_r", "magma", "cividis"):
+            self.paint_map.addItem(name, name)
         self.info = QLabel("")
         self.info.setWordWrap(True)
         self.info.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -81,6 +86,8 @@ class IsosurfacePanel(QDockWidget):
         form.addRow("", self.signed)
         form.addRow("Opacity", self.opacity)
         form.addRow("Colours", colours)
+        form.addRow("Paint with", self.paint_with)
+        form.addRow("Colour map", self.paint_map)
         body = QWidget()
         col = QVBoxLayout(body)
         col.addLayout(form)
@@ -94,6 +101,8 @@ class IsosurfacePanel(QDockWidget):
         self.value.valueChanged.connect(self._on_value)
         self.signed.toggled.connect(self._on_signed)
         self.opacity.valueChanged.connect(self._on_opacity)
+        self.paint_with.currentIndexChanged.connect(self._on_paint)
+        self.paint_map.currentIndexChanged.connect(self._on_paint)
         self.pos_button.clicked.connect(lambda: self._pick_colour("positive_color"))
         self.neg_button.clicked.connect(lambda: self._pick_colour("negative_color"))
         self.setEnabled(False)
@@ -130,6 +139,8 @@ class IsosurfacePanel(QDockWidget):
         channel, level, signed = resolve(grid, replace(self._settings, channel=name,
                                                         level=None, signed=None))  # fmt: skip
         self._settings = replace(self._settings, channel=channel, level=level, signed=signed)
+        if grid is not None:
+            self._fill_paint_choices(grid)
         self._sync_widgets()
 
     def restore(self, grid: VolumetricGrid | None, settings: IsoSettings, shown: bool) -> None:
@@ -202,6 +213,36 @@ class IsosurfacePanel(QDockWidget):
     def _set(self, **changes) -> None:
         self._settings = replace(self._settings, **changes)
         self._timer.start()
+
+    def _on_paint(self) -> None:
+        """Paint the surface with another field, or go back to the flat colour (F06).
+
+        A surface of one field coloured by another is the usual way to show where a
+        potential is high on a density surface; the colours and the level are
+        separate choices, so changing one does not reset the other.
+        """
+        if self._syncing:
+            return
+        self._set(
+            color_by=self.paint_with.currentData() or None,
+            color_map=self.paint_map.currentData() or "viridis",
+        )
+        self.paint_map.setEnabled(bool(self._settings.color_by))
+
+    def _fill_paint_choices(self, grid) -> None:
+        """The other channels of this grid, which are what can be painted on."""
+        self.paint_with.blockSignals(True)
+        self.paint_with.clear()
+        self.paint_with.addItem("Nothing — the flat colour", "")
+        drawn = self.channel.currentData()
+        for name in grid.names:
+            if name != drawn:
+                self.paint_with.addItem(name, name)
+        self.paint_with.setEnabled(self.paint_with.count() > 1)
+        current = self.paint_with.findData(self._settings.color_by or "")
+        self.paint_with.setCurrentIndex(max(0, current))
+        self.paint_with.blockSignals(False)
+        self.paint_map.setEnabled(bool(self._settings.color_by))
 
     def _on_channel(self, _index: int) -> None:
         if self._syncing or self.grid is None:
