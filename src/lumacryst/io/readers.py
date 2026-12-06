@@ -137,7 +137,7 @@ HUGE_FILE = 256 << 20
 
 
 def _read_trajectory(path: Path, fmt: str, index: int, bonds: bool,
-                     progress=None) -> DataCollection | None:  # fmt: skip
+                     progress=None, background: bool = False) -> DataCollection | None:  # fmt: skip
     """Multi-frame files (A05): the frame ``index`` with the whole trajectory attached;
     None for a single frame (read as a plain structure)."""
     from lumacryst.io.trajectory import (
@@ -151,7 +151,14 @@ def _read_trajectory(path: Path, fmt: str, index: int, bonds: bool,
             progress(done, total, "Indexing frames")
 
     try:
-        reader = TrajectoryReader(path, fmt, progress=report)
+        # With ``background``, the scan runs behind us: the two frames needed to
+        # answer "is this a trajectory at all?" cost the first blocks of the file,
+        # not all of it, and the rest arrives while the structure is on screen. The
+        # frame count is then only what is known so far, so the caller has to follow
+        # the reader as it grows -- which is why this is not the default.
+        reader = TrajectoryReader(path, fmt, progress=report, background=background)
+        if background:
+            reader.wait_for_frames(2)
     except Cancelled:
         raise  # the user asked to stop: not a problem with the file
     except TrajectoryTooLarge as e:
@@ -159,14 +166,18 @@ def _read_trajectory(path: Path, fmt: str, index: int, bonds: bool,
     except Exception as e:  # not indexable: the plain reader tries, and reports errors
         log.warning("%s: read as a single structure (%s)", path.name, e)
         if path.stat().st_size > HUGE_FILE:
+            tried = f"the {fmt} format" if fmt else "a format it recognises"
             raise ReadError(
-                f"{path.name} is {path.stat().st_size / 1e9:.1f} GB and its frames could "
-                f"not be indexed ({e}). Reading it in one piece would need more memory "
-                "than most machines have; check the file, or split it first."
+                f"{path.name} is {path.stat().st_size / 1e9:.1f} GB and holds no frames "
+                f"of {tried} ({e}), and a file this large cannot be read in one piece "
+                "instead. The format is worked out from the first lines of the file, so "
+                "if those are a kind LumaCryst does not know yet, please report it with "
+                "the first few lines attached."
             ) from e
         return None
-    if len(reader) < 2:
-        return None
+    if len(reader) < 2 and not reader.indexing:
+        reader.close()
+        return None  # one frame: an ordinary structure
     try:
         atoms = reader[index]
     except (IndexError, TrajectoryError) as e:
@@ -258,6 +269,7 @@ def read_structure(
     index: int = 0,
     bonds: bool = True,
     progress=None,
+    background: bool = False,
 ) -> DataCollection:
     """Read one frame of a structure file.
 
@@ -265,6 +277,10 @@ def read_structure(
     ----------
     format : ASE format name; guessed from the file name when omitted.
     index : frame to read from multi-frame files.
+    background : return as soon as the frame asked for can be read, and go on
+        finding the rest on a thread. ``metadata["n_frames"]`` is then the count
+        *so far*; follow ``data.trajectory.frames_known`` and ``.indexing`` for the
+        rest. Off by default, so every other caller still gets a final count.
     bonds : detect bonds with the default rule.
     """
     from ase.io import read
@@ -289,7 +305,7 @@ def read_structure(
         else (format if format in ("extxyz", "vasp-xdatcar", "lammps-dump-text", "traj") else None)
     )
     if traj_fmt is not None:
-        data = _read_trajectory(path, traj_fmt, index, bonds, progress)
+        data = _read_trajectory(path, traj_fmt, index, bonds, progress, background)
         if data is not None:
             return data
     plugin = PLUGIN_READERS.get(path.suffix.lower()) if not format else None

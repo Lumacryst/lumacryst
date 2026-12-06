@@ -26,11 +26,18 @@ class FileSource:
     #: Called with (done, total, what) while a long file is read; not part of the
     #: source's identity, so two sources that differ only here are the same source.
     progress: Any = field(default=None, compare=False, hash=False, repr=False)
+    #: Show the first frame as soon as it can be read and find the rest on a thread
+    #: (A05). Like ``progress``, it changes when the frames arrive, not what they
+    #: are, so it is not part of the source's identity.
+    background: bool = field(default=False, compare=False, hash=False, repr=False)
 
     def load(self) -> DataCollection:
         from lumacryst.io.readers import read_structure
 
-        return read_structure(self.path, format=self.format, progress=self.progress)
+        return read_structure(
+            self.path, format=self.format, progress=self.progress,
+            background=self.background,
+        )  # fmt: skip
 
     def describe(self) -> str:
         return Path(self.path).name
@@ -318,10 +325,16 @@ class Document:
         self.data = self.evaluator.evaluate(self.state)  # raises if the source is bad
 
     @classmethod
-    def open(cls, path: str | Path, format: str | None = None, progress=None) -> Document:
+    def open(cls, path: str | Path, format: str | None = None, progress=None,
+             background: bool = False) -> Document:  # fmt: skip
         """Open a file. ``progress(done, total, what)`` is called while a long file is
-        indexed, so a caller on a worker thread can show progress and cancel."""
-        return cls(FileSource(str(path), format, progress))
+        indexed, so a caller on a worker thread can show progress and cancel.
+
+        With ``background`` a trajectory comes back as soon as its first frames can
+        be read and the rest are found on a thread, so a window can draw the
+        structure at once; :attr:`n_frames` then grows as they arrive.
+        """
+        return cls(FileSource(str(path), format, progress, background))
 
     @classmethod
     def build(cls, builder: str, **params) -> Document:
