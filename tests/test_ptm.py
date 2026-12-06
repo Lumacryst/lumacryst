@@ -72,7 +72,10 @@ def test_an_unknown_template_lists_the_ones_there_are():
     ],
 )
 def test_a_perfect_crystal_matches_its_own_template_exactly(atoms, expected):
-    report = ptm.classify(atoms, orientations=False)
+    # Named explicitly: sc and the diamond lattices are outside DEFAULT_KINDS,
+    # which holds the four a metal can be, because each template costs time and
+    # offering cubic diamond for a steel sample only invites a wrong match.
+    report = ptm.classify(atoms, kinds=(expected,), orientations=False)
     assert report.counts[expected] == len(atoms), report.text()
     # A perfect lattice against its own template leaves machine noise, not a fit.
     assert np.nanmax(report.rmsd) < 1e-12
@@ -239,3 +242,67 @@ def test_without_a_lattice_constant_the_strain_is_relative_and_says_so():
     report has to admit it rather than implying an absolute number."""
     report = ptm.classify(fcc(), kinds=("fcc",), strain=True, orientations=False)
     assert any("median spacing" in note for note in report.notes), report.notes
+
+
+def test_the_batched_path_agrees_with_the_exact_one():
+    """The fast path is the whole point of the module being usable, so it is held
+    against the exact matcher atom by atom rather than trusted."""
+    atoms = bulk("Fe", "bcc", a=2.87, cubic=True) * (2, 2, 2)
+    lists = ptm._neighbourhoods(atoms, 16)
+    targets = np.stack([ptm._unit_rms(lists[i][:14]) for i in range(len(atoms))])
+
+    fast, _rotations, _orders = ptm._match_batch(targets, "bcc")
+    exact = np.array([ptm._match(lists[i][:14], "bcc")[0] for i in range(len(atoms))])
+    assert np.allclose(fast, exact, atol=1e-12)
+
+
+def test_the_batched_path_agrees_on_a_disordered_structure():
+    """Where it matters: a perfect crystal is the easy case for both."""
+    atoms = bulk("Fe", "bcc", a=2.87, cubic=True) * (3, 3, 3)
+    rng = np.random.default_rng(5)
+    atoms.positions += rng.normal(0.0, 0.12, atoms.positions.shape)
+    lists = ptm._neighbourhoods(atoms, 16)
+    targets = np.stack([ptm._unit_rms(lists[i][:14]) for i in range(len(atoms))])
+
+    fast, _r, _o = ptm._match_batch(targets, "bcc")
+    exact = np.array([ptm._match(lists[i][:14], "bcc")[0] for i in range(len(atoms))])
+    both = np.isfinite(fast) & np.isfinite(exact)
+    # The batched path may fail to find a correspondence where the exact one
+    # does; it must never claim a better RMSD than the exact search found.
+    assert np.all(fast[both] >= exact[both] - 1e-9)
+    assert np.allclose(fast[both], exact[both], atol=1e-6)
+
+
+def test_every_default_template_classifies_its_own_perfect_crystal():
+    """The regression that reduced starts introduced twice: hcp's two sublattices
+    order their equidistant neighbours differently, so a start set that reaches
+    one misses the other and half a perfect crystal comes back unidentified."""
+    cases = [
+        (bulk("Cu", "fcc", a=3.61, cubic=True) * (2, 2, 2), "fcc"),
+        (bulk("Mg", "hcp", a=3.21, c=3.21 * np.sqrt(8 / 3)) * (2, 2, 2), "hcp"),
+        (bulk("Fe", "bcc", a=2.87, cubic=True) * (2, 2, 2), "bcc"),
+    ]
+    for atoms, expected in cases:
+        counts = ptm.classify(atoms, orientations=False).counts
+        assert counts[expected] == len(atoms), f"{expected}: {counts}"
+        assert counts[ptm.OTHER] == 0, f"{expected}: {counts}"
+
+
+def test_the_default_templates_are_the_ones_a_metal_can_be():
+    """Each template costs time, and offering cubic diamond for a steel sample is
+    a chance of a wrong match for no benefit."""
+    assert ptm.DEFAULT_KINDS == ("fcc", "hcp", "bcc", "ico")
+    assert set(ptm.DEFAULT_KINDS) <= set(ptm.KINDS)
+
+
+def test_classify_reports_progress_and_can_be_stopped():
+    atoms = bulk("Fe", "bcc", a=2.87, cubic=True) * (3, 3, 3)
+    seen: list[tuple[int, int, str]] = []
+    ptm.classify(atoms, orientations=False, progress=lambda d, t, w="": seen.append((d, t, w)))
+    assert seen, "no progress was reported"
+
+    def stop(done, total, what=""):
+        raise ptm.PtmCancelled("stopped")
+
+    with pytest.raises(ptm.PtmCancelled):
+        ptm.classify(atoms, orientations=False, progress=stop)

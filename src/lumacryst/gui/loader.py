@@ -133,3 +133,81 @@ def is_small(path) -> bool:
 def later(milliseconds: int, call) -> None:
     """Run ``call`` after the event loop has had a chance to repaint."""
     QTimer.singleShot(int(milliseconds), call)
+
+
+def run_in_background(parent, work, title: str, label: str) -> tuple[object, object]:
+    """Run ``work(report)`` in a worker thread behind a progress dialog.
+
+    The same machinery as :func:`open_in_background`, for anything slow that is
+    not a file read. Structure identification is why it exists: polyhedral
+    template matching takes about a third of a millisecond an atom, so a
+    100,000-atom polycrystal is half a minute, and done on the GUI thread that
+    is a frozen window a user reports as a hang.
+
+    ``work(report)`` may call ``report(done, total, what)`` as often as it likes.
+    Returns ``(result, error)``; a cancelled run returns ``(None, None)``.
+    """
+
+    class _Job(_Worker):
+        def __init__(self):
+            super().__init__(Path("."), None)
+
+        def run(self) -> None:
+            def report(done: int, total: int, what: str = "") -> None:
+                if self._cancel:
+                    raise Cancelled
+                now = time.monotonic()
+                if now - self._last < PROGRESS_INTERVAL and 0 < done < total:
+                    return
+                self._last = now
+                self.progress.emit(int(done), int(total), what)
+
+            try:
+                out = work(report)
+            except Cancelled:
+                self.finished.emit(None, None)
+                return
+            except Exception as e:
+                self.finished.emit(None, e)
+                return
+            self.finished.emit(out, None)
+
+    thread = QThread(parent)
+    worker = _Job()
+    worker.moveToThread(thread)
+    result: dict[str, object] = {"out": None, "error": None, "done": False}
+
+    dialog = QProgressDialog(label, "Cancel", 0, 100, parent)
+    dialog.setWindowTitle(title)
+    dialog.setWindowModality(Qt.WindowModality.WindowModal)
+    dialog.setAutoClose(False)
+    dialog.setAutoReset(False)
+    dialog.setMinimumDuration(DIALOG_DELAY)
+    dialog.canceled.connect(worker.cancel)
+
+    def on_progress(done: int, total: int, what: str) -> None:
+        if total > 0:
+            dialog.setMaximum(1000)
+            dialog.setValue(min(1000, int(1000 * done / total)))
+        else:
+            dialog.setMaximum(0)
+        dialog.setLabelText(f"{label} — {what}" if what else label)
+
+    loop = QEventLoop()
+
+    def on_finished(out, error) -> None:
+        result["out"], result["error"], result["done"] = out, error, True
+        thread.quit()
+        loop.quit()
+
+    worker.progress.connect(on_progress)
+    worker.finished.connect(on_finished)
+    thread.started.connect(worker.run)
+    thread.start()
+    if not result["done"]:
+        loop.exec()
+    thread.wait(5000)
+    dialog.reset()
+    dialog.deleteLater()
+    worker.deleteLater()
+    return result["out"], result["error"]

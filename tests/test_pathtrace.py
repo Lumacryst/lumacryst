@@ -140,14 +140,17 @@ INSTANCING_CHECK = """
 import json
 import numpy as np
 from ase.build import bulk
-from lumacryst.analysis.bonding import detect_bonds
+from lumacryst.analysis.bonding import BondRule, detect_bonds
 from lumacryst.core.data import DataCollection, Structure
 from lumacryst.render.pathtrace import mitsuba_backend as mb
 from lumacryst.visual.build import Style, build_scene
 from lumacryst.visual.scene import SphereBatch, ViewCamera
 
 s = Structure.from_ase(bulk("Cu", "fcc", a=3.6, cubic=True) * (3, 3, 3))
-rs = build_scene(DataCollection(structure=s, bonds=detect_bonds(s)), Style(show_cell=False))
+# No bonds: this checks instancing and marker skipping, and an all-metal
+# structure now bonds metal to metal unless told not to.
+bonds = detect_bonds(s, BondRule(include_metal_metal=False))
+rs = build_scene(DataCollection(structure=s, bonds=bonds), Style(show_cell=False))
 rs.spheres.append(SphereBatch(np.zeros((5, 3)), np.ones(5), np.ones((5, 4)), np.arange(5),
                               role="site"))
 vc = ViewCamera((0, 0, 30), (0, 0, -1), (0, 1, 0), fov_y=30)

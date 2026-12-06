@@ -52,7 +52,12 @@ class BondRule:
 
     factor: float = 1.15
     min_distance: float = 0.4
-    include_metal_metal: bool = False
+    #: Three states, not two. ``None`` decides per structure (see
+    #: :func:`_metal_metal`); ``True`` always bonds metal to metal; ``False``
+    #: never does, which a user who wants VESTA's look on an alloy still needs.
+    #: A project saved before this was tri-state carries an explicit ``False``
+    #: and so keeps the appearance it was saved with.
+    include_metal_metal: bool | None = None
     pairs: tuple[PairRule, ...] = ()
     hydrogen_bonds: bool = False
     hydrogen_max: float = 2.5  # H···acceptor distance, Å
@@ -153,7 +158,7 @@ def detect_bonds(structure: Structure, rule: BondRule | None = None,
     i, j, d, S = i[keep], j[keep], d[keep], S[keep]
 
     covalent = d < radii[i] + radii[j]
-    if not rule.include_metal_metal:
+    if not _metal_metal(rule, numbers):
         nm = np.isin(numbers, list(NON_METALS))
         covalent &= nm[i] | nm[j]
     for p in rule.pairs:
@@ -172,6 +177,27 @@ def detect_bonds(structure: Structure, rule: BondRule | None = None,
             kinds = np.concatenate([kinds, np.full(len(hb), HYDROGEN, np.int8)])
     order = np.lexsort((pairs[:, 1], pairs[:, 0])) if len(pairs) else np.zeros(0, int)
     return Bonds(pairs[order], offsets[order], kinds[order])
+
+
+def _metal_metal(rule: BondRule, numbers) -> bool:
+    """Whether to bond two metals to each other.
+
+    Off by default, which is VESTA's convention and right for an oxide: drawing
+    Fe-Fe bonds through a framework hides the polyhedra. But in a structure that
+    is *nothing but* metal there is no other bond to draw, and the consequence
+    was worse than an empty picture: the coordination window reported "mean CN
+    0.00" for bcc iron, and for a CoCrFeNi alloy, as though it had measured it.
+    A reported zero is a wrong answer, not a missing one.
+
+    So an all-metal structure turns the rule on by itself. Any non-metal present
+    and the VESTA behaviour stands, because then there is something to draw. A
+    A rule the user set explicitly always wins, either way: ``True`` bonds metal
+    to metal whatever the structure, ``False`` never does. Only ``None`` -- the
+    default, meaning nobody has said -- is decided here.
+    """
+    if rule.include_metal_metal is not None:
+        return bool(rule.include_metal_metal)
+    return not np.isin(numbers, list(NON_METALS)).any()
 
 
 def _cutoffs(radii: np.ndarray, symbols: np.ndarray, numbers: np.ndarray,

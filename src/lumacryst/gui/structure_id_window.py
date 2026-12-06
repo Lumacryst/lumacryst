@@ -136,17 +136,39 @@ class StructureIdWindow(QDialog):
 
         self.output.setPlainText(f"Running {spec.title}…")
         self.repaint()
-        try:
-            report = sid.identify(
-                self.main.data.structure.to_ase(),
+
+        atoms = self.main.data.structure.to_ase()
+        cutoff = self.cutoff.value() or None
+
+        def work(report):
+            # Template matching costs about 1.4 ms an atom, so a 100,000-atom
+            # polycrystal is a couple of minutes. Done on the GUI thread that is
+            # a frozen window, which is what a user reported as a hang.
+            return sid.identify(
+                atoms,
                 spec.id,
                 reference=reference,
-                cutoff=self.cutoff.value() or None,
+                cutoff=cutoff,
+                # Cancel works through this callback: the worker's report
+                # raises when the user presses it, so the granularity is one
+                # chunk of atoms rather than one atom.
+                progress=lambda done, total, what="": report(done, total, what),
             )
-        except sid.StructureIdError as e:
-            self.output.setPlainText(str(e))
+
+        from lumacryst.gui.loader import run_in_background
+
+        result, error = run_in_background(
+            self, work, spec.title, f"Identifying {len(atoms)} atoms…"
+        )
+        if error is not None:
+            self.output.setPlainText(str(error))
             self.keep.setEnabled(False)
             return
+        if result is None:  # cancelled
+            self.output.setPlainText("Stopped.")
+            self.keep.setEnabled(False)
+            return
+        report = result
         self.report = report
         self.output.setPlainText(report.text())
         self.keep.setEnabled(True)

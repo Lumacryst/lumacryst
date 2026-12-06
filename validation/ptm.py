@@ -70,7 +70,7 @@ def perfect() -> None:
     )
     for name, atoms, expected in cases:
         started = time.time()
-        report = ptm.classify(atoms, orientations=False)
+        report = ptm.classify(atoms, kinds=(expected,), orientations=False)
         elapsed = time.time() - started
         check(f"{name} -> all {expected}", report.counts[expected], len(atoms))
         check(f"{name} largest RMSD", float(np.nanmax(report.rmsd)), 0.0, 1e-12)

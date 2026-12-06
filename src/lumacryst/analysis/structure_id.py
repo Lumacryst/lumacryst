@@ -278,6 +278,9 @@ def identify(
     *,
     reference=None,
     cutoff: float | None = None,
+    kinds: tuple[str, ...] | None = None,
+    progress=None,
+    cancelled=None,
 ) -> StructureReport:
     """Run one identification method and report it per atom and in total.
 
@@ -319,6 +322,9 @@ def identify(
                 work,
                 rmsd_max=cutoff if cutoff else ptm_module.RMSD_MAX,
                 orientations=False,
+                kinds=kinds,
+                progress=progress,
+                cancelled=cancelled,
             )
             report = StructureReport(
                 spec,

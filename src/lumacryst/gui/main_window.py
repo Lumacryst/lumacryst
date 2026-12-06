@@ -777,17 +777,28 @@ class MainWindow(QMainWindow):
         self.canvas.request_draw()
 
     def _show_scene_warnings(self, rs) -> None:
-        """Tell the user once about a part of the scene that could not be drawn (for
-        instance isosurfaces when scikit-image does not match the installed NumPy).
-        The structure itself is open and everything else works, so this is a message in
-        the status bar, not an error dialog."""
+        """Say when a part of the scene could not be drawn — isosurfaces, when the
+        installed scikit-image does not match the installed NumPy.
+
+        Once *per document*, not once per session. It used to be per session, and
+        the result was a worse bug than the warning: a user opened a CHGCAR and
+        was told why there were no isosurfaces, then opened a LOCPOT and got an
+        isosurface panel that drew nothing and said nothing, which looks like a
+        different fault entirely. ``_warned`` is cleared in :meth:`activate`.
+        """
         for text in getattr(rs, "warnings", ()):
+            first = text.splitlines()[0]
+            # The status bar says it every time, since it costs the user nothing.
+            self.statusBar().showMessage(first, 20000)
             if text in self._warned:
                 continue
             self._warned.add(text)
-            first = text.splitlines()[0]
-            self.statusBar().showMessage(first, 15000)
-            QMessageBox.information(self, "Isosurfaces", text)
+            box = QMessageBox(QMessageBox.Icon.Information, "Isosurfaces", text, parent=self)
+            # Plain text, so the pip command keeps its spacing and line breaks
+            # whatever Qt guesses about the string, and can be copied verbatim.
+            box.setTextFormat(Qt.TextFormat.PlainText)
+            box.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            box.exec()
 
     def _draw_empty(self) -> None:
         """Clear the canvas to the chosen background when no structure is open, so the
@@ -2658,6 +2669,9 @@ class MainWindow(QMainWindow):
             self.doc_tabs.blockSignals(False)
             self.doc_tabs.setVisible(True)
         self.timeline.set_playing(False)
+        # A new document gets to be told again what cannot be drawn for it; see
+        # _show_scene_warnings for why this is not once per session.
+        self._warned.clear()
         self.document = document
         self.selection = set()
         self._selection_order = []

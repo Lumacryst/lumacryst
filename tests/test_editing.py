@@ -121,8 +121,13 @@ def test_pair_rules_override_the_covalent_rule():
     from lumacryst.analysis.bonding import BondRule, PairRule, detect_bonds
     from lumacryst.core.data import Structure
 
+    # An all-metal structure bonds metal to metal by itself. Off by default is
+    # VESTA's convention and right for an oxide, but in a structure with nothing
+    # else to bond it gave zero bonds -- and then the coordination window
+    # reported "mean CN 0.00" for bcc iron as though it had measured it, which a
+    # user quite reasonably filed as wrong. See bonding._metal_metal.
     cu = Structure.from_ase(bulk("Cu", "fcc", a=3.61, cubic=True))
-    assert len(detect_bonds(cu)) == 0  # metal–metal bonds are off by default
+    assert len(detect_bonds(cu)) == 24
     assert len(detect_bonds(cu, BondRule(include_metal_metal=True))) == 24
     assert len(detect_bonds(cu, BondRule(pairs=(PairRule("Cu", "Cu", 0.5, 2.6),)))) == 24
     assert len(detect_bonds(cu, BondRule(pairs=(PairRule("Cu", "Cu", 2.7, 3.0),)))) == 0
@@ -179,7 +184,10 @@ def test_bond_rules_step_survives_later_edits():
     assert len(doc.data.bonds) == 48  # the rule is kept through the edit
     doc.undo()
     doc.undo()
-    assert len(doc.data.bonds) == 0
+    # Back to the default rule, which for an all-metal structure now bonds metal
+    # to metal anyway (see bonding._metal_metal), so the count returns to the
+    # unit cell's 24 rather than to nothing.
+    assert len(doc.data.bonds) == 24
     with pytest.raises(StepError, match="shorter than"):
         BondRules(pairs=(("Cu", "Cu", 3.0, 1.0),)).apply(cu)
     with pytest.raises(StepError, match="positive"):
