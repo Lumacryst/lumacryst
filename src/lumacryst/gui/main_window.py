@@ -163,6 +163,7 @@ class MainWindow(QMainWindow):
         self.adsorption: AdsorptionPanel | None = None
         self.iso_panel: IsosurfacePanel | None = None
         self.electronic_window = None
+        self._layout_group = None
         self.brillouin_window = None
         self.vasp_window = None
         self.slices_window = None
@@ -277,6 +278,51 @@ class MainWindow(QMainWindow):
     def _n_atoms(self) -> int:
         return getattr(self, "_atoms_before", 0)
 
+    def _group_layout_actions(self) -> None:
+        """One, two and four views are one choice, so make them one radio group.
+
+        They were three independent checkboxes: all three could be lit at once,
+        and unchecking the active one did nothing at all (the handler ignored
+        the off case), so the button went dark while the layout stayed split.
+        An exclusive QActionGroup is the Qt way to say "pick exactly one", and
+        it also stops a user unchecking their way into no layout.
+        """
+        from PySide6.QtGui import QActionGroup
+
+        # Called from update_commands, which first runs once the command
+        # dictionary exists; before that `self.actions` is still Qt's own method.
+        if getattr(self, "_layout_group", None) is not None:
+            return
+        if not isinstance(getattr(self, "actions", None), dict):
+            return
+        group = QActionGroup(self)
+        group.setExclusive(True)
+        for name in ("single", "two", "four"):
+            action = self.actions.get(f"view.viewports.{name}")
+            if action is not None:
+                group.addAction(action)
+        self._layout_group = group
+        self._show_layout_choice()
+
+    def _show_layout_choice(self) -> None:
+        """Light the action for the layout actually in force.
+
+        ``set_layout`` runs during __init__, before the window replaces Qt's own
+        ``actions()`` method with its command dictionary, so this has to cope
+        with being called before there is anything to light.
+        """
+        if not isinstance(getattr(self, "actions", None), dict):
+            return
+        for name in ("single", "two", "four"):
+            action = self.actions.get(f"view.viewports.{name}")
+            if action is None:
+                continue
+            want = name == self.layout_name
+            if action.isChecked() != want:
+                action.blockSignals(True)  # reflecting the state, not asking for one
+                action.setChecked(want)
+                action.blockSignals(False)
+
     def set_layout(self, name: str) -> None:
         """One, two or four views of the same structure (G09).
 
@@ -289,6 +335,7 @@ class MainWindow(QMainWindow):
         if name not in viewports.LAYOUTS:
             return
         self.layout_name = name
+        self._show_layout_choice()
         self.pane_cameras = []
         self.active_pane = 0
         if name == "single":
@@ -657,6 +704,7 @@ class MainWindow(QMainWindow):
         if self.document is None:
             return False
         self._atoms_before = len(self.data.structure) if self.data.structure is not None else 0
+        self._extent_before = _extent_of(self.data.structure)
         self.last_step_error = None
         try:
             self.document.apply(step)
@@ -686,7 +734,16 @@ class MainWindow(QMainWindow):
         self.selection.clear()  # indices are not stable across edits
         self._forget_picks()
         self._update_adsorption_sites()
-        self.refresh()
+        # A step that changes how big the structure is gets the camera refitted,
+        # by the same rule a trajectory frame does: a supercell or a cleaved slab
+        # otherwise lands half outside the view, which a user has to fix by hand
+        # every time. A small edit keeps the viewpoint, which is the whole reason
+        # this is not simply reset every time.
+        grew = _shape_changed(
+            getattr(self, "_extent_before", None),
+            _extent_of(self.data.structure if self.data is not None else None),
+        )
+        self.refresh(reset_camera=grew)
         self.status_label.setText(self._describe(self.data))
         self.statusBar().showMessage(message, 4000)
         self.update_commands()
@@ -939,6 +996,7 @@ class MainWindow(QMainWindow):
 
             self.pipeline_panel = PipelinePanel(self)
             self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.pipeline_panel)
+            self._follow_dock(self.pipeline_panel, "view.pipeline")
         wanted = self.pipeline_panel.isHidden() if on is None else bool(on)
         self.pipeline_panel.setVisible(wanted)
         if wanted:
@@ -997,6 +1055,27 @@ class MainWindow(QMainWindow):
         self._after_edit("History")
 
     # ------------------------------------------------------------------ console
+    def _follow_dock(self, dock, command: str) -> None:
+        """Keep a ribbon toggle in step with a dock the user can close themselves.
+
+        A dock has its own close button, and closing it that way never goes
+        through the handler the ribbon calls — so the tool stayed lit after the
+        Python console had been shut, which is what a user reported. Qt's
+        visibilityChanged is the signal that catches every route in and out,
+        including a tab switch and the window being restored.
+        """
+        action = self.actions.get(command)
+        if action is None:
+            return
+
+        def shown(visible: bool) -> None:
+            if action.isChecked() != visible:
+                action.blockSignals(True)  # reflecting a state, not asking for one
+                action.setChecked(visible)
+                action.blockSignals(False)
+
+        dock.visibilityChanged.connect(shown)
+
     def toggle_console(self, on: bool | None = None) -> None:
         """Show or hide the Python console (O01), building it the first time."""
         if self.console is None:
@@ -1004,6 +1083,7 @@ class MainWindow(QMainWindow):
 
             self.console = ConsolePanel(self)
             self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.console)
+            self._follow_dock(self.console, "view.console")
         # isHidden, not isVisible: a dock on a window that has not been shown yet is
         # not visible, but it has not been hidden either
         wanted = self.console.isHidden() if on is None else bool(on)
@@ -1661,6 +1741,7 @@ class MainWindow(QMainWindow):
         if self.measure_panel is None:
             self.measure_panel = MeasurePanel(self)
             self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.measure_panel)
+            self._follow_dock(self.measure_panel, "analyze.measure")
             self.measure_panel.changed.connect(self.refresh)
             self.measure_panel.closed.connect(lambda: self.set_measure_mode(False))
         self.actions["analyze.measure"].setChecked(True)
@@ -1860,15 +1941,36 @@ class MainWindow(QMainWindow):
         return True
 
     def changeEvent(self, event) -> None:
-        """Follow the desktop when it switches between light and dark themes."""
-        if event.type() in (QEvent.Type.PaletteChange, QEvent.Type.ApplicationPaletteChange):
+        """Follow the desktop when it switches between light and dark themes.
+
+        WindowActivate is checked as well as the palette events, because not
+        every desktop and Qt platform plugin delivers one: a user changed their
+        desktop from dark to light and the ribbon stayed dark. Re-reading the
+        palette when the window is activated catches the common case, where the
+        theme changed while the app was in the background. ``apply_theme`` only
+        does work when something has actually changed, so this is cheap.
+        """
+        if event.type() in (
+            QEvent.Type.PaletteChange,
+            QEvent.Type.ApplicationPaletteChange,
+            QEvent.Type.ThemeChange,
+            QEvent.Type.WindowActivate,
+        ):
             self.apply_theme()
         super().changeEvent(event)
 
     def apply_theme(self) -> None:
-        """Re-colour the ribbon, icons and tooltips for the current palette."""
+        """Re-colour the ribbon, icons and tooltips for the current palette.
+
+        Called on window activation as well as on a palette change, so it must
+        do nothing when nothing moved.
+        """
         if not hasattr(self, "ribbon"):
             return
+        dark = theme.is_dark()
+        if getattr(self, "_theme_dark", None) == dark:
+            return
+        self._theme_dark = dark
         self.ribbon.apply_theme()
         if self.style_.background_mode == "theme":
             from lumacryst.visual.build import resolve_background
@@ -2188,6 +2290,10 @@ class MainWindow(QMainWindow):
 
     def _on_pointer(self, event) -> None:
         if event.type == "pointer_down":
+            # Press in a pane to drive that pane. set_active_pane existed and was
+            # never called from anywhere, so a split view turned as one: the
+            # controller stayed on whichever camera it was first given.
+            self._activate_pane_at(event.x, event.y)
             self._press = (event.x, event.y, event.button)
             return
         press, self._press = self._press, None
@@ -2196,6 +2302,16 @@ class MainWindow(QMainWindow):
         if (event.x - press[0]) ** 2 + (event.y - press[1]) ** 2 > 16:
             return  # a drag (rotate / pan), not a click
         self.click(event.x, event.y, event.button, event.modifiers)
+
+    def _activate_pane_at(self, x: float, y: float) -> None:
+        """Give the camera controller to the pane the pointer is in (G09)."""
+        if self.layout_name == "single" or not self.pane_cameras:
+            return
+        from lumacryst.gui import viewports
+
+        size = self.canvas.get_physical_size()
+        rects = viewports.rects(self.layout_name, int(size[0]), int(size[1]))
+        self.set_active_pane(viewports.which(rects, x, y))
 
     def click(self, x: float, y: float, button: int = 1, modifiers=()) -> None:
         """Handle a click in the viewport (also used by tests)."""
@@ -2224,9 +2340,27 @@ class MainWindow(QMainWindow):
             menu = self.context_menu(atom)
             menu.popup(self.canvas.mapToGlobal(QPoint(int(x), int(y))))
 
+    def _label_fix_action(self) -> None:
+        """Name the Fix tool for what it will actually do to this selection.
+
+        The handler has always toggled, but the label always read "Fix
+        Selected", so a user who had just fixed some atoms had no way to know
+        the same item would unfix them.
+        """
+        action = self.actions.get("build.fix")
+        if action is None:
+            return
+        unfix = bool(
+            self.selection
+            and self.data is not None
+            and self.data.structure.fixed[sorted(self.selection)].all()
+        )
+        action.setText("Unfix Selected" if unfix else "Fix Selected")
+
     def context_menu(self, atom: int | None) -> QMenu:
         """Right-click menu: every action that applies to what was clicked."""
         A = self.actions
+        self._label_fix_action()
         menu = QMenu(self)
         if atom is not None and self.selection:
             title = menu.addAction(self._selection_summary())
@@ -2363,6 +2497,7 @@ class MainWindow(QMainWindow):
         if self.iso_panel is None:
             self.iso_panel = IsosurfacePanel(self)
             self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.iso_panel)
+            self._follow_dock(self.iso_panel, "elec.charge")
             self.iso_panel.changed.connect(self._iso_changed)
         self.iso_panel.show()
         self.iso_panel.raise_()
@@ -2611,6 +2746,7 @@ class MainWindow(QMainWindow):
         if self.adsorption is None:
             self.adsorption = AdsorptionPanel(self)
             self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.adsorption)
+            self._follow_dock(self.adsorption, "surface.sites")
             self.adsorption.changed.connect(self.refresh)
             self.adsorption.visibilityChanged.connect(lambda _v: self.refresh())
         self.adsorption.show()
@@ -2704,9 +2840,18 @@ class MainWindow(QMainWindow):
         self._tell_console()  # a new tab means new `atoms` in the console (O01)
         self._tell_pipeline()
         if document.data.electronic is not None:
-            self.show_electronic()  # opening DFT output shows its bands and DOS
-        else:
-            self._sync_electronic()
+            # Deliberately NOT opening the window. Reading a vasprun.xml used to
+            # throw the Electronic Structure window up unasked, which is wrong
+            # twice over: it covers the structure the user opened the file to
+            # look at, and it decides for them that bands are what they wanted.
+            # The status bar says the data is there; Electronic → Band Structure
+            # or DOS opens it when they ask.
+            self.statusBar().showMessage(
+                "This file carries electronic structure — open it with "
+                "Electronic → Band Structure or DOS.",
+                12000,
+            )
+        self._sync_electronic()
         self._sync_data_windows()
 
     def _sync_data_windows(self) -> None:
@@ -3682,6 +3827,8 @@ class MainWindow(QMainWindow):
         """Enable or disable every tool for the current context, with reasons."""
         ctx = context_for(self.data, n_selected=len(self.selection))
         availability = self.registry.availability(ctx)
+        self._label_fix_action()  # so the ribbon says Fix or Unfix, like the menu
+        self._group_layout_actions()  # once, as soon as the actions exist
         doc = self.document
         if availability["edit.undo"][0] and not (doc and doc.can_undo):
             availability["edit.undo"] = (False, "Nothing to undo.")

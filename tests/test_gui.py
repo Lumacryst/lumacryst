@@ -617,9 +617,14 @@ def test_electronic_window(window, tmp_path, h2o_file):
 
     data = Path(__file__).parent / "data" / "vasp"
     assert window.open_file(data / "si_bands" / "vasprun.xml.gz")
-    w = window.electronic_window
-    assert w is not None and w.isVisible()
+    # Opening DFT output must NOT throw the window up by itself: it covers the
+    # structure the user opened the file to look at, and decides for them that
+    # bands are what they wanted. Reported from real use.
+    assert window.electronic_window is None
     assert "Indirect gap 0.614 eV" in window.status_label.text()
+
+    w = window.show_electronic()  # Electronic → Band Structure does open it
+    assert w is not None and w.isVisible()
     assert "Indirect gap 0.614 eV" in w.summary.text() and "non-magnetic" in w.summary.text()
     assert [w.kind.itemData(i) for i in range(w.kind.count())] == ["bands"]
     assert not w.spin.isEnabled()  # non-magnetic: one set of bands
@@ -3152,3 +3157,73 @@ def test_the_controller_follows_the_active_pane(window, tmp_path):
     assert len(attached) == 1 and attached[0] is window.pane_cameras[2]
     window.set_active_pane(9)  # out of range: left alone rather than crashing
     assert window.active_pane == 2
+
+
+def test_the_view_layouts_are_one_exclusive_choice(window, h2o_file):
+    """They were three independent checkboxes: all three could be lit at once, and
+    unchecking the active one left the layout split with the button dark."""
+    assert window.open_file(h2o_file)
+    actions = {n: window.actions[f"view.viewports.{n}"] for n in ("single", "two", "four")}
+
+    window.set_layout("two")
+    assert window.layout_name == "two"
+    assert [n for n, a in actions.items() if a.isChecked()] == ["two"]
+
+    window.set_layout("four")
+    assert [n for n, a in actions.items() if a.isChecked()] == ["four"]
+
+    window.set_layout("single")
+    assert [n for n, a in actions.items() if a.isChecked()] == ["single"]
+
+
+def test_pressing_in_a_pane_gives_it_the_camera(window, h2o_file):
+    """set_active_pane existed and nothing ever called it, so a split view turned
+    as one whichever pane the pointer was over."""
+    assert window.open_file(h2o_file)
+    window.set_layout("four")
+    assert len(window.pane_cameras) == 4
+
+    width, height = (int(v) for v in window.canvas.get_physical_size())
+    # Top-left and bottom-right of the four-pane grid must be different panes.
+    window._activate_pane_at(width * 0.25, height * 0.25)
+    first = window.active_pane
+    window._activate_pane_at(width * 0.75, height * 0.75)
+    assert window.active_pane != first
+
+
+def test_closing_a_dock_clears_its_ribbon_toggle(window, h2o_file):
+    """A dock has its own close button, which never went through the handler the
+    ribbon calls, so the tool stayed lit after the console was shut."""
+    assert window.open_file(h2o_file)
+    action = window.actions["view.console"]
+    window.toggle_console(True)
+    assert action.isChecked()
+
+    window.console.close()  # the dock's own button, not the ribbon
+    assert not action.isChecked()
+
+
+def test_the_fix_tool_says_which_way_it_will_go(window, h2o_file):
+    assert window.open_file(h2o_file)
+    action = window.actions["build.fix"]
+    window.selection = {0, 1}
+    window.update_commands()
+    assert action.text() == "Fix Selected"
+
+    window.fix_selected()
+    window.selection = {0, 1}
+    window.update_commands()
+    assert action.text() == "Unfix Selected"
+
+
+def test_dft_output_does_not_open_a_window_by_itself(window):
+    """It covered the structure the user opened the file to look at."""
+    from pathlib import Path
+
+    data = Path(__file__).parent / "data" / "vasp"
+    if window.electronic_window is not None:
+        window.electronic_window.hide()  # an earlier test may have opened it
+    assert window.open_file(data / "si_bands" / "vasprun.xml.gz")
+    shown = window.electronic_window is not None and window.electronic_window.isVisible()
+    assert not shown, "reading DFT output must not open the window by itself"
+    assert "electronic structure" in window.statusBar().currentMessage().lower()
