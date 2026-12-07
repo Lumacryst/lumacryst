@@ -269,8 +269,9 @@ def standard_commands() -> list[Command]:
           "type, or type coordinates (B11)", CELL, size="large"),
         C("build.grain_boundary", "Grain Boundary", "Build", "Defects", "split",
           "CSL tilt and twist boundaries, by Σ (B18)", CELL, size="large"),
-        P("build.dislocation", "Dislocation", "Build", "Defects", "spline",
-          "Edge, screw and mixed dislocations", "B19", CELL),
+        C("build.dislocation", "Dislocation", "Build", "Defects", "spline",
+          "A straight edge, screw or mixed dislocation in a cylinder of the crystal, with "
+          "the isotropic or anisotropic elastic field (B19)", BULK),
         C("build.polycrystal", "Polycrystal", "Build", "Defects", "component",
           "Fill a box with randomly oriented grains, by Voronoi tessellation (B26)", CELL),
         P("build.crack", "Crack", "Build", "Defects", "zap", "Mode I/II/III cracks", "B32", CELL),
@@ -372,8 +373,9 @@ def standard_commands() -> list[Command]:
           "Space group, Wyckoff positions, or the point group of a molecule", S),
         C("analyze.symmetrize", "Symmetrize", "Analyze", "Crystallography", "sparkle",
           "Make a slightly distorted crystal exactly symmetric", CELL, size="small"),
-        P("analyze.symmetry_elements", "Symmetry Elements", "Analyze", "Crystallography",
-          "rotate-ccw", "Draw rotation axes, mirror planes, inversion centres", "C04", CELL),
+        C("analyze.symmetry_elements", "Symmetry Elements", "Analyze", "Crystallography",
+          "rotate-ccw", "Draw rotation and screw axes, mirror and glide planes and inversion "
+          "centres in the cell (C04)", CELL),
         C("analyze.compare", "Compare Structures", "Analyze", "Crystallography", "git-compare",
           "Are two structures the same? Displacements after the best match", S, size="small"),
         C("analyze.overlay", "Compare in the View", "Analyze", "Crystallography",

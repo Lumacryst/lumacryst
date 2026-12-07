@@ -101,6 +101,8 @@ jobs:
         run: python validation/md_run.py
       - name: Atomic strain vs homogeneous maps; clusters vs brute force and geometry
         run: python validation/strain_clusters.py
+      - name: Dislocation fields vs elasticity and PTM; symmetry elements vs ITA
+        run: python validation/dislocations.py
 
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})

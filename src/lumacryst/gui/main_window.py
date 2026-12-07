@@ -183,6 +183,7 @@ class MainWindow(QMainWindow):
         self.scene_panel = None
         self.salt_window = None
         self.clusters_window = None
+        self.symmetry_elements_window = None
         self.strain_window = None
         self.iso_panel: IsosurfacePanel | None = None
         self.electronic_window = None
@@ -1785,6 +1786,18 @@ class MainWindow(QMainWindow):
         self.optical_window.show()
         self.optical_window.raise_()
         return self.optical_window
+
+    def show_symmetry_elements(self):
+        """Draw the symmetry elements of the crystal (C04)."""
+        from lumacryst.gui.symmetry_elements_dialog import SymmetryElementsWindow
+
+        if self.symmetry_elements_window is None:
+            self.symmetry_elements_window = SymmetryElementsWindow(self)
+        self.symmetry_elements_window.set_data(self.data)
+        self.symmetry_elements_window.show()
+        self.symmetry_elements_window.raise_()
+        self.note_use("symmetry")
+        return self.symmetry_elements_window
 
     def show_clusters(self):
         """Cluster analysis (M09)."""
@@ -3790,6 +3803,18 @@ class MainWindow(QMainWindow):
         if exec_modal(dlg):
             self.apply_step(Twist(**dlg.params()) if mode == "twist" else Roll(**dlg.params()))
 
+    def dislocation_dialog(self, dialog=None) -> None:
+        """Insert a straight dislocation (B19)."""
+        if not self.data or self.data.structure is None:
+            return
+        from lumacryst.gui.deform_dialogs import DislocationDialog
+        from lumacryst.pipeline.steps import InsertDislocation
+
+        dlg = dialog or DislocationDialog(self.data.structure, self)
+        accepted = dialog is not None or exec_modal(dlg)
+        if accepted and self.apply_step(InsertDislocation(**dlg.params())):
+            self.note_use("dislocation")
+
     def velocities_dialog(self) -> None:
         """Draw initial velocities from a Maxwell-Boltzmann distribution (B36)."""
         if not self.data or self.data.structure is None:
@@ -4197,6 +4222,8 @@ class MainWindow(QMainWindow):
         r.bind("elec.job_script", self.job_script_dialog)
         r.bind("dyn.run_md", self.md_dialog)
         r.bind("dyn.clusters", self.show_clusters)
+        r.bind("build.dislocation", self.dislocation_dialog)
+        r.bind("analyze.symmetry_elements", self.show_symmetry_elements)
         r.bind("dyn.atomic_strain", self.show_atomic_strain)
         r.bind("elec.vibrations", self.vibrations_dialog)
         r.bind("elec.bader", self.bader_window)

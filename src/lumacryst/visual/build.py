@@ -157,6 +157,11 @@ class Style:
     polyhedra_edges: bool = True
     #: Lattice planes (E06): (h, k, l, distance in units of d_hkl) each.
     planes: tuple[tuple[int, int, int, float], ...] = ()
+    #: Symmetry elements to draw (C04): groups from
+    #: :data:`lumacryst.analysis.symmetry_elements.KINDS` ("2", "mirror", ...), and
+    #: the tolerance (Å) they are found with.
+    symmetry_kinds: tuple[str, ...] = ()
+    symmetry_tol: float = 1e-3
     #: Atom labels (E10): "element+number", "element" or "number"; size in Å.
     show_labels: bool = False
     label_mode: str = "element+number"
@@ -199,7 +204,7 @@ STRUCTURE_FIELDS = ("repeat", "range_lo", "range_hi", "complete_bonds", "show_is
                     "slice_plane", "slice_repeat", "moment_scale", "polyhedra_centers",
                     "vector_source", "vector_scale", "vector_threshold", "vector_extra",
                     "planes", "color_by", "color_range", "cut_normal", "cut_offset",
-                    "cut_thickness", "cut_flip")  # fmt: skip
+                    "cut_thickness", "cut_flip", "symmetry_kinds")  # fmt: skip
 
 
 #: Settings remembered between sessions (O11): how the user likes the canvas to look.
@@ -702,6 +707,15 @@ def _decorations(scene: RenderScene, data: DataCollection, style: Style, disp, c
         scene.meshes.extend(meshes)
         if outline is not None:
             scene.lines.append(outline)
+    if style.symmetry_kinds and s.has_cell:
+        from lumacryst.visual.symmetry import symmetry_scene
+
+        lines, meshes, spheres, why = symmetry_scene(s, style.symmetry_kinds, style.symmetry_tol)
+        scene.lines.extend(lines)
+        scene.meshes.extend(meshes)
+        scene.spheres.extend(spheres)
+        if why:
+            scene.warnings.append(why)
     if style.show_labels:
         idx, texts = atom_labels(s, disp.atom, disp.kind, style.label_mode)
         if len(idx):

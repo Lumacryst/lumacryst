@@ -228,3 +228,122 @@ class VelocityDialog(_BuilderDialog):
             self._show(False, str(error))
             return
         self._show(True, report.summary())
+
+
+class DislocationDialog(_BuilderDialog):
+    """Insert a straight dislocation into the bulk crystal (B19)."""
+
+    def __init__(self, structure, parent=None):
+        from PySide6.QtWidgets import QLineEdit
+
+        from lumacryst.builders.dislocation import CUBIC_CONSTANTS, PRESETS
+
+        super().__init__("Dislocation", parent, picture=True)
+        self.structure = structure
+        self.preset = QComboBox()
+        self.preset.addItem("Custom", None)
+        for name in PRESETS:
+            self.preset.addItem(name, name)
+        self.line = QLineEdit("1 1 -2")
+        self.plane = QLineEdit("1 1 1")
+        self.burgers = QLineEdit("-0.5 0.5 0")
+        self.burgers.setToolTip("b in fractions of the cell vectors: ½[1̄10] is -0.5 0.5 0")
+        self.radius = _spin(5.0, 200.0, 30.0, 5.0, " Å", 1)
+        self.length = _spin(0.0, 500.0, 0.0, 5.0, " Å", 1)
+        self.length.setSpecialValueText("one repeat")
+        self.shell = _spin(0.0, 50.0, 5.0, 1.0, " Å", 1)
+        self.elastic = QComboBox()
+        self.elastic.addItem("Isotropic (Poisson's ratio)", "iso")
+        self.elastic.addItem("Anisotropic, cubic (C11, C12, C44)", "cubic")
+        self.nu = _spin(-0.9, 0.49, 0.33, 0.01, "", 3)
+        self.c11 = _spin(1.0, 2000.0, 168.4, 1.0, " GPa", 1)
+        self.c12 = _spin(1.0, 2000.0, 121.4, 1.0, " GPa", 1)
+        self.c44 = _spin(1.0, 2000.0, 75.4, 1.0, " GPa", 1)
+        symbols = set(structure.symbols)
+        known = [el for el in symbols if el in CUBIC_CONSTANTS]
+        if len(symbols) == 1 and known:
+            c11, c12, c44 = CUBIC_CONSTANTS[known[0]]
+            for box, value in ((self.c11, c11), (self.c12, c12), (self.c44, c44)):
+                box.setValue(value)
+            self.elastic.setCurrentIndex(1)
+        self.form.addRow("Preset", self.preset)
+        self.form.addRow("Line direction [uvw]", self.line)
+        self.form.addRow("Glide plane (hkl)", self.plane)
+        self.form.addRow("Burgers vector b", self.burgers)
+        self.form.addRow("Cylinder radius", self.radius)
+        self.form.addRow("Length along the line", self.length)
+        self.form.addRow("Fixed outer shell", self.shell)
+        self.form.addRow("Elastic field", self.elastic)
+        self.form.addRow("Poisson's ratio", self.nu)
+        self.form.addRow("C11", self.c11)
+        self.form.addRow("C12", self.c12)
+        self.form.addRow("C44", self.c44)
+        self.preset.currentIndexChanged.connect(self._preset)
+        self.elastic.currentIndexChanged.connect(self._retune)
+        for w in (self.line, self.plane, self.burgers):
+            w.textChanged.connect(self._update)
+        for w in (self.radius, self.length, self.shell, self.nu, self.c11, self.c12, self.c44):
+            w.valueChanged.connect(self._update)
+        self._retune()
+
+    def _preset(self, *_) -> None:
+        from lumacryst.builders.dislocation import PRESETS
+
+        name = self.preset.currentData()
+        if name is None:
+            return
+        line, plane, b, _lattice = PRESETS[name]
+        for w, v in ((self.line, line), (self.plane, plane), (self.burgers, b)):
+            w.blockSignals(True)
+            w.setText(" ".join(f"{x:g}" for x in v))
+            w.blockSignals(False)
+        self._update()
+
+    def _retune(self, *_) -> None:
+        cubic = self.elastic.currentData() == "cubic"
+        for widget, used in ((self.nu, not cubic), (self.c11, cubic), (self.c12, cubic),
+                             (self.c44, cubic)):  # fmt: skip
+            widget.setVisible(used)
+            label = self.form.labelForField(widget)
+            if label is not None:
+                label.setVisible(used)
+        self._update()
+
+    @staticmethod
+    def _triple(text: str, kind=float) -> tuple:
+        parts = text.replace(",", " ").split()
+        if len(parts) != 3:
+            raise ValueError("give three numbers")
+        return tuple(kind(float(p)) if kind is int else kind(p) for p in parts)
+
+    def params(self) -> dict:
+        cubic = ()
+        if self.elastic.currentData() == "cubic":
+            cubic = (self.c11.value(), self.c12.value(), self.c44.value())
+        return {
+            "line": self._triple(self.line.text(), int),
+            "plane": self._triple(self.plane.text(), int),
+            "burgers": self._triple(self.burgers.text()),
+            "radius": round(self.radius.value(), 4),
+            "length": round(self.length.value(), 4),
+            "nu": round(self.nu.value(), 4),
+            "cubic": cubic,
+            "fixed_shell": round(self.shell.value(), 4),
+        }
+
+    def _update(self, *_) -> None:
+        from lumacryst.builders.crystals import BuildError
+        from lumacryst.builders.dislocation import build_dislocation
+
+        try:
+            p = self.params()
+            out, report = build_dislocation(
+                self.structure.to_ase(), p["line"], p["plane"], p["burgers"],
+                radius=p["radius"], length=p["length"], nu=p["nu"],
+                cubic=p["cubic"] or None, fixed_shell=p["fixed_shell"],
+            )  # fmt: skip
+        except (BuildError, ValueError) as error:
+            self._show(False, str(error))
+            return
+        self._show(True, report.summary())
+        self.show_structure(out)
