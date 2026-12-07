@@ -33,6 +33,12 @@ version is 0, a minor bump may change behaviour.
   free, and has a Done button.
 
 ### Added
+- **Play a reaction path (B16).** Electronic → Interpolate a Path has a "Play
+  the path" button: the images open in a new tab and play from the first to the
+  last and back. The timeline has a "Back & forth" switch for any trajectory.
+- **A path from a moved selection.** Select atoms, choose an axis and a distance
+  (one cell length by default), and that becomes the other end of the path: an
+  adsorbate hopping to the next site, or a particle travelling down a nanotube.
 - **Slab position (D01).** Cleave Slab and Build → Surface can put the slab at
   the bottom of the cell with all the vacuum above it, instead of centred. The
   cell and the vacuum are the same either way; the preview shows the choice.

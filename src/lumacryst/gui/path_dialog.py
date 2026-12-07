@@ -10,7 +10,9 @@ from matplotlib.figure import Figure
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QDoubleSpinBox,
     QFileDialog,
+    QHBoxLayout,
     QLabel,
     QPushButton,
     QSpinBox,
@@ -22,6 +24,7 @@ from lumacryst.builders.path import (
     PathError,
     interpolate,
     match_atoms,
+    moved_copy,
     reorder,
 )
 from lumacryst.gui.builder_dialogs import _BuilderDialog
@@ -58,20 +61,50 @@ class PathDialog(_BuilderDialog):
         self.mic.setChecked(True)
         self.figure = Figure(figsize=(4.4, 2.0), dpi=100)
         self.canvas = FigureCanvasQTAgg(self.figure)
+        # The other way to give the far end: the selected atoms, moved.
+        self.move_axis = QComboBox()
+        for key, label in (("a", "along a"), ("b", "along b"), ("c", "along c"),
+                           ("x", "along x"), ("y", "along y"), ("z", "along z")):  # fmt: skip
+            self.move_axis.addItem(label, key)
+        self.move_axis.setCurrentIndex(2)
+        self.move_distance = QDoubleSpinBox()
+        self.move_distance.setRange(-500.0, 500.0)
+        self.move_distance.setDecimals(3)
+        self.move_distance.setSuffix(" Å")
+        self.move_button = QPushButton("Move the selected atoms")
+        self.move_button.setToolTip(
+            "Use this structure with the selected atoms moved as the other end: an "
+            "adsorbate hopping to the next site, or a particle travelling down a "
+            "nanotube. The distance starts as one cell length along the axis."
+        )
+        self.move_button.clicked.connect(self.use_moved_selection)
+        self.move_axis.currentIndexChanged.connect(self._default_distance)
+        self._default_distance()
+        move_row = QHBoxLayout()
+        move_row.addWidget(self.move_button, 1)
+        move_row.addWidget(self.move_axis)
+        move_row.addWidget(self.move_distance)
+        self.animate_button = QPushButton("Play the path")
+        self.animate_button.setToolTip(
+            "Open the images in a new tab and play them from the first to the last and back again."
+        )
+        self.animate_button.clicked.connect(self.animate)
         self.open_button = QPushButton("Open the path as a trajectory")
         self.open_button.clicked.connect(self.open_path)
         self.write_button = QPushButton("Write NEB folders…")
         self.write_button.clicked.connect(self.write_folders)
-        for button in (self.open_button, self.write_button):
+        for button in self._outputs():
             button.setEnabled(False)
 
         self.form.addRow("Other end", pick)
+        self.form.addRow("or", move_row)
         self.form.addRow("", self.end_label)
         self.form.addRow("Method", self.method)
         self.form.addRow("Images between", self.images)
         self.form.addRow("", self.match)
         self.form.addRow("", self.mic)
         self.form.addRow("", self.canvas)
+        self.form.addRow("", self.animate_button)
         self.form.addRow("", self.open_button)
         self.form.addRow("", self.write_button)
         self.method.currentIndexChanged.connect(self.recompute)
@@ -80,7 +113,53 @@ class PathDialog(_BuilderDialog):
             box.toggled.connect(self.recompute)
         self._show(False, "Choose the structure at the other end of the path.")
 
+    def _outputs(self):
+        return (self.animate_button, self.open_button, self.write_button)
+
     # ------------------------------------------------------------------ the ends
+    def _axis_vector(self) -> np.ndarray:
+        """Unit vector of the chosen axis (a lattice vector's direction, or x/y/z)."""
+        key = self.move_axis.currentData()
+        if key in "abc" and self.start.has_cell:
+            v = np.array(self.start.cell, float)["abc".index(key)]
+            return v / (np.linalg.norm(v) or 1.0)
+        return np.eye(3)["xyz".index(key) if key in "xyz" else "abc".index(key)]
+
+    def _default_distance(self, *_) -> None:
+        """One cell length along a lattice axis: the atoms arrive where they began,
+        one cell on, which is a full pass through a tube or a channel."""
+        key = self.move_axis.currentData()
+        if key in "abc" and self.start.has_cell:
+            length = float(np.linalg.norm(np.array(self.start.cell, float)["abc".index(key)]))
+            self.move_distance.setValue(round(length, 3))
+        elif self.move_distance.value() == 0:
+            self.move_distance.setValue(2.5)
+
+    def use_moved_selection(self) -> bool:
+        """Make the far end from this structure with the selected atoms moved."""
+        from lumacryst.core.data import Structure
+
+        selection = sorted(getattr(self.main, "selection", ()) or ())
+        try:
+            moved = moved_copy(self.start, selection,
+                               self._axis_vector() * self.move_distance.value())  # fmt: skip
+        except PathError as error:
+            self._show(False, str(error).capitalize() + ".")
+            return False
+        # The atoms are meant to go the long way: across the boundary is the point.
+        for box, on in ((self.mic, False), (self.match, False)):
+            box.blockSignals(True)
+            box.setChecked(on)
+            box.blockSignals(False)
+        self.method.blockSignals(True)
+        self.method.setCurrentIndex(max(0, self.method.findData("linear")))
+        self.method.blockSignals(False)
+        n = len(selection)
+        what = f"{n} selected atom{'s' if n != 1 else ''} moved"
+        how = f"{self.move_distance.value():g} Å {self.move_axis.currentText()}"
+        self.set_end(Structure.from_ase(moved), f"{what} {how}")
+        return bool(self.chain)
+
     def _pick_end(self) -> None:
         from lumacryst.io.readers import FILE_FILTER, ReadError, read_structure
 
@@ -107,7 +186,7 @@ class PathDialog(_BuilderDialog):
     # ------------------------------------------------------------------ the path
     def recompute(self, *_) -> None:
         self.chain, self.report = [], None
-        for button in (self.open_button, self.write_button):
+        for button in self._outputs():
             button.setEnabled(False)
         if self.end is None:
             self._show(False, "Choose the structure at the other end of the path.")
@@ -136,7 +215,7 @@ class PathDialog(_BuilderDialog):
         if self.report.warnings:
             text += "  " + self.report.warnings[0]
         self._show(True, text)
-        for button in (self.open_button, self.write_button):
+        for button in self._outputs():
             button.setEnabled(True)
         self._draw()
 
@@ -173,6 +252,18 @@ class PathDialog(_BuilderDialog):
         write(str(target), self.chain, format="extxyz")
         self.main.note_use("idpp" if self.method.currentData() == "idpp" else "molecule")
         return bool(self.main.open_file(target))
+
+    def animate(self) -> bool:
+        """Open the path and play it there and back, then get out of the way."""
+        if not self.open_path():
+            return False
+        timeline = self.main.timeline
+        timeline.loop.setChecked(True)
+        timeline.bounce.setChecked(True)
+        timeline.set_frame(0)
+        timeline.set_playing(True)
+        self.accept()  # the animation is in the main view, behind this dialog
+        return True
 
     def write_folders(self) -> str | None:
         """Write 00/POSCAR, 01/POSCAR, … as an NEB calculation expects."""

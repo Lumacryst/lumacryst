@@ -284,3 +284,88 @@ def test_a_bulk_crystal_is_enough_to_open_the_dialog(window):
     window.build_new("bulk", name="Cu", crystalstructure="fcc", a=3.6, cubic=True)
     assert window.data.structure is not None
     assert Structure.from_ase(bulk("Cu", "fcc", a=3.6, cubic=True)) is not None
+
+
+def test_moved_copy_carries_atoms_across_the_cell():
+    """A particle taken one lattice vector on: the end equals the start, and the
+    path between them, taken the long way, passes through the whole cell."""
+    from ase.build import nanotube
+
+    from lumacryst.builders.path import PathError, interpolate, moved_copy
+
+    tube = nanotube(6, 6, length=3, vacuum=6.0)
+    tube.pbc = True
+    centre = tube.cell.array.sum(axis=0) / 2
+    tube.append("He")
+    tube.positions[-1] = (centre[0], centre[1], 0.5)
+    particle = len(tube) - 1
+    c = tube.cell.array[2]
+    end = moved_copy(tube, [particle], c)
+    assert np.allclose(end.positions[:particle], tube.positions[:particle])
+    assert np.allclose(end.positions[particle] - tube.positions[particle], c)
+    chain, _report = interpolate(tube, end, images=9, method="linear", mic=False)
+    z = [image.positions[particle, 2] for image in chain]
+    assert len(chain) == 11 and np.allclose(np.diff(z), np.linalg.norm(c) / 10)
+    assert all(np.allclose(image.positions[:particle], tube.positions[:particle])
+               for image in chain)  # fmt: skip
+    # The shortest path would be no path at all: that is why the dialog turns it off.
+    short, _ = interpolate(tube, end, images=9, method="linear", mic=True)
+    assert np.allclose(short[5].positions[particle], tube.positions[particle], atol=1e-6)
+    for bad in ([], [len(tube) + 3]):
+        with pytest.raises(PathError):
+            moved_copy(tube, bad, c)
+    with pytest.raises(PathError):
+        moved_copy(tube, [particle], (0, 0, 0))
+
+
+def test_timeline_plays_back_and_forth(window):
+    timeline = window.timeline
+    timeline.set_range(4)
+    timeline.bounce.setChecked(True)
+    timeline.loop.setChecked(True)
+    seen = []
+    for _ in range(9):
+        timeline.advance()
+        seen.append(timeline.frame)
+    assert seen == [1, 2, 3, 2, 1, 0, 1, 2, 3]  # turns at each end, no jump
+    timeline.set_frame(0)
+    timeline._direction = 1
+    timeline.loop.setChecked(False)  # once there and back, then stop on the start
+    timeline.set_playing(True)
+    stopped = [timeline.advance() for _ in range(6)]
+    assert stopped == [True, True, True, True, True, False]
+    assert timeline.frame == 0 and not timeline.play_button.isChecked()
+    timeline.bounce.setChecked(False)
+    timeline.loop.setChecked(True)
+    timeline.set_range(1)
+
+
+def test_the_dialog_moves_a_selection_and_plays_the_path(window):
+    from ase.build import nanotube
+
+    from lumacryst.core.data import DataCollection
+    from lumacryst.gui.path_dialog import PathDialog
+    from lumacryst.pipeline.document import Document
+
+    tube = nanotube(5, 5, length=2, vacuum=6.0)
+    tube.pbc = True
+    centre = tube.cell.array.sum(axis=0) / 2
+    tube.append("Li")
+    tube.positions[-1] = (centre[0], centre[1], 0.3)
+    window.activate(Document.from_data(DataCollection(structure=Structure.from_ase(tube))), "tube")
+    dlg = PathDialog(window.data.structure, window)
+    assert dlg.move_distance.value() == pytest.approx(tube.cell.lengths()[2], abs=1e-3)
+    assert not dlg.use_moved_selection() and "select" in dlg.preview.text().lower()
+    window.set_selection([len(tube) - 1])
+    assert dlg.use_moved_selection()
+    assert not dlg.mic.isChecked() and dlg.method.currentData() == "linear"
+    assert "1 selected atom moved" in dlg.end_label.text()
+    n = len(dlg.chain)
+    assert dlg.animate_button.isEnabled() and dlg.animate()
+    assert window.document.n_frames == n
+    assert window.timeline.bounce.isChecked() and window.timeline.play_button.isChecked()
+    li = window.data.structure.positions[-1][2]
+    window.timeline.advance()
+    assert window.data.structure.positions[-1][2] > li  # the particle is on its way
+    window.timeline.set_playing(False)
+    window.timeline.bounce.setChecked(False)

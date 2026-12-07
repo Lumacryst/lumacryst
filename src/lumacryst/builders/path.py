@@ -211,6 +211,30 @@ def interpolate(start, end, images: int = DEFAULT_IMAGES, method: str = "idpp",
     return chain, report
 
 
+def moved_copy(structure, indices, vector):
+    """``structure`` with the atoms ``indices`` moved by ``vector`` (Cartesian, Å):
+    the far end of a path in which a few atoms travel and the rest stay, such as an
+    adsorbate hopping to the next site or a particle going down a nanotube.
+
+    Positions are *not* wrapped back into the cell, so interpolating to the result
+    (with the shortest-path option off) carries the atoms the whole way; a move of
+    one lattice vector ends on a structure identical to the start.
+    """
+    atoms = _as_ase(structure).copy()
+    chosen = sorted({int(i) for i in indices})
+    if not chosen:
+        raise PathError("select the atoms that move first")
+    if chosen[0] < 0 or chosen[-1] >= len(atoms):
+        raise PathError("the selection does not belong to this structure")
+    shift = np.asarray(vector, float).reshape(-1)
+    if shift.shape != (3,) or not np.all(np.isfinite(shift)):
+        raise PathError("the move needs three numbers")
+    if float(np.linalg.norm(shift)) < 1e-6:
+        raise PathError("the move has no length")
+    atoms.positions[chosen] += shift
+    return atoms
+
+
 def match_atoms(first, second, tolerance: float = FAR, by_element: bool = True) -> Match:
     """Which atom of ``second`` corresponds to each atom of ``first`` (A11).
 

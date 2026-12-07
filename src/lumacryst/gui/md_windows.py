@@ -65,13 +65,21 @@ class Timeline(QWidget):
         self.loop.setText("Loop")
         self.loop.setCheckable(True)
         self.loop.setChecked(True)
+        self.bounce = QToolButton()
+        self.bounce.setText("Back && forth")
+        self.bounce.setCheckable(True)
+        self.bounce.setToolTip(
+            "Play to the last frame and then backwards to the first, instead of "
+            "jumping back to the start. Right for a reaction path."
+        )
+        self._direction = 1
         self.timer = QTimer(self)
         self.timer.setInterval(100)
         self.timer.timeout.connect(self.advance)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(6, 2, 6, 2)
         for w in (self.play_button, self.slider, self.spin, self.total, self.step, self.fps,
-                  self.loop):  # fmt: skip
+                  self.loop, self.bounce):  # fmt: skip
             lay.addWidget(w, 1 if w is self.slider else 0)
 
     def set_range(self, n_frames: int, frame: int = 0) -> None:
@@ -112,8 +120,22 @@ class Timeline(QWidget):
 
     def advance(self) -> bool:
         """Next frame; at the end loop or stop. Returns False when it stopped."""
+        last = self.slider.maximum()
+        if self.bounce.isChecked() and last > 0:
+            k = self.frame + self._direction * self.step.value()
+            if k >= last or k <= 0:  # turn round at either end, landing on it
+                k = min(max(k, 0), last)
+                if k == 0 and self._direction < 0 and not self.loop.isChecked():
+                    self._direction = 1
+                    self.set_frame(0)
+                    self.set_playing(False)  # one trip there and back
+                    return False
+                self._direction = -1 if k == last else 1
+            self.set_frame(k)
+            return True
+        self._direction = 1
         k = self.frame + self.step.value()
-        if k > self.slider.maximum():
+        if k > last:
             if not self.loop.isChecked():
                 self.set_playing(False)
                 return False
