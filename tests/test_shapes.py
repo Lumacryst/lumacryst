@@ -362,3 +362,21 @@ def test_the_commands_are_bound(window):
     for cid in ("surface.wulff", "build.nanocrystal", "build.polycrystal"):
         assert window.registry[cid].handler is not None
         assert not window.registry[cid].planned
+
+
+def test_a_polycrystal_has_no_seam_at_the_box_faces():
+    """A grain that crosses a face is one crystal on both sides of it. (Each grain
+    was once filled from one lattice and its far side claimed by the seed's image,
+    which left a wall of misfit atoms on every face of the box.)"""
+    from ase.build import bulk
+
+    from lumacryst.analysis import ptm
+    from lumacryst.builders.polycrystal import polycrystal
+
+    atoms, _ = polycrystal(bulk("Fe", "bcc", a=2.866, cubic=True), size=40.0, grains=3, seed=2)
+    crystalline = ptm.classify(atoms, kinds=("bcc",)).codes > 0
+    pos = atoms.get_positions(wrap=True)
+    near_face = ((pos < 3.0) | (pos > 37.0)).any(axis=1)
+    inside = crystalline[~near_face].mean()
+    assert crystalline[near_face].mean() > inside - 0.1  # it was 14 % against 70 %
+    assert inside > 0.4

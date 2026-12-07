@@ -445,7 +445,7 @@ class GrainsWindow(_ReportWindow):
         self.body.addWidget(self.table, 2)
         self.finish("Orientations from polyhedral template matching, joined where "
                     "neighbours differ by less than the threshold (cubic symmetry allowed "
-                    "for). About 1.4 ms an atom. A twin is a grain boundary here.")  # fmt: skip
+                    "for). A twin is a grain boundary here.")  # fmt: skip
 
     def _compute(self, s):
         from lumacryst.analysis.grains import find_grains

@@ -77,19 +77,17 @@ def test_a_perfect_crystal_matches_its_own_template_exactly(atoms, expected):
     # offering cubic diamond for a steel sample only invites a wrong match.
     report = ptm.classify(atoms, kinds=(expected,), orientations=False)
     assert report.counts[expected] == len(atoms), report.text()
-    # A perfect lattice against its own template leaves machine noise, not a fit.
-    assert np.nanmax(report.rmsd) < 1e-12
+    # A perfect lattice against its own template leaves machine noise, not a fit
+    # (the RMSD is the square root of a difference of two sums, so 1e-16 reads 1e-8).
+    assert np.nanmax(report.rmsd) < 1e-6
 
 
-def test_the_shortcut_agrees_with_the_exhaustive_search():
-    """Templates are ranked by their distance spectrum and only the best few are
-    matched in full. That is a real shortcut, so it has to be shown not to change
-    the answer."""
+def test_the_engine_agrees_with_the_exhaustive_search_on_a_perfect_crystal():
     atoms = fcc()
     fast = ptm.classify(atoms, orientations=False)
     thorough = ptm.classify(atoms, orientations=False, thorough=True)
     assert np.array_equal(fast.codes, thorough.codes)
-    assert np.allclose(fast.rmsd, thorough.rmsd, atol=1e-12, equal_nan=True)
+    assert np.allclose(fast.rmsd, thorough.rmsd, atol=1e-6, equal_nan=True)
 
 
 def test_ptm_identifies_a_hot_crystal_that_cna_gives_up_on():
@@ -244,33 +242,68 @@ def test_without_a_lattice_constant_the_strain_is_relative_and_says_so():
     assert any("median spacing" in note for note in report.notes), report.notes
 
 
-def test_the_batched_path_agrees_with_the_exact_one():
-    """The fast path is the whole point of the module being usable, so it is held
-    against the exact matcher atom by atom rather than trusted."""
-    atoms = bulk("Fe", "bcc", a=2.87, cubic=True) * (2, 2, 2)
-    lists = ptm._neighbourhoods(atoms, 16)
-    targets = np.stack([ptm._unit_rms(lists[i][:14]) for i in range(len(atoms))])
+@pytest.mark.parametrize("kind", ["fcc", "hcp", "bcc", "ico", "cubic diamond"])
+def test_the_engine_agrees_with_the_exhaustive_search_where_it_matters(kind):
+    """On a shaken crystal and on rubble. Every atom the exhaustive search (all
+    frames, Hungarian assignment) puts under an RMSD of 0.12 must come out of the
+    engine with the same RMSD, and no other atom may come out under it."""
+    from lumacryst.analysis import ptm_engine
 
-    fast, _rotations, _orders = ptm._match_batch(targets, "bcc")
-    exact = np.array([ptm._match(lists[i][:14], "bcc")[0] for i in range(len(atoms))])
-    assert np.allclose(fast, exact, atol=1e-12)
-
-
-def test_the_batched_path_agrees_on_a_disordered_structure():
-    """Where it matters: a perfect crystal is the easy case for both."""
-    atoms = bulk("Fe", "bcc", a=2.87, cubic=True) * (3, 3, 3)
     rng = np.random.default_rng(5)
-    atoms.positions += rng.normal(0.0, 0.12, atoms.positions.shape)
-    lists = ptm._neighbourhoods(atoms, 16)
-    targets = np.stack([ptm._unit_rms(lists[i][:14]) for i in range(len(atoms))])
+    made = {"fcc": bulk("Cu", "fcc", a=3.61, cubic=True) * (3, 3, 3),
+            "hcp": bulk("Mg", "hcp", a=3.21, c=3.21 * np.sqrt(8 / 3)) * (4, 4, 3),
+            "bcc": bulk("Fe", "bcc", a=2.87, cubic=True) * (4, 4, 4),
+            "ico": bulk("Cu", "fcc", a=3.61, cubic=True) * (3, 3, 3),
+            "cubic diamond": bulk("Si", "diamond", a=5.43, cubic=True) * 2}[kind]  # fmt: skip
+    need = ptm.KINDS[kind]
+    for sigma in (0.08, 0.2, 0.6):
+        atoms = made.copy()
+        atoms.positions += rng.normal(0.0, sigma, atoms.positions.shape)
+        vectors, _ = ptm_engine.neighbour_table(atoms, need)
+        pick = rng.choice(len(atoms), 40, replace=False)
+        fast = ptm_engine.match(vectors[pick], kind)[0]
+        exact = np.array([ptm._exact(vectors[i], kind)[0] for i in pick])
+        good = exact < 0.12
+        assert np.allclose(fast[good], exact[good], atol=1e-6), (kind, sigma)
+        assert np.all(fast[~good] >= 0.12 - 1e-6), (kind, sigma)
 
-    fast, _r, _o = ptm._match_batch(targets, "bcc")
-    exact = np.array([ptm._match(lists[i][:14], "bcc")[0] for i in range(len(atoms))])
-    both = np.isfinite(fast) & np.isfinite(exact)
-    # The batched path may fail to find a correspondence where the exact one
-    # does; it must never claim a better RMSD than the exact search found.
-    assert np.all(fast[both] >= exact[both] - 1e-9)
-    assert np.allclose(fast[both], exact[both], atol=1e-6)
+
+def test_the_rmsd_is_the_one_the_paper_defines():
+    """One atom moved by hand: with k + 1 points, mean template distance 1 and the
+    best scale, moving one of fcc's twelve neighbours outwards by 10 % of the
+    neighbour distance gives an RMSD that can be worked out on paper."""
+    from lumacryst.analysis import ptm_engine
+
+    ref = ptm_engine.reference("fcc")
+    assert np.linalg.norm(ref, axis=1).mean() == pytest.approx(1.0)
+    moved = ref.copy() * 2.5
+    moved[3] *= 1.1
+    value = ptm_engine.match(moved[None], "fcc")[0][0]
+    # by hand: remove the barycentre of the 13 points, fit the scale, no rotation
+    u = moved / np.linalg.norm(moved, axis=1).mean()
+    x = np.vstack([np.zeros(3), u])
+    x -= x.mean(axis=0)
+    w = np.vstack([np.zeros(3), ref])
+    w -= w.mean(axis=0)
+    scale = (x * w).sum() / (x * x).sum()
+    assert value == pytest.approx(np.sqrt(((scale * x - w) ** 2).sum() / 13), abs=1e-9)
+    assert 0.02 < value < 0.03
+
+
+def test_a_polycrystal_is_quick():
+    """The regression this engine exists for: atoms no template fits (a grain
+    boundary) used to go to a slow search, minutes for a real sample."""
+    import time
+
+    rng = np.random.default_rng(2)
+    atoms = bulk("Fe", "bcc", a=2.87, cubic=True) * (14, 14, 14)  # 5488 atoms
+    rubble = atoms.positions[:, 0] < 0.4 * atoms.cell[0, 0]  # a slab of it, like a boundary
+    atoms.positions[rubble] += rng.normal(0.0, 0.5, (int(rubble.sum()), 3))
+    start = time.perf_counter()
+    report = ptm.classify(atoms)
+    assert time.perf_counter() - start < 5.0  # it is about 0.4 s
+    assert 0.2 < report.fractions()["bcc"] < 0.7
+    assert not any("exact" in note for note in report.notes)
 
 
 def test_every_default_template_classifies_its_own_perfect_crystal():
@@ -291,7 +324,7 @@ def test_every_default_template_classifies_its_own_perfect_crystal():
 def test_the_default_templates_are_the_ones_a_metal_can_be():
     """Each template costs time, and offering cubic diamond for a steel sample is
     a chance of a wrong match for no benefit."""
-    assert ptm.DEFAULT_KINDS == ("fcc", "hcp", "bcc", "ico")
+    assert ptm.DEFAULT_KINDS == ("fcc", "hcp", "bcc")
     assert set(ptm.DEFAULT_KINDS) <= set(ptm.KINDS)
 
 
@@ -301,8 +334,15 @@ def test_classify_reports_progress_and_can_be_stopped():
     ptm.classify(atoms, orientations=False, progress=lambda d, t, w="": seen.append((d, t, w)))
     assert seen, "no progress was reported"
 
+    assert seen[-1][0] == seen[-1][1]  # one count over all the templates, to the end
+    assert [s[0] for s in seen] == sorted(s[0] for s in seen)
+
     def stop(done, total, what=""):
         raise ptm.PtmCancelled("stopped")
 
+    # other atoms, or the matching remembered from the run above would be reused
+    other = bulk("Fe", "bcc", a=2.9, cubic=True) * (3, 3, 3)
     with pytest.raises(ptm.PtmCancelled):
-        ptm.classify(atoms, orientations=False, progress=stop)
+        ptm.classify(other, orientations=False, progress=stop)
+    with pytest.raises(ptm.PtmCancelled):
+        ptm.classify(other, orientations=False, cancelled=lambda: True)

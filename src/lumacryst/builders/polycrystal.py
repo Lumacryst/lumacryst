@@ -161,7 +161,7 @@ def polycrystal(structure, size: float = 40.0, grains: int = 8, seed: int = 0,
     # the 27 periodic images of every seed, so a boundary continues across the faces
     shifts = np.array([[i, j, k] for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1)])
     images = (seeds[None, :, :] + (shifts[:, None, :] * sides[None, None, :])).reshape(-1, 3)
-    owner_of_image = np.tile(np.arange(int(grains)), len(shifts))
+    home_image = int(np.flatnonzero((shifts == 0).all(axis=1))[0]) * int(grains)
 
     symbols: list[str] = []
     positions: list[np.ndarray] = []
@@ -171,18 +171,27 @@ def polycrystal(structure, size: float = 40.0, grains: int = 8, seed: int = 0,
     base = base - base.mean(axis=0)
     block_symbols = block.get_chemical_symbols()
     for index, rotation in enumerate(orientations):
+        # One lattice per grain, anchored at its seed, and the grain is the seed's
+        # own Voronoi cell among all the images; atoms of it that lie outside the box
+        # are then wrapped in. (Filling the box from the seed's lattice and letting
+        # the seed's *images* claim atoms, as this did, puts the far side of a grain
+        # on a lattice that is not shifted by the box: a seam through every grain
+        # that crosses a face, which structure identification showed as a wall of
+        # unidentified atoms on all six faces.)
         turned = base @ rotation.T + seeds[index]
-        inside = np.all((turned >= -1e-9) & (turned < sides[None, :] - 1e-9), axis=1)
+        inside = np.all(np.abs(turned - seeds[index]) <= sides[None, :] / 2 + 1e-9, axis=1)
         if not inside.any():
             continue
         candidates = turned[inside]
-        # which seed image is nearest: that decides the grain
-        distances = np.linalg.norm(candidates[:, None, :] - images[None, :, :], axis=2)
-        nearest = owner_of_image[np.argmin(distances, axis=1)]
-        mine = nearest == index
+        nearest = np.empty(len(candidates), dtype=np.int64)
+        for start in range(0, len(candidates), 20000):  # the distance table in pieces
+            part = candidates[start : start + 20000]
+            distances = np.linalg.norm(part[:, None, :] - images[None, :, :], axis=2)
+            nearest[start : start + 20000] = np.argmin(distances, axis=1)
+        mine = nearest == home_image + index
         picked = np.flatnonzero(inside)[mine]
         symbols.extend(block_symbols[i] for i in picked)
-        positions.append(turned[inside][mine])
+        positions.append(np.mod(candidates[mine], sides[None, :]))
         labels.extend([index] * int(mine.sum()))
     if not positions:
         raise PolycrystalError("no atoms ended up in the box; ask for a larger one")

@@ -2521,6 +2521,10 @@ class IdentifyStructure(Step):
     method: str = "cna"
     cutoff: float = 0.0  # 0 = let the method choose
     reference_file: str = ""  # Wigner-Seitz compares against a perfect lattice
+    #: Template matching only: the structures to look for (empty: fcc, hcp, bcc),
+    #: and whether each atom's RMSD is kept as the property ``ptm_rmsd``.
+    kinds: tuple[str, ...] = ()
+    keep_rmsd: bool = False
 
     def apply(self, data):
         from lumacryst.analysis import structure_id as sid
@@ -2542,6 +2546,7 @@ class IdentifyStructure(Step):
                 self.method,
                 reference=reference,
                 cutoff=self.cutoff or None,
+                kinds=tuple(self.kinds) or None,
             )
         except sid.StructureIdError as e:
             raise StepError(str(e)) from e
@@ -2549,6 +2554,9 @@ class IdentifyStructure(Step):
         atoms = s.to_ase()
         column = report.codes if report.codes is not None else report.values
         atoms.set_array(self.property_name(), np.asarray(column, float), float)
+        if self.keep_rmsd and "rmsd" in report.extras:
+            atoms.set_array(f"{self.property_name()}_rmsd",
+                            np.asarray(report.extras["rmsd"], float), float)  # fmt: skip
         out = _rebuild(data, atoms)
         # The label names travel with the data so the colour bar and the legend
         # can say "fcc" rather than "2".
@@ -2557,9 +2565,12 @@ class IdentifyStructure(Step):
             "method": self.method,
             "labels": list(report.method.labels),
             "unit": report.method.unit,
+            "counts": {k: int(v) for k, v in report.counts.items()},
+            "notes": list(report.notes),
         }
-        out.metadata["structure_id"] = named
-        return out
+        # a new dict: the metadata is shared with the step's input, and with every
+        # other result in the evaluator's cache that came from it
+        return out.replace(metadata={**out.metadata, "structure_id": named})
 
     def property_name(self) -> str:
         return self.method

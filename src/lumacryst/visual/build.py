@@ -186,6 +186,9 @@ class Style:
     color_by: str | None = None
     color_map: str = DEFAULT_MAP
     color_range: tuple[float, float] | None = None
+    #: Colours chosen for named structure types, as (label, "#rrggbb") pairs; a
+    #: label not listed keeps its default (fcc green, hcp red, bcc blue, ...).
+    label_colors: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self):
         if self.mode not in STYLES:
@@ -212,7 +215,7 @@ REMEMBERED_FIELDS = ("background_mode", "background", "background_top_mode",
                      "background_top_custom", "mode", "color_scheme", "show_axes",
                      "render_mode", "projection", "atom_scale", "bond_radius",
                      "ambient_occlusion", "ao_radius", "shadows", "shadow_reach",
-                     "show_legend", "legend_corner", "show_scale_bar",
+                     "show_legend", "legend_corner", "show_scale_bar", "label_colors",
                      "scale_bar_corner")  # fmt: skip
 
 
@@ -400,8 +403,22 @@ def atom_colors(data: DataCollection, style: Style) -> np.ndarray:
 
         values = values_of(data, style.color_by)
         if values is not None and len(values) == len(numbers):
+            labels = structure_labels(data, style)
+            if labels:
+                from lumacryst.visual.structure_colors import colours_for
+
+                return colours_for(values, labels, style.label_colors)
             return colors_for(values, style.color_map, style.color_range)
     return element_colors(numbers, style.color_scheme)
+
+
+def structure_labels(data: DataCollection, style: Style) -> tuple[str, ...]:
+    """The names of the kinds the atoms are coloured by, when the colouring is a
+    structure identification drawn with the ``labels`` map; otherwise empty."""
+    if not style.color_by or style.color_map != "labels":
+        return ()
+    named = (data.metadata or {}).get("structure_id", {}).get(style.color_by)
+    return tuple(named.get("labels", ())) if named else ()
 
 
 def atom_radii(numbers: np.ndarray, style: Style) -> np.ndarray:
@@ -635,6 +652,22 @@ def _legend(data: DataCollection, style: Style) -> Legend | None:
     """
     from lumacryst.visual.scene import Legend
 
+    labels = structure_labels(data, style)
+    if labels:
+        # a structure identification: one row per kind that is present
+        from lumacryst.analysis.properties import values_of
+        from lumacryst.visual.structure_colors import colour_of
+
+        values = values_of(data, style.color_by)
+        if values is None:
+            return None
+        counts = np.bincount(np.nan_to_num(values).astype(int).clip(0), minlength=len(labels))
+        entries = tuple(
+            (f"{name} ({int(counts[k])})", colour_of(name, style.label_colors, k))
+            for k, name in enumerate(labels) if counts[k]
+        )  # fmt: skip
+        return Legend(entries=entries, corner=style.legend_corner,
+                      color=foreground_for(style.background))  # fmt: skip
     if style.color_by:
         return None
     s = data.structure

@@ -327,9 +327,28 @@ def polycrystals() -> bool:
     # given orientations are used rather than random ones
     given = [np.eye(3)] * 3
     aligned, _ = polycrystal(crystal, size=25.0, grains=3, seed=0, rotations=given)
-    ok &= check("given orientations make one crystal again", "> 0.95 of bulk density",
-                f"{len(aligned) / 25.0**3 / bulk_density:.3f}",
-                len(aligned) / 25.0**3 / bulk_density > 0.95)  # fmt: skip
+    # the grains then differ only by where their lattices start, so the density is
+    # near the bulk's and every atom that has a structure has the orientation given
+    from lumacryst.analysis import ptm
+
+    found = ptm.classify(aligned)
+    clean = found.rmsd < 0.01  # atoms inside a grain; those at a boundary are distorted
+    turned = 2 * np.degrees(np.arccos(np.clip(np.abs(found.orientation[clean, 3]), 0, 1)))
+    dense = len(aligned) / 25.0**3 / bulk_density
+    ok &= check("given orientations are the ones the grains have",
+                "> 0.9 of bulk density, < 0.01° off",
+                f"{dense:.3f}, {turned.max():.4f}° over {int(clean.sum())} atoms",
+                dense > 0.9 and clean.sum() > 300 and turned.max() < 0.01)  # fmt: skip
+
+    # a grain that crosses a face of the box is one crystal on both sides of it
+    big, _ = polycrystal(bulk("Fe", "bcc", a=2.866, cubic=True), size=60.0, grains=4, seed=2)
+    named = ptm.classify(big, kinds=("bcc",)).codes > 0
+    at = big.get_positions(wrap=True)
+    face = ((at < 3.0) | (at > 57.0)).any(axis=1)
+    ok &= check("no seam at the box faces: bcc atoms near a face against inside",
+                "within 5 points",
+                f"{100 * named[face].mean():.0f} % against {100 * named[~face].mean():.0f} %",
+                abs(named[face].mean() - named[~face].mean()) < 0.05)  # fmt: skip
 
     refused = 0
     for kwargs in ({"grains": 0}, {"size": -5.0}, {"grains": 500},

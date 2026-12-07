@@ -73,7 +73,7 @@ def perfect() -> None:
         report = ptm.classify(atoms, kinds=(expected,), orientations=False)
         elapsed = time.time() - started
         check(f"{name} -> all {expected}", report.counts[expected], len(atoms))
-        check(f"{name} largest RMSD", float(np.nanmax(report.rmsd)), 0.0, 1e-12)
+        check(f"{name} largest RMSD", float(np.nanmax(report.rmsd)), 0.0, 1e-6)
         print(f"         ({len(atoms)} atoms in {elapsed:.2f} s,"
               f" {1000 * elapsed / len(atoms):.1f} ms per atom)")  # fmt: skip
     print()

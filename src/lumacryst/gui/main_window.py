@@ -186,6 +186,7 @@ class MainWindow(QMainWindow):
         #: The region being dragged: {"points": [...], "modifiers": (...), "pane": i}.
         self._region: dict | None = None
         self.scene_panel = None
+        self.structure_id_panel = None
         self.salt_window = None
         self.clusters_window = None
         self.phonon_window = None
@@ -444,16 +445,20 @@ class MainWindow(QMainWindow):
         One window serves every method; the ribbon's named buttons open it with
         theirs already chosen, since those are the ones people reach for.
         """
-        from lumacryst.gui.structure_id_window import StructureIdWindow
-
         if self.data is None:
-            return
-        dialog = StructureIdWindow(self)
+            return None
+        if self.structure_id_panel is None:
+            from lumacryst.gui.structure_id_panel import StructureIdPanel
+
+            self.structure_id_panel = StructureIdPanel(self)
+            self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.structure_id_panel)
+        panel = self.structure_id_panel
         if method:
-            index = dialog.method.findData(method)
-            if index >= 0:
-                dialog.method.setCurrentIndex(index)
-        dialog.exec()
+            panel.set_method(method)
+        panel.show()
+        panel.raise_()
+        panel.sync()
+        return panel
 
     def _set_crash_reporting(self, on: bool) -> None:
         """Turn opt-in crash reporting on or off (Q06), saying what that means.
@@ -912,6 +917,8 @@ class MainWindow(QMainWindow):
             rs.cylinders.append(tubes)
         if self.scene_panel is not None and self.scene_panel.isVisible():
             self.scene_panel.sync()
+        if self.structure_id_panel is not None and self.structure_id_panel.isVisible():
+            self.structure_id_panel.sync()
         overlay = self._measure_overlay()
         if overlay is not None:
             rs.lines.append(overlay)
