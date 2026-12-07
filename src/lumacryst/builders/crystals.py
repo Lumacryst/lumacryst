@@ -114,8 +114,10 @@ def build_standard_surface(
     a: float | None = None,
     c: float | None = None,
     orthogonal: bool = False,
+    position: str = "centre",
 ):
-    """A standard metal surface. ``vacuum`` is the total gap between periodic images (Å)."""
+    """A standard metal surface. ``vacuum`` is the total gap between periodic images (Å).
+    ``position``: where the slab sits in the cell, see :func:`place_slab`."""
     import ase.build
 
     if surface not in STANDARD_SURFACES:
@@ -141,7 +143,7 @@ def build_standard_surface(
     except Exception as e:
         raise BuildError(f"cannot build {SURFACE_LABELS[surface]} for {symbol}: {e}") from e
     atoms.pbc = True  # periodic in z too, as plane-wave codes expect
-    return atoms
+    return _positioned(atoms, position)
 
 
 # ------------------------------------------------------------------------- cleave (D01, D03)
@@ -219,8 +221,12 @@ def cleave(
     termination: int = 0,
     repeat: tuple[int, int] = (1, 1),
     conventional: bool = True,
+    position: str = "centre",
+    exact_vacuum: bool = False,
 ):
-    """Cut a slab (surface normal along c, vacuum on top) from bulk ``atoms``."""
+    """Cut a slab (surface normal along c) from bulk ``atoms``. ``position``: where
+    the slab sits in the cell, see :func:`place_slab`. ``exact_vacuum``: make the
+    gap the ``vacuum`` asked for, see :func:`set_slab_vacuum`."""
     from pymatgen.io.ase import AseAtomsAdaptor
 
     terms = slab_terminations(atoms, miller, thickness, vacuum, conventional)
@@ -239,6 +245,76 @@ def cleave(
     for key in list(out.arrays):  # drop pymatgen bookkeeping arrays
         if key not in ("numbers", "positions", "tags", "momenta", "initial_magmoms"):
             del out.arrays[key]
+    if exact_vacuum and vacuum > 0:
+        out = set_slab_vacuum(out, vacuum)
+    return _positioned(out, position)
+
+
+def set_slab_vacuum(atoms, vacuum: float):
+    """Make the empty space above the slab exactly ``vacuum`` Å, measured along the
+    surface normal from the top atom to the bottom atom of the next image, and
+    centre the slab in it.
+
+    The slab generator only promises *at least* the vacuum asked for: it adds whole
+    stacking periods of the crystal, so 15 Å on Pt(111) comes back as 22.6 Å. The
+    c vector is rescaled, keeping its direction, so the in-plane cell and the atoms
+    of the slab are untouched.
+    """
+    out = atoms.copy()
+    cell = out.cell.array.copy()
+    normal = np.cross(cell[0], cell[1])
+    normal = normal / np.linalg.norm(normal)
+    span = float(cell[2] @ normal)
+    if len(out) == 0 or abs(span) < 1e-9:
+        return out
+    heights = out.positions @ normal
+    cell[2] *= (float(np.ptp(heights)) + float(vacuum)) / span
+    out.set_cell(cell, scale_atoms=False)
+    return place_slab(out, "centre")
+
+
+def _positioned(atoms, position: str):
+    """The builders centre a slab already, so "centre" leaves the atoms exactly as
+    they were built (older projects rebuild to the same numbers)."""
+    if position not in SLAB_POSITIONS:
+        raise BuildError(f"slab position must be one of {', '.join(SLAB_POSITIONS)}")
+    return atoms if position == "centre" else place_slab(atoms, position)
+
+
+#: Where a slab sits along c: in the middle with half the vacuum on each side, or
+#: with its bottom layer at the bottom of the cell and all the vacuum above it.
+SLAB_POSITIONS = ("centre", "bottom")
+
+
+def place_slab(atoms, position: str = "centre"):
+    """Move a slab along c to ``position`` ("centre" or "bottom"); the cell, and so
+    the vacuum, is unchanged. Heights are measured along the surface normal, and
+    the shift is along c, so a tilted c axis is handled.
+
+    "bottom" puts the lowest atom at height exactly 0, the layout many DFT set-ups
+    expect (fixed layers at the bottom, dipole correction in the vacuum above).
+    """
+    if position not in SLAB_POSITIONS:
+        raise BuildError(f"slab position must be one of {', '.join(SLAB_POSITIONS)}")
+    out = atoms.copy()
+    if len(out) == 0:
+        return out
+    cell = out.cell.array
+    normal = np.cross(cell[0], cell[1])
+    normal = normal / np.linalg.norm(normal)
+    span = float(cell[2] @ normal)  # height of the cell along the normal
+    if abs(span) < 1e-9:
+        raise BuildError("the cell has no height along the surface normal")
+    heights = out.positions @ normal
+    low, high = float(heights.min()), float(heights.max())
+    target = 0.0 if position == "bottom" else (span - (high - low)) / 2
+    out.positions += (target - low) / span * cell[2]
+    if position == "bottom" and abs(cell[0, 2]) < 1e-9 and abs(cell[1, 2]) < 1e-9:
+        # The usual slab cell, a and b in the xy plane: make the bottom layer exactly
+        # zero, so that no atom is wrapped to the top of the cell by a rounding error.
+        z = out.positions[:, 2]
+        z[np.abs(z) < 1e-9] = 0.0
+        out.positions[:, 2] = z
     return out
 
 

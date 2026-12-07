@@ -7,6 +7,11 @@ version is 0, a minor bump may change behaviour.
 
 ## [Unreleased]
 
+### Fixed
+- **Cleave Slab now makes the vacuum you type.** The slab generator only
+  promised at least that much and rounded up to whole stacking periods, so 15 Å
+  on Pt(111) came out as 22.6 Å. Slabs in existing projects are not changed.
+
 ### Changed
 - **Placing adsorbates is now a live preview (D07).** The Adsorption Sites panel
   draws what Place would add as pale atoms in the main view. The arrow buttons
@@ -21,6 +26,9 @@ version is 0, a minor bump may change behaviour.
   free, and has a Done button.
 
 ### Added
+- **Slab position (D01).** Cleave Slab and Build → Surface can put the slab at
+  the bottom of the cell with all the vacuum above it, instead of centred. The
+  cell and the vacuum are the same either way; the preview shows the choice.
 - **Build → Interstitials (B11): place interstitials with a live preview.** Every
   interstitial site of the structure is marked, coloured by type. The arrows step
   a pale preview atom from site to site, a site type can be chosen, and Place

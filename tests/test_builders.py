@@ -17,11 +17,19 @@ from lumacryst.builders.crystals import (
     slab_terminations,
 )
 from lumacryst.commands.context import classify, vacuum_gaps
-from lumacryst.core.data import Structure
+from lumacryst.core.data import DataCollection, Structure
 from lumacryst.io.readers import read_structure
 from lumacryst.io.writers import WriteError, guess_write_format, write_structure
 from lumacryst.pipeline.document import BuildSource, Document, PipelineState
-from lumacryst.pipeline.steps import AddAdsorbate, CleaveSlab, FixAtoms, FixLayers, SetVacuum, Step
+from lumacryst.pipeline.steps import (
+    AddAdsorbate,
+    CleaveSlab,
+    FixAtoms,
+    FixLayers,
+    SetVacuum,
+    Step,
+    StepError,
+)
 
 EXAMPLES = {  # crystal structure -> (name, a, c)
     "fcc": ("Cu", 3.61, None), "bcc": ("Fe", 2.87, None), "hcp": ("Ru", 2.71, 4.28),
@@ -276,3 +284,69 @@ def test_moire_is_a_saveable_builder():
     assert "13.17" in doc.state.source.describe()
     again = source_from_dict(doc.state.source.to_dict())
     assert again == doc.state.source and len(again.load().structure) == 76
+
+
+def test_slab_position_bottom_keeps_the_cell_and_the_slab():
+    """All the vacuum on top: same cell, same slab, lowest layer at exactly 0."""
+    from lumacryst.builders.crystals import build_standard_surface, place_slab
+
+    pt = bulk("Pt", "fcc", a=3.92)
+    centred = cleave(pt, (1, 1, 1), thickness=8.0, vacuum=15.0)
+    low = cleave(pt, (1, 1, 1), thickness=8.0, vacuum=15.0, position="bottom")
+    assert np.allclose(low.cell.array, centred.cell.array)
+    z, zc = low.positions[:, 2], centred.positions[:, 2]
+    assert z.min() == 0.0 and zc.min() > 5.0
+    assert np.ptp(z) == pytest.approx(np.ptp(zc))
+    assert low.cell[2, 2] - z.max() == pytest.approx(centred.cell[2, 2] - np.ptp(zc))  # all above
+    assert np.allclose(low.positions - centred.positions, [0, 0, -zc.min()], atol=1e-9)
+    assert np.allclose(low.get_scaled_positions(wrap=True)[:, 2].min(), 0.0)  # nothing wrapped
+    # ...and back again; a standard surface takes the same option.
+    again = place_slab(low, "centre")
+    assert np.allclose(again.positions, centred.positions, atol=1e-9)
+    surf = build_standard_surface("fcc111", "Pt", (2, 2, 3), 12.0, position="bottom")
+    assert surf.positions[:, 2].min() == 0.0
+    assert surf.cell[2, 2] - surf.positions[:, 2].max() == pytest.approx(12.0)
+    same = build_standard_surface("fcc111", "Pt", (2, 2, 3), 12.0)
+    assert np.array_equal(same.positions, build_standard_surface(
+        "fcc111", "Pt", (2, 2, 3), 12.0, position="centre").positions)  # fmt: skip
+    with pytest.raises(BuildError):
+        cleave(pt, (1, 1, 1), position="top")
+    # A tilted c axis: heights are along the normal, the shift along c.
+    tilted = centred.copy()
+    cell = tilted.cell.array.copy()
+    cell[2] += 0.3 * cell[0]
+    tilted.set_cell(cell, scale_atoms=False)
+    moved = place_slab(tilted, "bottom")
+    assert moved.positions[:, 2].min() == pytest.approx(0.0, abs=1e-12)
+    shift = moved.positions - tilted.positions
+    assert np.allclose(np.cross(shift[0], cell[2]), 0.0, atol=1e-9)
+
+
+def test_cleave_step_position_and_old_projects():
+    d = Document.from_data(DataCollection(structure=Structure.from_ase(bulk("Cu", cubic=True))))
+    step = CleaveSlab((1, 0, 0), 7.0, 14.0, 0, (1, 1), True, "bottom")
+    assert Step.from_dict(step.to_dict()) == step
+    old = {k: v for k, v in CleaveSlab((1, 0, 0), 7.0, 14.0).to_dict().items() if k != "position"}
+    assert Step.from_dict(old).position == "centre"  # saved before the option existed
+    d.apply(step)
+    assert d.data.structure.positions[:, 2].min() == 0.0
+    with pytest.raises(StepError):
+        d.apply(CleaveSlab((1, 0, 0), 7.0, 14.0, position="sideways"))
+
+
+def test_exact_vacuum_is_the_vacuum_asked_for():
+    """The generator rounds the gap up to whole stacking periods; exact_vacuum does not."""
+    pt = bulk("Pt", "fcc", a=3.92)
+    loose = cleave(pt, (1, 1, 1), thickness=8.0, vacuum=15.0)
+    for position in ("centre", "bottom"):
+        exact = cleave(pt, (1, 1, 1), 8.0, 15.0, position=position, exact_vacuum=True)
+        z = exact.positions[:, 2]
+        assert exact.cell[2, 2] - np.ptp(z) == pytest.approx(15.0, abs=1e-9)
+        assert np.ptp(z) == pytest.approx(np.ptp(loose.positions[:, 2]))  # same slab
+        assert np.allclose(exact.cell.array[:2], loose.cell.array[:2])  # same surface cell
+        low = z.min()
+        assert low == (0.0 if position == "bottom" else pytest.approx(7.5))
+    assert loose.cell[2, 2] - np.ptp(loose.positions[:, 2]) > 20.0  # what it was before
+    # No vacuum asked for: the periodic cell is left alone.
+    none = cleave(pt, (1, 1, 1), 8.0, 0.0, exact_vacuum=True)
+    assert np.allclose(none.cell.array, cleave(pt, (1, 1, 1), 8.0, 0.0).cell.array)

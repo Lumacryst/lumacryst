@@ -523,6 +523,13 @@ def test_surface_and_cleave_dialogs(window):
     assert c.terminations.count() >= 1 and "polar" in c.terminations.item(0).text()
     c.nx.setValue(2)
     assert c.params()["repeat"] == (2, 1)
+    # Where the slab sits: centred unless asked, and the typed vacuum is the one made.
+    assert c.params()["position"] == "centre" and c.params()["exact_vacuum"] is True
+    c.position.setCurrentIndex(c.position.findData("bottom"))
+    assert c.params()["position"] == "bottom"
+    assert "position" not in s.params()  # a centred surface is saved as it always was
+    s.position.setCurrentIndex(s.position.findData("bottom"))
+    assert s.params()["position"] == "bottom" and "atoms" in s.preview.text()
 
 
 def test_build_cleave_fix_export_workflow(window, tmp_path):
