@@ -48,7 +48,11 @@ PASSES = 4
 #: Screening estimate (RMS distance to the template) past which a candidate is not
 #: refined, and the RMSD below which a match needs no second candidate.
 HOPELESS = 0.45
-SETTLED = 0.15
+SETTLED = 0.12
+#: An atom this close to one template cannot be closer to another: the nearest two
+#: templates are 0.145 apart (a perfect bcc neighbourhood against the fcc template;
+#: fcc against bcc is 0.164, hcp against bcc 0.158, anything against ico over 0.22).
+SURE = 0.07
 
 
 @cache
@@ -82,22 +86,46 @@ def symmetry(kind: str) -> np.ndarray:
     return np.array(found)
 
 
+#: How much further from square than the template's squarest pair a pair of template
+#: points may be and still be a candidate (in |cos| of the angle between them).
+SQUARE_SLACK = 0.4  # for candidates(kind, "likely"), which nothing uses by default
+
+
 @cache
-def candidates(kind: str) -> np.ndarray:
-    """Template frames (C, 3, 3) to try, one from each symmetry class of point pairs."""
+def candidates(kind: str, which: str = "all") -> np.ndarray:
+    """Template frames (C, 3, 3) to try, one from each symmetry class of point pairs.
+
+    The atom's frame is made from its nearest neighbour and the neighbour most nearly
+    at right angles to it, so the template pairs that are themselves near a right
+    angle are almost always what those two are: for hcp the pairs at 90° and 109.5°,
+    5 frames of 15. ``which="likely"`` is those; ``"rest"`` the others, which matter
+    for about one hot atom in a thousand (measured) and are tried only for atoms that
+    nothing has matched; ``"all"`` is both.
+    """
     ref = reference(kind)
-    frames, _pairs = _all_frames(ref)
+    frames, pairs = _all_frames(ref)
     group = symmetry(kind)
+    cosine = np.abs(_cosines(ref))
+    np.fill_diagonal(cosine, np.inf)
+    squarest = cosine.min(axis=1)
     kept: list[np.ndarray] = []
     seen: list[np.ndarray] = []
-    for frame in frames:
+    likely: list[bool] = []
+    for frame, (p, q) in zip(frames, pairs, strict=True):
         # the frames this one turns into under the template's symmetry
         images = np.einsum("gij,jk->gik", group, frame)
         if seen and np.abs(np.array(seen)[:, None] - images[None]).max(axis=(2, 3)).min() < 1e-6:
             continue
         seen.append(frame)
         kept.append(frame)
-    return np.array(kept)
+        likely.append(bool(cosine[p, q] <= squarest[p] + SQUARE_SLACK))
+    chosen = np.array(likely)
+    frames_kept = np.array(kept)
+    if which == "likely":
+        return frames_kept[chosen]
+    if which == "rest":
+        return frames_kept[~chosen]
+    return frames_kept
 
 
 def _cosines(points: np.ndarray) -> np.ndarray:
@@ -127,7 +155,7 @@ def _frames(first: np.ndarray, second: np.ndarray) -> np.ndarray:
     return np.stack([e1, e2, np.cross(e1, e2)], axis=2)
 
 
-def match(neighbours: np.ndarray, kind: str, threads: int = 1, tick=None):
+def match(neighbours: np.ndarray, kind: str, threads: int = 1, tick=None, which: str = "all"):
     """Match every atom against one template.
 
     ``neighbours`` is (N, k, 3): each atom's k nearest neighbour vectors, nearest
@@ -151,7 +179,7 @@ def match(neighbours: np.ndarray, kind: str, threads: int = 1, tick=None):
     spans = [slice(start, start + BATCH) for start in range(0, n, BATCH)]
 
     def work(rows):
-        return rows, _match_batch(v[rows], kind)
+        return rows, _match_batch(v[rows], kind, which)
 
     # NumPy lets go of the interpreter in its large operations, so threads help
     if threads > 1 and len(spans) > 1:
@@ -173,12 +201,12 @@ def match(neighbours: np.ndarray, kind: str, threads: int = 1, tick=None):
     return rmsd, rotation, order, scale
 
 
-def _match_batch(v: np.ndarray, kind: str):
+def _match_batch(v: np.ndarray, kind: str, which: str = "all"):
     ref = reference(kind)
     ref32 = ref.astype(np.float32)
     k = len(ref)
     n = len(v)
-    template_frames = candidates(kind)  # (C, 3, 3)
+    template_frames = candidates(kind, which)  # (C, 3, 3)
     mean = np.linalg.norm(v, axis=2).mean(axis=1)
     u = v / np.maximum(mean, 1e-12)[:, None, None]  # mean neighbour distance 1
 
