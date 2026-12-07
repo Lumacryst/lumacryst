@@ -3465,7 +3465,10 @@ def test_ribbon_icon_grid_is_even_and_every_tool_has_its_own_icon(window):
     window.resize(1200, 800)
     for i in range(ribbon.pages.count()):
         page = ribbon.pages.widget(i).widget()
-        assert page.sizeHint().width() <= 1200 - 12, ribbon.tabs.tabText(i)
+        name = ribbon.tabs.tabText(i)
+        widths = {g.title: (g.sizeHint().width(), g.minimumWidth(), g._holder.sizeHint().width())
+                  for g in ribbon._tab_groups[name]}  # fmt: skip
+        assert page.sizeHint().width() <= 1200 - 12, (name, widths)
     # The older layouts are still there for anyone who wants the names.
     assert ribbon.set_labels("text", remember=False) == "text"
     some = next(b for b in ribbon.buttons() if b.property("ribbonSize") == "large")
