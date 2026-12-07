@@ -2521,7 +2521,14 @@ class MainWindow(QMainWindow):
         if white_background and not transparent:
             style = replace(style, background=(1.0, 1.0, 1.0, 1.0), background_mode="white",
                             background_top_mode="none")  # fmt: skip
-        rs = build_scene(self.data, style)
+        # what is in the view: hidden atoms stay hidden, and the surface and the
+        # dislocation lines drawn over the structure are part of the picture
+        rs = build_scene(self.data, style, None, None, self.hidden, reference=self.reference)
+        surface, tubes = self._surface_batch(), self._dislocation_batch()
+        if surface is not None:
+            rs.meshes.append(surface)
+        if tubes is not None:
+            rs.cylinders.append(tubes)
         suffix = path.suffix.lower()
         if vector is None:
             vector = suffix in vector_art.FORMATS

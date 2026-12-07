@@ -89,6 +89,9 @@ class DislocationResult:
     n_atoms: int
     n_grains: int
     n_dropped: int = 0  # small loops and stubs removed as noise
+    #: Per atom: it has the structure of the lattice. The rest are cores, surfaces,
+    #: boundaries and faults, which is what is worth looking at beside the lines.
+    crystalline: np.ndarray = field(default_factory=lambda: np.zeros(0, bool))
     notes: list[str] = field(default_factory=list)
 
     @property
@@ -465,7 +468,7 @@ def find_dislocations(
     volume = float(abs(np.linalg.det(cell))) if inv is not None else 0.0
     if volume and not pbc.all():
         notes.append("The density divides by the volume of the whole cell, vacuum included.")
-    return DislocationResult(lines, lattice, a, volume, n, n_grains, dropped, notes)
+    return DislocationResult(lines, lattice, a, volume, n, n_grains, dropped, good, notes)
 
 
 def _settle(vectors, burgers, f_edges, f_coef, f_valid, e_valid) -> int:

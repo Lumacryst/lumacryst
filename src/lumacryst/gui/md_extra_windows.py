@@ -556,6 +556,12 @@ class DislocationsWindow(_ReportWindow):
         self.show_box.setChecked(True)
         self.show_box.toggled.connect(lambda _on: self.draw())
         self.form.addRow("", self.show_box)
+        self.hide_box = QCheckBox("Hide the atoms of the perfect crystal")
+        self.hide_box.setToolTip("Leaves the cores, faults, boundaries and surfaces, so the "
+                                 "lines inside the crystal can be seen")  # fmt: skip
+        self.hide_box.toggled.connect(lambda _on: self.hide_crystal())
+        self.form.addRow("", self.hide_box)
+        self._hid: set[int] = set()
         self.button("Export Lines…", self.export_dialog)
         self.table = QTableWidget(0, len(LINE_COLUMNS))
         self.table.setHorizontalHeaderLabels(LINE_COLUMNS)
@@ -596,7 +602,30 @@ class DislocationsWindow(_ReportWindow):
         self.result = result
         self._fill()
         self.draw()
+        self.hide_crystal()
         return result
+
+    def hide_crystal(self) -> set[int]:
+        """Hide the atoms that have the lattice's structure, or show again the ones
+        this hid. Returns what is hidden by it now."""
+        main = self.main
+        if main is None or main.data is None:
+            return set()
+        wanted: set[int] = set()
+        mask = self.result.crystalline if self.result is not None else ()
+        if self.hide_box.isChecked() and len(mask) == len(main.data.structure):
+            wanted = {int(i) for i in np.nonzero(mask)[0]}
+        if wanted != self._hid:
+            main.hidden = (main.hidden - self._hid) | wanted
+            main.selection -= wanted
+            self._hid = wanted
+            main.refresh()
+            main.update_commands()
+        return wanted
+
+    def set_data(self, data) -> None:
+        self._hid = set()  # another structure: its hidden atoms are not this window's
+        super().set_data(data)
 
     def _fill(self) -> None:
         from PySide6.QtGui import QColor
@@ -661,4 +690,5 @@ class DislocationsWindow(_ReportWindow):
     def closeEvent(self, event) -> None:
         if self.main is not None:
             self.main.set_dislocation_overlay(None)
+            self.hide_box.setChecked(False)  # shows again what this hid
         super().closeEvent(event)

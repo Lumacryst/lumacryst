@@ -94,6 +94,7 @@ def test_a_perfect_crystal_has_no_dislocations():
     atoms.rattle(0.08, seed=1)
     r = find_dislocations(atoms)
     assert r.lines == [] and r.lattice == "fcc"
+    assert r.crystalline.mean() > 0.9 and len(r.crystalline) == len(atoms)
     assert r.a == pytest.approx(A, abs=0.02)
     assert "No dislocations" in r.summary()
     assert r.density == 0.0
@@ -167,5 +168,21 @@ def test_window_draws_lists_and_exports(window, tmp_path):
         rows = list(csv.reader(f))
     assert rows[0][0] == "line" and len(rows) == len(w.result.lines[0].points) + 1
     assert len(rows[0]) == len(rows[1]) == 13
+    from PIL import Image
+
+    def ink(name):  # pixels that are not the background
+        img = np.asarray(Image.open(window.export_image(tmp_path / name, scale=1)).convert("RGB"))
+        return int((np.abs(img.astype(int) - img[0, 0].astype(int)).sum(axis=2) > 30).sum())
+
+    everything = ink("all.png")
+    w.hide_box.setChecked(True)
+    crystal = set(np.nonzero(w.result.crystalline)[0].tolist())
+    assert window.hidden == crystal and 0 < len(crystal) < len(window.data.structure)
+    # a saved picture is of the view: hidden atoms are not in it, the lines are
+    cores_and_lines = ink("cores.png")
+    assert 0 < cores_and_lines < 0.5 * everything
+    w.show_box.setChecked(False)
+    assert ink("cores-only.png") < cores_and_lines
+    w.show_box.setChecked(True)
     w.close()
-    assert window._dislocations is None
+    assert window._dislocations is None and not window.hidden
