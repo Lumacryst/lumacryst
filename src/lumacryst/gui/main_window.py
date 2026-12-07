@@ -3183,6 +3183,49 @@ class MainWindow(QMainWindow):
         if plane != self.style_.slice_plane or repeat != self.style_.slice_repeat:
             self.set_style(slice_plane=plane, slice_repeat=repeat)
 
+    def _post_window(self, attribute: str, name: str, feature: str = ""):
+        """One of the DFT post-processing windows (gui.dft_post_windows), made once."""
+        from lumacryst.gui import dft_post_windows
+
+        window = getattr(self, attribute, None)
+        if window is None:
+            window = getattr(dft_post_windows, name)(self)
+            setattr(self, attribute, window)
+        window.set_data(self.data)
+        window.show()
+        window.raise_()
+        if feature:
+            self.note_use(feature)
+        return window
+
+    def show_reaction_diagram(self):
+        """Reaction and free-energy diagrams (D18)."""
+        return self._post_window("reaction_window", "ReactionWindow")
+
+    def show_elastic_surface(self):
+        """Elastic anisotropy in every direction (K03)."""
+        return self._post_window("elastic_surface_window", "ElasticSurfaceWindow")
+
+    def show_band_surfaces(self):
+        """Bands as surfaces over a plane of the zone (J07)."""
+        return self._post_window("band_surface_window", "BandSurfaceWindow")
+
+    def show_cohp(self):
+        """COHP, COOP and COBI from LOBSTER (J08)."""
+        return self._post_window("cohp_window", "CohpWindow", "cohp")
+
+    def show_phase_diagram(self):
+        """Phase and Pourbaix diagrams (K07)."""
+        return self._post_window("phase_window", "PhaseWindow", "pymatgen")
+
+    def show_leed(self):
+        """LEED pattern of a slab (H10)."""
+        return self._post_window("leed_window", "LeedWindow")
+
+    def show_genetic(self):
+        """Genetic-algorithm search for the best chemical ordering (D12)."""
+        return self._post_window("genetic_window", "GeneticWindow", "genetic")
+
     def show_anisotropy(self):
         """Magnetic anisotropy energy from spin-orbit runs (L04)."""
         from lumacryst.gui.anisotropy_window import AnisotropyWindow
@@ -4512,6 +4555,13 @@ class MainWindow(QMainWindow):
         r.bind("analyze.surface_mesh", self.show_surface_mesh)
         r.bind("analyze.grains", self.show_grains)
         r.bind("elec.anisotropy", self.show_anisotropy)
+        r.bind("surface.reaction", self.show_reaction_diagram)
+        r.bind("surface.ga", self.show_genetic)
+        r.bind("analyze.leed", self.show_leed)
+        r.bind("elec.elastic_surface", self.show_elastic_surface)
+        r.bind("elec.bands3d", self.show_band_surfaces)
+        r.bind("elec.cohp", self.show_cohp)
+        r.bind("elec.phase", self.show_phase_diagram)
         r.bind("analyze.dislocations", self.show_dislocations)
         r.bind("elec.phonons", self.show_phonons)
         r.bind("elec.fermi", self.show_fermi_surface)

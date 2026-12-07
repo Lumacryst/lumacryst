@@ -478,6 +478,21 @@ REFERENCES: dict[str, Reference] = {
         "Delaunay triangulation of the atoms",
         doi="10.1088/0965-0393/18/8/085001",
     ),
+    "lobster": _ref(
+        "maintz2016",
+        "LOBSTER: A tool to extract chemical bonding from plane-wave based DFT",
+        """
+@article{maintz2016,
+  title = {{LOBSTER}: A tool to extract chemical bonding from plane-wave based {DFT}},
+  author = {Maintz, Stefan and Deringer, Volker L. and Tchougr{\'e}eff, Andrei L. and
+            Dronskowski, Richard},
+  journal = {Journal of Computational Chemistry},
+  volume = {37}, number = {11}, pages = {1030--1035}, year = {2016},
+  doi = {10.1002/jcc.24300}
+}""",
+        "chemical bonding was analysed with crystal orbital Hamilton populations from LOBSTER",
+        doi="10.1002/jcc.24300",
+    ),
     "alpha_shapes": _ref(
         "edelsbrunner1994",
         "Three-dimensional alpha shapes",
@@ -628,6 +643,8 @@ BY_FEATURE: dict[str, tuple[str, ...]] = {
     "rings": ("king_rings",),
     "surface_mesh": ("alpha_shapes",),
     "dislocation_lines": ("dxa",),
+    "cohp": ("lobster", "pymatgen"),
+    "genetic": ("ase",),
     "unfolding": ("popescu_zunger",),
 }
 
