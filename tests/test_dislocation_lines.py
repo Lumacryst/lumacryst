@@ -175,6 +175,7 @@ def test_window_draws_lists_and_exports(window, tmp_path):
         return int((np.abs(img.astype(int) - img[0, 0].astype(int)).sum(axis=2) > 30).sum())
 
     everything = ink("all.png")
+    w.radius.setValue(1.5)  # thick enough to show past the core atoms beside it
     w.hide_box.setChecked(True)
     crystal = set(np.nonzero(w.result.crystalline)[0].tolist())
     assert window.hidden == crystal and 0 < len(crystal) < len(window.data.structure)

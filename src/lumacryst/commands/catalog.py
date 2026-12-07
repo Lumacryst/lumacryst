@@ -401,9 +401,10 @@ def standard_commands() -> list[Command]:
         C("analyze.stm", "STM Image", "Analyze", "Experiments", "scan-line",
           "Tersoff-Hamann STM images from a partial charge density (H08)", VOL),
         C("analyze.structure_id", "Identify", "Analyze", "Structure ID", "fingerprint",
-          "Name the local crystal structure of every atom: common neighbour "
-          "analysis, Ackland-Jones, diamond, centrosymmetry, Steinhardt q6, "
-          "Voronoi volume or Wigner-Seitz defects (N01, N03-N07)",
+          "Name the local crystal structure of every atom in a side panel: "
+          "polyhedral template matching, common neighbour analysis, Ackland-Jones, "
+          "diamond, centrosymmetry, Steinhardt q6, Voronoi volume or Wigner-Seitz "
+          "defects, with a colour per structure (N01-N07)",
           S),
         C("analyze.cna", "Common Neighbour", "Analyze", "Structure ID", "boxes",
           "Adaptive common neighbour analysis: fcc, hcp, bcc or icosahedral per "

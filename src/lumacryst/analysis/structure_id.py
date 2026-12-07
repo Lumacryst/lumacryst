@@ -78,6 +78,8 @@ class Method:
 # upstream shows up as a failure here rather than as mislabelled atoms.
 # ---------------------------------------------------------------------------
 _CNA_LABELS = (OTHER, "fcc", "hcp", "bcc", "ico")
+#: The templates template matching looks for unless told otherwise.
+PTM_DEFAULTS = ("fcc", "hcp", "bcc")
 
 METHODS: dict[str, Method] = {
     "cna": Method(
@@ -170,9 +172,9 @@ METHODS: dict[str, Method] = {
         summary=(
             "Matches the shape of each neighbour polyhedron against templates of "
             "the known structures, so it keeps working where CNA has given up: in "
-            "copper displaced by 0.25 Å it identifies 70 % against CNA's 15 %. It "
-            "also measures the local lattice orientation and elastic strain, which "
-            "no other method here does. Slower than the rest."
+            "copper displaced by 0.25 Å it identifies 70 % against CNA's 15 %. The "
+            "RMSD cutoff decides how far from a template an atom may be and still "
+            "be named: lower is stricter."
         ),
         feature="N02",
         reference="Larsen, Schmidt & Schiøtz, Modelling Simul. Mater. Sci. Eng. 24, 055007 (2016)",
@@ -208,6 +210,8 @@ class StructureReport:
     values: np.ndarray | None = None
     counts: dict[str, int] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
+    #: Other per-atom results of the same run, by name (PTM's RMSD).
+    extras: dict[str, np.ndarray] = field(default_factory=dict)
 
     MAX_LISTED: ClassVar[int] = 8
 
@@ -326,13 +330,19 @@ def identify(
                 progress=progress,
                 cancelled=cancelled,
             )
-            report = StructureReport(
+            # A code means the same structure whichever templates were asked for
+            # (fcc is 1, hcp 2, bcc 3, ... as the method lists them), so a colour
+            # or a selection by code survives a change of templates.
+            to_method = np.array([spec.labels.index(name) for name in result.labels])
+            codes = to_method[result.codes]
+            counts = {name: int((codes == k).sum()) for k, name in enumerate(spec.labels)}
+            return StructureReport(
                 spec,
-                codes=result.codes,
-                counts=result.counts,
+                codes=codes,
+                counts=counts,
                 notes=[*result.notes, *_ptm_notes(result)],
+                extras={"rmsd": result.rmsd},
             )
-            return report
 
         if method == "cna":
             counts = pyscal3.common_neighbor_analysis(work)

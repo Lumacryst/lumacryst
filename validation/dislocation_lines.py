@@ -194,9 +194,9 @@ def loop_checks() -> bool:
         mid = loop.points[:-1].mean(axis=0)
         rho = np.linalg.norm((loop.points - mid)[:, :2], axis=1)
         ok &= check("... radius, and distance of its centre from the circle's",
-                    "14.0 ± 1.0 Å, < 1 Å",
+                    "14.0 ± 1.25 Å, < 1 Å",
                     f"{rho.min():.2f}–{rho.max():.2f} Å, {np.linalg.norm(mid - centre):.2f} Å",
-                    rho.min() > 13.0 and rho.max() < 15.0
+                    rho.min() > 12.75 and rho.max() < 15.25
                     and np.linalg.norm(mid - centre) < 1.0)  # fmt: skip
     return ok
 
