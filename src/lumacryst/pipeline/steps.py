@@ -2157,8 +2157,12 @@ class AddAdlayer(Step):
     normals: tuple[tuple[float, float, float], ...] = ()
     heights: tuple[float, ...] = ()
     label: str = ""
+    #: Turn of every adsorbate about its site normal (degrees). After ``label`` so
+    #: that projects saved before it existed read back unchanged.
+    rotation: float = 0.0
 
     def __post_init__(self):
+        object.__setattr__(self, "rotation", float(self.rotation))
         object.__setattr__(self, "species", tuple(str(s) for s in self.species))
         object.__setattr__(
             self, "positions", tuple(tuple(float(x) for x in p) for p in self.positions)
@@ -2167,19 +2171,23 @@ class AddAdlayer(Step):
         object.__setattr__(self, "heights", tuple(float(h) for h in self.heights))
 
     def apply(self, data):
-        from lumacryst.builders.adsorption import SiteError, place_adsorbate
+        from lumacryst.builders.adsorption import SiteError, place_adsorbates
 
         n = len(self.species)
         if not n:
             raise StepError("the adlayer is empty")
         if not len(self.positions) == len(self.normals) == len(self.heights) == n:
             raise StepError("the adlayer's species, sites, normals and heights disagree")
-        atoms = _structure(data).to_ase()
+        if any(len(row) != 3 for row in self.positions + self.normals):
+            raise StepError("the adlayer's sites and normals need three numbers each")
+        if any(np.linalg.norm(v) < 1e-6 for v in self.normals):
+            raise StepError("a site normal is zero")
         try:
-            for species, position, normal, height in zip(
-                self.species, self.positions, self.normals, self.heights, strict=True
-            ):
-                atoms = place_adsorbate(atoms, species, position, normal, height)
+            atoms = place_adsorbates(
+                _structure(data).to_ase(),
+                zip(self.species, self.positions, self.normals, self.heights, strict=True),
+                self.rotation,
+            )
         except SiteError as e:
             raise StepError(str(e)) from e
         return _rebuild(data, atoms)

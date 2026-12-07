@@ -555,3 +555,71 @@ def place_adsorbate(atoms, name: str, position, normal, height: float, rotation:
     out = atoms.copy()
     out += mol
     return out
+
+
+def place_adsorbates(atoms, placements, rotation: float = 0.0):
+    """Return a copy of ``atoms`` with an adsorbate at each placement, in order.
+
+    ``placements`` is a sequence of ``(name, position, normal, height)``. This is
+    :func:`place_adsorbate` for many sites at once: each molecule is built once and
+    the slab copied once, so filling a few thousand sites stays quick. The atoms
+    come out in the same order as placing them one by one would give.
+    """
+    out = atoms.copy()
+    made: dict[str, object] = {}
+    added = None
+    for name, position, normal, height in placements:
+        if name not in made:
+            mol = make_adsorbate(name)
+            if rotation:
+                mol.rotate(rotation, (0, 0, 1))
+            made[name] = mol
+        n = np.asarray(normal, float)
+        n = n / np.linalg.norm(n)
+        mol = made[name].copy()
+        if not np.allclose(n, (0, 0, 1)):
+            mol.rotate((0, 0, 1), n)
+        mol.positions += np.asarray(position, float) + float(height) * n
+        added = mol if added is None else added + mol
+    if added is not None:
+        out += added
+    return out
+
+
+def spaced_sites(sites, candidates, *, minimum: float = 0.0, cell=None, pbc=(False, False, False),
+                 taken=(), start: int = 0) -> list[int]:  # fmt: skip
+    """Choose from ``candidates`` (indices into ``sites``) so that no two chosen
+    sites, and no chosen site and one in ``taken``, are closer than ``minimum`` Å.
+
+    Greedy, in the order of ``candidates`` beginning at position ``start`` and
+    wrapping round, so a different start gives the same spacing in a different
+    registry. Distances go the short way round the periodic directions. With
+    ``minimum`` 0 every candidate is chosen.
+    """
+    candidates = list(candidates)
+    if not candidates:
+        return []
+    start %= len(candidates)
+    order = candidates[start:] + candidates[:start]
+    if minimum <= 0:
+        return order
+    points = np.array([sites[i].position for i in order], float)
+    kept = [np.asarray(sites[i].position, float) for i in taken]
+    periodic = np.asarray(pbc, bool)
+    wrap = cell is not None and bool(periodic.any())
+    if wrap:
+        lattice = np.asarray(cell, float)
+        inverse = np.linalg.pinv(lattice)
+    chosen: list[int] = []
+    for index, point in zip(order, points, strict=True):
+        if kept:
+            delta = np.asarray(kept) - point
+            if wrap:
+                fractional = delta @ inverse
+                fractional[:, periodic] -= np.round(fractional[:, periodic])
+                delta = fractional @ lattice
+            if (np.einsum("ij,ij->i", delta, delta) < minimum * minimum).any():
+                continue
+        kept.append(point)
+        chosen.append(index)
+    return chosen

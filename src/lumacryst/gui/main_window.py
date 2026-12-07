@@ -248,6 +248,7 @@ class MainWindow(QMainWindow):
         self.graph.attach_camera(self.camera)
         self.controller = gfx.OrbitController(self.camera, register_events=self.renderer)
         self.renderer.add_event_handler(self._on_pointer, "pointer_down", "pointer_up")
+        self.renderer.add_event_handler(self._on_key, "key_down")
         self.canvas.request_draw(self._draw)
 
         self._build_menus()
@@ -812,12 +813,16 @@ class MainWindow(QMainWindow):
             return
         self._sync_volumetric()
         markers = None
+        preview = None
         if self.adsorption is not None and self.adsorption.isVisible():
             markers = self.adsorption.markers(self.style_)
+            preview = self.adsorption.preview(self.style_)
         n = len(self.data.structure) if self.data.structure is not None else 0
         self.hidden = {i for i in self.hidden if i < n}
         rs = build_scene(self.data, self.style_, self.selection, markers, self.hidden,
                          reference=self.reference)  # fmt: skip
+        if preview is not None:
+            rs.spheres.append(preview)  # what a live session would add, not yet real
         overlay = self._measure_overlay()
         if overlay is not None:
             rs.lines.append(overlay)
@@ -2323,8 +2328,14 @@ class MainWindow(QMainWindow):
             self._measure_click(hit, info)
             return
         if hit and hit[0] == "site":
+            # First click moves the preview to the site, a second click on the same
+            # site places: nothing lands where a stray click happened to fall.
+            if button == 1 and self.adsorption is not None and self.adsorption.pick(hit[1]):
+                self.place_previewed()
+            return
+        if hit and hit[0] == "preview":
             if button == 1:
-                self.place_at_site(hit[1])
+                self.place_previewed()  # clicking the preview itself accepts it
             return
         atom = hit[1] if hit and hit[0] == "atom" else None
         extend = "Shift" in modifiers or "Control" in modifiers or "Meta" in modifiers
@@ -2748,6 +2759,7 @@ class MainWindow(QMainWindow):
             self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.adsorption)
             self._follow_dock(self.adsorption, "surface.sites")
             self.adsorption.changed.connect(self.refresh)
+            self.adsorption.place_requested.connect(self.place_previewed)
             self.adsorption.visibilityChanged.connect(lambda _v: self.refresh())
         self.adsorption.show()
         self.adsorption.raise_()
@@ -2755,7 +2767,11 @@ class MainWindow(QMainWindow):
         self.refresh()
         return self.adsorption
 
-    def _update_adsorption_sites(self) -> None:
+    def _update_adsorption_sites(self, fresh: bool = False) -> None:
+        """``fresh``: another document is being shown, so the preview starts again
+        at its first site rather than where it was on the last one."""
+        if self.adsorption is not None and fresh:
+            self.adsorption.current = None
         if self.adsorption is None or not self.adsorption.isVisible():
             return
         data = self.data
@@ -2765,6 +2781,7 @@ class MainWindow(QMainWindow):
             self.adsorption.recompute(data.structure)
 
     def place_at_site(self, site_index: int) -> bool:
+        """Place one adsorbate on a site, whatever the preview is showing."""
         panel = self.adsorption
         if panel is None or not (0 <= site_index < len(panel.sites)):
             return False
@@ -2778,6 +2795,21 @@ class MainWindow(QMainWindow):
             site=site.kind,
         )
         return self.apply_step(step)
+
+    def place_previewed(self) -> bool:
+        """Make the adsorption panel's preview real: one step, however many atoms."""
+        panel = self.adsorption
+        if panel is None or not panel.isVisible():
+            return False
+        step = panel.step_for()
+        return step is not None and self.apply_step(step)
+
+    def _on_key(self, event) -> None:
+        """Keys pressed in the view go to the live session that is open, so the
+        arrows and Enter work without first clicking back into the panel."""
+        panel = self.adsorption
+        if panel is not None and panel.isVisible() and not self.measuring:
+            panel.handle_key(event.key)
 
     # ------------------------------------------------------------------ builders
     def set_document(self, document: Document, title: str) -> None:
@@ -2822,7 +2854,7 @@ class MainWindow(QMainWindow):
         self._reset_panels()
         self._clean = None
         self._sync_timeline()
-        self._update_adsorption_sites()
+        self._update_adsorption_sites(fresh=True)
         self.refresh(reset_camera=True)
         self._mark_clean()  # after the isosurface panel has set up the new grid
         if camera:
@@ -2937,7 +2969,7 @@ class MainWindow(QMainWindow):
         self._forget_picks()
         self._reset_panels()
         self._sync_timeline()
-        self._update_adsorption_sites()
+        self._update_adsorption_sites(fresh=True)
         self.refresh(reset_camera=session.camera is None)
         if session.camera is not None:
             try:

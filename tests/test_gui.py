@@ -337,6 +337,10 @@ def _markers(window):
     return [b for b in window.graph.render_scene.spheres if b.role == "site"]
 
 
+def _preview(window):
+    return [b for b in window.graph.render_scene.spheres if b.role == "preview"]
+
+
 def test_adsorption_panel_shows_and_filters_sites(window, pt111_file):
     window.open_file(pt111_file)
     assert window.actions["surface.sites"].isEnabled()
@@ -368,7 +372,14 @@ def test_click_marker_places_adsorbate_and_undo(window, pt111_file):
     ndc = window.camera.camera_matrix @ p
     ndc = ndc[:3] / ndc[3]
     w, h = window.canvas.get_logical_size()
-    window.click((ndc[0] + 1) / 2 * w, (1 - ndc[1]) / 2 * h, button=1)
+    x, y = (ndc[0] + 1) / 2 * w, (1 - ndc[1]) / 2 * h
+    window.click(x, y, button=1)
+    # The first click only moves the preview there: nothing is added yet.
+    assert len(window.data.structure) == 27 and panel.current == mk.ids[j]
+    assert len(_preview(window)[0]) == 2
+    window.canvas.force_draw()
+    QApplication.processEvents()
+    window.click(x, y, button=1)  # the second click on the same spot places
 
     s = window.data.structure
     assert s.symbols.count("C") == 1 and s.symbols.count("O") == 1
@@ -380,6 +391,86 @@ def test_click_marker_places_adsorbate_and_undo(window, pt111_file):
     assert n_markers < 54
     window.undo()
     assert len(window.data.structure) == 27 and len(_markers(window)[0]) == 54
+    panel.close()
+
+
+def test_adsorbate_preview_cycles_and_places(window, pt111_file):
+    from PySide6.QtCore import Qt
+
+    window.open_file(pt111_file)
+    panel = window.show_adsorption_panel()
+    panel.adsorbate.setCurrentText("O")
+    # The preview is there from the start, on the first free site, and is not an atom.
+    assert panel.current == panel.candidates()[0] and len(_preview(window)[0]) == 1
+    assert len(window.data.structure) == 27
+    assert panel.where.text().endswith("1 of 54") and panel.place_button.text() == "Place"
+    # Choosing a site type narrows what the arrows step through.
+    panel.target.setCurrentIndex(panel.target.findData("hcp"))
+    hcp = panel.candidates()
+    assert len(hcp) == 9 and all(panel.sites[k].kind == "hcp" for k in hcp)
+    assert panel.current == hcp[0] and "1 of 9" in panel.where.text()
+    panel.next.click()
+    assert panel.current == hcp[1]
+    panel.previous.click()
+    panel.previous.click()  # wraps round
+    assert panel.current == hcp[-1] and "9 of 9" in panel.where.text()
+    assert panel.handle_key("ArrowRight") and panel.current == hcp[0]
+    assert panel.handle_key(Qt.Key.Key_Left) and panel.current == hcp[-1]
+    assert not panel.handle_key("a")
+    # The preview follows the height and sits where Place then puts the atom.
+    ghost = _preview(window)[0].centers[0].copy()
+    site = panel.sites[panel.current]
+    assert ghost[2] == pytest.approx(site.position[2] + 1.3, abs=1e-5)
+    assert panel.handle_key("Enter")  # Enter places
+    s = window.data.structure
+    assert len(s) == 28 and s.positions[-1] == pytest.approx(ghost, abs=1e-5)
+    assert window.document.undo_label == "Add O at hcp site"
+    # ...and the preview has moved on to a site that is still free.
+    assert len(panel.candidates()) == 8 and panel.current in panel.candidates()
+    assert "8 free" in panel.target.currentText()
+    assert "8 free of 9" in panel.kind_checks["hcp"].text()
+    panel.done_button.click()
+    assert not panel.isVisible() and _preview(window) == [] and _markers(window) == []
+
+
+def test_adsorbate_fill_is_one_step(window, pt111_file):
+    window.open_file(pt111_file)
+    panel = window.show_adsorption_panel()
+    panel.adsorbate.setCurrentText("CO")
+    panel.target.setCurrentIndex(panel.target.findData("fcc"))
+    panel.fill.setChecked(True)
+    assert len(panel.chosen()) == 9 and panel.place_button.text() == "Place 9"
+    assert len(_preview(window)[0]) == 18 and "1.00 ML" in panel.summary.text()
+    # Kept apart, the layer thins out, and the arrows move it to another registry.
+    panel.spacing.setValue(4.0)
+    first = panel.chosen()
+    assert len(first) == 3 and "0.33 ML" in panel.summary.text()
+    panel.next.click()
+    assert len(panel.chosen()) == 3 and set(panel.chosen()) != set(first)
+    assert window.place_previewed()
+    s = window.data.structure
+    assert s.symbols.count("C") == 3 and window.document.undo_label == "Add 3 CO at fcc sites"
+    carbon = s.positions[[i for i, x in enumerate(s.symbols) if x == "C"]]
+    cell = s.cell
+    for i in range(3):
+        for j in range(i):
+            d = carbon[i] - carbon[j]
+            f = np.linalg.solve(cell.T, d)
+            f[:2] -= np.round(f[:2])
+            assert np.linalg.norm(f @ cell) >= 4.0
+    # A second fill keeps its distance from what is already there.
+    assert all(
+        np.linalg.norm(np.asarray(panel.sites[k].position)[:2] - c[:2]) >= 2.0
+        for k in panel.chosen() for c in carbon
+    )  # fmt: skip
+    window.undo()  # one Undo takes the whole fill off
+    assert len(window.data.structure) == 27
+    # With nothing left to place on, Place is off and says why.
+    panel.fill.setChecked(False)
+    for cb in panel.kind_checks.values():
+        cb.setChecked(False)
+    assert panel.chosen() == [] and not panel.place_button.isEnabled()
+    assert not window.place_previewed() and _preview(window) == []
     panel.close()
 
 

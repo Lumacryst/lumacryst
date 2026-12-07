@@ -11,11 +11,13 @@ from lumacryst.builders.adsorption import (
     find_sites,
     make_adsorbate,
     place_adsorbate,
+    place_adsorbates,
+    spaced_sites,
     substrate_mask,
 )
 from lumacryst.core.data import DataCollection, Structure
 from lumacryst.pipeline.document import Document
-from lumacryst.pipeline.steps import AddAdsorbate, Step, StepError
+from lumacryst.pipeline.steps import AddAdlayer, AddAdsorbate, Step, StepError
 
 HEX = {"ontop": 16, "bridge": 48, "fcc": 16, "hcp": 16}
 SQUARE = {"ontop": 16, "bridge": 32, "4fold": 16}
@@ -129,3 +131,67 @@ def test_add_adsorbate_errors_and_roundtrip():
         doc.apply(AddAdsorbate("O", (0, 0, 10), (0, 0, 1), 9.0))
     with pytest.raises(StepError):
         doc.apply(AddAdsorbate("Xyz", (0, 0, 10), (0, 0, 1), 1.5))
+
+
+def test_place_many_matches_placing_one_by_one():
+    slab = fcc111("Pt", (3, 3, 3), vacuum=8.0)
+    sites = find_sites(Structure.from_ase(slab))[:6]
+    names = ["CO", "O", "NH3", "CO", "OH", "CO"]
+    one = slab
+    for name, site in zip(names, sites, strict=True):
+        one = place_adsorbate(one, name, site.position, site.normal, 1.6, 40.0)
+    many = place_adsorbates(
+        slab, [(n, s.position, s.normal, 1.6) for n, s in zip(names, sites, strict=True)], 40.0
+    )
+    assert many.get_chemical_symbols() == one.get_chemical_symbols()
+    assert np.allclose(many.positions, one.positions, atol=1e-9)
+    assert len(place_adsorbates(slab, [])) == len(slab) and len(slab) == 27  # input untouched
+
+
+def test_spaced_sites_keeps_adsorbates_apart():
+    slab = fcc111("Pt", (4, 4, 3), vacuum=8.0)
+    sites = find_sites(Structure.from_ase(slab))
+    fcc = [i for i, s in enumerate(sites) if s.kind == "fcc"]
+    kw = {"cell": slab.cell.array, "pbc": (True, True, False)}
+    assert spaced_sites(sites, fcc, **kw) == fcc  # no minimum: every site
+    assert spaced_sites(sites, fcc, start=3, **kw) == fcc[3:] + fcc[:3]
+    assert spaced_sites(sites, [], minimum=3.0, **kw) == []
+    d = slab.get_distance(0, 1)  # nearest-neighbour distance, the fcc-site spacing
+    quarter = spaced_sites(sites, fcc, minimum=d * 1.1, **kw)
+    assert len(quarter) == 4  # p(2x2): a quarter of the 16 sites
+    shifted = spaced_sites(sites, fcc, minimum=d * 1.1, start=1, **kw)
+    assert len(shifted) == 4 and set(shifted) != set(quarter)
+    # Without the periodic boundary, sites on opposite edges do not see each other.
+    assert len(spaced_sites(sites, fcc, minimum=d * 3.5)) > len(
+        spaced_sites(sites, fcc, minimum=d * 3.5, **kw)
+    )
+    # A site already taken keeps its neighbours empty.
+    rest = spaced_sites(sites, fcc[1:], minimum=d * 1.1, taken=[fcc[0]], **kw)
+    p0 = np.asarray(sites[fcc[0]].position)
+    assert all(np.linalg.norm(np.asarray(sites[k].position) - p0) >= d * 1.1 for k in rest)
+
+
+def test_adlayer_rotation_and_old_projects():
+    slab = fcc111("Pt", (2, 2, 3), vacuum=8.0)
+    sites = find_sites(Structure.from_ase(slab))[:2]
+    kw = {
+        "species": ("NH3", "NH3"),
+        "positions": tuple(s.position for s in sites),
+        "normals": tuple(s.normal for s in sites),
+        "heights": (2.0, 2.0),
+    }
+    turned = AddAdlayer(**kw, rotation=60.0)
+    assert Step.from_dict(turned.to_dict()) == turned
+    old = {k: v for k, v in AddAdlayer(**kw).to_dict().items() if k != "rotation"}
+    assert Step.from_dict(old) == AddAdlayer(**kw)  # saved before rotation existed
+
+    def built(step):
+        doc = Document.from_data(DataCollection(structure=Structure.from_ase(slab)))
+        doc.apply(step)
+        return doc.data.structure.positions
+
+    a, b = built(AddAdlayer(**kw)), built(turned)
+    assert np.allclose(a[:12], b[:12]) and np.allclose(a[12], b[12])  # N stays on the site
+    assert not np.allclose(a[13:16], b[13:16])  # the H atoms turned about the normal
+    with pytest.raises(StepError):
+        built(AddAdlayer(**{**kw, "normals": ((0, 0, 0), (0, 0, 1))}))
