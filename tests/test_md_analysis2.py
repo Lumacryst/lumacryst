@@ -205,3 +205,21 @@ def test_structure_windows(window, tmp_path):
     assert g.table.rowCount() == 1 and g.colour()
     assert window.style_.color_by == "grain"
     g.close()
+
+
+def test_one_crystal_on_the_edge_of_the_orientation_zone_is_one_grain():
+    """Atoms of one crystal can report orientations that differ by a symmetry
+    operation; the misorientation between them must still come out as zero."""
+    from ase.build import bulk
+    from scipy.spatial.transform import Rotation
+
+    from lumacryst.analysis import grains
+
+    rng = np.random.default_rng(1)
+    atoms = bulk("Cu", "fcc", a=3.6, cubic=True).repeat(4)
+    turn = Rotation.from_euler("zx", (30, 45), degrees=True).as_matrix()
+    atoms.set_cell(atoms.cell.array @ turn.T, scale_atoms=True)
+    atoms.positions += rng.normal(scale=0.05, size=atoms.positions.shape)
+    found = grains.find_grains(atoms)
+    assert len(found.grains) == 1
+    assert found.n_boundary == 0

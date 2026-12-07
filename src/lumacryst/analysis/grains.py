@@ -105,8 +105,11 @@ def _quat_multiply(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 def _misorientation(qa: np.ndarray, qb: np.ndarray, symmetry: np.ndarray | None = None):
     """Smallest rotation angle (radians) between orientations, over the symmetry."""
     sym = _cubic_quaternions() if symmetry is None else symmetry
+    # PTM's rotation M takes laboratory vectors to crystal axes and its equivalents
+    # are S·M, so the rotation to compare with the symmetry is M_b·M_aᵀ, in crystal
+    # axes. (M_aᵀ·M_b, in laboratory axes, is only right when one crystal is unrotated.)
     conj = qa * np.array([-1.0, -1.0, -1.0, 1.0])
-    delta = _quat_multiply(conj, qb)  # (P, 4)
+    delta = _quat_multiply(qb, conj)  # (P, 4)
     # the w of delta composed with each symmetry element: only w matters for the angle
     w = np.abs(
         delta[:, None, 3] * sym[None, :, 3] - np.einsum("pk,sk->ps", delta[:, :3], sym[:, :3])
@@ -233,7 +236,7 @@ def _mean_orientation(q: np.ndarray) -> np.ndarray:
     ref = q[0]
     sym = _cubic_quaternions()
     # bring every quaternion to the symmetry-equivalent nearest the first
-    cand = _quat_multiply(q[:, None, :], sym[None, :, :])  # (M, 24, 4)
+    cand = _quat_multiply(sym[None, :, :], q[:, None, :])  # (M, 24, 4): S·M
     dots = np.einsum("msk,k->ms", cand, ref)
     best = np.argmax(np.abs(dots), axis=1)
     chosen = cand[np.arange(len(q)), best]
