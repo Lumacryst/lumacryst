@@ -206,6 +206,15 @@ def test_structure_windows(window, tmp_path):
     assert window.style_.color_by == "grain"
     g.close()
 
+    # past 3000 atoms the matching runs in a worker thread with a progress dialog
+    large = tmp_path / "cu-large.vasp"
+    write(large, bulk("Cu", "fcc", a=3.615, cubic=True).repeat(10), format="vasp")
+    window.open_file(large)
+    g = window.show_grains()
+    assert g.compute() is not None, g.summary.text()
+    assert len(g.result.grains) == 1 and g.result.grains[0].size == 4000
+    g.close()
+
 
 def test_one_crystal_on_the_edge_of_the_orientation_zone_is_one_grain():
     """Atoms of one crystal can report orientations that differ by a symmetry

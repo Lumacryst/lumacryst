@@ -457,7 +457,7 @@ class GrainsWindow(_ReportWindow):
             from lumacryst.gui import loader
 
             def work(progress):
-                return find_grains(atoms, progress=lambda done, total: progress(
+                return find_grains(atoms, progress=lambda done, total, *_: progress(
                     done, total, "Matching templates"), **args)  # fmt: skip
 
             result, error = loader.run_in_background(
