@@ -91,3 +91,39 @@ def test_guides_draw_each_kind():
     assert np.allclose(seg[10], slab.positions[6])  # the zigzag starts on one atom
     guides = constraint_guides(doc.data.structure)
     assert guides is not None and guides.on_top and len(guides.points) == 22
+
+
+def test_poscar_carries_axis_constraints_and_says_what_it_cannot(tmp_path):
+    from ase.build import add_adsorbate
+    from ase.io import read
+
+    from lumacryst.io.writers import constraint_notes, write_structure
+
+    slab = fcc111("Cu", (2, 2, 2), vacuum=6.0)
+    add_adsorbate(slab, "O", 1.2, "fcc")  # two elements, so the POSCAR reorders nothing odd
+    doc = _doc(slab)
+    doc.apply(FixAtoms((0, 1)))
+    doc.apply(Constrain("line", (4,), (0, 0, 1)))
+    doc.apply(Constrain("plane", (8,), (0, 0, 1)))  # the O atom
+    out = write_structure(doc.data, tmp_path / "POSCAR")
+    assert constraint_notes(doc.data, out) == []  # everything fits a POSCAR
+    rows = [line.split()[3:6] for line in out.read_text().splitlines()[9:18]]
+    assert rows[0] == rows[1] == ["F", "F", "F"]  # fixed
+    assert rows[4] == ["F", "F", "T"]  # on a line along c: free along c only
+    assert rows[8] == ["T", "T", "F"]  # O in the plane: free in a and b
+    assert rows[2] == ["T", "T", "T"]
+    back = read(out)
+    assert back.get_chemical_symbols()[-1] == "O" and len(back.constraints) > 0
+    # A line that is not along a cell axis, and a spring, cannot be written: say so.
+    doc.apply(Constrain("line", (5, 6), (1, 1, 0)))
+    doc.apply(Constrain("spring", (6, 7)))  # a spring leaves atom 6 on its line
+    lines = [c for c in doc.data.structure.to_ase().constraints if isinstance(c, FixedLine)]
+    assert sorted(i for c in lines for i in c.index) == [4, 5, 6]
+    out = write_structure(doc.data, tmp_path / "POSCAR")
+    notes = constraint_notes(doc.data, out)
+    assert len(notes) == 2 and "2 atoms are held" in notes[0] and "1 spring" in notes[1]
+    rows = [line.split()[3:6] for line in out.read_text().splitlines()[9:18]]
+    assert rows[5] == ["T", "T", "T"] and rows[4] == ["F", "F", "T"]  # the rest still written
+    xyz = write_structure(doc.data, tmp_path / "s.extxyz")
+    assert "holds no constraints" in constraint_notes(doc.data, xyz)[0]
+    assert constraint_notes(_doc(slab).data, xyz) == []  # nothing to lose, nothing to say

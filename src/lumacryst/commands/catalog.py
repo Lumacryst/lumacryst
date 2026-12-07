@@ -200,7 +200,7 @@ def standard_commands() -> list[Command]:
           "and walk the history (O02)", checkable=True, shortcut="Ctrl+Shift+P"),
         C("view.scene", "Scene", "View", "Window", "list-checks",
           "What is in the view, with a tick box each: the cell, the bonds and every "
-          "element. Untick to hide; double-click an element to select it (E16)",
+          "element. Untick to hide; double-click an element to select it (E18)",
           checkable=True),
         C("view.console", "Python Console", "View", "Window", "terminal",
           "Work on the open structure with ASE, pymatgen and NumPy (O01)",

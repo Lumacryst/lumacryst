@@ -506,7 +506,9 @@ class FillDialog(_StepDialog):
             self.preset.addItem(f"Molten salt: {name}", name)
         self.preset.setToolTip(
             "A molten salt is placed as its formula units in the right proportion, at "
-            "a density near 700 °C that you can change. It is a starting point for "
+            "a density near 700 °C. Set the density for your own temperature and "
+            "composition: the starting values for FLiBe and FLiNaK are from published "
+            "correlations, the others are rough. The result is a starting point for "
             "molecular dynamics, where the units come apart into ions."
         )
         self.species = QLineEdit("H2O")

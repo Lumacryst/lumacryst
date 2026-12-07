@@ -1,4 +1,4 @@
-"""Scene panel (E16): what is in the view, with a tick box each.
+"""Scene panel (E18): what is in the view, with a tick box each.
 
 One row for the unit cell, one for the bonds, and one per element with its atom
 count. Unticking a row hides it; double-clicking an element selects its atoms.

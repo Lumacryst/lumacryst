@@ -8,6 +8,11 @@ version is 0, a minor bump may change behaviour.
 ## [Unreleased]
 
 ### Fixed
+- **A POSCAR could not be saved with a line or plane constraint that is not
+  along a cell axis.** The export failed outright. It now saves, writes the
+  constraints a POSCAR can hold, and tells you which it could not. Other formats
+  that hold no constraints say so too.
+- **Adding a spring removed its atoms' line or plane constraints.**
 - **Run Log found no energies in a trajectory that had them.** Energies of an
   extended-XYZ run are kept on each frame's calculator, and the reader looked
   only at the frame's info.
@@ -52,7 +57,7 @@ version is 0, a minor bump may change behaviour.
 - **The energy graph follows playback (M12).** In Dynamics → Run Log, "Read the
   open trajectory" now draws a marker on the frame in the view; it moves as the
   trajectory plays, and clicking the plot goes to that frame.
-- **View → Scene (E16).** A panel listing the unit cell, the bonds and each
+- **View → Scene (E18).** A panel listing the unit cell, the bonds and each
   element with tick boxes to hide them; double-click an element to select it.
 - **Molten salts in Fill a Region (B37).** Choose FLiBe (2 LiF : 1 BeF2),
   FLiNaK, NaF-BeF2 or LiF-BeF2-ZrF4 and the region is filled with the formula
