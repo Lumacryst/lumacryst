@@ -182,6 +182,12 @@ class MainWindow(QMainWindow):
         self._region: dict | None = None
         self.scene_panel = None
         self.salt_window = None
+        self.clusters_window = None
+        self.phonon_window = None
+        self.fermi_window = None
+        self.unfold_window = None
+        self.symmetry_elements_window = None
+        self.strain_window = None
         self.iso_panel: IsosurfacePanel | None = None
         self.electronic_window = None
         self._layout_group = None
@@ -1783,6 +1789,73 @@ class MainWindow(QMainWindow):
         self.optical_window.show()
         self.optical_window.raise_()
         return self.optical_window
+
+    def show_symmetry_elements(self):
+        """Draw the symmetry elements of the crystal (C04)."""
+        from lumacryst.gui.symmetry_elements_dialog import SymmetryElementsWindow
+
+        if self.symmetry_elements_window is None:
+            self.symmetry_elements_window = SymmetryElementsWindow(self)
+        self.symmetry_elements_window.set_data(self.data)
+        self.symmetry_elements_window.show()
+        self.symmetry_elements_window.raise_()
+        self.note_use("symmetry")
+        return self.symmetry_elements_window
+
+    def show_fermi_surface(self):
+        """Fermi surface from a uniform-mesh run (J06)."""
+        from lumacryst.gui.fermi_window import FermiSurfaceWindow
+
+        if self.fermi_window is None:
+            self.fermi_window = FermiSurfaceWindow(self)
+        self.fermi_window.set_data(self.data)
+        self.fermi_window.show()
+        self.fermi_window.raise_()
+        return self.fermi_window
+
+    def show_unfolding(self):
+        """Band unfolding of a supercell (J05)."""
+        from lumacryst.gui.unfold_window import UnfoldWindow
+
+        if self.unfold_window is None:
+            self.unfold_window = UnfoldWindow(self)
+        self.unfold_window.set_data(self.data)
+        self.unfold_window.show()
+        self.unfold_window.raise_()
+        return self.unfold_window
+
+    def show_phonons(self):
+        """Phonons with phonopy (K05) and their modes (E17)."""
+        from lumacryst.gui.phonon_window import PhononWindow
+
+        if self.phonon_window is None:
+            self.phonon_window = PhononWindow(self)
+        self.phonon_window.set_data(self.data)
+        self.phonon_window.show()
+        self.phonon_window.raise_()
+        return self.phonon_window
+
+    def show_clusters(self):
+        """Cluster analysis (M09)."""
+        from lumacryst.gui.strain_cluster_windows import ClustersWindow
+
+        if self.clusters_window is None:
+            self.clusters_window = ClustersWindow(self)
+        self.clusters_window.set_data(self.data)
+        self.clusters_window.show()
+        self.clusters_window.raise_()
+        return self.clusters_window
+
+    def show_atomic_strain(self):
+        """Atomic strain against a reference (M05)."""
+        from lumacryst.gui.strain_cluster_windows import AtomicStrainWindow
+
+        if self.strain_window is None:
+            self.strain_window = AtomicStrainWindow(self)
+        self.strain_window.set_data(self.data)
+        self.strain_window.show()
+        self.strain_window.raise_()
+        return self.strain_window
 
     def show_salt(self):
         """Salt Interface window (M13, M14, B38)."""
@@ -3647,6 +3720,14 @@ class MainWindow(QMainWindow):
         if exec_modal(dlg):
             self.build_new("molecule", **dlg.params())
 
+    def sketch_dialog(self, dialog=None) -> None:
+        """Draw a molecule and build it (B06)."""
+        from lumacryst.gui.sketch_dialog import SketchDialog
+
+        dlg = dialog or SketchDialog(self)
+        if dialog is not None or exec_modal(dlg):
+            self.build_new("sketch", **dlg.params())
+
     def spacegroup_dialog(self) -> None:
         from lumacryst.gui.builder_dialogs import SpaceGroupDialog
 
@@ -3765,6 +3846,18 @@ class MainWindow(QMainWindow):
         dlg = DeformDialog(self.data.structure, self, mode=mode)
         if exec_modal(dlg):
             self.apply_step(Twist(**dlg.params()) if mode == "twist" else Roll(**dlg.params()))
+
+    def dislocation_dialog(self, dialog=None) -> None:
+        """Insert a straight dislocation (B19)."""
+        if not self.data or self.data.structure is None:
+            return
+        from lumacryst.gui.deform_dialogs import DislocationDialog
+        from lumacryst.pipeline.steps import InsertDislocation
+
+        dlg = dialog or DislocationDialog(self.data.structure, self)
+        accepted = dialog is not None or exec_modal(dlg)
+        if accepted and self.apply_step(InsertDislocation(**dlg.params())):
+            self.note_use("dislocation")
 
     def velocities_dialog(self) -> None:
         """Draw initial velocities from a Maxwell-Boltzmann distribution (B36)."""
@@ -4148,6 +4241,7 @@ class MainWindow(QMainWindow):
         r.bind("build.nanoparticle", self.nanoparticle_dialog)
         r.bind("build.spacegroup", self.spacegroup_dialog)
         r.bind("build.molecule", self.molecule_dialog)
+        r.bind("build.sketch", self.sketch_dialog)
         r.bind("build.moire", self.moire_dialog)
         for cid in ("build.nanotube", "build.ribbon", "build.nanowire"):
             r.bind(cid, self.lowdim_dialog)
@@ -4172,6 +4266,13 @@ class MainWindow(QMainWindow):
         r.bind("elec.quick_relax", self.relax_dialog)
         r.bind("elec.job_script", self.job_script_dialog)
         r.bind("dyn.run_md", self.md_dialog)
+        r.bind("dyn.clusters", self.show_clusters)
+        r.bind("elec.phonons", self.show_phonons)
+        r.bind("elec.fermi", self.show_fermi_surface)
+        r.bind("elec.unfold", self.show_unfolding)
+        r.bind("build.dislocation", self.dislocation_dialog)
+        r.bind("analyze.symmetry_elements", self.show_symmetry_elements)
+        r.bind("dyn.atomic_strain", self.show_atomic_strain)
         r.bind("elec.vibrations", self.vibrations_dialog)
         r.bind("elec.bader", self.bader_window)
         r.bind("elec.parchg", self.wavefunction_grid_window)

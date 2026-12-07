@@ -105,6 +105,8 @@ class BuildSource:
             return f"{p.get('symbol')} {p.get('shape')}"
         if self.builder == "molecule":
             return str(p.get("name") or p.get("smiles") or "molecule")
+        if self.builder == "sketch":
+            return f"sketch of {len(p.get('atoms', ()))} atoms"
         if self.builder == "stack":
             names = p.get("layers", ())
             return f"{'/'.join(str(n) for n in names)} stacked {p.get('stacking', 'AB')}"
@@ -177,9 +179,15 @@ def _spacegroup(**p):
     return build_from_spacegroup(**p)
 
 
+def _sketch(**p):
+    from lumacryst.builders.sketch import build_sketch
+
+    return build_sketch(**p)
+
+
 BUILDERS = {"bulk": _bulk, "surface": _surface, "nanoparticle": _nanoparticle,
             "spacegroup": _spacegroup, "molecule": _molecule, "moire": _moire,
-            "lowdim": _lowdim, "stack": _stack}  # fmt: skip
+            "lowdim": _lowdim, "stack": _stack, "sketch": _sketch}  # fmt: skip
 
 Source = FileSource | MemorySource | BuildSource
 

@@ -36,7 +36,7 @@ jobs:
           python-version: "3.13"
       - run: |
           python -m pip install --upgrade pip
-          pip install -e ".[catalysis,alloys,dev]"
+          pip install -e ".[catalysis,alloys,phonons,dev]"
       - name: Adsorption sites vs ACAT
         run: python validation/adsorption_sites.py
       - name: Volumetric data and isosurfaces vs analytic references
@@ -99,6 +99,12 @@ jobs:
         run: python validation/shapes.py
       - name: In-app MD vs free motion, energy conservation, equipartition and the EOS
         run: python validation/md_run.py
+      - name: Atomic strain vs homogeneous maps; clusters vs brute force and geometry
+        run: python validation/strain_clusters.py
+      - name: Dislocation fields vs elasticity and PTM; symmetry elements vs ITA
+        run: python validation/dislocations.py
+      - name: Phonons vs ase.phonons and Dulong-Petit; Fermi surfaces; unfolding sum rules
+        run: python validation/phonons_fermi.py
 
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})
@@ -152,7 +158,7 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[gui,pathtrace,catalysis,alloys,dev]"
+          pip install -e ".[gui,pathtrace,catalysis,alloys,phonons,dev]"
       - name: GPU adapters
         run: lumacryst info
       - name: Test (render and GUI tests skip if no GPU adapter is available)

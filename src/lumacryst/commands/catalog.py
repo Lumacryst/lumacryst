@@ -240,6 +240,9 @@ def standard_commands() -> list[Command]:
           "Cut a new cell along chosen lattice directions; find an orthogonal one", CELL),
         C("build.molecule", "Molecule", "Build", "Molecules", "hexagon",
           "Molecule from the library or from SMILES (B06)", size="large"),
+        C("build.sketch", "Sketch", "Build", "Molecules", "pen-tool",
+          "Draw a molecule in 2D and build it in 3D; hydrogens filled in, SMILES shown "
+          "(B06)", size="large"),
         C("build.nanoparticle", "Nanoparticle", "Build", "Nano", "circle-dot",
           "Icosahedra, decahedra, (truncated) octahedra, Wulff shapes and spheres"),
         C("build.nanocrystal", "Nanocrystal", "Build", "Nano", "gem",
@@ -269,8 +272,9 @@ def standard_commands() -> list[Command]:
           "type, or type coordinates (B11)", CELL, size="large"),
         C("build.grain_boundary", "Grain Boundary", "Build", "Defects", "split",
           "CSL tilt and twist boundaries, by Σ (B18)", CELL, size="large"),
-        P("build.dislocation", "Dislocation", "Build", "Defects", "spline",
-          "Edge, screw and mixed dislocations", "B19", CELL),
+        C("build.dislocation", "Dislocation", "Build", "Defects", "spline",
+          "A straight edge, screw or mixed dislocation in a cylinder of the crystal, with "
+          "the isotropic or anisotropic elastic field (B19)", BULK),
         C("build.polycrystal", "Polycrystal", "Build", "Defects", "component",
           "Fill a box with randomly oriented grains, by Voronoi tessellation (B26)", CELL),
         P("build.crack", "Crack", "Build", "Defects", "zap", "Mode I/II/III cracks", "B32", CELL),
@@ -372,8 +376,9 @@ def standard_commands() -> list[Command]:
           "Space group, Wyckoff positions, or the point group of a molecule", S),
         C("analyze.symmetrize", "Symmetrize", "Analyze", "Crystallography", "sparkle",
           "Make a slightly distorted crystal exactly symmetric", CELL, size="small"),
-        P("analyze.symmetry_elements", "Symmetry Elements", "Analyze", "Crystallography",
-          "rotate-ccw", "Draw rotation axes, mirror planes, inversion centres", "C04", CELL),
+        C("analyze.symmetry_elements", "Symmetry Elements", "Analyze", "Crystallography",
+          "rotate-ccw", "Draw rotation and screw axes, mirror and glide planes and inversion "
+          "centres in the cell (C04)", CELL),
         C("analyze.compare", "Compare Structures", "Analyze", "Crystallography", "git-compare",
           "Are two structures the same? Displacements after the best match", S, size="small"),
         C("analyze.overlay", "Compare in the View", "Analyze", "Crystallography",
@@ -445,10 +450,12 @@ def standard_commands() -> list[Command]:
           "Gap, VBM and CBM", "J03", ELEC),
         P("elec.effective_mass", "Effective Mass", "Electronic", "Bands", "weight",
           "Carrier effective masses", "J04", ELEC),
-        P("elec.unfold", "Unfold Bands", "Electronic", "Bands", "unfold-horizontal",
-          "Band unfolding for supercells", "J05", ELEC),
-        P("elec.fermi", "Fermi Surface", "Electronic", "Bands", "orbit", "3D Fermi surfaces",
-          "J06", ELEC),
+        C("elec.unfold", "Unfold Bands", "Electronic", "Bands", "unfold-horizontal",
+          "The primitive-cell band structure of a supercell, from its WAVECAR "
+          "(Popescu-Zunger weights); writes the K-points to run (J05)", CELL, size="small"),
+        C("elec.fermi", "Fermi Surface", "Electronic", "Bands", "orbit",
+          "Fermi-surface sheets in the Brillouin zone from a run on a uniform k-mesh (J06)",
+          ELEC, size="small"),
         P("elec.bz", "Brillouin Zone", "Electronic", "Bands", "hexagon",
           "Brillouin zone and k-path", "C08", CELL),
         P("elec.charge", "Isosurfaces", "Electronic", "Volumetric", "cloud",
@@ -480,8 +487,10 @@ def standard_commands() -> list[Command]:
         C("elec.optical", "Optical", "Electronic", "Properties", "sun",
           "Absorption, refractive index, reflectivity and loss from the dielectric "
           "function (L01)", ELEC),
-        P("elec.phonons", "Phonons", "Electronic", "Properties", "audio-waveform",
-          "Phonon bands, DOS and modes", "K05", CELL),
+        C("elec.phonons", "Phonons", "Electronic", "Properties", "audio-waveform",
+          "Phonon bands, DOS, thermal properties and animated modes by finite "
+          "displacements with phonopy, from a potential in the app or your DFT runs "
+          "(K05, E17)", CELL),
         C("elec.piezo", "Piezoelectric", "Electronic", "Properties", "activity",
           "e and d tensors from a LEPSILON run, with the ionic and electronic parts "
           "apart (K08)",
@@ -517,8 +526,12 @@ def standard_commands() -> list[Command]:
           "Displacement vectors", "M04", TRAJ),
         P("dyn.bond_dist", "Bond Distributions", "Dynamics", "Analysis",
           "chart-no-axes-column", "Bond-length and bond-angle distributions", "M06", S),
-        P("dyn.clusters", "Clusters", "Dynamics", "Analysis", "group", "Cluster analysis",
-          "M09", S),
+        C("dyn.clusters", "Clusters", "Dynamics", "Analysis", "group",
+          "Atoms joined within a cutoff, across periodic boundaries: sizes, compositions, "
+          "centres, and which clusters are infinite (M09)", S, size="small"),
+        C("dyn.atomic_strain", "Atomic Strain", "Dynamics", "Analysis", "move-diagonal",
+          "Local shear and volumetric strain and D²min against a reference frame or "
+          "structure (M05)", S, size="small"),
         C("dyn.runlog", "Run Log", "Dynamics", "Plots", "chart-line",
           "Energy, temperature and pressure against time, from an OSZICAR or a LAMMPS "
           "log (M12)", size="large"),

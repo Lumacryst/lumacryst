@@ -1,6 +1,6 @@
 # Feature Inventory — LumaCryst
 
-*v0.4 · 5 Dec 2026 · working name: **LumaCryst** · license: **BSD-3-Clause***
+*v0.5 · 7 Dec 2026 · working name: **LumaCryst** · license: **BSD-3-Clause***
 
 This document lists every feature we intend to cover, where the idea comes from (VESTA, OVITO, VASPKIT, ACAT, ASE, pymatgen), whether the backbone libraries already provide it, and which development phase it belongs to. It is the master checklist for the project. Priorities were assigned on 2 Dec 2026 (see *Priority rules* below); change any you disagree with.
 
@@ -80,7 +80,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | B03 | Supercell / arbitrary transformation matrix ✅ | VESTA, VASPKIT | `ASE make_supercell`, `pmg make_supercell` | Matrix dialog with live preview | P1 | H |
 | B04 | Primitive ↔ conventional; Niggli reduction ✅ (primitive/conventional) | VASPKIT | `pmg SpacegroupAnalyzer`, `ASE niggli_reduce` | Menu actions | P2 | H |
 | B05 | Add / delete / move / substitute atoms; edit occupancy ✅ (occupancy still to do) | VESTA | ASE Atoms | Interactive editing tools + undo/redo | P2 | H |
-| B06 | Molecule library; SMILES input ✅ | ASE | `ASE molecule` (G2 set); `dep: RDKit` | Search box | P2 | M |
+| B06 | Molecule library; SMILES input; 2D sketcher ✅ | ASE | `ASE molecule` (G2 set); `dep: RDKit` | Search box | P2 | M |
 | B07 | Nanoparticles: Wulff, icosahedron, decahedron, octahedron ✅ | ASE | `ASE ase.cluster.*`, `wulff_construction` | Builder dialog | P2 | H |
 | B08 | Nanotubes, nanoribbons, 2D TMDs ✅ | ASE | `ASE nanotube, graphene_nanoribbon, mx2` | Builder dialog | P2 | M |
 | B09 | Special quasirandom structures (SQS) ✅ | — | `pmg SQSTransformation` (needs mcsqs); `dep: icet` | Wrap icet | P3 | M |
@@ -93,7 +93,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | B16 | NEB image interpolation (linear, IDPP) and path preview ✅ | VASPKIT | `ASE NEB.interpolate(method='idpp')` | Path visualization | P3 | M |
 | B17 | Heterostructure / interface builder with lattice matching ✅ | — | `pmg CoherentInterfaceBuilder, ZSLGenerator` | Builder wizard | P3 | M |
 | B18 | Grain boundaries: CSL tilt/twist builder, Σ list, GB plane selection ✅ | — | `pmg GrainBoundaryGenerator` | GB wizard with Σ browser | P3 | M |
-| B19 | Dislocations: insert edge/screw/mixed dislocations (anisotropic elastic displacement field) | Atomsk | `dep: matscipy` (LGPL) dislocation tools | Builder dialog; pairs with DXA (N08) | P4 | M |
+| B19 | Dislocations: insert edge/screw/mixed dislocations (anisotropic elastic displacement field) ✅ | Atomsk | ours: Volterra (isotropic) and Stroh (anisotropic) fields | Builder dialog; pairs with DXA (N08) | P4 | M |
 | B20 | Nanowires: cut along [uvw] with circular/hexagonal/faceted cross-section ✅ | — | — | **Write** | P2 | M |
 | B21 | Faceted nanocrystals of any material (Wulff or user facets, cut from bulk) ✅ | — | `pmg WulffShape` for shape | **Write** bulk carving (extends B07 beyond metals) | P3 | M |
 | B22 | Generic 2D nanoribbons (any 2D sheet, zigzag/armchair/chiral edges) ✅ | — | `ASE graphene_nanoribbon` covers graphene only | **Write** general version | P2 | M |
@@ -121,7 +121,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | C01 | Space-group detection with adjustable tolerance ✅ | VESTA, VASPKIT | `pmg SpacegroupAnalyzer` (spglib) | Info panel | P1 | H |
 | C02 | Wyckoff positions, equivalent sites, symmetrized structure ✅ | VESTA | pmg `get_symmetrized_structure` | Site table | P2 | H |
 | C03 | Symmetrize / refine a slightly distorted structure ✅ | VASPKIT | spglib refine via pmg | Menu action | P2 | M |
-| C04 | **Draw symmetry elements** (rotation axes, mirror planes, inversion centres) | — | symmetry ops from spglib | **Write** (differentiator) | P4 | M |
+| C04 | **Draw symmetry elements** (rotation axes, mirror planes, inversion centres) ✅ | — | symmetry ops from spglib | **Write** (differentiator) | P4 | M |
 | C05 | Point group of molecules / clusters ✅ | — | `pmg PointGroupAnalyzer` | Info panel | P2 | M |
 | C06 | Non-standard settings / setting transformations | VESTA | partial | **Write** | Later | L |
 | C07 | High-symmetry k-paths (Setyawan–Curtarolo, Hinuma, Latimer–Munro) ✅ | VASPKIT | `pmg HighSymmKpath`, `dep: seekpath` | Selector | P3 | H |
@@ -165,13 +165,13 @@ This document lists every feature we intend to cover, where the idea comes from 
 | E08 | Thermal ellipsoids (ADPs) ✅ | VESTA | CIF ADP parsing partial | **Write** | P3 | M |
 | E09 | Colour schemes (CPK, Jmol, VESTA) + colour-by-property with colour bar ✅ | VESTA, OVITO | — | **Write** | P1 | H |
 | E10 | Labels, legend, axis triad, scale bar ✅ | VESTA, OVITO | — | **Write** | P1 | H |
-| E11 | Select / hide by type, index, or expression ✅ | OVITO | — | **Write** | P1 | H |
+| E11 | Select / hide by type, index, or expression; box and lasso selection ✅ | OVITO | — | **Write** | P1 | H |
 | E12 | Slice / cutoff planes ✅ | VESTA, OVITO | — | **Write** | P2 | H |
 | E13 | Overlay or side-by-side comparison of structures ✅ | VESTA, OVITO Pro | — | **Write** | P3 | M |
 | E14 | Partial occupancy display (pie-chart spheres) ✅ | VESTA | — | **Write** | P2 | M |
 | E15 | Trajectory lines ✅ | OVITO | — | **Write** | P3 | M |
 | E16 | Surface mesh / solvent-accessible surface | OVITO | — | **Write** (alpha shapes) | P4 | L |
-| E17 | Phonon / vibrational mode animation | — | phonopy / ASE Vibrations eigenvectors | **Write** | P4 | M |
+| E17 | Phonon / vibrational mode animation ✅ | — | phonopy / ASE Vibrations eigenvectors | **Write** | P4 | M |
 | E18 | Scene panel: the cell, the bonds and each element with a visibility tick box; double-click selects ✅ | V_ASE, OVITO | ours | New | P3 | M |
 
 ## F. Volumetric data
@@ -197,7 +197,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | ID | Feature | Seen in | Backbone | Our work | Phase | Pri |
 |---|---|---|---|---|---|---|
 | G01 | Real-time PBR materials, SSAO, soft shadows, outlines ✅ | OVITO (AO) | `dep: pygfx` | **Write** custom passes | P0–P1 | H |
-| G02 | Export above screen resolution (offscreen / tiled) ✅ | VESTA | — | **Write** | P1 | H |
+| G02 | Export above screen resolution (offscreen / tiled); drag-to-crop ✅ | VESTA | — | **Write** | P1 | H |
 | G03 | Publication path tracer: physically based, spectral, global illumination, soft shadows, glass/metal materials ✅ | OVITO Pro (OSPRay) | `dep: Mitsuba 3` (BSD; CPU everywhere, NVIDIA GPU via CUDA) | Scene translator from our renderer to Mitsuba | P3 | H |
 | G04 | Transparent PNG; SVG/PDF for 2D plots and views ✅ | VESTA | Matplotlib for plots | **Write** | P2 | M |
 | G05 | Movies (MP4/GIF) of trajectories and rotations ✅ | OVITO | `dep: imageio-ffmpeg` | **Write** | P3 | M |
@@ -242,8 +242,8 @@ This document lists every feature we intend to cover, where the idea comes from 
 | I04 | MAGMOM, LDAU, constraints GUI ✅ (MAGMOM incl. antiferromagnetic orders, LDAU; constraints via selective dynamics from the structure) | VASPKIT | pmg, spglib | UI | P3 | M |
 | I05 | Inputs for other codes (QE, CP2K, LAMMPS, CASTEP, GPAW, …) ✅ | — | ASE io / calculators | Export menu | P3 | M |
 | I06 | HSE band-structure inputs via zero-weight k-points ✅ | VASPKIT | spglib | **Write** | P3 | M |
-| I07 | HPC job scripts (SLURM/PBS templates) | — | — | **Write** | P4 | L |
-| I08 | Quick in-app relaxation with EMT or ML potentials (MACE, CHGNet…) ✅ | — | ASE calculators + optional ML packages | Optional plugin (differentiator) | P3 | M |
+| I07 | HPC job scripts (SLURM/PBS templates) ✅ | — | — | **Write** | P4 | L |
+| I08 | Quick in-app relaxation and short MD runs with EMT or ML potentials (MACE, CHGNet…) ✅ | — | ASE calculators + optional ML packages | Optional plugin (differentiator) | P3 | M |
 
 ## J. Electronic-structure post-processing
 
@@ -253,8 +253,8 @@ This document lists every feature we intend to cover, where the idea comes from 
 | J02 | DOS / PDOS by element, orbital, site ✅ | VASPKIT | `pmg DosPlotter, CompleteDos` | Interactive plots | P3 | H |
 | J03 | Band gap, VBM/CBM, direct/indirect ✅ | VASPKIT | pmg `get_band_gap` | Summary panel | P3 | H |
 | J04 | Carrier effective masses ✅ | VASPKIT | `dep: sumo` | Validate against reference | P3 | H |
-| J05 | Band unfolding for supercells | VASPKIT | `dep: easyunfold` | UI | P4 | L |
-| J06 | 3D Fermi surfaces | VASPKIT | `dep: IFermi` | Render in our engine | P4 | M |
+| J05 | Band unfolding for supercells ✅ | VASPKIT | ours (Popescu–Zunger weights from pymatgen's WAVECAR reader) | UI | P4 | L |
+| J06 | 3D Fermi surfaces ✅ | VASPKIT | ours (spglib mesh unfolding, Fourier interpolation, scikit-image) | Matplotlib 3D view | P4 | M |
 | J07 | 3D band structures (2D materials) | VASPKIT | — | **Write** | P4 | L |
 | J08 | COHP / COOP from LOBSTER | — | `pmg CompleteCohp` | Plots | P4 | L |
 | J09 | Spin texture, Berry curvature, Wannier-based | VASPKIT (advanced) | — | **Write** | Later | L |
@@ -269,7 +269,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | K02 | Derived moduli (VRH, Poisson, Debye T), Born stability check ✅ | VASPKIT | `pmg ElasticTensor` | Report | P3 | H |
 | K03 | 3D elastic anisotropy surfaces (Young's modulus, etc.) | VASPKIT | — | **Write** | P4 | L |
 | K04 | Equation-of-state fits (Birch–Murnaghan, Vinet, …) ✅ | VASPKIT | `ASE EquationOfState`, `pmg EOS` | Plot + workflow | P3 | H |
-| K05 | Phonons: displacements, bands, DOS, thermal properties | VASPKIT (phonopy) | `dep: phonopy` | UI + mode animation (E17) | P4 | M |
+| K05 | Phonons: displacements, bands, DOS, thermal properties ✅ | VASPKIT (phonopy) | `dep: phonopy` | UI + mode animation (E17) | P4 | M |
 | K06 | Vibrational frequencies + thermochemistry ✅ | VASPKIT | `ASE Vibrations`, thermochemistry | Panel | P3 | M |
 | K07 | Phase diagrams, formation energies, Pourbaix diagrams | — | `pmg PhaseDiagram, PourbaixDiagram` | Interactive plots | P4 | L |
 | K08 | Piezoelectric tensors: read from OUTCAR, convert e ↔ d, 3D tensor-surface plot ✅ | — | `pmg PiezoTensor`, `Outcar.read_piezo_tensor` | **Write** visualization | P3 | M |
@@ -291,11 +291,11 @@ This document lists every feature we intend to cover, where the idea comes from 
 | M02 | RDF (total and partial) ✅ | OVITO, VASPKIT | `ASE get_rdf` (slow) | **Write** vectorized version | P3 | H |
 | M03 | MSD and diffusion coefficients ✅ | OVITO Pro, VASPKIT | `dep: pymatgen-analysis-diffusion` | UI | P3 | H |
 | M04 | Displacement vectors ✅ | OVITO | — | **Write** | P3 | M |
-| M05 | Atomic strain | OVITO | — | **Write** | P4 | L |
+| M05 | Atomic strain ✅ | OVITO | — | **Write** | P4 | L |
 | M06 | Bond-length and bond-angle distributions ✅ | OVITO Pro | — | **Write** | P3 | M |
 | M07 | Unwrap, centre-of-mass correction, smoothing, time averaging ✅ | OVITO | — | **Write** | P3 | M |
 | M08 | Histogram, scatter plot, time series, spatial binning ✅ | OVITO | — | **Write** | P3 | M |
-| M09 | Cluster analysis | OVITO | `dep: SciPy / NetworkX` | **Write** | P4 | L |
+| M09 | Cluster analysis ✅ | OVITO | `dep: SciPy / NetworkX` | **Write** | P4 | L |
 | M10 | Spatial correlation, structure factor | OVITO | — | **Write** | P4 | L |
 | M11 | Velocity autocorrelation → vibrational DOS | — | — | **Write** | P4 | L |
 | M12 | Energy / temperature / pressure vs time ✅ | VASPKIT | pmg `Oszicar, Outcar`; LAMMPS log parse | Plots | P3 | M |
@@ -444,6 +444,7 @@ The heaviest original work is in **E/F/G (rendering)**, **O (pipeline + console)
 | 5 Dec 2026 | **Bader charges, wavefunctions, defect energies and piezoelectrics (F08, F10, J10, K08).** Electronic → Bader Charges partitions the density with your own copy of the `bader` program (LumaCryst does not ship it) and reports charges rather than populations when it is given the POTCAR to get ZVAL from. Electronic → Wavefunction Grid puts one state of a WAVECAR on the structure, as a partial charge or as signed lobes for bonding and antibonding. Electronic → Defect Energies turns calculated charge states into formation energies against the Fermi level and the charge-transition levels where they cross. Electronic → Piezoelectric reads e from a LEPSILON run — total, ionic and electronic apart — and converts it to d when an elastic tensor is given. |
 | 5 Dec 2026 | **Relaxing and vibrating in the app (I08, K06).** Electronic → Quick Relax pushes a structure downhill with EMT or, if you have installed one, a machine-learned potential — for settling a rattled cell or a hand-placed adsorbate before you write inputs, with the cell held fixed unless you ask and the atoms you fixed staying fixed. Electronic → Vibrations computes frequencies by finite differences over the atoms that are free to move and feeds them into the same thermochemistry as D16, giving ZPE, entropy and free energies without queueing a job. Both say plainly what the potential is worth, and refuse elements it was never fitted to rather than returning numbers that look fine. |
 | 5 Dec 2026 | **The rest of the visualization (F06, E13, E08, G18, G09).** An isosurface can be painted with a second field, so the potential on a charge-density surface is one picture. Analyze → Compare in the View draws another structure behind this one, over the top or beside it, faded so which is which is never in doubt. View → Thermal Ellipsoids draws the displacement ellipsoids a refined CIF carries, in place of the spheres, and says so plainly when the file has none. Home → Web Page writes one self-contained HTML file with the structure rotatable in any browser, with nothing loaded from the network — for supplementary information that still opens in ten years. And View → Layout gives one, two or four views of the same structure at once, the first keeping the view you already had and the rest looking down the lattice vectors. |
+| 7 Dec 2026 | **The last ten from the 5 Dec list.** **E11** Home → Selection gains **Box Select** (B) and **Lasso Select** (L): drag over atoms; Shift adds, Ctrl removes, Alt keeps only atoms wholly inside; periodic images select their atom; per pane in split layouts. **G02** Export Image shows the view to **drag a crop** on, with Fit to Structure; crops apply to pictures and to SVG/PDF/EPS drawings. **Run MD** (Dynamics → Run MD, `lumacryst md`): NVE, Langevin, Nosé–Hoover chain, Berendsen NVT/NPT with the Quick Relax calculators, written frame by frame, Stop keeps the frames, the run opens as a tab; validated for units, NVE drift, equipartition, canonical temperature spread and NPT volume. **I07** Electronic → Job Script, `lumacryst job-script`: SLURM/PBS with live preview, checks, the VASP build chosen from the INCAR and KPOINTS. **M05** Dynamics → Atomic Strain: Green–Lagrange strain, von Mises shear, volumetric strain and D²min against a frame, the unedited structure or a file. **M09** Dynamics → Clusters: connected components across boundaries, sizes, formulas, centres, radii of gyration and percolating (infinite) clusters. **C04** Analyze → Symmetry Elements: rotation, screw and rotoinversion axes, mirror and glide planes and inversion centres drawn in the cell. **B19** Build → Dislocation: edge, screw or mixed dislocations in a cylinder with the isotropic or anisotropic (Stroh) field, presets for fcc and bcc. **K05/E17** Electronic → Phonons (phonopy, optional): bands, DOS, thermal properties, modes animated in a new tab, forces from the app or from DFT runs. **J06** Electronic → Fermi Surface from a uniform-mesh run. **J05** Electronic → Unfold Bands from a supercell WAVECAR. **B06** Build → Sketch: draw a molecule, see its SMILES, build it in 3D (RDKit) — validated in `validation/md_run.py`, `strain_clusters.py`, `dislocations.py` and `phonons_fermi.py` |
 
 ## Decision log
 
@@ -455,6 +456,8 @@ The heaviest original work is in **E/F/G (rendering)**, **O (pipeline + console)
 | 2 Dec 2026 | ACAT used as a direct dependency (LGPLv3); VASPKIT features clean-room reimplemented. |
 | 2 Dec 2026 | v0.3: added Atomsk features (A10–A13, B26–B36, chainable CLI in O05), rendering upgrades (G10–G19; G03 switched from OSPRay to Mitsuba 3 because OSPRay has no PyPI package), simulated experiments (H08–H11), workflow extras (O07–O12) and section Q (bug reporting and support). |
 | 2 Dec 2026 | Added B18–B25, F12–F13, J10–J11, K08, L04 (grain boundaries, dislocations, nanowires, nanocrystals, nanoribbons, moiré, vdW stacking, passivation, wavefunction/potential analysis, semiconductor defects, band offsets, piezoelectric, magnetic analysis). |
+| 7 Dec 2026 | B19, J05 and J06 are written here rather than taken from matscipy (LGPL), easyunfold and IFermi: the Stroh field, Popescu–Zunger weights and a masked marching-cubes Fermi surface are each a few hundred lines on top of NumPy, spglib, pymatgen and scikit-image, and keep the install small. phonopy (BSD-3) is the one new dependency, as the optional extra `lumacryst[phonons]`. |
+| 7 Dec 2026 | In-app MD is for short runs that set up or check a structure (thousands of steps, up to 20,000 atoms), on ASE's integrators and the Quick Relax calculators; production MD stays with LAMMPS and friends, for which the inputs are written. |
 
 ## Additions (yours)
 

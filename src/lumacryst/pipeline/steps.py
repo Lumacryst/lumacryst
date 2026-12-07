@@ -549,6 +549,60 @@ class Roll(Step):
 
 @register_step
 @dataclass(frozen=True)
+class InsertDislocation(Step):
+    """Cut the bulk crystal to a cylinder round a dislocation line and insert a
+    straight dislocation with its elastic displacement field (B19)."""
+
+    type_name: ClassVar[str] = "insert_dislocation"
+    line: tuple[int, int, int] = (1, 1, -2)
+    plane: tuple[int, int, int] = (1, 1, 1)
+    burgers: tuple[float, float, float] = (-0.5, 0.5, 0.0)
+    radius: float = 30.0
+    length: float = 0.0
+    nu: float = 0.33
+    cubic: tuple[float, ...] = ()  # (C11, C12, C44) for the anisotropic field
+    fixed_shell: float = 5.0
+
+    def __post_init__(self):
+        object.__setattr__(self, "line", tuple(int(v) for v in self.line))
+        object.__setattr__(self, "plane", tuple(int(v) for v in self.plane))
+        object.__setattr__(self, "burgers", tuple(float(v) for v in self.burgers))
+        object.__setattr__(self, "cubic", tuple(float(v) for v in self.cubic))
+
+    def apply(self, data):
+        from lumacryst.builders.crystals import BuildError
+        from lumacryst.builders.dislocation import build_dislocation
+
+        s = _structure(data)
+        try:
+            out, report = build_dislocation(
+                s.to_ase(), self.line, self.plane, self.burgers, radius=float(self.radius),
+                length=float(self.length), nu=float(self.nu),
+                cubic=tuple(self.cubic) if len(self.cubic) == 3 else None,
+                fixed_shell=float(self.fixed_shell),
+            )  # fmt: skip
+        except BuildError as error:
+            raise StepError(str(error)) from error
+        built = _rebuild(data, out, magnetism=None)
+        return built.replace(metadata={**built.metadata, "dislocation": report.summary()})
+
+    def python(self):
+        cubic = f", cubic={tuple(self.cubic)!r}" if len(self.cubic) == 3 else ""
+        return [
+            "from lumacryst.builders.dislocation import build_dislocation",
+            f"atoms, report = build_dislocation(atoms, {self.line!r}, {self.plane!r}, "
+            f"{self.burgers!r}, radius={float(self.radius)!r}, length={float(self.length)!r}, "
+            f"nu={float(self.nu)!r}{cubic}, fixed_shell={float(self.fixed_shell)!r})",
+        ]
+
+    def describe(self):
+        u, v, w = self.line
+        h, k, l = self.plane  # noqa: E741
+        return f"Dislocation along [{u} {v} {w}] on ({h} {k} {l}), r = {float(self.radius):g} Å"
+
+
+@register_step
+@dataclass(frozen=True)
 class Twist(Step):
     """Twist about an axis: each slice rotated by an angle set by its position (B29)."""
 
