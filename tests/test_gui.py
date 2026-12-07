@@ -3571,3 +3571,54 @@ def test_constraint_dialog_and_guides_in_the_view(window, pt111_file):
     window.undo()
     assert len(window.graph.render_scene.lines) == before
     d.deleteLater()
+
+
+def test_grab_and_rotate_in_the_window(window, pt111_file):
+    from types import SimpleNamespace
+
+    window.open_file(pt111_file)
+    window.view_along(2)
+    key = lambda k: window._on_key(SimpleNamespace(key=k))  # noqa: E731
+    before = window.data.structure.positions.copy()
+    key("g")
+    assert window._manip is None  # nothing selected, nothing to move
+    window.set_selection([24, 25])
+    key("g")
+    assert window._manip["mode"] == "move"
+    window._on_move(SimpleNamespace(x=100, y=100))  # where the pointer was
+    window._on_move(SimpleNamespace(x=140, y=100))
+    shift = window._manip["shift"].copy()
+    assert np.linalg.norm(shift) > 0.1 and abs(shift[2]) < 1e-6  # in the plane of the screen
+    ghost = [b for b in window.graph.render_scene.spheres if b.role == "preview"]
+    assert len(ghost) == 1 and np.allclose(ghost[0].centers, before[[24, 25]] + shift, atol=1e-5)
+    assert np.allclose(window.data.structure.positions, before)  # not applied yet
+    key("z")  # lock to z: a sideways drag seen along z moves nothing
+    assert window._manip["axis"] == "z" and np.allclose(window._manip["shift"], 0, atol=1e-6)
+    key("z")  # the same key frees it again
+    assert window._manip["axis"] is None and np.allclose(window._manip["shift"], shift)
+    key("Enter")
+    after = window.data.structure.positions
+    assert window._manip is None and np.allclose(after[[24, 25]], before[[24, 25]] + shift)
+    assert np.allclose(after[:24], before[:24]) and window.selection == {24, 25}
+    assert window.document.undo_label == "Move 2 atoms"
+    window.undo()
+    # Rotate, then Esc: nothing changes and no step is made.
+    window.set_selection([24, 25, 26])
+    key("r")
+    window._on_move(SimpleNamespace(x=0, y=0))
+    window._on_move(SimpleNamespace(x=90, y=0))
+    assert window._manip["degrees"] == 45
+    window.clear_selection()  # what Esc is bound to
+    assert window._manip is None and window.selection == {24, 25, 26}
+    assert np.allclose(window.data.structure.positions, before)
+    # Rotate and accept with a click: distances inside the group are kept.
+    key("r")
+    window._on_move(SimpleNamespace(x=0, y=0))
+    window._on_move(SimpleNamespace(x=60, y=0))
+    assert window.finish_manipulation(True)
+    p = window.data.structure.positions[[24, 25, 26]]
+    q = before[[24, 25, 26]]
+    assert np.allclose(np.linalg.norm(p[0] - p[1]), np.linalg.norm(q[0] - q[1]))
+    assert np.allclose(p.mean(0), q.mean(0)) and not np.allclose(p, q)
+    assert window.document.undo_label == "Rotate by 30.0°, 3 atoms"
+    window.undo()

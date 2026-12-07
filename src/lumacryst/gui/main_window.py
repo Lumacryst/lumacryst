@@ -76,6 +76,7 @@ from lumacryst.pipeline.steps import (
     StepError,
     Supercell,
     TidyCell,
+    TransformAtoms,
     Twist,
     Wrap,
 )
@@ -172,6 +173,7 @@ class MainWindow(QMainWindow):
         self._press: tuple[float, float, int] | None = None
         self.adsorption: AdsorptionPanel | None = None
         self.interstitial = None  # InterstitialPanel, made when first asked for
+        self._manip: dict | None = None  # a selection being moved with the mouse
         self.iso_panel: IsosurfacePanel | None = None
         self.electronic_window = None
         self._layout_group = None
@@ -260,6 +262,7 @@ class MainWindow(QMainWindow):
         self.controller = gfx.OrbitController(self.camera, register_events=self.renderer)
         self.renderer.add_event_handler(self._on_pointer, "pointer_down", "pointer_up")
         self.renderer.add_event_handler(self._on_key, "key_down")
+        self.renderer.add_event_handler(self._on_move, "pointer_move")
         self.canvas.request_draw(self._draw)
 
         self._build_menus()
@@ -839,6 +842,8 @@ class MainWindow(QMainWindow):
                          reference=self.reference)  # fmt: skip
         if preview is not None:
             rs.spheres.append(preview)  # what a live session would add, not yet real
+        if self._manip is not None and self.data is not None:
+            rs.spheres.append(self._manipulation_preview())
         overlay = self._measure_overlay()
         if overlay is not None:
             rs.lines.append(overlay)
@@ -2287,6 +2292,9 @@ class MainWindow(QMainWindow):
         self._selection_changed()
 
     def clear_selection(self) -> None:
+        if self._manip is not None:  # Esc while moving atoms cancels the move
+            self.finish_manipulation(False)
+            return
         self.set_selection([], "replace")
 
     def select_all(self) -> None:
@@ -2364,6 +2372,9 @@ class MainWindow(QMainWindow):
             return
         if (event.x - press[0]) ** 2 + (event.y - press[1]) ** 2 > 16:
             return  # a drag (rotate / pan), not a click
+        if self._manip is not None:  # a click accepts the move, the right button drops it
+            self.finish_manipulation(event.button == 1)
+            return
         self.click(event.x, event.y, event.button, event.modifiers)
 
     def _activate_pane_at(self, x: float, y: float) -> None:
@@ -2912,6 +2923,125 @@ class MainWindow(QMainWindow):
         panel = self._live()
         if panel is not None and not self.measuring:
             panel.handle_key(event.key)
+            return
+        key = str(event.key)
+        if self._manip is not None:
+            if key == "Enter":
+                self.finish_manipulation(True)
+            elif key == "Escape":
+                self.finish_manipulation(False)
+            elif key.lower() in ("x", "y", "z"):
+                self.set_manipulation_axis(key.lower())
+        elif key.lower() in ("g", "r") and self.selection and not self.measuring:
+            self.start_manipulation("move" if key.lower() == "g" else "rotate")
+
+    # ------------------------------------------------------------------ G / R (B28)
+    def start_manipulation(self, mode: str) -> bool:
+        """Begin moving ("move", key G) or turning ("rotate", key R) the selected
+        atoms with the mouse. Nothing changes until it is accepted."""
+        if mode not in ("move", "rotate") or not self.selection or self.data is None:
+            return False
+        indices = sorted(self.selection)
+        positions = np.asarray(self.data.structure.positions, float)[indices]
+        self._manip = {
+            "mode": mode, "indices": indices, "start": positions, "axis": None,
+            "centre": positions.mean(axis=0), "dx": 0.0, "dy": 0.0, "origin": None,
+            "shift": np.zeros(3), "rotation": np.eye(3), "degrees": 0.0,
+        }  # fmt: skip
+        self._say_manipulation()
+        self.refresh()
+        return True
+
+    def set_manipulation_axis(self, axis: str | None) -> None:
+        """Lock the move or the turn to x, y or z; the same key again frees it."""
+        if self._manip is None:
+            return
+        self._manip["axis"] = None if self._manip["axis"] == axis else axis
+        self.manipulate(self._manip["dx"], self._manip["dy"])
+
+    def manipulate(self, dx: float, dy: float) -> None:
+        """The pointer is (dx, dy) pixels from where the manipulation began."""
+        from lumacryst.render.realtime.view import view_camera
+        from lumacryst.visual.manipulate import drag_rotation, drag_shift
+
+        m = self._manip
+        if m is None:
+            return
+        m["dx"], m["dy"] = float(dx), float(dy)
+        w, h = self.canvas.get_logical_size()
+        cam = view_camera(self.camera, (max(1, int(w)), max(1, int(h))))
+        if m["mode"] == "move":
+            if cam.ortho_height is not None:
+                visible = float(cam.ortho_height)
+            else:
+                depth = float(np.linalg.norm(np.asarray(cam.eye) - m["centre"]))
+                visible = 2.0 * depth * np.tan(np.radians(cam.fov_y) / 2.0)
+            m["shift"] = drag_shift(dx, dy, cam.forward, cam.up, visible / max(1.0, h), m["axis"])
+        else:
+            m["rotation"], m["degrees"] = drag_rotation(dx, cam.forward, m["axis"])
+        self._say_manipulation()
+        self.refresh()
+
+    def _say_manipulation(self) -> None:
+        m = self._manip
+        lock = f", locked to {m['axis']}" if m["axis"] else ""
+        if m["mode"] == "move":
+            x, y, z = m["shift"]
+            what = f"Move: {x:+.3f} {y:+.3f} {z:+.3f} Å{lock}"
+        else:
+            what = f"Rotate: {m['degrees']:+.1f}°{lock}"
+        self.statusBar().showMessage(
+            f"{what}   ·   move the mouse, X / Y / Z to lock an axis, Enter or click "
+            "to apply, Esc to cancel"
+        )
+
+    def finish_manipulation(self, apply: bool) -> bool:
+        """Accept the move as one undoable step, or drop it."""
+        m, self._manip = self._manip, None
+        self.statusBar().clearMessage()
+        if m is None:
+            return False
+        if apply and m["mode"] == "move" and float(np.linalg.norm(m["shift"])) > 1e-9:
+            x, y, z = (float(v) for v in m["shift"])
+            step = TransformAtoms(tuple(m["indices"]), shift=(x, y, z),
+                                  label="Move")  # fmt: skip
+        elif apply and m["mode"] == "rotate" and abs(m["degrees"]) > 1e-9:
+            step = TransformAtoms(
+                tuple(m["indices"]), tuple(float(v) for v in m["rotation"].ravel()),
+                tuple(float(v) for v in m["centre"]),
+                label=f"Rotate by {m['degrees']:.1f}°,",
+            )  # fmt: skip
+        else:
+            self.refresh()
+            return False
+        keep = list(m["indices"])
+        done = self.apply_step(step)
+        if done:
+            self.set_selection(keep)  # still selected, to carry on adjusting
+        return done
+
+    def _manipulation_preview(self):
+        """The selected atoms where the move would put them, drawn pale."""
+        from lumacryst.visual.build import atom_radii
+        from lumacryst.visual.elements import element_colors
+        from lumacryst.visual.manipulate import moved
+        from lumacryst.visual.scene import SphereBatch
+
+        m = self._manip
+        numbers = np.asarray(self.data.structure.numbers)[m["indices"]]
+        centres = moved(m["start"], m["mode"], m["centre"], m["shift"], m["rotation"])
+        colors = np.array(element_colors(numbers, self.style_.color_scheme), float)
+        colors[:, :3] += (1.0 - colors[:, :3]) * 0.45
+        return SphereBatch(centres, atom_radii(numbers, self.style_), colors,
+                           np.full(len(numbers), -1), role="preview")  # fmt: skip
+
+    def _on_move(self, event) -> None:
+        if self._manip is None:
+            return
+        if self._manip["origin"] is None:
+            self._manip["origin"] = (event.x, event.y)
+        ox, oy = self._manip["origin"]
+        self.manipulate(event.x - ox, event.y - oy)
 
     # ------------------------------------------------------------------ builders
     def set_document(self, document: Document, title: str) -> None:
