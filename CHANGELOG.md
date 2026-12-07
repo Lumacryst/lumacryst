@@ -7,6 +7,19 @@ version is 0, a minor bump may change behaviour.
 
 ## [Unreleased]
 
+### Changed
+- **Placing adsorbates is now a live preview (D07).** The Adsorption Sites panel
+  draws what Place would add as pale atoms in the main view. The arrow buttons
+  (or the Left/Right keys) step the preview from site to site, a site type can
+  be chosen to step through, and Place (or Enter) adds it. Clicking a marker
+  moves the preview there; clicking it again places. Before, one click placed
+  at once with no chance to look first.
+- **Fill many sites in one step.** "Fill every free site of this type" previews
+  and places a whole layer, with an optional minimum distance for partial
+  layers; the arrows then shift the layer to its other registries. One Undo
+  removes the whole fill. The panel shows how many sites of each type are still
+  free, and has a Done button.
+
 ## [0.1.0] — 2026-12-05
 
 First public pre-release: the first build that installs without a Python
