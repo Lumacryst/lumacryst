@@ -254,6 +254,9 @@ def standard_commands() -> list[Command]:
           "Twist about an axis, slice by slice (B29)", S, size="small"),
         C("build.defect", "Point Defects", "Build", "Defects", "circle-off",
           "Vacancies, substitutions and interstitials, in a supercell", CELL, size="large"),
+        C("build.interstitial", "Interstitials", "Build", "Defects", "circle-dot",
+          "Place interstitials with a live preview: step through the sites, fill a "
+          "type, or type coordinates (B11)", CELL, size="large"),
         C("build.grain_boundary", "Grain Boundary", "Build", "Defects", "split",
           "CSL tilt and twist boundaries, by Σ (B18)", CELL, size="large"),
         P("build.dislocation", "Dislocation", "Build", "Defects", "spline",

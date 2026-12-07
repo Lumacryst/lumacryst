@@ -20,6 +20,7 @@ from PySide6.QtGui import (
     QKeySequence,
 )
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -161,6 +162,7 @@ class MainWindow(QMainWindow):
         self.confirm_discard = True
         self._press: tuple[float, float, int] | None = None
         self.adsorption: AdsorptionPanel | None = None
+        self.interstitial = None  # InterstitialPanel, made when first asked for
         self.iso_panel: IsosurfacePanel | None = None
         self.electronic_window = None
         self._layout_group = None
@@ -814,12 +816,17 @@ class MainWindow(QMainWindow):
         self._sync_volumetric()
         markers = None
         preview = None
-        if self.adsorption is not None and self.adsorption.isVisible():
-            markers = self.adsorption.markers(self.style_)
-            preview = self.adsorption.preview(self.style_)
+        live = self._live()
+        if live is not None:
+            shown = live.view_style(self.style_) if hasattr(live, "view_style") else self.style_
+            markers = live.markers(shown)
+            preview = live.preview(self.style_)  # full size, so it stands out
         n = len(self.data.structure) if self.data.structure is not None else 0
         self.hidden = {i for i in self.hidden if i < n}
-        rs = build_scene(self.data, self.style_, self.selection, markers, self.hidden,
+        # A live session may ask for its own view of the structure (the interstitial
+        # panel shrinks the atoms to show the voids); the user's style is untouched.
+        drawn = live.view_style(self.style_) if hasattr(live, "view_style") else self.style_
+        rs = build_scene(self.data, drawn, self.selection, markers, self.hidden,
                          reference=self.reference)  # fmt: skip
         if preview is not None:
             rs.spheres.append(preview)  # what a live session would add, not yet real
@@ -2330,7 +2337,8 @@ class MainWindow(QMainWindow):
         if hit and hit[0] == "site":
             # First click moves the preview to the site, a second click on the same
             # site places: nothing lands where a stray click happened to fall.
-            if button == 1 and self.adsorption is not None and self.adsorption.pick(hit[1]):
+            live = self._live()
+            if button == 1 and live is not None and live.pick(hit[1]):
                 self.place_previewed()
             return
         if hit and hit[0] == "preview":
@@ -2761,15 +2769,58 @@ class MainWindow(QMainWindow):
             self.adsorption.changed.connect(self.refresh)
             self.adsorption.place_requested.connect(self.place_previewed)
             self.adsorption.visibilityChanged.connect(lambda _v: self.refresh())
+        if self.interstitial is not None:
+            self.interstitial.hide()  # one live session at a time
         self.adsorption.show()
         self.adsorption.raise_()
         self._update_adsorption_sites()
         self.refresh()
         return self.adsorption
 
+    def _live(self):
+        """The live session that is open: the panel whose preview is being drawn
+        and that marker clicks, the arrow keys and Enter go to. None when neither is."""
+        for panel in (self.adsorption, self.interstitial):
+            if panel is not None and panel.isVisible():
+                return panel
+        return None
+
+    def show_interstitial_panel(self):
+        """Build → Interstitials (B11): place interstitials with a live preview."""
+        from lumacryst.gui.interstitial_panel import InterstitialPanel
+
+        if self.interstitial is None:
+            self.interstitial = InterstitialPanel(self)
+            self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.interstitial)
+            self._follow_dock(self.interstitial, "build.interstitial")
+            self.interstitial.changed.connect(self.refresh)
+            self.interstitial.place_requested.connect(self.place_previewed)
+            self.interstitial.visibilityChanged.connect(lambda _v: self.refresh())
+        if self.adsorption is not None:
+            self.adsorption.hide()  # one live session at a time
+        self.interstitial.show()
+        self.interstitial.raise_()
+        self._update_interstitial_sites()
+        self.refresh()
+        return self.interstitial
+
+    def _update_interstitial_sites(self) -> None:
+        panel = self.interstitial
+        if panel is None or not panel.isVisible():
+            return
+        data = self.data
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)  # a second or two when large
+        try:
+            panel.recompute(data.structure if data is not None else None)
+        finally:
+            QApplication.restoreOverrideCursor()
+
     def _update_adsorption_sites(self, fresh: bool = False) -> None:
         """``fresh``: another document is being shown, so the preview starts again
         at its first site rather than where it was on the last one."""
+        if fresh and self.interstitial is not None:
+            self.interstitial.current = None
+        self._update_interstitial_sites()
         if self.adsorption is not None and fresh:
             self.adsorption.current = None
         if self.adsorption is None or not self.adsorption.isVisible():
@@ -2797,9 +2848,9 @@ class MainWindow(QMainWindow):
         return self.apply_step(step)
 
     def place_previewed(self) -> bool:
-        """Make the adsorption panel's preview real: one step, however many atoms."""
-        panel = self.adsorption
-        if panel is None or not panel.isVisible():
+        """Make the open live session's preview real: one step, however many atoms."""
+        panel = self._live()
+        if panel is None:
             return False
         step = panel.step_for()
         return step is not None and self.apply_step(step)
@@ -2807,8 +2858,8 @@ class MainWindow(QMainWindow):
     def _on_key(self, event) -> None:
         """Keys pressed in the view go to the live session that is open, so the
         arrows and Enter work without first clicking back into the panel."""
-        panel = self.adsorption
-        if panel is not None and panel.isVisible() and not self.measuring:
+        panel = self._live()
+        if panel is not None and not self.measuring:
             panel.handle_key(event.key)
 
     # ------------------------------------------------------------------ builders
@@ -3659,6 +3710,7 @@ class MainWindow(QMainWindow):
         r.bind("build.passivate", self.passivate_structure)
         r.bind("file.batch_convert", self.batch_convert_dialog)
         r.bind("build.defect", self.defect_dialog)
+        r.bind("build.interstitial", self.show_interstitial_panel)
         r.bind("analyze.compare", self.show_compare)
         r.bind("surface.identify", self.show_coverage)
         for _name in ("single", "two", "four"):

@@ -45,6 +45,7 @@ from ase.cluster import Icosahedron
 from lumacryst.analysis.compare import compare, match_molecules
 from lumacryst.analysis.symmetry import standard_cell
 from lumacryst.builders.defects import (
+    every_interstitial_site,
     interstitial_sites,
     site_orbits,
     supercell_for,
@@ -173,6 +174,19 @@ def defects() -> bool:
             for (k, m, d), (ke, me, de) in zip(got, expected, strict=False))  # fmt: skip
         fmt = lambda xs: "; ".join(f"{m} {k} {d:.3f} Å" for k, m, d in xs)  # noqa: E731
         ok &= check(f"interstitials: {name}", fmt(expected), fmt(got), good)
+        # The site-by-site search (no symmetry) must list the same sites, each once,
+        # also in a 3×3×3 supercell, which the symmetry search above would refuse.
+        for repeat in (1, 3):
+            every = every_interstitial_site(S(atoms.repeat(repeat)))
+            found = sorted(
+                (k, sum(1 for x in every if x.kind == k)) for k in {x.kind for x in every}
+            )
+            want = sorted((k, m * repeat**3) for k, m, _d in expected)
+            near = all(abs(x.distance - d) < 1e-3 for x in every
+                       for k, _m, d in expected if x.kind == k)  # fmt: skip
+            title = f"  … every site, {repeat}×{repeat}×{repeat} ({len(atoms) * repeat**3} atoms)"
+            listed = lambda rows: ", ".join(f"{m} {k}" for k, m in rows)  # noqa: E731
+            ok &= check(title, listed(want), listed(found), found == want and near)
         prim = S(standard_cell(S(atoms), "primitive"))
         ratio = n_conv / len(prim)
         sp = interstitial_sites(prim)
