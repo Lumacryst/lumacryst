@@ -861,6 +861,67 @@ def _cmd_vasp_inputs(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_job_script(args: argparse.Namespace) -> int:
+    """A SLURM or PBS script (I07)."""
+    from pathlib import Path
+
+    from lumacryst.io import jobscripts as js
+
+    spec = js.JobSpec(
+        scheduler=args.scheduler, name=args.name, code=args.code, command=args.command,
+        launcher=args.launcher, nodes=args.nodes, tasks_per_node=args.tasks_per_node,
+        cpus_per_task=args.cpus_per_task, gpus_per_node=args.gpus_per_node,
+        memory_gb=args.mem, walltime=args.time, partition=args.partition,
+        account=args.account, qos=args.qos, email=args.email, modules=list(args.modules),
+    )  # fmt: skip
+    folder = Path(args.folder) if args.folder else Path.cwd()
+    try:
+        notes = []
+        if args.folder or args.code in js.NEEDED:
+            spec, notes = js.for_folder(spec, folder)
+        notes += js.check(spec)
+        if args.output:
+            path = js.write(spec, args.output)
+            print(f"wrote {path}; submit with: {js.submit_command(spec, path.name)}")
+        else:
+            print(js.render(spec), end="")
+    except (js.JobScriptError, OSError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    for note in notes:
+        print(f"note: {note}", file=sys.stderr)
+    return 0
+
+
+def _cmd_md(args: argparse.Namespace) -> int:
+    """Molecular dynamics with EMT or an ML potential."""
+    from pathlib import Path
+
+    from lumacryst.analysis.md_run import MDError, MDSettings, run_md
+    from lumacryst.io.readers import ReadError, read_structure
+
+    output = args.output or str(Path(args.input).with_suffix("")) + "-md.extxyz"
+    settings = MDSettings(
+        calculator=args.calculator, ensemble=args.ensemble, temperature=args.temperature,
+        timestep=args.timestep, steps=args.steps, interval=args.interval,
+        friction=args.friction, tau_t=args.tau_t, pressure=args.pressure, tau_p=args.tau_p,
+        seed=args.seed,
+    )  # fmt: skip
+
+    def progress(step: int, total: int) -> None:
+        print(f"\rstep {step}/{total}", end="", file=sys.stderr, flush=True)
+
+    try:
+        structure = read_structure(args.input, bonds=False).structure
+        report = run_md(structure, settings, output, progress=progress)
+    except (ReadError, MDError, OSError) as e:
+        print(f"\nerror: {e}", file=sys.stderr)
+        return 2
+    print(file=sys.stderr)
+    print(report.text())
+    return 0
+
+
 def _cmd_compare(args: argparse.Namespace) -> int:
     """Are two structures the same? (C09). Exit status 0 same, 1 different, 2 error."""
     import json
@@ -1266,6 +1327,56 @@ def build_parser() -> argparse.ArgumentParser:
     p_cmp.add_argument("--json", action="store_true", help="print the results as JSON")
     p_cmp.set_defaults(func=_cmd_compare)
 
+    from lumacryst.analysis.md_run import ENSEMBLES
+    from lumacryst.io.jobscripts import CODES, SCHEDULERS
+
+    p_job = sub.add_parser(
+        "job-script", help="a SLURM or PBS script to run a calculation on a cluster (I07)",
+        description="Write a batch script. Given a folder of VASP inputs, the build "
+        "(vasp_std, vasp_gam, vasp_ncl) is chosen from its INCAR and KPOINTS and missing "
+        "inputs are named. Nothing is submitted.",
+    )  # fmt: skip
+    p_job.add_argument("folder", nargs="?", help="the folder with the inputs (default: here)")
+    p_job.add_argument("--scheduler", choices=list(SCHEDULERS), default="slurm")
+    p_job.add_argument("--code", choices=list(CODES), default="vasp")
+    p_job.add_argument("--command", default="", help="the program and its arguments")
+    p_job.add_argument("--launcher", default="", help="default: srun (SLURM), mpirun -np N (PBS)")
+    p_job.add_argument("--name", default="lumacryst", help="job name")
+    p_job.add_argument("-N", "--nodes", type=int, default=1)
+    p_job.add_argument("-n", "--tasks-per-node", type=int, default=32)
+    p_job.add_argument("-c", "--cpus-per-task", type=int, default=1)
+    p_job.add_argument("--gpus-per-node", type=int, default=0)
+    p_job.add_argument("--mem", type=float, default=0.0, metavar="GB", help="per node")
+    p_job.add_argument("-t", "--time", default="24:00:00", help="walltime, D-HH:MM:SS or HH:MM:SS")
+    p_job.add_argument("-p", "--partition", default="", help="partition (SLURM) or queue (PBS)")
+    p_job.add_argument("-A", "--account", default="")
+    p_job.add_argument("--qos", default="")
+    p_job.add_argument("--email", default="")
+    p_job.add_argument("-m", "--module", action="append", default=[], dest="modules",
+                       help="a module to load (repeat for several)")  # fmt: skip
+    p_job.add_argument("-o", "--output", help="write the script here (default: print it)")
+    p_job.set_defaults(func=_cmd_job_script)
+
+    p_md = sub.add_parser(
+        "md", help="run molecular dynamics with EMT or a machine-learned potential",
+        description="Short MD runs for setting up and checking structures, written frame by "
+        "frame as extended XYZ. Not a replacement for an MD code.",
+    )  # fmt: skip
+    p_md.add_argument("input", help="the starting structure")
+    p_md.add_argument("-o", "--output", help="the trajectory to write (default <input>-md.extxyz)")
+    p_md.add_argument("--calculator", default="emt", help="emt, mace or chgnet")
+    p_md.add_argument("--ensemble", choices=list(ENSEMBLES), default="langevin")
+    p_md.add_argument("-T", "--temperature", type=float, default=300.0, help="K")
+    p_md.add_argument("--timestep", type=float, default=2.0, help="fs")
+    p_md.add_argument("--steps", type=int, default=1000)
+    p_md.add_argument("--interval", type=int, default=10, help="write a frame every N steps")
+    p_md.add_argument("--friction", type=float, default=10.0, help="Langevin, 1/ps")
+    p_md.add_argument("--tau-t", type=float, default=100.0, help="thermostat coupling time, fs")
+    p_md.add_argument("--pressure", type=float, default=0.0, help="NPT, GPa")
+    p_md.add_argument("--tau-p", type=float, default=1000.0, help="barostat coupling time, fs")
+    p_md.add_argument("--seed", type=int, default=1, help="for the starting velocities")
+    p_md.set_defaults(func=_cmd_md)
+
     p_gui = sub.add_parser("gui", help="open the graphical interface (default)")
     p_gui.add_argument("files", nargs="*", help="structure files to open")
     p_gui.add_argument("--safe-mode", action="store_true", help="software-safe GPU settings")
@@ -1297,6 +1408,8 @@ SUBCOMMANDS = (
     "thermo",
     "vasp-inputs",
     "compare",
+    "job-script",
+    "md",
     "gui",
 )
 

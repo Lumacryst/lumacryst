@@ -580,6 +580,38 @@ class MainWindow(QMainWindow):
             self.apply_step(step)
             self.note_use("I08")
 
+    def _input_folder(self) -> Path | None:
+        """The folder of the file the current tab came from, if it came from one."""
+        source = getattr(self.document.state, "source", None) if self.document else None
+        path = getattr(source, "path", None)
+        if path:
+            folder = Path(path).expanduser().parent
+            return folder if folder.is_dir() else None
+        return None
+
+    def md_dialog(self, wait: bool = False):
+        """Molecular dynamics in the app, opened as a new tab when it ends."""
+        from lumacryst.gui.run_dialogs import MDDialog
+
+        if self.data is None or self.data.structure is None:
+            return None
+        structure = self.data.structure
+        folder = self._input_folder() or Path.home()
+        name = f"{structure.formula or 'structure'}-md.extxyz"
+        dialog = MDDialog(structure, self, default_path=folder / name)
+        if not wait:
+            dialog.show()
+        self.note_use("md_run")
+        return dialog
+
+    def job_script_dialog(self):
+        """A SLURM or PBS script for the inputs (I07)."""
+        from lumacryst.gui.run_dialogs import JobScriptDialog
+
+        dialog = JobScriptDialog(self, folder=self._input_folder())
+        dialog.show()
+        return dialog
+
     def vibrations_dialog(self) -> None:
         """Frequencies in the app, and the thermochemistry from them (K06)."""
         from lumacryst.gui.calculate_dialogs import VibrationsDialog
@@ -4138,6 +4170,8 @@ class MainWindow(QMainWindow):
         r.bind("export.html", self.export_web_page)
         r.bind("analyze.overlay", self.compare_overlay)
         r.bind("elec.quick_relax", self.relax_dialog)
+        r.bind("elec.job_script", self.job_script_dialog)
+        r.bind("dyn.run_md", self.md_dialog)
         r.bind("elec.vibrations", self.vibrations_dialog)
         r.bind("elec.bader", self.bader_window)
         r.bind("elec.parchg", self.wavefunction_grid_window)
