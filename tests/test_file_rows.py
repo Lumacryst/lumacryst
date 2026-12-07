@@ -33,3 +33,5 @@ def test_file_rows_have_a_field_and_a_button():
             buttons = field.parentWidget().findChildren(QPushButton)
             assert len(buttons) == 1 and buttons[0].isVisible() and buttons[0].height() >= 16
         window.close()
+        window.deleteLater()  # freed now, not whenever the collector gets to it
+        app.processEvents()
