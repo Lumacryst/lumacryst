@@ -144,6 +144,13 @@ def fit(pairs: list[StrainStress], structure=None, eq_stress=None) -> ElasticRes
     if asym > 0.05 * max(np.abs(c).max(), 1e-9) and asym > 2.0:
         notes.append(f"Cij is not symmetric (up to {asym:.1f} GPa): noisy stresses or "
                      "unrelaxed ions")  # fmt: skip
+    return _finish(c, structure, len(pairs), residual, notes)
+
+
+def _finish(c, structure, n_pairs: int, residual: float, notes: list, unit: str = "GPa"):
+    """Symmetrise the fitted tensor and work out everything that follows from it."""
+    from pymatgen.analysis.elasticity import ElasticTensor
+
     c = 0.5 * (c + c.T)
     c_sym = None
     debye = None
@@ -186,8 +193,87 @@ def fit(pairs: list[StrainStress], structure=None, eq_stress=None) -> ElasticRes
                                                                  rtol=1e-3):  # fmt: skip
         extra["Zener anisotropy 2C44/(C11−C12)"] = 2 * m[3, 3] / (m[0, 0] - m[0, 1])
         extra["Cauchy pressure C12−C44 (GPa)"] = m[0, 1] - m[3, 3]
-    return ElasticResult(c, c_sym, len(pairs), k_v, k_r, k_h, g_v, g_r, g_h, young, poisson,
+    return ElasticResult(c, c_sym, n_pairs, k_v, k_r, k_h, g_v, g_r, g_h, young, poisson,
                          anis, debye, stable, eig, residual, tuple(notes), extra)  # fmt: skip
+
+
+#: eV/Å³ in GPa.
+EV_A3_GPA = 160.21766208
+
+#: The 21 pairs (i ≤ j) of Voigt components, in the order the energy route strains them.
+PAIRS = tuple((i, j) for i in range(6) for j in range(i, 6))
+
+
+def fit_energy(strains, energies, volume: float, structure=None) -> ElasticResult:
+    """Cij from the *energies* of strained cells (K01, the energy–strain route).
+
+    ``strains`` are 3×3 Green–Lagrange strains relative to the reference cell,
+    ``energies`` the total energies of the same cells in eV (the reference may be
+    among them, at zero strain), ``volume`` the reference cell's volume in Å³. The fit
+    is E = E₀ + V₀(σ₀·ε + ½ εᵀCε) in Voigt notation with engineering shears: one
+    energy, six residual stresses and 21 constants, so it needs at least 28 cells and,
+    unlike the stress route, cells that strain two components at once: an energy has
+    one number per run where a stress has six.
+    """
+    eps = np.array([voigt(np.asarray(e, float), True) for e in strains])
+    energy = np.asarray(energies, float)
+    if len(eps) != len(energy):
+        raise ValueError("one energy per strained cell is needed")
+    if volume <= 0:
+        raise ValueError("the reference volume must be positive")
+    columns = [np.ones(len(eps)), *eps.T]
+    for i, j in PAIRS:
+        columns.append(0.5 * eps[:, i] ** 2 if i == j else eps[:, i] * eps[:, j])
+    design = np.array(columns).T
+    if len(eps) < design.shape[1]:
+        raise ValueError(f"the energy route needs at least {design.shape[1]} cells "
+                         f"(21 constants, 6 stresses, 1 energy); there are {len(eps)}")  # fmt: skip
+    # scaled so that a strain of 1 % is of order one: the columns differ by 10⁴ otherwise
+    scale = np.abs(design).max(axis=0)
+    if np.any(scale < 1e-14):
+        raise ValueError("the strains do not exercise every pair of components: use the "
+                         "cells written for the energy route")  # fmt: skip
+    solution, _res, rank, _sv = np.linalg.lstsq(design / scale, energy, rcond=None)
+    if rank < design.shape[1]:
+        raise ValueError("the strained cells do not determine all 21 constants: some pair "
+                         "of strain components never varies together")  # fmt: skip
+    solution = solution / scale
+    c = np.zeros((6, 6))
+    for value, (i, j) in zip(solution[7:], PAIRS, strict=True):
+        c[i, j] = c[j, i] = value / volume * EV_A3_GPA
+    stress0 = solution[1:7] / volume * EV_A3_GPA
+    misfit = energy - design @ solution
+    notes = [f"fitted to energies; RMS misfit {1000 * np.sqrt(np.mean(misfit**2)):.3f} meV "
+             "per cell"]  # fmt: skip
+    if np.abs(eps).max() > 0.03:
+        notes.append(f"strains up to {100 * np.abs(eps).max():.1f} %: the quadratic fit may "
+                     "pick up anharmonic terms; ±0.5–1 % is usual")  # fmt: skip
+    if np.abs(stress0).max() > 1.0:
+        notes.append(f"the reference cell is under {np.abs(stress0).max():.1f} GPa of stress "
+                     "(from the linear term): relax it first")  # fmt: skip
+    # the residual is reported in GPa like the stress route's: the misfit as a pressure
+    residual = float(np.sqrt(np.mean(misfit**2)) / volume * EV_A3_GPA / max(
+        np.abs(eps).max() ** 2, 1e-12))  # fmt: skip
+    return _finish(c, structure, len(eps), residual, notes)
+
+
+def energy_deformations(magnitudes=(-0.01, -0.005, 0.005, 0.01)) -> list[tuple[str, np.ndarray]]:
+    """(name, 3×3 tensor strain) for the energy route: every pair of Voigt components
+    strained together, at each magnitude. 21 pairs × the magnitudes."""
+    index = {3: (1, 2), 4: (0, 2), 5: (0, 1)}
+    out = []
+    for i, j in PAIRS:
+        for e in magnitudes:
+            strain = np.zeros((3, 3))
+            for k in {i, j}:
+                if k < 3:
+                    strain[k, k] = e
+                else:
+                    a, b = index[k]
+                    strain[a, b] = strain[b, a] = e
+            name = VOIGT[i] if i == j else f"{VOIGT[i]}+{VOIGT[j]}"
+            out.append((f"{name}_{e:+.4f}", strain))
+    return out
 
 
 def deformations(norm_strains=(-0.01, -0.005, 0.005, 0.01),

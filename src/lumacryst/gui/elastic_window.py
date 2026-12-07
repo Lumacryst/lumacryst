@@ -90,6 +90,17 @@ class ElasticWindow(QWidget):
         write = QPushButton("Write Strained Inputs…")
         write.clicked.connect(self.write_inputs_dialog)
         strained = QFormLayout()
+        self.route = QComboBox()
+        self.route.addItem("stresses (24 strained cells)", "stress")
+        self.route.addItem("energies (84 strained cells)", "energy")
+        self.route.setToolTip(
+            "Stresses give six numbers a run, so 24 cells are enough and the result is "
+            "less noisy. Energies give one, so every pair of strain components has to be "
+            "strained together: 84 cells. Use energies when the code's stress cannot be "
+            "trusted or is not available."
+        )
+        self.route.currentIndexChanged.connect(lambda _i: self.refit())
+        strained.addRow("Fit to the", self.route)
         strained.addRow("Largest strain ±", self.strain)
         strained.addRow("Task", self.task)
         strained.addRow("", write)
@@ -211,8 +222,13 @@ class ElasticWindow(QWidget):
             self.redraw()
             return
         try:
-            pairs, eq = pairs_from_runs(runs, ref.cell)
-            self.result = fit(pairs, ref, eq)
+            if self.route.currentData() == "energy":
+                from lumacryst.io.elastic import fit_energies
+
+                self.result, eq = fit_energies(runs, ref), True
+            else:
+                pairs, eq = pairs_from_runs(runs, ref.cell)
+                self.result = fit(pairs, ref, eq)
         except (ElasticReadError, ValueError) as e:
             self.summary.setPlainText(str(e))
             self.redraw()
@@ -248,14 +264,15 @@ class ElasticWindow(QWidget):
         try:
             written = write_deformed_inputs(self.reference, folder,
                                             VaspSettings(task=self.task.currentData()),
-                                            pot.configured_library(), strains, strains)  # fmt: skip
+                                            pot.configured_library(), strains, strains,
+                                            route=self.route.currentData())  # fmt: skip
         except ValueError as err:
             self.summary.setPlainText(str(err))
             return []
         self.summary.setPlainText(
-            f"Wrote {len(written)} folders in {Path(folder).name} (reference/ and 24 strained "
-            "cells). Run them (the stress needs a converged ENCUT), then Add Run Folders… "
-            "with this folder."
+            f"Wrote {len(written)} folders in {Path(folder).name} (reference/ and the "
+            "strained cells). Run them (the stress needs a converged ENCUT), then Add Run "
+            "Folders… with this folder."
         )
         return written
 

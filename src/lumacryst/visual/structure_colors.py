@@ -26,6 +26,11 @@ DEFAULTS: dict[str, str] = {
     "hex diamond 1NN": "#f5c873",
     "hex diamond 2NN": "#f5e0a8",
     "graphene": "#a070ff",
+    "hexagonal ice": "#ff9a1f",
+    "cubic ice": "#1e9ef0",
+    "interfacial ice": "#8fd0f0",
+    "clathrate hydrate": "#e6447a",
+    "interfacial clathrate": "#f0a8c0",
 }
 
 

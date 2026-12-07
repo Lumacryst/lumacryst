@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPushButton,
     QSpinBox,
     QVBoxLayout,
@@ -31,10 +32,12 @@ from lumacryst.pipeline.steps import (
     RoundCoordinates,
     Separate,
     SetElement,
+    SetOccupancy,
     SortAtoms,
     Step,
     StepError,
     Strain,
+    SwapAxes,
 )
 
 VOIGT = ("εxx", "εyy", "εzz", "εyz", "εxz", "εxy")
@@ -174,7 +177,12 @@ class CleanDialog(_StepDialog):
     ACTIONS = (("Sort the atoms", "sort"), ("Remove duplicate atoms", "duplicates"),
                ("Rename an element", "rename"),
                ("Round the coordinates", "round"),
-               ("Read the coordinates as another unit", "units"))  # fmt: skip
+               ("Read the coordinates as another unit", "units"),
+               ("Swap axes", "swap"),
+               ("Set the occupancy of the selected sites", "occupancy"))  # fmt: skip
+    SWAPS = (("x ↔ y (mirror image)", (1, 0, 2)), ("y ↔ z (mirror image)", (0, 2, 1)),
+             ("x ↔ z (mirror image)", (2, 1, 0)), ("x → y → z → x (a rotation)", (2, 0, 1)),
+             ("x → z → y → x (a rotation)", (1, 2, 0)))  # fmt: skip
     UNITS = (("bohr", "bohr"), ("nanometres", "nm"), ("picometres", "pm"))
     ORDERS = (("by element", "element"), ("along x", "x"), ("along y", "y"), ("along z", "z"),
               ("along a", "a"), ("along b", "b"), ("along c", "c"))  # fmt: skip
@@ -215,6 +223,15 @@ class CleanDialog(_StepDialog):
         self.form.addRow("Rename", _row(self.old, QLabel("→"), self.new))
         self.form.addRow("Decimals", _row(self.decimals, self.fractional, self.round_cell))
         self.form.addRow("Written in", self.unit)
+        self.swap = QComboBox()
+        for label, order in self.SWAPS:
+            self.swap.addItem(label, order)
+        self.occupancy = QLineEdit()
+        self.occupancy.setPlaceholderText("Fe 0.6 Ni 0.4   (less than 1 in all: partly vacant)")
+        self.form.addRow("Axes", self.swap)
+        self.form.addRow("The sites hold", self.occupancy)
+        self.swap.currentIndexChanged.connect(self._update)
+        self.occupancy.textChanged.connect(self._update)
         self.action.currentIndexChanged.connect(self._action_changed)
         for w in (self.order, self.old, self.new, self.unit):
             w.currentIndexChanged.connect(self._update)
@@ -235,6 +252,8 @@ class CleanDialog(_StepDialog):
         for w in (self.decimals, self.fractional, self.round_cell):
             w.setVisible(key == "round")
         self.unit.setVisible(key == "units")
+        self.swap.setVisible(key == "swap")
+        self.occupancy.setVisible(key == "occupancy")
         self._update()
 
     def step(self) -> Step:
@@ -248,6 +267,20 @@ class CleanDialog(_StepDialog):
                                     self.round_cell.isChecked())  # fmt: skip
         if key == "units":
             return ConvertUnits(self.unit.currentData())
+        if key == "swap":
+            return SwapAxes(tuple(self.swap.currentData()))
+        if key == "occupancy":
+            words = self.occupancy.text().replace(",", " ").split()
+            if len(words) % 2 or not words:
+                raise StepError("give pairs of an element and a fraction: Fe 0.6 Ni 0.4")
+            try:
+                species = tuple((words[k], float(words[k + 1])) for k in range(0, len(words), 2))
+            except ValueError as e:
+                raise StepError("a fraction is a number such as 0.25") from e
+            chosen = tuple(sorted(self.main.selection))
+            if not chosen:
+                raise StepError("Select the atoms on the sites to change first.")
+            return SetOccupancy(chosen, species)
         s = self.structure
         old, new = self.old.currentData(), self.new.currentData()
         if s is None or not old:

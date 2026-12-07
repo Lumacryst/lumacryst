@@ -508,6 +508,9 @@ def standard_commands() -> list[Command]:
           CELL),
         P("elec.magnetism", "Magnetism", "Electronic", "Properties", "compass",
           "Site moments, order and whether the run kept its starting order", "L04", MAG),
+        C("elec.anisotropy", "Anisotropy", "Electronic", "Properties", "navigation",
+          "Magnetic anisotropy energy from spin-orbit runs along different spin "
+          "directions: easy and hard axes, per cell, per atom and per area (L04)"),
         C("elec.defect_energy", "Defect Energies", "Electronic", "Properties", "circle-off",
           "Formation energies against the Fermi level, and the charge-transition "
           "levels where they cross (J10)",

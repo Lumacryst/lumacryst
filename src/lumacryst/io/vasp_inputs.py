@@ -65,6 +65,9 @@ class VaspSettings:
     partial_charge: object | None = None
     hybrid_divisions: int = 12  # path points per segment for hybrids (each one costs)
     magnetic_order: MagneticOrder | None = None  # None: ferromagnetic (or the file's moments)
+    #: Charge of the cell in units of |e| (B11): +1 is one electron removed. Written
+    #: as NELECT, which needs the POTCARs' valence counts.
+    charge: float = 0.0
 
     def symbol(self, element: str) -> str:
         return self.potcars.get(element) or default_symbol(element, self.preset)
@@ -275,6 +278,26 @@ def build_incar(structure: Structure, s: VaspSettings, potcars: list[PotcarInfo]
     else:
         inc.set("ISMEAR", 0, "Gaussian: safe for metals and insulators")
         inc.set("SIGMA", 0.05, "smearing width (eV)")
+
+    if abs(s.charge) > 1e-9:
+        inc.section("Charged cell")
+        known = [p for p in potcars
+                 if p.path is not None and p.titel != "missing" and p.zval is not None]  # fmt: skip
+        if len(known) == len(potcars) and potcars:
+            counts = {el: symbols.count(el) for el in elements}
+            neutral = sum(p.zval * counts[el] for p, el in zip(potcars, elements, strict=True))
+            inc.set("NELECT", round(neutral - s.charge, 6),
+                    f"charge {s.charge:+g}: {neutral:g} valence electrons if neutral")  # fmt: skip
+        else:
+            inc.set("# NELECT", f"N_neutral - ({s.charge:+g})",
+                    "set this: N_neutral is the sum of the POTCAR ZVALs")  # fmt: skip
+            notes.append(f"Charge {s.charge:+g}: NELECT could not be worked out without the "
+                         "POTCARs. Set your POTCAR folder, or put NELECT = (sum of ZVAL × "
+                         f"atoms) − ({s.charge:+g}) in the INCAR yourself.")  # fmt: skip
+        notes.append(f"Charged cell ({s.charge:+g} e): VASP adds a uniform compensating "
+                     "background. The total energy needs a finite-size correction before it "
+                     "is used in a formation energy (Electronic → Defect Energies), and a "
+                     "charged slab or molecule needs more care than that.")  # fmt: skip
 
     if spin_polarised(structure, s):
         inc.section("Magnetism")
