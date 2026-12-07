@@ -181,6 +181,13 @@ class RibbonGroup(QWidget):
         for b in self.buttons:  # the style sheet keys on the properties just set
             b.style().unpolish(b)
             b.style().polish(b)
+        # A group on a tab that is not showing gets no layout pass, and its layouts
+        # keep the size they had in the previous mode unless told it is stale.
+        self._grid.invalidate()
+        self._holder.updateGeometry()
+        if self.layout() is not None:
+            self.layout().invalidate()
+        self.updateGeometry()
 
     def _legacy_layout(self) -> None:
         """Names shown: large buttons one per column, small ones three to a column."""
@@ -330,6 +337,8 @@ class Ribbon(QWidget):
         height = GRID_HEIGHT if self._labels == "grid" else RIBBON_HEIGHT
         for i in range(self.pages.count()):
             self.pages.widget(i).setFixedHeight(height)
+        for row in self._page_layouts.values():
+            row.invalidate()
         self._compact = compact
         return compact
 
