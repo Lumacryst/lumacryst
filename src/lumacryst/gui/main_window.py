@@ -1024,7 +1024,7 @@ class MainWindow(QMainWindow):
             )  # fmt: skip
 
     def toggle_scene(self, on: bool | None = None) -> None:
-        """Show or hide the Scene panel (E16): what is in the view, with tick boxes."""
+        """Show or hide the Scene panel (E18): what is in the view, with tick boxes."""
         if self.scene_panel is None:
             from lumacryst.gui.scene_panel import ScenePanel
 
@@ -3625,6 +3625,13 @@ class MainWindow(QMainWindow):
         except WriteError as e:
             QMessageBox.warning(self, "Export Structure", str(e))
             return None
+        from lumacryst.io.writers import constraint_notes
+
+        notes = constraint_notes(self.data, out)
+        self.last_export_notes = notes
+        if notes:  # the file is fine; what it could not carry is worth a moment
+            QMessageBox.information(self, "Export Structure",
+                                    f"Saved {Path(out).name}.\n\n" + "\n".join(notes))  # fmt: skip
         self.statusBar().showMessage(f"Saved {Path(out).name}", 6000)
         return out
 

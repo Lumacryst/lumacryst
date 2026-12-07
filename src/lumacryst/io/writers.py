@@ -10,6 +10,8 @@ import logging
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
+
 from lumacryst.core.data import DataCollection
 
 log = logging.getLogger(__name__)
@@ -80,6 +82,10 @@ def write_structure(data: DataCollection, path: str | Path, format: str | None =
     kwargs = {}
     if fmt == "vasp":
         atoms.wrap()  # fractional coordinates in [0, 1)
+        # ASE refuses to write a POSCAR at all when a line or plane constraint is not
+        # along a cell axis. Leave out what the format cannot say (constraint_notes
+        # tells the user) rather than fail to save the structure.
+        atoms.set_constraint(_poscar_constraints(atoms)[0])
         atoms = _grouped_by_element(atoms)
         kwargs = {"direct": True, "vasp5": True}
     elif fmt == "lammps-data":
@@ -92,6 +98,73 @@ def write_structure(data: DataCollection, path: str | Path, format: str | None =
         raise WriteError(f"could not write {path.name}: {e}") from e
     log.info("Wrote %s (%s, %d atoms)", path.name, fmt, len(atoms))
     return path
+
+
+def constraint_notes(
+    data: DataCollection, path: str | Path, format: str | None = None
+) -> list[str]:
+    """What a saved file does not carry of the structure's constraints, in words.
+
+    A POSCAR holds one move/hold flag per atom and cell axis, so a fixed atom, or
+    a line or a plane along the cell axes, is written exactly; a line or plane in
+    another direction and a spring are not, and ASE leaves them out without a
+    word. Most other formats hold no constraints at all. An empty list means
+    nothing was lost.
+    """
+    if data is None or data.structure is None:
+        return []
+    atoms = data.structure.to_ase()
+    if not atoms.constraints:
+        return []
+    fmt = format or guess_write_format(Path(path))
+    notes = []
+    if fmt == "vasp":
+        _kept, n, springs = _poscar_constraints(atoms)
+        if n:
+            notes.append(
+                f"{n} atom{'s are' if n != 1 else ' is'} held to a line or plane that does "
+                "not lie along the cell axes. A POSCAR cannot say that, so "
+                f"{'they are' if n != 1 else 'it is'} written as free to move."
+            )
+        if springs:
+            many = springs != 1
+            notes.append(f"{springs} spring{'s' if many else ''} cannot be written to a "
+                         f"POSCAR and {'are' if many else 'is'} left out.")  # fmt: skip
+    elif fmt in ("cif", "proteindatabank", "extxyz", "xsf", "gen"):
+        notes.append("This format holds no constraints: fixed atoms, lines, planes and "
+                     "springs are not in the file.")  # fmt: skip
+    return notes
+
+
+def _poscar_constraints(atoms):
+    """Split a structure's constraints into those a POSCAR can hold and the rest.
+
+    Returns ``(kept, atoms on a line or plane that is left out, springs left out)``.
+    Selective dynamics is a flag per atom and cell axis: a line must run along a
+    cell axis, and a plane must contain two of them (its normal perpendicular to
+    both), for the flags to mean the same thing.
+    """
+    from ase.constraints import FixedLine, FixedPlane, Hookean
+
+    cell = np.asarray(atoms.cell.array, float)
+    lengths = np.linalg.norm(cell, axis=1)
+    kept, oblique, springs = [], 0, 0
+    for c in atoms.constraints:
+        if isinstance(c, Hookean):
+            springs += 1
+        elif isinstance(c, FixedLine | FixedPlane):
+            d = np.asarray(c.dir, float)
+            cosines = np.abs(cell @ d) / np.where(lengths > 0, lengths, 1.0)
+            along = int((cosines > 1 - 1e-6).sum())  # axes the direction runs along
+            across = int((cosines < 1e-6).sum())  # axes it is perpendicular to
+            fits = along == 1 if isinstance(c, FixedLine) else across == 2
+            if fits:
+                kept.append(c)
+            else:
+                oblique += len(np.atleast_1d(c.index))
+        else:
+            kept.append(c)
+    return kept, oblique, springs
 
 
 def _grouped_by_element(atoms):

@@ -1089,7 +1089,7 @@ class Constrain(Step):
             raise StepError("select the atoms to constrain first")
         kept = []
         for c in atoms.constraints:  # take the chosen atoms out of what they had before
-            if isinstance(c, FixedLine | FixedPlane):
+            if isinstance(c, FixedLine | FixedPlane) and self.kind != "spring":
                 rest = [int(i) for i in np.atleast_1d(c.index) if int(i) not in chosen]
                 if rest:
                     kept.append(type(c)(rest, c.dir))

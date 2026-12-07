@@ -57,9 +57,13 @@ SALT_UNITS: dict[str, tuple[tuple[str, ...], tuple[tuple[float, float, float], .
 }  # fmt: skip
 _TRITIUM_MASS = 3.01605
 
-#: Named melts: formula units in molar proportion, and a density near 700 °C.
-#: FLiBe follows 2.413 − 4.884e-4·T(K) g/cm³ (Cantor, ORNL-TM-4308, 1973); the
-#: others are round figures from the same literature. Both are defaults to edit.
+#: Named melts: formula units in molar proportion, and a density at 700 °C (973 K).
+#: FLiBe: 2.413 − 4.884e-4·T(K) g/cm³ (Cantor, ORNL-TM-4308, 1973) gives 1.94.
+#: FLiNaK: 2.729 − 7.3e-4·T(K) g/cm³, one of the two correlations in common use,
+#: gives 2.02 (the other, 2.555 − 6.0e-4·T, gives 1.97).
+#: The last two are round figures that have NOT been checked against a source.
+#: All four are only what the dialog starts from: set the density for your own
+#: temperature and composition.
 SALT_MIXTURES: dict[str, tuple[dict[str, float], float]] = {
     "FLiBe (2 LiF : 1 BeF2)": ({"LiF": 2, "BeF2": 1}, 1.94),
     "FLiNaK (46.5 LiF : 11.5 NaF : 42 KF)": ({"LiF": 46.5, "NaF": 11.5, "KF": 42}, 2.02),

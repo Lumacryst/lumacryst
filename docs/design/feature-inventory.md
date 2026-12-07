@@ -171,6 +171,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | E15 | Trajectory lines ✅ | OVITO | — | **Write** | P3 | M |
 | E16 | Surface mesh / solvent-accessible surface | OVITO | — | **Write** (alpha shapes) | P4 | L |
 | E17 | Phonon / vibrational mode animation | — | phonopy / ASE Vibrations eigenvectors | **Write** | P4 | M |
+| E18 | Scene panel: the cell, the bonds and each element with a visibility tick box; double-click selects ✅ | V_ASE, OVITO | ours | New | P3 | M |
 
 ## F. Volumetric data
 
@@ -355,7 +356,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 
 | | Count |
 |---|---|
-| Total features | 211 |
+| Total features | 212 |
 | Backbone does the science; we add GUI only | 95 (45 %) |
 | Backbone helps, but we write significant code on top | 38 (18 %) |
 | No backbone; we write from scratch | 77 (37 %) — mostly rendering, interaction, MD/structure-ID analysis, nanostructure builders |
