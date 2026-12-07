@@ -79,6 +79,12 @@ def standard_commands() -> list[Command]:
           shortcut="Del", size="small"),
         C("select.all", "Select All", "Home", "Selection", "square-dashed-mouse-pointer",
           "Select every atom", S, shortcut="Ctrl+A", size="small"),
+        C("select.box", "Box Select", "Home", "Selection", "square-dashed",
+          "Drag a rectangle over the atoms to select; Shift adds, Ctrl removes, Alt keeps "
+          "only atoms wholly inside", S, size="small", shortcut="B", checkable=True),
+        C("select.lasso", "Lasso Select", "Home", "Selection", "lasso",
+          "Draw round the atoms to select; Shift adds, Ctrl removes, Alt keeps only "
+          "atoms wholly inside", S, size="small", shortcut="L", checkable=True),
         C("select.invert", "Invert", "Home", "Selection", "flip-horizontal-2",
           "Invert the selection", S, shortcut="Ctrl+I", size="small"),
         C("select.clear", "Clear", "Home", "Selection", "circle-x", "Deselect everything", S,

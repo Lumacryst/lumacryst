@@ -398,9 +398,32 @@ def write_matplotlib(page: Page, path) -> Path:
     return path
 
 
+def crop_page(page: Page, box) -> Page:
+    """The part of a page inside a crop box given in fractions (left, top, right,
+    bottom). Everything is moved, not clipped: a shape across the edge is kept
+    whole, and the page's own size cuts it, which is what an editor expects."""
+    from lumacryst.visual.region import is_full, normalise_crop
+
+    if is_full(box):
+        return page
+    x0, y0, x1, y1 = normalise_crop(box)
+    dx, dy = x0 * page.width, y0 * page.height
+    out = Page((x1 - x0) * page.width, (y1 - y0) * page.height, page.background,
+               page.transparent, warnings=list(page.warnings))  # fmt: skip
+    out.circles = [(x - dx, y - dy, r, rgba, d) for x, y, r, rgba, d in page.circles]
+    out.polygons = [([(x - dx, y - dy) for x, y in pts], rgba, d)
+                    for pts, rgba, d in page.polygons]  # fmt: skip
+    out.polylines = [([(x - dx, y - dy) for x, y in pts], rgba, w, dashed, d)
+                     for pts, rgba, w, dashed, d in page.polylines]  # fmt: skip
+    return out
+
+
 def write(scene, path, size: tuple[int, int] = (1200, 900), transparent: bool = False,
-          max_triangles: int = MAX_TRIANGLES) -> tuple[Path, list[str]]:  # fmt: skip
-    """Write a scene as vector art. Returns the path and anything worth saying."""
+          max_triangles: int = MAX_TRIANGLES, crop=None) -> tuple[Path, list[str]]:  # fmt: skip
+    """Write a scene as vector art. Returns the path and anything worth saying.
+
+    ``crop``: keep only this part of the page, as fractions (left, top, right, bottom).
+    """
     path = Path(path)
     suffix = path.suffix.lower()
     if suffix not in FORMATS:
@@ -408,6 +431,7 @@ def write(scene, path, size: tuple[int, int] = (1200, 900), transparent: bool = 
             f"{suffix or path.name} is not a vector format ({', '.join(FORMATS)})"
         )
     page = build_page(scene, size=size, transparent=transparent, max_triangles=max_triangles)
+    page = crop_page(page, crop)
     if suffix == ".svg":
         write_svg(page, path)
     else:

@@ -27,12 +27,14 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QFileDialog,
     QFormLayout,
+    QHBoxLayout,
     QInputDialog,
     QLabel,
     QMainWindow,
     QMenu,
     QMessageBox,
     QPlainTextEdit,
+    QPushButton,
     QSpinBox,
     QTabBar,
     QVBoxLayout,
@@ -174,6 +176,10 @@ class MainWindow(QMainWindow):
         self.adsorption: AdsorptionPanel | None = None
         self.interstitial = None  # InterstitialPanel, made when first asked for
         self._manip: dict | None = None  # a selection being moved with the mouse
+        #: "box" or "lasso" while one of the region tools is on, else None.
+        self.region_mode: str | None = None
+        #: The region being dragged: {"points": [...], "modifiers": (...), "pane": i}.
+        self._region: dict | None = None
         self.scene_panel = None
         self.salt_window = None
         self.iso_panel: IsosurfacePanel | None = None
@@ -780,11 +786,14 @@ class MainWindow(QMainWindow):
             self._draw_panes()
             return
         self.graph.face(self.camera)
+        region = self.graph.region_points is not None
         corners = self.graph.has_triad or self.graph.has_overlay
-        self.renderer.render(self.graph.root, self.camera, flush=not corners)
+        self.renderer.render(self.graph.root, self.camera, flush=not (corners or region))
         if corners:  # the triad, the legend and the scale bar go over the frame (E10)
             self.graph.render_triad(self.renderer)
             self.graph.render_overlay(self.renderer, self.camera)
+        if region:  # a box or lasso being dragged goes over everything
+            self.graph.render_region(self.renderer)
 
     def _draw_panes(self) -> None:
         """The same scene from several directions, into sub-rectangles (G09).
@@ -800,12 +809,15 @@ class MainWindow(QMainWindow):
         boxes = viewports.rects(self.layout_name, width, height)
         self._pane_rects = boxes
         self.graph.face(self.camera)
+        region = self.graph.region_points is not None
         for index, (box, camera) in enumerate(zip(boxes, self.pane_cameras, strict=False)):
             last = index == len(boxes) - 1
             self.renderer.render(
-                self.graph.root, camera, rect=box, flush=last,
+                self.graph.root, camera, rect=box, flush=last and not region,
                 clear=index == 0,
             )  # fmt: skip
+        if region:
+            self.graph.render_region(self.renderer)
 
     def _apply_occlusion(self) -> None:
         """Keep the ambient-occlusion pass in step with the style and the camera (G01)."""
@@ -2076,19 +2088,70 @@ class MainWindow(QMainWindow):
         if self.data is None:
             QMessageBox.information(self, "Export Image", "Open a structure first.")
             return
+        dlg = self.export_image_dialog()
+        if not exec_modal(dlg):
+            return
+        path, chosen = QFileDialog.getSaveFileName(self, "Save Image", "structure.png",
+                                                   EXPORT_FILTERS)  # fmt: skip
+        if path:
+            from lumacryst.io.images import suffix_for_filter
+
+            self.export_image(
+                suffix_for_filter(path, chosen), dlg.scale.currentData(),
+                dlg.transparent.isChecked(), vector="drawing" in chosen,
+                white_background=dlg.white.isChecked(), crop=dlg.preview.crop,
+            )  # fmt: skip
+
+    def export_image_dialog(self) -> QDialog:
+        """The Export Image dialog: resolution, background, and a preview of the view
+        on which a crop can be dragged (made separately so tests can drive it)."""
+        from lumacryst.gui.crop_widget import CropPreview
+        from lumacryst.visual import region
+
         dlg = QDialog(self)
         dlg.setWindowTitle("Export Image")
-        scale = QComboBox()
         w, h = self.canvas.get_logical_size()
+        dlg.scale = scale = QComboBox()
         for k in (1, 2, 4):
-            scale.addItem(f"{k}×  ({int(w * k)} × {int(h * k)} px)", k)
+            scale.addItem("", k)
         scale.setCurrentIndex(1)
-        transparent = QCheckBox("Transparent background")
-        white = QCheckBox("White background")
+        dlg.transparent = transparent = QCheckBox("Transparent background")
+        dlg.white = white = QCheckBox("White background")
         white.setToolTip("Save on white whatever the canvas colour is. The view does not change.")
         white.setChecked(self._dark_canvas())  # a dark canvas is for working, not for a page
         transparent.toggled.connect(lambda on: white.setEnabled(not on))
+        dlg.preview = preview = CropPreview(self._export_preview())
+        whole = QPushButton("Whole View")
+        fit = QPushButton("Fit to Structure")
+        fit.setToolTip("Crop to what is drawn, with a small margin")
+        whole.clicked.connect(lambda: preview.set_crop(region.FULL))
+
+        def fit_crop() -> None:
+            img = self._export_preview(white=False)
+            preview.set_crop(region.content_box(img, background=self.style_.background))
+
+        fit.clicked.connect(fit_crop)
+
+        def relabel(*_) -> None:
+            for i in range(scale.count()):
+                k = scale.itemData(i)
+                full_w, full_h = max(16, int(w * k)), max(16, int(h * k))
+                x0, y0, x1, y1 = region.crop_pixels(preview.crop, full_w, full_h)
+                scale.setItemText(i, f"{k}×  ({x1 - x0} × {y1 - y0} px)")
+
+        preview.changed.connect(relabel)
+        relabel()
+        buttons = QHBoxLayout()
+        buttons.addWidget(whole)
+        buttons.addWidget(fit)
+        buttons.addStretch(1)
+        hint = QLabel("Drag on the picture to save only part of the view; drag inside the "
+                      "box to move it.")  # fmt: skip
+        hint.setWordWrap(True)
         form = QFormLayout(dlg)
+        form.addRow(preview)
+        form.addRow(hint)
+        form.addRow(buttons)
         form.addRow("Resolution", scale)
         form.addRow("", white)
         form.addRow("", transparent)
@@ -2098,17 +2161,19 @@ class MainWindow(QMainWindow):
         bb.accepted.connect(dlg.accept)
         bb.rejected.connect(dlg.reject)
         form.addRow(bb)
-        if not exec_modal(dlg):
-            return
-        path, chosen = QFileDialog.getSaveFileName(self, "Save Image", "structure.png",
-                                                   EXPORT_FILTERS)  # fmt: skip
-        if path:
-            from lumacryst.io.images import suffix_for_filter
+        return dlg
 
-            self.export_image(
-                suffix_for_filter(path, chosen), scale.currentData(), transparent.isChecked(),
-                vector="drawing" in chosen, white_background=white.isChecked(),
-            )  # fmt: skip
+    def _export_preview(self, white: bool = False):
+        """A small picture of the view as it will be saved, for choosing a crop."""
+        w, h = self.canvas.get_logical_size()
+        scale = min(1.0, 520.0 / max(w, h, 1))
+        size = (max(16, int(w * scale)), max(16, int(h * scale)))
+        style = self.style_
+        if white:
+            style = replace(style, background=(1.0, 1.0, 1.0, 1.0), background_mode="white",
+                            background_top_mode="none")  # fmt: skip
+        rs = build_scene(self.data, style)
+        return render_image(rs, size=size, camera_state=self.camera.get_state(), style=style)
 
     def _dark_canvas(self) -> bool:
         from lumacryst.visual.build import is_dark
@@ -2117,9 +2182,12 @@ class MainWindow(QMainWindow):
 
     def export_image(
         self, path: str | Path, scale: int = 2, transparent: bool = False,
-        vector: bool | None = None, white_background: bool = False,
+        vector: bool | None = None, white_background: bool = False, crop=None,
     ) -> Path:  # fmt: skip
         """Save the view.
+
+        ``crop``: keep only part of it, as fractions (left, top, right, bottom) of the
+        view with the origin top-left; None keeps it all.
 
         ``vector``: draw vector art (G04) instead of saving the rendered picture.
         None decides from the suffix: .svg and .eps are always drawings and .pdf is
@@ -2149,7 +2217,8 @@ class MainWindow(QMainWindow):
         if vector:
             page = (max(16, int(w)), max(16, int(h)))  # vector art needs no up-scaling
             scene = replace(rs, camera=self._camera_spec(rs))
-            _written, warnings = vector_art.write(scene, path, size=page, transparent=transparent)
+            _written, warnings = vector_art.write(scene, path, size=page, transparent=transparent,
+                                                  crop=crop)  # fmt: skip
             for why in warnings:
                 self.statusBar().showMessage(why, 12000)
             if not warnings:
@@ -2157,8 +2226,13 @@ class MainWindow(QMainWindow):
             return path
         img = render_image(rs, size=size, camera_state=self.camera.get_state(),
                            transparent=transparent, style=style)  # fmt: skip
+        if crop is not None:
+            from lumacryst.visual.region import crop_image
+
+            img = crop_image(img, crop)
         save_picture(img, path, dpi=72.0 * scale)
-        self.statusBar().showMessage(f"Saved {path.name} ({size[0]} × {size[1]})", 6000)
+        height, width = img.shape[:2]
+        self.statusBar().showMessage(f"Saved {path.name} ({width} × {height})", 6000)
         return path
 
     def _camera_spec(self, rs):
@@ -2391,6 +2465,13 @@ class MainWindow(QMainWindow):
         return self.graph.atom_from_pick(self.renderer.get_pick_info((x, y)))
 
     def _on_pointer(self, event) -> None:
+        if self.region_mode is not None and self.data is not None:
+            if event.type == "pointer_down" and event.button == 1:
+                self.begin_region(event.x, event.y, tuple(event.modifiers or ()))
+                return
+            if event.type == "pointer_up" and self._region is not None and event.button == 1:
+                self.end_region()
+                return
         if event.type == "pointer_down":
             # Press in a pane to drive that pane. set_active_pane existed and was
             # never called from anywhere, so a split view turned as one: the
@@ -2451,6 +2532,108 @@ class MainWindow(QMainWindow):
                 self.set_selection([atom])
             menu = self.context_menu(atom)
             menu.popup(self.canvas.mapToGlobal(QPoint(int(x), int(y))))
+
+    # ------------------------------------------------------------------ box / lasso
+    def set_region_mode(self, mode: str | None, on: bool = True) -> None:
+        """Turn the Box or Lasso tool on or off. While one is on, the left button
+        draws a region instead of turning the view; the other buttons still pan and
+        zoom, and Esc or the tool's button turns it off again."""
+        mode = mode if on else None
+        if mode not in (None, "box", "lasso"):
+            raise ValueError(mode)
+        self.region_mode = mode
+        self._region = None
+        self.graph.set_region(None)
+        self.controller.enabled = mode is None
+        for name in ("box", "lasso"):
+            action = self.actions.get(f"select.{name}")
+            if action is not None:
+                action.blockSignals(True)
+                action.setChecked(mode == name)
+                action.blockSignals(False)
+        if mode is not None:
+            tool = "Box" if mode == "box" else "Lasso"
+            self.statusBar().showMessage(
+                f"{tool} selection: drag over atoms with the left button. Shift adds, "
+                "Ctrl removes, Alt keeps only atoms wholly inside. Esc turns it off.",
+                10000,
+            )
+        self.canvas.request_draw()
+
+    def begin_region(self, x: float, y: float, modifiers=()) -> None:
+        pane = None
+        if self.layout_name != "single" and self.pane_cameras:
+            from lumacryst.gui import viewports
+
+            size = self.canvas.get_logical_size()
+            pane = viewports.which(viewports.rects(self.layout_name, int(size[0]),
+                                                   int(size[1])), x, y)  # fmt: skip
+        self._region = {"points": [(float(x), float(y))], "modifiers": tuple(modifiers),
+                        "pane": pane}  # fmt: skip
+
+    def extend_region(self, x: float, y: float) -> None:
+        if self._region is None:
+            return
+        points = self._region["points"]
+        if self.region_mode == "box":
+            del points[1:]
+        points.append((float(x), float(y)))
+        self.graph.set_region(self._region_polygon())
+        self.canvas.request_draw()
+
+    def _region_polygon(self):
+        from lumacryst.visual import region
+
+        points = self._region["points"] if self._region else []
+        if self.region_mode == "box" and len(points) >= 2:
+            return region.box_polygon(points[0], points[-1])
+        return region.simplify(points)
+
+    def end_region(self) -> list[int]:
+        """Select what the dragged region holds (also used by tests)."""
+        if self._region is None:
+            return []
+        polygon = self._region_polygon()
+        modifiers, pane = self._region["modifiers"], self._region["pane"]
+        self._region = None
+        self.graph.set_region(None)
+        self.canvas.request_draw()
+        return self.select_in_region(polygon, modifiers, pane=pane)
+
+    def select_in_region(self, polygon, modifiers=(), *, pane: int | None = None) -> list[int]:
+        """Select the atoms drawn inside ``polygon`` (logical pixels of the view).
+
+        Shift adds them to the selection, Ctrl (Cmd) takes them out of it, Alt counts
+        only atoms whose whole sphere is inside.
+        """
+        from lumacryst.render.realtime.view import view_camera
+        from lumacryst.visual import region
+
+        rs = self.graph.render_scene
+        if self.data is None or rs is None or region.polygon_area(polygon) < 9.0:
+            return []
+        size = tuple(float(v) for v in self.canvas.get_logical_size())
+        camera = self.camera
+        poly = np.asarray(polygon, float)
+        if pane is not None and pane < len(self.pane_cameras):
+            from lumacryst.gui import viewports
+
+            x0, y0, w, h = viewports.rects(self.layout_name, int(size[0]), int(size[1]))[pane]
+            camera, size, poly = self.pane_cameras[pane], (float(w), float(h)), poly - (x0, y0)
+        found = region.atoms_in_region(
+            rs, view_camera(camera, (int(size[0]), int(size[1]))), size, poly,
+            whole_sphere="Alt" in modifiers,
+        )  # fmt: skip
+        if "Control" in modifiers or "Meta" in modifiers:
+            mode = "remove"
+        elif "Shift" in modifiers:
+            mode = "add"
+        else:
+            mode = "replace"
+        self.set_selection(found, mode)
+        verb = {"remove": "Removed", "add": "Added"}.get(mode, "Selected")
+        self.statusBar().showMessage(f"{verb} {len(found)} atom(s) in the region", 5000)
+        return found
 
     def _label_fix_action(self) -> None:
         """Name the Fix tool for what it will actually do to this selection.
@@ -2956,6 +3139,9 @@ class MainWindow(QMainWindow):
             panel.handle_key(event.key)
             return
         key = str(event.key)
+        if key == "Escape" and self.region_mode is not None:
+            self.set_region_mode(None)
+            return
         if self._manip is not None:
             if key == "Enter":
                 self.finish_manipulation(True)
@@ -3067,6 +3253,9 @@ class MainWindow(QMainWindow):
                            np.full(len(numbers), -1), role="preview")  # fmt: skip
 
     def _on_move(self, event) -> None:
+        if self._region is not None:
+            self.extend_region(event.x, event.y)
+            return
         if self._manip is None:
             return
         if self._manip["origin"] is None:
@@ -3846,6 +4035,8 @@ class MainWindow(QMainWindow):
         r.bind("file.save", self.save_project)
         r.bind("file.save_as", self.save_project_as)
         r.bind("file.export_image", self.export_dialog)
+        r.bind("select.box", lambda on: self.set_region_mode("box", on))
+        r.bind("select.lasso", lambda on: self.set_region_mode("lasso", on))
         r.bind("view.reset", self.reset_view)
         r.bind("help.report_bug", self.report_bug)
         for mode in STYLES:
