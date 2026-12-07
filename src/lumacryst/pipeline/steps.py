@@ -885,6 +885,13 @@ class CleaveSlab(Step):
     termination: int = 0
     repeat: tuple[int, int] = (1, 1)
     conventional: bool = True
+    #: "centre" (vacuum split above and below) or "bottom" (all the vacuum on top).
+    #: Last, so projects saved before it existed read back as centred.
+    position: str = "centre"
+    #: Make the gap exactly ``vacuum`` instead of the generator's "at least". Off by
+    #: default so that older projects rebuild the cell they were saved with; the
+    #: Cleave Slab dialog turns it on.
+    exact_vacuum: bool = False
 
     def apply(self, data):
         from lumacryst.builders.crystals import BuildError, cleave
@@ -894,7 +901,8 @@ class CleaveSlab(Step):
             raise StepError("cleaving needs a bulk crystal with a unit cell")
         try:
             atoms = cleave(s.to_ase(), self.miller, self.thickness, self.vacuum,
-                           self.termination, self.repeat, self.conventional)  # fmt: skip
+                           self.termination, self.repeat, self.conventional,
+                           self.position, self.exact_vacuum)  # fmt: skip
         except BuildError as e:
             raise StepError(str(e)) from e
         return _rebuild(data, atoms)

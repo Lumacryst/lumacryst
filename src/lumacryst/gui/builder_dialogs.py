@@ -34,7 +34,9 @@ from lumacryst.builders.crystals import (
     BuildError,
     build_bulk,
     build_standard_surface,
+    place_slab,
     reference_lattice,
+    set_slab_vacuum,
     slab_terminations,
 )
 from lumacryst.gui import theme
@@ -259,11 +261,13 @@ class SurfaceDialog(_BuilderDialog):
         self.form.addRow("Facet", self.surface)
         self.form.addRow("Element", self.symbol)
         self.form.addRow("Size", size)
+        self.position = _position_box()
         self.form.addRow("Vacuum", self.vacuum)
+        self.form.addRow("Slab position", self.position)
         self.form.addRow("", self.orthogonal)
         for w in (self.surface.currentIndexChanged, self.symbol.textChanged, self.nx.valueChanged,
                   self.ny.valueChanged, self.layers.valueChanged, self.vacuum.valueChanged,
-                  self.orthogonal.toggled):  # fmt: skip
+                  self.orthogonal.toggled, self.position.currentIndexChanged):  # fmt: skip
             w.connect(self._update)
         self._update()
 
@@ -274,6 +278,9 @@ class SurfaceDialog(_BuilderDialog):
             "size": (self.nx.value(), self.ny.value(), self.layers.value()),
             "vacuum": round(self.vacuum.value(), 4),
             "orthogonal": self.orthogonal.isChecked(),
+            # Only written when it is not the default, so a centred surface is saved
+            # exactly as it was before the option existed.
+            **({"position": "bottom"} if self.position.currentData() == "bottom" else {}),
         }
 
     def _update(self, *_):
@@ -283,6 +290,18 @@ class SurfaceDialog(_BuilderDialog):
             self._show(False, str(e))
             return
         self._show(True, f"{atoms.get_chemical_formula()} · {len(atoms)} atoms")
+
+
+def _position_box() -> QComboBox:
+    """Where the slab sits in its cell (D01)."""
+    box = QComboBox()
+    box.addItem("Centred, vacuum on both sides", "centre")
+    box.addItem("At the bottom, vacuum on top", "bottom")
+    box.setToolTip(
+        "The cell and the amount of vacuum are the same either way. At the bottom, "
+        "the lowest layer sits at height 0, as many DFT set-ups expect."
+    )
+    return box
 
 
 # ------------------------------------------------------------------------- cleave (D01, D03)
@@ -311,7 +330,9 @@ class CleaveDialog(_BuilderDialog):
         self.terminations.setMinimumHeight(110)
         self.form.addRow("Miller (h k l)", miller)
         self.form.addRow("Min. thickness", self.thickness)
+        self.position = _position_box()
         self.form.addRow("Vacuum", self.vacuum)
+        self.form.addRow("Slab position", self.position)
         self.form.addRow("Repeat in plane", rep)
         self.form.addRow("", self.conventional)
         self.form.addRow("Termination", self.terminations)
@@ -323,6 +344,7 @@ class CleaveDialog(_BuilderDialog):
         self.nx.valueChanged.connect(self._count)
         self.ny.valueChanged.connect(self._count)
         self.terminations.currentRowChanged.connect(self._count)
+        self.position.currentIndexChanged.connect(self._count)
         self._terms = []
         self._update()
 
@@ -334,6 +356,8 @@ class CleaveDialog(_BuilderDialog):
             "termination": max(self.terminations.currentRow(), 0),
             "repeat": (self.nx.value(), self.ny.value()),
             "conventional": self.conventional.isChecked(),
+            "position": self.position.currentData(),
+            "exact_vacuum": True,  # the vacuum typed is the vacuum made
         }
 
     def _update(self, *_):
@@ -370,7 +394,12 @@ class CleaveDialog(_BuilderDialog):
         self._show(True, f"{len(self._terms)} termination(s) · selected: {n} atoms{warn}")
         # the picture shows one cell of the chosen termination: the repeats do not
         # change where the surface is cut, and one cell draws quickly
-        self.show_structure(slab)
+        from pymatgen.io.ase import AseAtomsAdaptor
+
+        shown = AseAtomsAdaptor.get_atoms(slab)  # as cleave() will make it
+        if self.vacuum.value() > 0:
+            shown = set_slab_vacuum(shown, self.vacuum.value())
+        self.show_structure(place_slab(shown, self.position.currentData()))
 
 
 # ------------------------------------------------------------------------- nanoparticles (B07)
