@@ -3493,4 +3493,18 @@ def test_fill_dialog_by_count_and_density(window, pt111_file):
     assert d.step().count > 5 and d.ok.isEnabled()
     d.species.setText("Zz9")
     assert not d.ok.isEnabled() and "not an element" in d.note.text()
+    # A molten salt over the slab, with corrosion impurities.
+    d.preset.setCurrentIndex(d.preset.findData("FLiBe (2 LiF : 1 BeF2)"))
+    assert d.density.value() == pytest.approx(1.94) and not d.species.isEnabled()
+    d._add_impurity(d.add_impurity.findData("CrF2"))
+    d._add_impurity(d.add_impurity.findData("HF"))
+    assert d.impurities.text() == "CrF2: 1, HF: 1" and d.ok.isEnabled()
+    step = d.step()
+    names = dict(step.mixture)
+    assert names["LiF"] == 2 * names["BeF2"] and names["CrF2"] == 1 and names["HF"] == 1
+    assert window.apply_step(step) and "Cr" in window.data.structure.symbols
+    assert window.document.undo_label == "Fill with FLiBe with impurities"
+    window.undo()
+    d.impurities.setText("Kryptonite: 3")
+    assert not d.ok.isEnabled()
     d.deleteLater()

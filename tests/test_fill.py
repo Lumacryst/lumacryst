@@ -85,3 +85,52 @@ def test_fill_step_round_trips_and_undoes():
     assert np.array_equal(doc.data.structure.positions, first)  # a replay is the same
     with pytest.raises(StepError):
         doc.apply(FillRegion("Ar", 5, (0, 0, 0.02), (1, 1, 0.03), 6.0, 0))  # nothing fits
+
+
+def test_molten_salt_mixture_has_the_right_composition():
+    """FLiBe is 2 LiF : 1 BeF2, so Li : Be : F is 2 : 1 : 4, at the density asked."""
+    from collections import Counter
+
+    from lumacryst.builders.fill import (
+        SALT_IMPURITIES,
+        SALT_MIXTURES,
+        fill_mixture,
+        mixture_counts,
+        parse_components,
+    )
+
+    cell = np.eye(3) * 20.0
+    parts, density = SALT_MIXTURES["FLiBe (2 LiF : 1 BeF2)"]
+    counts = mixture_counts(parts, cell, (0, 0, 0), (1, 1, 1), density)
+    assert counts["LiF"] == 2 * counts["BeF2"]
+    mass = counts["LiF"] * 25.939 + counts["BeF2"] * 47.009  # g/mol of the formula units
+    assert mass / (8000 * 0.602214076) == pytest.approx(density, rel=0.02)
+    extra = parse_components("CrF2: 2, HF:1, Te")
+    assert extra == [("CrF2", 2), ("HF", 1), ("Te", 1)]
+    box = Atoms(cell=cell, pbc=True)
+    out, reports = fill_mixture(box, [*counts.items(), *extra], min_distance=1.6, seed=3)
+    assert [r.placed for r in reports] == [r.asked for r in reports]
+    n = Counter(out.get_chemical_symbols())
+    assert n["Li"] == counts["LiF"] and n["Be"] == counts["BeF2"]
+    assert n["F"] == counts["LiF"] + 2 * counts["BeF2"] + 2 * 2 + 1
+    assert n["Cr"] == 2 and n["H"] == 1 and n["Te"] == 1
+    _, d = get_distances(out.positions, cell=out.cell, pbc=True)
+    assert d[np.triu_indices(len(out), 1)].min() > 0.9  # only bonded pairs are close
+    again, _ = fill_mixture(box, [*counts.items(), *extra], min_distance=1.6, seed=3)
+    assert np.array_equal(again.positions, out.positions)
+    # every impurity on offer and every salt can be built, and tritium has its mass
+    for name in SALT_IMPURITIES:
+        assert len(species_atoms(name)) >= 1
+    for parts, _rho in SALT_MIXTURES.values():
+        assert all(len(species_atoms(name)) >= 2 for name in parts)
+    assert species_atoms("TF").get_masses()[0] == pytest.approx(3.016, abs=1e-3)
+    for bad in ("CrF2: x", "Unobtainium: 2", "HF: 0"):
+        with pytest.raises(FillError):
+            parse_components(bad)
+    # the step carries the mixture and replays to the same atoms
+    step = FillRegion("FLiBe", 3, (0, 0, 0), (1, 1, 1), 1.6, 5, (("LiF", 2), ("BeF2", 1)))
+    assert Step.from_dict(step.to_dict()) == step
+    doc = Document.from_data(DataCollection(structure=Structure.from_ase(box)))
+    doc.apply(step)
+    assert sorted(doc.data.structure.symbols) == sorted(["Li", "F"] * 2 + ["Be", "F", "F"])
+    assert doc.undo_label == "Fill with FLiBe"

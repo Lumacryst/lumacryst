@@ -39,6 +39,12 @@ version is 0, a minor bump may change behaviour.
   free, and has a Done button.
 
 ### Added
+- **Molten salts in Fill a Region (B37).** Choose FLiBe (2 LiF : 1 BeF2),
+  FLiNaK, NaF-BeF2 or LiF-BeF2-ZrF4 and the region is filled with the formula
+  units in the right proportion at a density near 700 °C, which you can change.
+  Impurities for corrosion studies are added by name and count: CrF2, CrF3,
+  FeF2, NiF2, MoF3, HF, TF (tritium fluoride), H2O, BeO, Li2O, UF4, Te, Cr.
+  The result is a starting point for molecular dynamics.
 - **Build → Fill a Region (B37).** Fill the whole cell, the vacuum above a slab,
   or a range you choose with an element or a molecule (water, CO2, argon…), by a
   number of copies or a density in g/cm³. Copies get random orientations and

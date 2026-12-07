@@ -593,10 +593,14 @@ class FillRegion(Step):
     hi: tuple[float, float, float] = (1.0, 1.0, 1.0)
     min_distance: float = 2.0
     seed: int = 0
+    #: A mixture, as ((species, count), ...): a molten salt with its impurities.
+    #: When given it is what is placed, and ``species`` is only the label.
+    mixture: tuple[tuple[str, int], ...] = ()
 
     def __post_init__(self):
         object.__setattr__(self, "lo", tuple(float(x) for x in self.lo))
         object.__setattr__(self, "hi", tuple(float(x) for x in self.hi))
+        object.__setattr__(self, "mixture", tuple((str(n), int(c)) for n, c in self.mixture))
 
     def apply(self, data):
         from lumacryst.builders.fill import FillError, fill_region
@@ -605,17 +609,36 @@ class FillRegion(Step):
         if not s.has_cell:
             raise StepError("filling a region needs a unit cell")
         try:
-            out, report = fill_region(s.to_ase(), self.species, int(self.count), self.lo, self.hi,
-                                      float(self.min_distance), int(self.seed))  # fmt: skip
+            if self.mixture:
+                from lumacryst.builders.fill import fill_mixture
+
+                out, reports = fill_mixture(s.to_ase(), self.mixture, self.lo, self.hi,
+                                            float(self.min_distance), int(self.seed))  # fmt: skip
+            else:
+                out, report = fill_region(
+                    s.to_ase(), self.species, int(self.count), self.lo, self.hi,
+                    float(self.min_distance), int(self.seed),
+                )  # fmt: skip
+                reports = [report]
         except FillError as error:
             raise StepError(str(error)) from error
-        if report.placed == 0:
+        if sum(r.placed for r in reports) == 0:
             raise StepError("nothing fitted in that region: allow the copies closer together, "
                             "or choose a larger region")  # fmt: skip
         built = _rebuild(data, out)
-        return built.replace(metadata={**built.metadata, "fill": report.summary()})
+        if len(reports) == 1:
+            summary = reports[0].summary()
+        else:
+            placed = ", ".join(f"{r.placed} {r.species}" for r in reports)
+            density = sum(r.density for r in reports)
+            missing = sum(r.asked - r.placed for r in reports)
+            summary = (f"Placed {placed} ({density:.3f} g/cm³ over the region)"
+                       + (f"; {missing} did not fit" if missing else "") + ".")  # fmt: skip
+        return built.replace(metadata={**built.metadata, "fill": summary})
 
     def describe(self):
+        if self.mixture:
+            return f"Fill with {self.species or 'a mixture'}"
         return f"Fill with {self.count} {self.species}"
 
 
