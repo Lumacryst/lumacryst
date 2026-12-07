@@ -176,6 +176,8 @@ class MainWindow(QMainWindow):
         self.adsorption: AdsorptionPanel | None = None
         self.interstitial = None  # InterstitialPanel, made when first asked for
         self._manip: dict | None = None  # a selection being moved with the mouse
+        #: A frame being fetched from slow storage on a worker (see _fetch_frame_first).
+        self._frame_fetch: dict | None = None
         #: "box" or "lasso" while one of the region tools is on, else None.
         self.region_mode: str | None = None
         #: The region being dragged: {"points": [...], "modifiers": (...), "pane": i}.
@@ -1353,15 +1355,21 @@ class MainWindow(QMainWindow):
             return
         name = Path(reader.path).name
 
+        document = self.document
+
         def tick() -> None:
-            if self.data is not data:  # the user moved to another tab; let it be
-                return
+            # Followed by document, not by data: stepping to another frame replaces
+            # the data, and the timeline must go on growing after that. In another
+            # tab the scan is simply left to run, and picked up on coming back.
+            here = self.document is document
             known = reader.frames_known
-            self._sync_timeline()
+            if here:
+                self._sync_timeline()
             if reader.indexing:
-                self.statusBar().showMessage(f"Reading {name}: {known} frames so far", 2000)
+                if here and self._frame_fetch is None:
+                    self.statusBar().showMessage(f"Reading {name}: {known} frames so far", 2000)
                 loader.later(_INDEX_POLL_MS, tick)
-            else:
+            elif here:
                 self.statusBar().showMessage(f"{name}: {known} frames", 5000)
                 self._sync_timeline()
                 self.update_commands()
@@ -1372,6 +1380,8 @@ class MainWindow(QMainWindow):
         """Show frame ``frame`` of the trajectory (M01); the steps apply to every frame."""
         if self.document is None or self.document.n_frames < 2:
             return
+        if self._fetch_frame_first(frame):
+            return  # on its way from slow storage; shown when it arrives
         before = self.data.structure
         n_atoms = len(before)
         extent = _extent_of(before)
@@ -1395,6 +1405,79 @@ class MainWindow(QMainWindow):
         self.status_label.setText(self._describe(self.data))
         if self.plots_window is not None and self.plots_window.isVisible():
             self.plots_window.set_frame(self.document.frame)  # the energy graph follows
+
+    def _trajectory_reader(self):
+        """The trajectory behind the current tab, or None."""
+        from lumacryst.pipeline.document import PipelineState
+
+        doc = self.document
+        if doc is None:
+            return None
+        try:
+            return doc.evaluator.evaluate(PipelineState(doc.state.source)).trajectory
+        except Exception:
+            return None
+
+    def _fetch_frame_first(self, frame: int) -> bool:
+        """Fetch a frame off this thread when reading it here would stall the window.
+
+        On storage a few MB/s wide a frame of an MD run takes seconds to arrive, and
+        longer while the rest of the file is still being scanned over the same link.
+        Read on the thread that draws, that is a frozen window. So a frame that is
+        not in memory is fetched on a worker; the view stays on the frame it has,
+        playback waits, and the frame is shown when it lands. Dragging the slider
+        meanwhile only changes which frame is wanted next. True if that is under way.
+        """
+        import threading
+
+        from lumacryst.gui import loader
+
+        reader = self._trajectory_reader()
+        quick = getattr(reader, "quick", None)
+        if quick is None:
+            return False
+        frame = max(0, min(int(frame), len(reader) - 1))
+        if self._frame_fetch is not None:
+            self._frame_fetch["wanted"] = frame
+            return True
+        if quick(frame):
+            return False
+        job = {"wanted": frame, "frame": frame, "document": self.document, "error": None,
+               "playing": self.timeline.timer.isActive()}  # fmt: skip
+        self._frame_fetch = job
+        self.timeline.timer.stop()  # playback waits for the frame rather than racing on
+
+        def work() -> None:
+            try:
+                reader[frame]  # parsed into the reader's cache
+            except Exception as error:  # shown by the ordinary path when it is asked again
+                job["error"] = error
+
+        thread = threading.Thread(target=work, name=f"frame {frame}", daemon=True)
+        thread.start()
+        rate = f" ({reader.rate:.0f} MB/s)" if getattr(reader, "rate", None) else ""
+        self.statusBar().showMessage(f"Reading frame {frame} from slow storage{rate}…")
+
+        def arrived() -> None:
+            if thread.is_alive():
+                loader.later(60, arrived)
+                return
+            self._frame_fetch = None
+            if self.document is not job["document"]:
+                return  # another tab now; the frame is cached for when it is wanted
+            self.statusBar().clearMessage()
+            target = job["wanted"]
+            if job["error"] is None or target != job["frame"]:
+                self.set_frame(target)
+            else:
+                self.timeline.set_playing(False)
+                QMessageBox.warning(self, "Frame", str(job["error"]))
+                return
+            if job["playing"] and self.timeline.play_button.isChecked():
+                self.timeline.timer.start()
+
+        loader.later(60, arrived)
+        return True
 
     def _sync_timeline(self) -> None:
         doc = self.document

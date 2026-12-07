@@ -57,6 +57,29 @@ def read_workers() -> int:
     return max(1, min(value, 32))
 
 
+#: Files up to this size keep the bytes the index pass read, so the frames are parsed
+#: from memory instead of being read a second time. On a local disk the second read
+#: is free (the page cache has it); on a far-away mount it costs the file again, which
+#: is what made a 9 MB structure take three times its own transfer to open.
+KEEP_SMALL = 64 << 20
+#: On storage measured as slow, this much of the *start* of a larger file is kept, so
+#: the first frames of a run can be stepped through while the rest is still arriving.
+KEEP_SLOW = 256 << 20
+KEEP_SLOW_SETTING = "trajectory/keep_bytes"
+#: MB/s of the first block below which the storage counts as slow (as in prefetch).
+SLOW_SOURCE = 60.0
+
+
+def keep_budget() -> int:
+    """Bytes of a slow file's start to hold in memory, from the settings file."""
+    from lumacryst.core import settings
+
+    try:
+        return max(0, int(settings.get(KEEP_SLOW_SETTING, KEEP_SLOW)))
+    except (TypeError, ValueError):
+        return KEEP_SLOW
+
+
 #: Compressed trajectories, by file suffix. A frame index is byte offsets into the
 #: file, which a compressed stream cannot seek to without decompressing everything
 #: before it, so the file is written out once and the offsets are into that copy.
@@ -547,27 +570,26 @@ def _byte_at(data: bytes, index: int, base: int) -> int:
     return data[index] if 0 <= index < len(data) else 0x0A
 
 
-def _line_table(f, reader=None) -> list[tuple[int, bytes]]:
+def _line_table(f, reader=None, tap=None) -> list[tuple[int, bytes]]:
     """Every line of a file with its offset.
 
     A ``for line in f`` loop is one small read after another, which is fine on a disk
     and ruinous on a mount a round trip away (A09), so when a prefetcher is given the
     file is taken in large blocks and split here instead.
     """
+    import time
+
     lines: list[tuple[int, bytes]] = []
-    if reader is None:
-        offset = 0
-        for line in f:
-            lines.append((offset, line))
-            offset += len(line)
-        return lines
     offset = 0
     tail = b""
     tail_at = 0
     while True:
-        block = reader.block_at(offset)
+        started = time.perf_counter()
+        block = reader.block_at(offset) if reader is not None else f.read(INDEX_CHUNK)
         if not block:
             break
+        if tap is not None:
+            tap(offset, block, time.perf_counter() - started)
         data = tail + block
         base = tail_at if tail else offset
         start = 0
@@ -591,11 +613,15 @@ class _LineScanner:
     made a multi-gigabyte file take minutes.
     """
 
-    def __init__(self, f, name: str, progress=None, chunk: int = INDEX_CHUNK, reader=None):
+    def __init__(self, f, name: str, progress=None, chunk: int | None = None, reader=None,
+                 tap=None):  # fmt: skip
+        #: Called with (offset, block, seconds) for every block read, in order, so the
+        #: owner can time the storage and keep the bytes (see ``TrajectoryReader._tap``).
+        self._tap = tap
         self._f = f
         self._name = name
         self._progress = progress
-        self._chunk = int(chunk)
+        self._chunk = int(chunk or INDEX_CHUNK)
         #: A :class:`~lumacryst.io.prefetch.Prefetcher` when the file is big enough to
         #: be worth reading with several threads (A05, A09); None reads it here.
         self._reader = reader
@@ -611,6 +637,9 @@ class _LineScanner:
             return True
         if offset >= self._size:
             return False
+        import time
+
+        started = time.perf_counter()
         if self._reader is not None:
             # several reads are in flight at once, which is what a far-away mount needs
             self._block = self._reader.block_at(offset)
@@ -618,6 +647,8 @@ class _LineScanner:
             if offset != self._at:  # a network filesystem reads ahead for a file being
                 self._f.seek(offset)  # read straight through; seeking anyway can stop it
             self._block = self._f.read(self._chunk)
+        if self._tap is not None and self._block:
+            self._tap(offset, self._block, time.perf_counter() - started)
         self._at = offset + len(self._block)
         self._base = offset
         if not self._block:
@@ -738,10 +769,18 @@ class TrajectoryReader:
         self._cache: OrderedDict[int, object] = OrderedDict()
         self._cache_size = cache
         self._frames: list | None = None  # all frames, for formats read whole
+        self._size_hint = 0
         self._offsets: list[int] = []  # byte offset of each frame
         self._ends: list[int] = []
         self._headers: list[tuple[int, int]] = []  # XDATCAR: (start, end) of the header
         self._traj = None
+        #: The start of the file as the index pass read it: (offset, block) in order,
+        #: contiguous from 0, up to a budget. Frames inside it are parsed from here.
+        self._kept: list[tuple[int, bytes]] = []
+        self._kept_end = 0
+        self._keeping = True
+        #: MB/s of the first block read while indexing; None until measured.
+        self.rate: float | None = None
         self._unpacked: Path | None = None  # our decompressed copy, to delete after
         #: The file the offsets are into: the trajectory itself, or a copy of it.
         self.source = self.path
@@ -837,6 +876,8 @@ class TrajectoryReader:
         self._done.set()
         with self._grew:
             self._grew.notify_all()
+        with self._lock:  # the bytes held from the index pass go with the reader
+            self._kept, self._kept_end, self._keeping = [], 0, False
         if self._unpacked is not None:
             with contextlib.suppress(OSError):
                 self._unpacked.unlink()
@@ -915,6 +956,63 @@ class TrajectoryReader:
         """Frames published so far; the total once :attr:`indexing` is False."""
         return len(self)
 
+    @property
+    def slow(self) -> bool:
+        """Whether the storage answered slowly enough that re-reading costs real time."""
+        return self.rate is not None and self.rate < SLOW_SOURCE
+
+    def _tap(self, offset: int, block: bytes, seconds: float) -> None:
+        """Every block of the index pass comes through here, in order."""
+        if self.rate is None:
+            self.rate = (len(block) / 1e6 / seconds) if seconds > 0 else float("inf")
+        if not self._keeping:
+            return
+        with self._lock:
+            if offset != self._kept_end:  # not the next block: the run of bytes is broken
+                self._keeping = False
+                return
+            size = self._size_hint
+            limit = max(KEEP_SMALL if size <= KEEP_SMALL else 0, keep_budget() if self.slow else 0)
+            if self._kept_end + len(block) > limit:
+                self._keeping = False
+                return
+            self._kept.append((offset, block))
+            self._kept_end = offset + len(block)
+
+    def _kept_bytes(self, start: int, end: int) -> bytes | None:
+        """Bytes [start, end) of the file from memory, or None when not all held."""
+        with self._lock:
+            if end > self._kept_end or start < 0:
+                return None
+            blocks = self._kept
+        import bisect
+
+        first = bisect.bisect_right(blocks, start, key=lambda item: item[0]) - 1
+        parts = []
+        at = start
+        for offset, block in blocks[max(first, 0) :]:
+            if offset >= end:
+                break
+            parts.append(block[at - offset : end - offset])
+            at = offset + len(block)
+        return b"".join(parts)
+
+    def in_memory(self, k: int) -> bool:
+        """Whether frame ``k`` can be shown without going back to the storage."""
+        if self._frames is not None or self._traj is not None:
+            return True
+        with self._lock:
+            if k in self._cache:
+                return True
+            if not 0 <= k < len(self._offsets):
+                return False
+            return self._ends[k] <= self._kept_end
+
+    def quick(self, k: int) -> bool:
+        """Whether reading frame ``k`` now would be quick: it is in memory, or the
+        storage is fast. False means: fetch it off the thread that draws."""
+        return self.in_memory(k) or not self.slow
+
     def _publish(self, start: int, end: int) -> None:
         """Make one more frame readable, and wake whoever is waiting for it."""
         with self._grew:
@@ -944,6 +1042,7 @@ class TrajectoryReader:
 
         workers = read_workers()
         size = self.source.stat().st_size
+        self._size_hint = size
         use = prefetch.worth_prefetching(size, workers)
         reader = prefetch.Prefetcher(self.source, INDEX_CHUNK, workers) if use else None
         try:
@@ -969,7 +1068,7 @@ class TrajectoryReader:
         lines. Finding them with NumPy over large blocks reads a 2.6 GB file in a
         few seconds, where a readline loop took minutes.
         """
-        lines = _LineScanner(f, self.path.name, self._progress, reader=reader)
+        lines = _LineScanner(f, self.path.name, self._progress, reader=reader, tap=self._tap)
         offset = 0
         while True:
             start = lines.skip_blank(offset)
@@ -993,6 +1092,8 @@ class TrajectoryReader:
     def _index_marker(self, f, marker: bytes, reader=None) -> None:
         """Frames that begin with a marker line (LAMMPS dumps), found by scanning for
         the marker in large blocks rather than line by line."""
+        import time
+
         size = self.source.stat().st_size
         chunk = INDEX_CHUNK
         tail = b""
@@ -1002,9 +1103,11 @@ class TrajectoryReader:
         pending: int | None = None
         f.seek(0)
         while True:
+            began = time.perf_counter()
             block = reader.block_at(position) if reader is not None else f.read(chunk)
             if not block:
                 break
+            self._tap(position, block, time.perf_counter() - began)
             data = tail + block
             base = position - len(tail)
             index = 0
@@ -1029,7 +1132,8 @@ class TrajectoryReader:
             self._publish(pending, size)
 
     def _index_xdatcar(self, f, reader=None) -> None:
-        lines = _line_table(f, reader)  # (offset, text) per line; XDATCAR lines are short
+        # (offset, text) per line; XDATCAR lines are short
+        lines = _line_table(f, reader, tap=self._tap)
         end_of_file = lines[-1][0] + len(lines[-1][1]) if lines else 0
         config = re.compile(rb"^\s*(Direct|Cartesian)\s+configuration", re.IGNORECASE)
         idx = [k for k, (_o, text) in enumerate(lines) if config.match(text)]
@@ -1068,13 +1172,15 @@ class TrajectoryReader:
             k += n
         if not 0 <= k < n:
             raise IndexError(f"frame {k} of {n}")
-        if k in self._cache:
-            self._cache.move_to_end(k)
-            return _copy(self._cache[k])
+        with self._lock:  # a frame may be fetched on a worker while the window reads
+            if k in self._cache:
+                self._cache.move_to_end(k)
+                return _copy(self._cache[k])
         atoms = self._read(k)
-        self._cache[k] = atoms
-        while len(self._cache) > self._cache_size:
-            self._cache.popitem(last=False)
+        with self._lock:
+            self._cache[k] = atoms
+            while len(self._cache) > self._cache_size:
+                self._cache.popitem(last=False)
         return _copy(atoms)
 
     def _read(self, k: int):
@@ -1089,15 +1195,18 @@ class TrajectoryReader:
         with self._lock:
             start, end = self._offsets[k], self._ends[k]
             header = self._headers[k] if self.format == "vasp-xdatcar" else None
-        with open(self.source, "rb") as f:
-            if header is not None:
-                h0, h1 = header
-                f.seek(h0)
-                head = f.read(h1 - h0)
-            else:
-                head = b""
-            f.seek(start)
-            block = head + f.read(end - start)
+        body = self._kept_bytes(start, end)
+        head = self._kept_bytes(*header) if header is not None else b""
+        if body is None or head is None:  # not held: back to the storage for it
+            with open(self.source, "rb") as f:
+                if header is not None and head is None:
+                    h0, h1 = header
+                    f.seek(h0)
+                    head = f.read(h1 - h0)
+                if body is None:
+                    f.seek(start)
+                    body = f.read(end - start)
+        block = (head or b"") + body
         if self.format == "extxyz":
             atoms = _fast_xyz_frame(block)
             if atoms is not None:
