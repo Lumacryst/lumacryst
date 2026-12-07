@@ -27,6 +27,63 @@ DEFAULT_MIN_DISTANCE = 2.0  # Å between a new atom and any atom already there
 TRIES_PER_COPY = 200
 
 
+#: Formula units of molten fluoride salts and of the impurities that matter in a
+#: corrosion study, as small rigid units: (symbols, positions in Å). The bond
+#: lengths are typical first-neighbour distances in the melt. They are a starting
+#: geometry only: a fluoride melt is ionic, and the units come apart and
+#: rearrange within picoseconds of molecular dynamics.
+SALT_UNITS: dict[str, tuple[tuple[str, ...], tuple[tuple[float, float, float], ...]]] = {
+    "LiF": (("Li", "F"), ((0, 0, 0), (1.85, 0, 0))),
+    "NaF": (("Na", "F"), ((0, 0, 0), (2.30, 0, 0))),
+    "KF": (("K", "F"), ((0, 0, 0), (2.65, 0, 0))),
+    "BeF2": (("Be", "F", "F"), ((0, 0, 0), (1.55, 0, 0), (-1.55, 0, 0))),
+    "ZrF4": (("Zr", "F", "F", "F", "F"), ((0, 0, 0), (1.21, 1.21, 1.21), (-1.21, -1.21, 1.21),
+                                          (-1.21, 1.21, -1.21), (1.21, -1.21, -1.21))),
+    "UF4": (("U", "F", "F", "F", "F"), ((0, 0, 0), (1.30, 1.30, 1.30), (-1.30, -1.30, 1.30),
+                                        (-1.30, 1.30, -1.30), (1.30, -1.30, -1.30))),
+    # corrosion products of structural alloys
+    "CrF2": (("Cr", "F", "F"), ((0, 0, 0), (2.00, 0, 0), (-2.00, 0, 0))),
+    "CrF3": (("Cr", "F", "F", "F"), ((0, 0, 0), (1.90, 0, 0), (-0.95, 1.645, 0),
+                                     (-0.95, -1.645, 0))),
+    "FeF2": (("Fe", "F", "F"), ((0, 0, 0), (2.00, 0, 0), (-2.00, 0, 0))),
+    "NiF2": (("Ni", "F", "F"), ((0, 0, 0), (1.98, 0, 0), (-1.98, 0, 0))),
+    "MoF3": (("Mo", "F", "F", "F"), ((0, 0, 0), (1.95, 0, 0), (-0.975, 1.689, 0),
+                                     (-0.975, -1.689, 0))),
+    # what drives the corrosion: moisture, its products, and tritium fluoride
+    "HF": (("H", "F"), ((0, 0, 0), (0.92, 0, 0))),
+    "TF": (("H", "F"), ((0, 0, 0), (0.92, 0, 0))),  # tritium fluoride: H with the mass of T
+    "BeO": (("Be", "O"), ((0, 0, 0), (1.55, 0, 0))),
+    "Li2O": (("Li", "O", "Li"), ((1.75, 0, 0), (0, 0, 0), (-1.75, 0, 0))),
+}  # fmt: skip
+_TRITIUM_MASS = 3.01605
+
+#: Named melts: formula units in molar proportion, and a density near 700 °C.
+#: FLiBe follows 2.413 − 4.884e-4·T(K) g/cm³ (Cantor, ORNL-TM-4308, 1973); the
+#: others are round figures from the same literature. Both are defaults to edit.
+SALT_MIXTURES: dict[str, tuple[dict[str, float], float]] = {
+    "FLiBe (2 LiF : 1 BeF2)": ({"LiF": 2, "BeF2": 1}, 1.94),
+    "FLiNaK (46.5 LiF : 11.5 NaF : 42 KF)": ({"LiF": 46.5, "NaF": 11.5, "KF": 42}, 2.02),
+    "NaF-BeF2 (57 : 43)": ({"NaF": 57, "BeF2": 43}, 2.01),
+    "LiF-BeF2-ZrF4 (64.5 : 30.5 : 5)": ({"LiF": 64.5, "BeF2": 30.5, "ZrF4": 5}, 2.25),
+}
+#: Offered as impurities for a corrosion study, with what each stands for.
+SALT_IMPURITIES: dict[str, str] = {
+    "CrF2": "dissolved chromium, the main corrosion product of Ni and Fe alloys",
+    "CrF3": "chromium in its oxidised state",
+    "FeF2": "dissolved iron",
+    "NiF2": "dissolved nickel; an oxidant towards Cr",
+    "MoF3": "dissolved molybdenum",
+    "HF": "from moisture; oxidises Cr",
+    "TF": "tritium fluoride from Li transmutation; oxidises Cr",
+    "H2O": "moisture",
+    "BeO": "oxide from moisture",
+    "Li2O": "oxide",
+    "UF4": "fuel salt; the UF4/UF3 couple sets the redox potential",
+    "Te": "fission product; embrittles grain boundaries of Ni alloys",
+    "Cr": "a chromium atom, e.g. one leaving the alloy",
+}
+
+
 class FillError(ValueError):
     """The region cannot be filled as asked."""
 
@@ -62,6 +119,15 @@ def species_atoms(species: str):
     name = species.strip()
     if not name:
         raise FillError("say what to fill the region with: an element or a molecule")
+    if name in SALT_UNITS:
+        symbols, positions = SALT_UNITS[name]
+        unit = Atoms(list(symbols), positions=np.array(positions, float))
+        if name == "TF":
+            masses = unit.get_masses()
+            masses[0] = _TRITIUM_MASS
+            unit.set_masses(masses)
+        unit.positions -= unit.get_center_of_mass()
+        return unit
     if name in atomic_numbers and name != "X":
         return Atoms(name, positions=[(0.0, 0.0, 0.0)])
     from lumacryst.builders.molecules import from_library
@@ -84,6 +150,68 @@ def count_for_density(species: str, cell, lo, hi, density: float) -> int:
     """How many copies give ``density`` g/cm³ in the region (water: 1.0)."""
     mass = float(species_atoms(species).get_masses().sum())
     return round(density * region_volume(cell, lo, hi) * _PER_A3 / mass)
+
+
+def mixture_counts(parts: dict[str, float], cell, lo, hi, density: float) -> dict[str, int]:
+    """Whole numbers of each formula unit that give ``density`` g/cm³ in the region
+    with the units in the molar proportion ``parts`` (largest-remainder rounding,
+    so the proportions are as close as whole numbers allow)."""
+    total = float(sum(parts.values()))
+    if total <= 0 or any(v < 0 for v in parts.values()):
+        raise FillError("the proportions of a mixture must be positive")
+    masses = {name: float(species_atoms(name).get_masses().sum()) for name in parts}
+    mean = sum(parts[name] * masses[name] for name in parts) / total
+    units = density * region_volume(cell, lo, hi) * _PER_A3 / mean
+    if all(float(v).is_integer() for v in parts.values()):
+        # A stoichiometric salt (2 LiF : 1 BeF2): whole formulas, so the ratio is exact.
+        formulas = max(1, round(units / total)) if units >= total / 2 else 0
+        return {name: int(v) * formulas for name, v in parts.items() if int(v) * formulas > 0}
+    exact = {name: units * parts[name] / total for name in parts}
+    counts = {name: int(np.floor(x)) for name, x in exact.items()}
+    short = round(units) - sum(counts.values())
+    for name in sorted(exact, key=lambda k: exact[k] - counts[k], reverse=True)[: max(short, 0)]:
+        counts[name] += 1
+    return {name: n for name, n in counts.items() if n > 0}
+
+
+def parse_components(text: str) -> list[tuple[str, int]]:
+    """``"CrF2: 2, HF: 1, Te"`` -> [("CrF2", 2), ("HF", 1), ("Te", 1)]."""
+    out = []
+    for part in text.replace(";", ",").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        name, _, number = part.partition(":")
+        try:
+            n = int(number) if number.strip() else 1
+        except ValueError as error:
+            raise FillError(f"{part!r}: write an impurity as Name: count") from error
+        if n < 1:
+            raise FillError(f"{part!r}: the count must be at least 1")
+        species_atoms(name)  # refuses a name that is not known
+        out.append((name.strip(), n))
+    return out
+
+
+def fill_mixture(atoms, components, lo=(0.0, 0.0, 0.0), hi=(1.0, 1.0, 1.0),
+                 min_distance: float = DEFAULT_MIN_DISTANCE, seed: int = 0):  # fmt: skip
+    """Fill a region with several species at once: ``components`` is a sequence of
+    ``(species, count)``. Returns ``(atoms, [FillReport, ...])``, one report each.
+
+    The species are placed largest first, because a big unit is the one that fails
+    to find room once the small ones are in; within that order each species gets
+    its own random stream from ``seed``, so the result is reproducible.
+    """
+    components = [(str(name), int(n)) for name, n in components if int(n) > 0]
+    if not components:
+        raise FillError("the mixture is empty")
+    sizes = {name: len(species_atoms(name)) for name, _ in components}
+    order = sorted(range(len(components)), key=lambda k: -sizes[components[k][0]])
+    out, reports = atoms, [None] * len(components)
+    for k in order:
+        name, n = components[k]
+        out, reports[k] = fill_region(out, name, n, lo, hi, min_distance, seed + 7919 * k)
+    return out, reports
 
 
 def _random_rotations(rng, n: int) -> np.ndarray:

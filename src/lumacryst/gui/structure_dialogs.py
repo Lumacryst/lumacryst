@@ -498,10 +498,32 @@ class FillDialog(_StepDialog):
         from PySide6.QtWidgets import QLineEdit
 
         super().__init__(main, "Fill a Region")
+        from lumacryst.builders.fill import SALT_IMPURITIES, SALT_MIXTURES
+
+        self.preset = QComboBox()
+        self.preset.addItem("One species", None)
+        for name in SALT_MIXTURES:
+            self.preset.addItem(f"Molten salt: {name}", name)
+        self.preset.setToolTip(
+            "A molten salt is placed as its formula units in the right proportion, at "
+            "a density near 700 °C that you can change. It is a starting point for "
+            "molecular dynamics, where the units come apart into ions."
+        )
         self.species = QLineEdit("H2O")
         self.species.setToolTip(
             "An element (Ar, Li) or a molecule from the library (H2O, CO2, NH3)"
         )
+        self.impurities = QLineEdit()
+        self.impurities.setPlaceholderText("e.g. CrF2: 2, HF: 1, Te: 1")
+        self.impurities.setToolTip(
+            "Added to the salt, as Name: count. Known for corrosion studies:\n"
+            + "\n".join(f"  {name}: {what}" for name, what in SALT_IMPURITIES.items())
+        )
+        self.add_impurity = QComboBox()
+        self.add_impurity.addItem("Add an impurity…", None)
+        for name, what in SALT_IMPURITIES.items():
+            self.add_impurity.addItem(f"{name}  ({what})", name)
+        self.add_impurity.activated.connect(self._add_impurity)
         self.region = QComboBox()
         for label, key in self.REGIONS:
             self.region.addItem(label, key)
@@ -515,7 +537,10 @@ class FillDialog(_StepDialog):
         self.distance = _spin(0.3, 20.0, 2.0, 0.1, " Å")
         self.distance.setToolTip("No new atom is put closer than this to any other atom")
         self.seed = _int_spin(0, 0, 10**6)
+        self.form.addRow("What", self.preset)
         self.form.addRow("Fill with", self.species)
+        self.form.addRow("Impurities", self.impurities)
+        self.form.addRow("", self.add_impurity)
         self.form.addRow("Region", self.region)
         self.form.addRow("From (a b c)", _row(*self.lo))
         self.form.addRow("To (a b c)", _row(*self.hi))
@@ -525,14 +550,36 @@ class FillDialog(_StepDialog):
         self.form.addRow("Closest approach", self.distance)
         self.form.addRow("Seed", self.seed)
         self.species.textChanged.connect(self._update)
+        self.impurities.textChanged.connect(self._update)
+        self.preset.currentIndexChanged.connect(self._preset_changed)
         self.region.currentIndexChanged.connect(self._region_changed)
         self.by.currentIndexChanged.connect(self._by_changed)
         for w in (*self.lo, *self.hi, self.density, self.distance):
             w.valueChanged.connect(self._update)
         for w in (self.count, self.seed):
             w.valueChanged.connect(self._update)
-        self._by_changed()
+        self._preset_changed()
         self._region_changed()
+
+    def _preset_changed(self, *_):
+        from lumacryst.builders.fill import SALT_MIXTURES
+
+        salt = self.preset.currentData()
+        self.species.setEnabled(salt is None)
+        for w in (self.impurities, self.add_impurity):
+            w.setEnabled(salt is not None)
+        if salt is not None:  # a melt is specified by its density
+            self.by.setCurrentIndex(self.by.findData("density"))
+            self.density.setValue(SALT_MIXTURES[salt][1])
+        self.by.setEnabled(salt is None)
+        self._by_changed()
+
+    def _add_impurity(self, index: int) -> None:
+        name = self.add_impurity.itemData(index)
+        self.add_impurity.setCurrentIndex(0)
+        if name:
+            have = self.impurities.text().strip().rstrip(",")
+            self.impurities.setText(f"{have}, {name}: 1" if have else f"{name}: 1")
 
     def _by_changed(self, *_):
         by_count = self.by.currentData() == "count"
@@ -565,6 +612,22 @@ class FillDialog(_StepDialog):
 
         lo = tuple(round(b.value(), 4) for b in self.lo)
         hi = tuple(round(b.value(), 4) for b in self.hi)
+        salt = self.preset.currentData()
+        if salt is not None:
+            from lumacryst.builders.fill import SALT_MIXTURES, mixture_counts, parse_components
+
+            try:
+                counts = mixture_counts(SALT_MIXTURES[salt][0], self.structure.cell, lo, hi,
+                                        self.density.value())  # fmt: skip
+                extra = parse_components(self.impurities.text())
+            except FillError as error:
+                raise ValueError(str(error)) from error
+            if not counts:
+                raise ValueError("the region is too small for one formula unit at that density")
+            label = salt.split(" (")[0] + (" with impurities" if extra else "")
+            return FillRegion(label, sum(counts.values()), lo, hi,
+                              round(self.distance.value(), 3), self.seed.value(),
+                              (*counts.items(), *extra))  # fmt: skip
         species = self.species.text().strip()
         count = self.count.value()
         if self.by.currentData() == "density":
@@ -579,6 +642,9 @@ class FillDialog(_StepDialog):
                           self.seed.value())  # fmt: skip
 
     def preview(self, step: Step) -> str:
+        if step.mixture and sum(n for _s, n in step.mixture) > 600:
+            parts = ", ".join(f"{n} {name}" for name, n in step.mixture)
+            return f"Would place {parts}. Large fills take a while."
         if len(self.structure) + step.count > 60000:
             return f"Would try to place {step.count} {step.species}."
         return step.apply(self.main.data).metadata.get("fill", step.describe())
