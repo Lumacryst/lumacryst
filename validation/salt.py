@@ -37,8 +37,9 @@ def main() -> int:
     out, reports = fill_mixture(slab, [*counts.items(), ("CrF2", 2)], lo, hi, 1.6, seed=1)
     salt = range(len(slab), len(out))
 
-    ok &= check("FLiBe placed as 2 LiF : 1 BeF2", "ratio 2.000",
-                f"{counts['LiF']} : {counts['BeF2']}", counts["LiF"] == 2 * counts["BeF2"])  # fmt: skip
+    ratio = f"{counts['LiF']} : {counts['BeF2']}"
+    exact = counts["LiF"] == 2 * counts["BeF2"]
+    ok &= check("FLiBe placed as 2 LiF : 1 BeF2", "ratio 2.000", ratio, exact)
     placed = all(r.placed == r.asked for r in reports)
     ok &= check(
         "every formula unit asked for was placed", "all", "all" if placed else "some", placed
@@ -46,8 +47,9 @@ def main() -> int:
     report = formal_charges(out, salt)
     ok &= check("formal charges of the salt sum to zero", "+0 e", f"{report.total:+g} e",
                 report.neutral)  # fmt: skip
-    ok &= check("the alloy is left uncharged", "0 e",
-                f"{report.charges[: len(slab)].sum():g} e", not report.charges[: len(slab)].any())  # fmt: skip
+    alloy_charge = report.charges[: len(slab)]
+    uncharged = not alloy_charge.any()
+    ok &= check("the alloy is left uncharged", "0 e", f"{alloy_charge.sum():g} e", uncharged)
 
     profile = species_profile([out], bin_width=0.4)
     slice_volume = out.get_volume() / len(profile.centres)
@@ -66,9 +68,11 @@ def main() -> int:
         frame.positions[leaver, 2] += 4.0 * k  # 16 Å in all: through the top of the cell
         frame.wrap()
     result = dissolved(frames, range(len(slab)), margin=2.5)
+    found = ", atom found" if result.atoms == [leaver] else ""
+    ours = " ".join(map(str, result.counts)) + found
+    good = list(result.counts) == [0, 1, 1, 1, 1] and result.atoms == [leaver]
     ok &= check("one atom moved out by hand, across the boundary", "0 1 1 1 1, atom found",
-                " ".join(map(str, result.counts)) + (", atom found" if result.atoms == [leaver] else ""),
-                list(result.counts) == [0, 1, 1, 1, 1] and result.atoms == [leaver])  # fmt: skip
+                ours, good)  # fmt: skip
 
     d = 1.55 / np.sqrt(3)
     corners = d * np.array([(1, 1, 1), (-1, -1, 1), (-1, 1, -1), (1, -1, -1)])
