@@ -495,6 +495,10 @@ def standard_commands() -> list[Command]:
           TRAJ),
         C("dyn.trails", "Trails", "Dynamics", "Playback", "route",
           "Draw the path each atom took (E15)", TRAJ, checkable=True),
+        C("dyn.salt", "Salt Interface", "Dynamics", "Analysis", "flask-conical",
+          "For a molten salt on an alloy: assign ionic charges, plot each element "
+          "across the interface, find alloy atoms that dissolved, and follow the "
+          "coordination of a cation over the run (M13, M14, B38)", S),
         C("dyn.rdf", "RDF", "Dynamics", "Analysis", "activity",
           "Radial distribution function and coordination numbers", CELL),
         C("dyn.msd", "MSD", "Dynamics", "Analysis", "trending-up",

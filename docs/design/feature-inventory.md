@@ -112,6 +112,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | B35 | Core–shell models for shell-model potentials (add, bind, remove shells) | Atomsk | — | **Write** | Later | L |
 | B36 | Initial velocities from a Maxwell–Boltzmann distribution ✅ | Atomsk | `ASE MaxwellBoltzmannDistribution` | UI | P3 | M |
 | B37 | Fill a region with atoms or molecules at a count or a density (solvent over a slab, gas in a pore) ✅ | Materials Studio, V_ASE, Packmol | ours (random sequential insertion) | New | P3 | M |
+| B38 | Formal ionic charges for a salt (per element, editable, neutrality check); LAMMPS data written with atom_style charge ✅ | Materials Studio | ASE lammps-data writer | **Write** | P3 | M |
 
 ## C. Symmetry and crystallography
 
@@ -298,6 +299,8 @@ This document lists every feature we intend to cover, where the idea comes from 
 | M10 | Spatial correlation, structure factor | OVITO | — | **Write** | P4 | L |
 | M11 | Velocity autocorrelation → vibrational DOS | — | — | **Write** | P4 | L |
 | M12 | Energy / temperature / pressure vs time ✅ | VASPKIT | pmg `Oszicar, Outcar`; LAMMPS log parse | Plots | P3 | M |
+| M13 | Composition profile of each element across an interface; alloy atoms that dissolved into a salt, per frame ✅ | — | — | **Write** | P3 | M |
+| M14 | Coordination of one element by another over a run (e.g. F round Cr or Be) ✅ | OVITO | `ASE neighbor_list` | **Write** | P3 | M |
 
 ## N. Structure identification and defect analysis
 
@@ -356,7 +359,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 
 | | Count |
 |---|---|
-| Total features | 212 |
+| Total features | 215 |
 | Backbone does the science; we add GUI only | 95 (45 %) |
 | Backbone helps, but we write significant code on top | 38 (18 %) |
 | No backbone; we write from scratch | 77 (37 %) — mostly rendering, interaction, MD/structure-ID analysis, nanostructure builders |

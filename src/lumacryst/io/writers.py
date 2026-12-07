@@ -89,7 +89,8 @@ def write_structure(data: DataCollection, path: str | Path, format: str | None =
         atoms = _grouped_by_element(atoms)
         kwargs = {"direct": True, "vasp5": True}
     elif fmt == "lammps-data":
-        kwargs = {"masses": True, "atom_style": "atomic"}
+        charged = atoms.has("initial_charges") and bool(np.any(atoms.get_initial_charges()))
+        kwargs = {"masses": True, "atom_style": "charge" if charged else "atomic"}
     elif fmt in ("cif", "proteindatabank", "extxyz", "xsf", "gen"):
         atoms.set_constraint()  # these formats cannot store constraints
     try:

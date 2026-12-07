@@ -3657,3 +3657,43 @@ def test_scene_panel_hides_and_selects(window, tmp_path):
     assert panel.row("cell").checkState(0) == checked
     window.toggle_scene(False)
     assert not window.actions["view.scene"].isChecked()
+
+
+def test_salt_window_runs_each_analysis(window, tmp_path):
+    from ase.build import fcc111
+
+    from lumacryst.builders.fill import fill_mixture
+
+    slab = fcc111("Ni", (3, 3, 3), vacuum=11.0)
+    slab.pbc = True
+    top = slab.get_scaled_positions()[:, 2].max()
+    out, _ = fill_mixture(slab, [("LiF", 8), ("BeF2", 4)], lo=(0, 0, top + 0.08),
+                          hi=(1, 1, 0.97), min_distance=1.6, seed=2)  # fmt: skip
+    frames = [out.copy() for _ in range(3)]
+    frames[2].positions[26, 2] += 5.0  # a nickel atom leaves the surface
+    path = tmp_path / "salt.extxyz"
+    write(path, frames)
+    window.open_file(path)
+    assert window.actions["dyn.salt"].isEnabled()
+    salt = window.show_salt()
+    assert salt.charge_text.text() == "Be: 2, F: -1, Li: 1, Ni: 2" and salt.alloy.text() == "Ni"
+    salt.charge_text.setText("Be: 2, F: -1, Li: 1")  # the alloy keeps no charge
+    assert salt.result.neutral and "Total charge +0 e" in salt.note.toPlainText()
+    assert salt.assign_charges()
+    charges = window.data.structure.to_ase().get_initial_charges()
+    assert charges[:27].sum() == 0 and charges.sum() == 0 and charges.max() == 2
+    salt.set_data(window.data)
+    salt.tabs.setCurrentIndex(1)
+    assert set(salt.result.density) == {"Be", "F", "Li", "Ni"} and salt.result.frames == 3
+    assert "Ni ends at" in salt.note.toPlainText()
+    salt.tabs.setCurrentIndex(2)
+    assert list(salt.result.counts) == [0, 0, 1] and salt.result.atoms == [26]
+    salt.select_dissolved()
+    assert window.selection == {26}
+    salt.tabs.setCurrentIndex(3)
+    assert salt.centre.currentText() == "Be" and len(salt.result.mean) == 3
+    salt.centre.setCurrentText("Ni")
+    salt.ligand.setCurrentText("Ni")
+    salt.cutoff.setValue(0.6)
+    assert salt.result is not None  # an odd choice is answered, not a crash
+    salt.close()

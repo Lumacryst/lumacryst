@@ -83,6 +83,8 @@ jobs:
         run: python validation/structure_id.py
       - name: Polyhedral template matching vs CNA, orientations and applied strains
         run: python validation/ptm.py
+      - name: Molten-salt interface, charges, dissolution and coordination
+        run: python validation/salt.py
       - name: Cell tidying, rolling, twisting and Maxwell-Boltzmann velocities
         run: python validation/deformation.py
       - name: Diffraction and STM vs Bragg's law and analytic densities

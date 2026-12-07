@@ -185,6 +185,16 @@ def write_input(data, path, code: str = "lammps", kpoints=None,
     options: dict = {}
 
     if code == "lammps":
+        charged = atoms.has("initial_charges") and bool(np.any(atoms.get_initial_charges()))
+        if charged and atom_style == "atomic":
+            # An ionic model is no use without its charges, and "atomic" has no
+            # column for them: write the style that does.
+            atom_style = "charge"
+            total = float(atoms.get_initial_charges().sum())
+            report.prepared.append(
+                f"The atoms carry charges, so the file uses atom_style charge "
+                f"(total charge {total:+.4g} e)."
+            )
         options.update(reduce_cell=True, masses=True, atom_style=str(atom_style))
         report.prepared.append(
             "The cell was reduced so the box skew is within what LAMMPS accepts, and "
