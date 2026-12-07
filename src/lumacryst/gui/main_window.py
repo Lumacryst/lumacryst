@@ -183,6 +183,9 @@ class MainWindow(QMainWindow):
         self.scene_panel = None
         self.salt_window = None
         self.clusters_window = None
+        self.phonon_window = None
+        self.fermi_window = None
+        self.unfold_window = None
         self.symmetry_elements_window = None
         self.strain_window = None
         self.iso_panel: IsosurfacePanel | None = None
@@ -1798,6 +1801,39 @@ class MainWindow(QMainWindow):
         self.symmetry_elements_window.raise_()
         self.note_use("symmetry")
         return self.symmetry_elements_window
+
+    def show_fermi_surface(self):
+        """Fermi surface from a uniform-mesh run (J06)."""
+        from lumacryst.gui.fermi_window import FermiSurfaceWindow
+
+        if self.fermi_window is None:
+            self.fermi_window = FermiSurfaceWindow(self)
+        self.fermi_window.set_data(self.data)
+        self.fermi_window.show()
+        self.fermi_window.raise_()
+        return self.fermi_window
+
+    def show_unfolding(self):
+        """Band unfolding of a supercell (J05)."""
+        from lumacryst.gui.unfold_window import UnfoldWindow
+
+        if self.unfold_window is None:
+            self.unfold_window = UnfoldWindow(self)
+        self.unfold_window.set_data(self.data)
+        self.unfold_window.show()
+        self.unfold_window.raise_()
+        return self.unfold_window
+
+    def show_phonons(self):
+        """Phonons with phonopy (K05) and their modes (E17)."""
+        from lumacryst.gui.phonon_window import PhononWindow
+
+        if self.phonon_window is None:
+            self.phonon_window = PhononWindow(self)
+        self.phonon_window.set_data(self.data)
+        self.phonon_window.show()
+        self.phonon_window.raise_()
+        return self.phonon_window
 
     def show_clusters(self):
         """Cluster analysis (M09)."""
@@ -3684,6 +3720,14 @@ class MainWindow(QMainWindow):
         if exec_modal(dlg):
             self.build_new("molecule", **dlg.params())
 
+    def sketch_dialog(self, dialog=None) -> None:
+        """Draw a molecule and build it (B06)."""
+        from lumacryst.gui.sketch_dialog import SketchDialog
+
+        dlg = dialog or SketchDialog(self)
+        if dialog is not None or exec_modal(dlg):
+            self.build_new("sketch", **dlg.params())
+
     def spacegroup_dialog(self) -> None:
         from lumacryst.gui.builder_dialogs import SpaceGroupDialog
 
@@ -4197,6 +4241,7 @@ class MainWindow(QMainWindow):
         r.bind("build.nanoparticle", self.nanoparticle_dialog)
         r.bind("build.spacegroup", self.spacegroup_dialog)
         r.bind("build.molecule", self.molecule_dialog)
+        r.bind("build.sketch", self.sketch_dialog)
         r.bind("build.moire", self.moire_dialog)
         for cid in ("build.nanotube", "build.ribbon", "build.nanowire"):
             r.bind(cid, self.lowdim_dialog)
@@ -4222,6 +4267,9 @@ class MainWindow(QMainWindow):
         r.bind("elec.job_script", self.job_script_dialog)
         r.bind("dyn.run_md", self.md_dialog)
         r.bind("dyn.clusters", self.show_clusters)
+        r.bind("elec.phonons", self.show_phonons)
+        r.bind("elec.fermi", self.show_fermi_surface)
+        r.bind("elec.unfold", self.show_unfolding)
         r.bind("build.dislocation", self.dislocation_dialog)
         r.bind("analyze.symmetry_elements", self.show_symmetry_elements)
         r.bind("dyn.atomic_strain", self.show_atomic_strain)

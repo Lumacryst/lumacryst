@@ -433,6 +433,21 @@ REFERENCES: dict[str, Reference] = {
         "local von Mises shear strains were computed as defined by Shimizu, Ogata and Li",
         doi="10.2320/matertrans.MJ200769",
     ),
+    "popescu_zunger": _ref(
+        "popescu2012",
+        "Extracting E versus k effective band structure from supercell calculations",
+        """
+@article{popescu2012,
+  title = {Extracting {$E$} versus {$\\vec{k}$} effective band structure from supercell
+           calculations on alloys and impurities},
+  author = {Popescu, Voicu and Zunger, Alex},
+  journal = {Physical Review B},
+  volume = {85}, number = {8}, pages = {085201}, year = {2012},
+  doi = {10.1103/PhysRevB.85.085201}
+}""",
+        "supercell bands were unfolded with the spectral weights of Popescu and Zunger",
+        doi="10.1103/PhysRevB.85.085201",
+    ),
     "phonopy": _ref(
         "togo2023",
         "Implementation strategies in phonopy and phono3py",
@@ -549,6 +564,8 @@ BY_FEATURE: dict[str, tuple[str, ...]] = {
     "dband": ("hammer_norskov", "pymatgen"),
     "md_run": ("ase",),
     "atomic_strain": ("falk_langer", "shimizu"),
+    "phonons": ("phonopy",),
+    "unfolding": ("popescu_zunger",),
 }
 
 

@@ -240,6 +240,9 @@ def standard_commands() -> list[Command]:
           "Cut a new cell along chosen lattice directions; find an orthogonal one", CELL),
         C("build.molecule", "Molecule", "Build", "Molecules", "hexagon",
           "Molecule from the library or from SMILES (B06)", size="large"),
+        C("build.sketch", "Sketch", "Build", "Molecules", "pen-tool",
+          "Draw a molecule in 2D and build it in 3D; hydrogens filled in, SMILES shown "
+          "(B06)", size="large"),
         C("build.nanoparticle", "Nanoparticle", "Build", "Nano", "circle-dot",
           "Icosahedra, decahedra, (truncated) octahedra, Wulff shapes and spheres"),
         C("build.nanocrystal", "Nanocrystal", "Build", "Nano", "gem",
@@ -447,10 +450,12 @@ def standard_commands() -> list[Command]:
           "Gap, VBM and CBM", "J03", ELEC),
         P("elec.effective_mass", "Effective Mass", "Electronic", "Bands", "weight",
           "Carrier effective masses", "J04", ELEC),
-        P("elec.unfold", "Unfold Bands", "Electronic", "Bands", "unfold-horizontal",
-          "Band unfolding for supercells", "J05", ELEC),
-        P("elec.fermi", "Fermi Surface", "Electronic", "Bands", "orbit", "3D Fermi surfaces",
-          "J06", ELEC),
+        C("elec.unfold", "Unfold Bands", "Electronic", "Bands", "unfold-horizontal",
+          "The primitive-cell band structure of a supercell, from its WAVECAR "
+          "(Popescu-Zunger weights); writes the K-points to run (J05)", CELL, size="small"),
+        C("elec.fermi", "Fermi Surface", "Electronic", "Bands", "orbit",
+          "Fermi-surface sheets in the Brillouin zone from a run on a uniform k-mesh (J06)",
+          ELEC, size="small"),
         P("elec.bz", "Brillouin Zone", "Electronic", "Bands", "hexagon",
           "Brillouin zone and k-path", "C08", CELL),
         P("elec.charge", "Isosurfaces", "Electronic", "Volumetric", "cloud",
@@ -482,8 +487,10 @@ def standard_commands() -> list[Command]:
         C("elec.optical", "Optical", "Electronic", "Properties", "sun",
           "Absorption, refractive index, reflectivity and loss from the dielectric "
           "function (L01)", ELEC),
-        P("elec.phonons", "Phonons", "Electronic", "Properties", "audio-waveform",
-          "Phonon bands, DOS and modes", "K05", CELL),
+        C("elec.phonons", "Phonons", "Electronic", "Properties", "audio-waveform",
+          "Phonon bands, DOS, thermal properties and animated modes by finite "
+          "displacements with phonopy, from a potential in the app or your DFT runs "
+          "(K05, E17)", CELL),
         C("elec.piezo", "Piezoelectric", "Electronic", "Properties", "activity",
           "e and d tensors from a LEPSILON run, with the ionic and electronic parts "
           "apart (K08)",

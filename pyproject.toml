@@ -68,12 +68,14 @@ catalysis = ["acat>=1.7"]
 # BSD-3 ourselves. An extra rather than a core dependency, because an install that
 # never builds an alloy has no reason to carry it (B09, B10).
 alloys = ["icet>=3.0"]
+# phonopy is BSD-3: phonon bands, DOS and modes by finite displacements (K05, E17).
+phonons = ["phonopy>=2.20"]
 dev = [
     "pytest>=8",
     "pyyaml>=6",
     "ruff>=0.6",
 ]
-all = ["lumacryst[gui,pathtrace,catalysis,alloys]"]
+all = ["lumacryst[gui,pathtrace,catalysis,alloys,phonons]"]
 
 [project.scripts]
 lumacryst = "lumacryst.cli.main:main"
