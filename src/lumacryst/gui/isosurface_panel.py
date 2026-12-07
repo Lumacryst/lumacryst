@@ -1,5 +1,6 @@
 """Isosurfaces panel (F01, F04, F09): channel, level, ± lobes, opacity and colours for
-volumetric data. Emits new :class:`IsoSettings`; the main window redraws."""
+volumetric data, and the same field drawn as a cloud (F07). Emits new
+:class:`IsoSettings` and cloud settings; the main window redraws."""
 
 from __future__ import annotations
 
@@ -69,6 +70,22 @@ class IsosurfacePanel(QDockWidget):
         self.paint_map = QComboBox()
         for name in ("viridis", "plasma", "coolwarm", "RdBu_r", "magma", "cividis"):
             self.paint_map.addItem(name, name)
+        #: F07: the same field as a cloud (direct volume rendering).
+        self.cloud_box = QCheckBox("Show as a cloud")
+        self.cloud_box.setToolTip(
+            "Direct volume rendering: the whole field at once, denser where it is larger"
+        )
+        self.cloud_map = QComboBox()
+        self.cloud_density = QSlider(Qt.Orientation.Horizontal)
+        self.cloud_density.setRange(2, 200)  # tenths: optical depth 0.2 … 20
+        self.cloud_density.setValue(40)
+        self.cloud_density.setToolTip("How opaque the cloud is")
+        self.cloud_gamma = QSlider(Qt.Orientation.Horizontal)
+        self.cloud_gamma.setRange(5, 40)  # tenths: 0.5 … 4
+        self.cloud_gamma.setValue(15)
+        self.cloud_gamma.setToolTip("Higher hides the faint parts and leaves the dense ones")
+        self.cloud_info = QLabel("")
+        self.cloud_info.setWordWrap(True)
         self.info = QLabel("")
         self.info.setWordWrap(True)
         self.info.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -88,9 +105,14 @@ class IsosurfacePanel(QDockWidget):
         form.addRow("Colours", colours)
         form.addRow("Paint with", self.paint_with)
         form.addRow("Colour map", self.paint_map)
+        form.addRow(self.cloud_box)
+        form.addRow("Cloud colours", self.cloud_map)
+        form.addRow("Cloud density", self.cloud_density)
+        form.addRow("Contrast", self.cloud_gamma)
         body = QWidget()
         col = QVBoxLayout(body)
         col.addLayout(form)
+        col.addWidget(self.cloud_info)
         col.addWidget(self.info)
         col.addStretch(1)
         self.setWidget(body)
@@ -103,6 +125,10 @@ class IsosurfacePanel(QDockWidget):
         self.opacity.valueChanged.connect(self._on_opacity)
         self.paint_with.currentIndexChanged.connect(self._on_paint)
         self.paint_map.currentIndexChanged.connect(self._on_paint)
+        self.cloud_box.toggled.connect(self._on_cloud)
+        self.cloud_map.currentIndexChanged.connect(self._on_cloud)
+        self.cloud_density.valueChanged.connect(self._on_cloud)
+        self.cloud_gamma.valueChanged.connect(self._on_cloud)
         self.pos_button.clicked.connect(lambda: self._pick_colour("positive_color"))
         self.neg_button.clicked.connect(lambda: self._pick_colour("negative_color"))
         self.setEnabled(False)
@@ -113,6 +139,61 @@ class IsosurfacePanel(QDockWidget):
 
     def shown(self) -> bool:
         return self.show_box.isChecked()
+
+    def cloud(self) -> dict:
+        """The cloud settings as the style's fields (F07)."""
+        return {
+            "show_cloud": self.cloud_box.isChecked(),
+            "cloud_channel": self._settings.channel,
+            "cloud_map": self.cloud_map.currentData() or "",
+            "cloud_density": self.cloud_density.value() / 10,
+            "cloud_gamma": self.cloud_gamma.value() / 10,
+        }
+
+    def set_cloud(self, shown: bool, colormap: str = "", density: float = 4.0,
+                  gamma: float = 1.5) -> None:  # fmt: skip
+        """Set the cloud controls without announcing a change."""
+        self._syncing = True
+        try:
+            self.cloud_box.setChecked(bool(shown))
+            self.cloud_density.setValue(round(density * 10))
+            self.cloud_gamma.setValue(round(gamma * 10))
+            self._fill_cloud_maps(colormap)
+        finally:
+            self._syncing = False
+        self._update_cloud_info()
+
+    def _fill_cloud_maps(self, wanted: str = "") -> None:
+        from lumacryst.visual.volume_cloud import MAPS, SIGNED_MAPS
+
+        signed = self.grid is not None and self._settings.channel in self.grid.names and (
+            is_signed(self.grid[self._settings.channel]))  # fmt: skip
+        self.cloud_map.blockSignals(True)
+        self.cloud_map.clear()
+        for name in SIGNED_MAPS if signed else MAPS:
+            self.cloud_map.addItem(name, name)
+        self.cloud_map.setCurrentIndex(max(0, self.cloud_map.findData(wanted)))
+        self.cloud_map.blockSignals(False)
+
+    def _update_cloud_info(self) -> None:
+        if self.grid is None or not self.cloud_box.isChecked():
+            self.cloud_info.setText("")
+            return
+        from lumacryst.visual import volume_cloud
+
+        c = self.cloud()
+        try:
+            self.cloud_info.setText(volume_cloud.describe(self.grid, volume_cloud.CloudSettings(
+                channel=c["cloud_channel"], colormap=c["cloud_map"],
+                density=c["cloud_density"], gamma=c["cloud_gamma"])))  # fmt: skip
+        except volume_cloud.CloudError as e:
+            self.cloud_info.setText(str(e))
+
+    def _on_cloud(self, *_args) -> None:
+        if self._syncing:
+            return
+        self._update_cloud_info()
+        self._timer.start()
 
     def set_grid(self, grid: VolumetricGrid | None) -> None:
         """New data: reset to the defaults for its first channel."""
@@ -141,6 +222,8 @@ class IsosurfacePanel(QDockWidget):
         self._settings = replace(self._settings, channel=channel, level=level, signed=signed)
         if grid is not None:
             self._fill_paint_choices(grid)
+            self._fill_cloud_maps(self.cloud_map.currentData() or "")
+            self._update_cloud_info()
         self._sync_widgets()
 
     def restore(self, grid: VolumetricGrid | None, settings: IsoSettings, shown: bool) -> None:

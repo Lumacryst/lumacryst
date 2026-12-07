@@ -75,6 +75,11 @@ class SceneGraph:
         for m in rs.meshes:
             if len(m):
                 self.content.add(_mesh(m))
+        for cloud in rs.volumes:
+            from lumacryst.render.realtime.volume import cloud_objects
+
+            for obj in cloud_objects(cloud):
+                self.content.add(obj)
         for ls in rs.lines:
             if len(ls.points):
                 kw = {"dash_pattern": (5, 3)} if ls.dashed else {}

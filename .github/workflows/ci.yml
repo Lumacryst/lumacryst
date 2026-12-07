@@ -111,6 +111,8 @@ jobs:
         run: python validation/small_pieces.py
       - name: Reaction, elastic-surface, band-surface, COHP, phase, LEED and genetic tools vs known answers
         run: python validation/dft_post.py
+      - name: Volume clouds, environments, floor shadows and depth of field vs physical laws
+        run: python validation/publication.py
       - name: Dislocation lines vs built dislocations, a glide loop and Frank's formula
         run: python validation/dislocation_lines.py
 

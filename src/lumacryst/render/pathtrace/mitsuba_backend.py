@@ -1,4 +1,4 @@
-"""Publication path tracer (G03, G06, G10, G12): RenderScene → Mitsuba 3 (+ OIDN).
+"""Publication path tracer (G03, G06, G10, G11, G12): RenderScene → Mitsuba 3 (+ OIDN).
 
 * Spheres and cylinders are *instances* of one unit shape per colour, so scenes
   with tens of thousands of atoms load quickly.
@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -63,6 +63,29 @@ class PathTraceSettings:
     )  # None = transparent
     denoise: bool = True
     max_depth: int = 8
+    #: G12: light the scene with an environment instead of the ``lighting`` preset:
+    #: one of ``visual.environments.ENVIRONMENTS`` or the path of an .hdr / .exr
+    #: (or any image) file. "" keeps the preset.
+    environment: str = ""
+    environment_rotation: float = 0.0  # degrees about the view's up; positive is to the right
+    environment_strength: float = 1.0
+    #: Show the environment behind the structure instead of ``background``.
+    show_environment: bool = False
+    #: G06: the colour at the top of the picture when the background is a gradient;
+    #: ``background`` is then the colour at the bottom.
+    background_top: tuple[float, float, float, float] | None = None
+    #: G06, depth of field: radius of the lens as a fraction of the size of the
+    #: structure (0 = everything sharp). 0.05 is gentle, 0.3 is strong.
+    aperture: float = 0.0
+    #: Distance from the camera, in Å, of what is in focus; None = the centre of the
+    #: structure.
+    focus: float | None = None
+    #: G06, a floor under the structure: "none", "shadow" (it only catches the
+    #: shadow) or "glossy" (it also reflects the structure).
+    ground: str = "none"
+
+
+GROUNDS = ("none", "shadow", "glossy")
 
 
 # --------------------------------------------------------------------------- variant
@@ -168,9 +191,14 @@ def build_mitsuba_scene(
     settings: PathTraceSettings,
     metal_mask: np.ndarray | None = None,
     instanced: bool | None = None,
+    structure: bool = True,
+    ground: bool | None = None,
 ) -> dict:
     """Mitsuba scene dict. ``metal_mask[atom]`` marks metals for the metallic material.
-    ``instanced`` defaults to True except on the scalar variant (see below)."""
+    ``instanced`` defaults to True except on the scalar variant (see below).
+    ``structure=False`` leaves the atoms out and ``ground`` overrides whether the
+    floor is there: the floor's shadow is found by rendering it with and without the
+    structure (see :func:`render`)."""
     import mitsuba as mi
 
     T = mi.ScalarTransform4f
@@ -181,7 +209,13 @@ def build_mitsuba_scene(
     f, u, r = _orthonormal(cam.forward, cam.up)
     eye = np.asarray(cam.eye, float)
 
-    if cam.orthographic:
+    if settings.ground not in GROUNDS:
+        raise ValueError(f"unknown ground {settings.ground!r}; choose from {GROUNDS}")
+    if settings.aperture > 0:
+        # depth of field needs a lens, so an orthographic view becomes a narrow
+        # perspective one that shows the same height at the plane in focus
+        sensor = _lens(T, cam, settings, eye, f, u, centre, radius)
+    elif cam.orthographic:
         # pygfx keeps orthographic cameras at the scene centre; back away for ray tracing.
         # Keep the lateral offset (panning), move the eye 4 radii behind the centre.
         eye = eye - f * (np.dot(eye - centre, f) + 4 * radius)
@@ -199,17 +233,26 @@ def build_mitsuba_scene(
                       "pixel_format": "rgba", "rfilter": {"type": "gaussian"}}  # fmt: skip
     sensor["sampler"] = {"type": "multijitter", "sample_count": 16}  # stratified
 
+    backdrop = bool(settings.environment and settings.show_environment)
     scene: dict = {
         "type": "scene",
         # Colour plus albedo and normal guide images for the denoiser.
         "integrator": {
             "type": "aov",
             "aovs": "albedo:albedo,nn:sh_normal",
-            "inner": {"type": "path", "max_depth": int(settings.max_depth), "hide_emitters": True},
+            "inner": {"type": "path", "max_depth": int(settings.max_depth),
+                      "hide_emitters": not backdrop},
         },
         "sensor": sensor,
-    }
-    scene.update(_lights(settings.lighting, centre, radius, f, u, r))
+    }  # fmt: skip
+    if settings.environment:
+        scene["env"] = _environment(mi, settings, f, u, r)
+    else:
+        scene.update(_lights(settings.lighting, centre, radius, f, u, r))
+    if settings.ground != "none" if ground is None else ground:
+        scene["ground"] = _ground(T, rs, settings, f, u, centre, radius)
+    if not structure:
+        return scene
 
     # ---- shapes: instances of one unit shape per colour; plain shapes on the scalar
     # variant, whose instancing crashes in Mitsuba 3.9
@@ -302,6 +345,125 @@ def build_mitsuba_scene(
     return scene
 
 
+def ground_normal(forward, up) -> np.ndarray:
+    """Which way is up for the floor: the Cartesian axis nearest the camera's up, so
+    the floor lies along the crystal rather than tilting with the view."""
+    u = np.asarray(up, float)
+    axis = int(np.argmax(np.abs(u)))
+    n = np.zeros(3)
+    n[axis] = 1.0 if u[axis] >= 0 else -1.0
+    return n
+
+
+def ground_height(rs: RenderScene, normal) -> float:
+    """Where the floor is along ``normal``: touching the lowest atom."""
+    lows = [float((b.centers @ normal - b.radii).min()) for b in rs.spheres
+            if b.role == "atom" and len(b)]  # fmt: skip
+    if lows:
+        return min(lows)
+    lo, hi = rs.bounds()
+    corners = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1])
+                        for z in (lo[2], hi[2])])  # fmt: skip
+    return float((corners @ normal).min())
+
+
+def ground_notes(cam: ViewCamera, settings: PathTraceSettings) -> list[str]:
+    """What the user should know about the floor before rendering."""
+    if settings.ground == "none":
+        return []
+    f, u, _r = _orthonormal(cam.forward, cam.up)
+    n = ground_normal(f, u)
+    looking_down = float(-f @ n)
+    name = "xyz"[int(np.argmax(np.abs(n)))]
+    notes = [f"The floor is perpendicular to {name}, touching the lowest atom."]
+    if looking_down < 0.05:
+        notes.append("The view is level with the floor, so it is seen edge-on and its "
+                     "shadow will not show: tilt the view to look down on it.")  # fmt: skip
+    return notes
+
+
+def _ground(T, rs, settings, f, u, centre, radius) -> dict:
+    n = ground_normal(f, u)
+    height = ground_height(rs, n)
+    foot = centre - n * (centre @ n - height)
+    size = 60.0 * radius
+    m = np.eye(4)
+    m[:3, :3] = _rotation_to(n) * size
+    m[:3, 3] = foot
+    if settings.ground == "glossy":
+        bsdf = {"type": "roughplastic", "alpha": 0.06,
+                "diffuse_reflectance": {"type": "rgb", "value": [GROUND_ALBEDO] * 3}}  # fmt: skip
+    else:
+        bsdf = {"type": "diffuse",
+                "reflectance": {"type": "rgb", "value": [GROUND_ALBEDO] * 3}}  # fmt: skip
+    return {"type": "disk", "to_world": T(m.tolist()), "bsdf": bsdf}
+
+
+GROUND_ALBEDO = 0.8
+
+
+def _lens(T, cam, settings, eye, f, u, centre, radius) -> dict:
+    """A thin-lens camera (depth of field)."""
+    eye = np.asarray(eye, float)
+    if cam.orthographic:
+        fov = 20.0
+        distance = (cam.ortho_height / 2) / math.tan(math.radians(fov / 2))
+        # keep the panning; put the eye so that the centre's plane is ``distance`` away
+        eye = eye - f * (np.dot(eye - centre, f) + distance)
+    else:
+        fov = float(cam.fov_y)
+    focus = settings.focus if settings.focus else float(np.dot(centre - eye, f))
+    if cam.orthographic and settings.focus:
+        # a focus distance was measured from the orthographic eye: keep the same plane
+        focus = float(np.dot(np.asarray(cam.eye, float) + f * settings.focus - eye, f))
+    to_world = T().look_at(origin=eye.tolist(), target=(eye + f).tolist(), up=u.tolist())
+    return {"type": "thinlens", "fov": fov, "fov_axis": "y", "to_world": to_world,
+            "aperture_radius": float(settings.aperture) * radius,
+            "focus_distance": max(float(focus), 1e-3)}  # fmt: skip
+
+
+def load_environment(name: str, height: int = 256) -> np.ndarray:
+    """An environment as an (H, W, 3) float32 map of linear radiance with mean 1:
+    one of the built-in ones, or an image file (.hdr, .exr; an ordinary picture is
+    taken as sRGB)."""
+    from pathlib import Path
+
+    from lumacryst.visual import environments
+
+    if environments.is_builtin(name):
+        return environments.environment(name, height)
+    path = Path(name).expanduser()
+    if not path.is_file():
+        raise ValueError(f"there is no environment called {name!r} and no such file")
+    import mitsuba as mi
+
+    try:
+        bitmap = mi.Bitmap(str(path))
+        bitmap = bitmap.convert(mi.Bitmap.PixelFormat.RGB, mi.Struct.Type.Float32,
+                                srgb_gamma=False)  # fmt: skip
+        image = np.array(bitmap, dtype=np.float32)
+    except Exception as e:
+        raise ValueError(f"{path.name} could not be read as an image: {e}") from e
+    try:
+        return environments.normalised(image)
+    except environments.EnvironmentError_ as e:
+        raise ValueError(f"{path.name}: {e}") from e
+
+
+def _environment(mi, settings: PathTraceSettings, f, u, r) -> dict:
+    # Mitsuba's map has +y up and its middle column at −z, and its columns run the
+    # other way round the compass than ours: mirror the picture, put up along the
+    # camera's up and the middle where the camera looks, then turn it about up
+    image = load_environment(settings.environment)[:, ::-1]
+    frame = np.eye(4)
+    frame[:3, 0], frame[:3, 1], frame[:3, 2] = r, u, -f
+    T = mi.ScalarTransform4f
+    turn = T().rotate(axis=[0, 1, 0], angle=float(settings.environment_rotation))
+    return {"type": "envmap", "bitmap": mi.Bitmap(np.ascontiguousarray(image)),
+            "scale": float(settings.environment_strength),
+            "to_world": T(frame.tolist()) @ turn}  # fmt: skip
+
+
 def _mesh(mi, m, material=None):
     from lumacryst.visual import materials as library
 
@@ -375,28 +537,103 @@ def render(
     progress: Callable[[float], None] | None = None,
     cancelled: Callable[[], bool] | None = None,
     pass_spp: int = 16,
+    preview: Callable[[np.ndarray, float], None] | None = None,
 ) -> np.ndarray:
-    """Path-trace ``rs`` as seen by ``cam``; returns an (H, W, 4) uint8 sRGBA image."""
+    """Path-trace ``rs`` as seen by ``cam``; returns an (H, W, 4) uint8 sRGBA image.
+
+    ``preview`` is given the picture so far after every pass (not denoised), which is
+    what the live view shows (G11).
+
+    **The floor (G06).** A floor that only catches the shadow cannot simply be put in
+    the scene: it would be a grey plane with a horizon across the chosen background.
+    Instead the floor is rendered twice, with the structure and alone, and the
+    background is multiplied by their ratio. Where nothing shades or reflects onto the
+    floor the ratio is 1 and the background is untouched, so there is no edge and no
+    horizon; where the structure's shadow falls it is darker by exactly as much as a
+    real floor would be. Light the structure adds to a glossy floor (its reflection)
+    is added on top. A third, quick render of the structure alone tells floor pixels
+    from structure pixels at the outlines. With the environment shown as the backdrop
+    the floor is an ordinary part of the scene and none of this is needed."""
     select_variant()
     import mitsuba as mi
 
+    catcher = settings.ground != "none" and not (settings.environment
+                                                 and settings.show_environment)  # fmt: skip
+    share = 0.8 if catcher else 1.0
     scene = mi.load_dict(build_mitsuba_scene(rs, cam, settings, metal_mask))
     total = max(int(settings.spp), 1)
-    passes = max(1, math.ceil(total / pass_spp))
-    acc = None
-    for k in range(passes):
-        if cancelled and cancelled():
-            raise RenderCancelled()
-        spp = min(pass_spp, total - k * pass_spp)
-        img = np.array(mi.render(scene, spp=spp, seed=k), dtype=np.float32)
-        acc = img * spp if acc is None else acc + img * spp
-        if progress:
-            progress((k + 1) / passes)
-    channels = acc / total  # RGBA, albedo (3), normal (3)
-    linear = channels[..., :4].copy()
+
+    def accumulate(scene, total, lo, hi, show=None):
+        passes = max(1, math.ceil(total / pass_spp))
+        acc, done = None, 0
+        for k in range(passes):
+            if cancelled and cancelled():
+                raise RenderCancelled()
+            spp = min(pass_spp, total - k * pass_spp)
+            img = np.array(mi.render(scene, spp=spp, seed=k), dtype=np.float32)
+            acc = img * spp if acc is None else acc + img * spp
+            done += spp
+            if progress:
+                progress(lo + (hi - lo) * (k + 1) / passes)
+            if show and k + 1 < passes:
+                show(acc / done, (k + 1) / passes)
+        return acc / total
+
+    def show(channels, fraction):
+        if preview is not None:
+            preview(_to_srgba(channels[..., :4], settings.background, settings.background_top),
+                    fraction)  # fmt: skip
+
+    channels = accumulate(scene, total, 0.0, share, None if catcher else show)
+    linear = channels[..., :4].copy()  # RGBA, then albedo (3) and normal (3)
     if settings.denoise:
         linear[..., :3] = _denoise(linear[..., :3], channels[..., 4:7], channels[..., 7:10])
-    return _to_srgba(linear, settings.background)
+    if not catcher:
+        return _to_srgba(linear, settings.background, settings.background_top)
+
+    del scene
+    alone = mi.load_dict(build_mitsuba_scene(rs, cam, settings, metal_mask, structure=False))
+    floor = accumulate(alone, min(total, 64), share, share + 0.12)[..., :4]
+    del alone
+    quick = replace(settings, max_depth=2)
+    bare = mi.load_dict(build_mitsuba_scene(rs, cam, quick, metal_mask, ground=False))
+    coverage = accumulate(bare, min(total, 16), share + 0.12, 1.0)[..., 3]
+    return _to_srgba(_catch_shadow(linear, floor, coverage, settings.background is None),
+                     settings.background, settings.background_top, catcher=True)  # fmt: skip
+
+
+def _smooth(image: np.ndarray, sigma: float) -> np.ndarray:
+    from scipy.ndimage import gaussian_filter
+
+    return gaussian_filter(image, sigma=(sigma, sigma, 0))
+
+
+def _catch_shadow(linear, floor, coverage, transparent: bool) -> np.ndarray:
+    """Composite a render with a floor (see :func:`render`). Returns per pixel the
+    premultiplied colour of the structure, the factor the background is multiplied
+    by, the light to add on top, and the alphas the caller needs, packed as
+    (H, W, 9): rgb, structure alpha, factor, added rgb, floor alpha."""
+    with_structure = linear[..., :3]
+    alpha_all = np.clip(linear[..., 3], 0.0, 1.0)
+    structure = np.clip(coverage, 0.0, 1.0)
+    structure = np.minimum(structure, alpha_all)
+    on_floor = np.clip(alpha_all - structure, 0.0, 1.0)
+    # the bare floor is smooth: blur it so its noise is not divided into the picture
+    bare = _smooth(floor[..., :3], 2.0)
+    luminance = np.array([0.2126, 0.7152, 0.0722])
+    base = np.maximum(bare @ luminance, 1e-4)
+    seen = alpha_all > 1e-3
+    straight = np.where(seen[..., None], with_structure / np.maximum(alpha_all, 1e-3)[..., None],
+                        0.0)  # fmt: skip
+    factor = np.clip((straight @ luminance) / base, 0.0, 1.0)
+    added = np.clip(straight - bare, 0.0, None)
+    out = np.zeros((*alpha_all.shape, 9), dtype=np.float32)
+    out[..., :3] = straight * structure[..., None]
+    out[..., 3] = structure
+    out[..., 4] = factor
+    out[..., 5:8] = 0.0 if transparent else added
+    out[..., 8] = on_floor
+    return out
 
 
 def _denoise(rgb: np.ndarray, albedo=None, normal=None) -> np.ndarray:
@@ -489,14 +726,46 @@ def _linear_to_srgb(x):
     return np.where(x <= 0.0031308, 12.92 * x, 1.055 * np.power(x, 1 / 2.4) - 0.055)
 
 
-def _to_srgba(linear: np.ndarray, background) -> np.ndarray:
+def _backdrop(shape, background, top) -> np.ndarray:
+    """The background of every pixel, linear: flat, or a gradient from ``top`` (first
+    row) to ``background`` (last row), blended in sRGB as the viewport does."""
+    h, w = shape
+    bottom = np.asarray(background[:3], float)
+    if top is None:
+        return np.broadcast_to(_srgb_to_linear(bottom), (h, w, 3))
+    t = np.linspace(0.0, 1.0, h)[:, None]
+    rows = (1 - t) * np.asarray(top[:3], float) + t * bottom
+    return np.broadcast_to(_srgb_to_linear(rows)[:, None, :], (h, w, 3))
+
+
+def _to_srgba(linear: np.ndarray, background, top=None, catcher: bool = False) -> np.ndarray:
+    if catcher:
+        return _composite_floor(linear, background, top)
     alpha = np.clip(linear[..., 3:4], 0.0, 1.0)
     rgb = linear[..., :3]  # Mitsuba's film output is already alpha-weighted (premultiplied)
     if background is None:
         straight = np.where(alpha > 1e-4, rgb / np.maximum(alpha, 1e-4), 0.0)
         out = np.concatenate([_linear_to_srgb(straight), alpha], axis=-1)
     else:
-        bg = _srgb_to_linear(np.asarray(background[:3], float))
+        bg = _backdrop(alpha.shape[:2], background, top)
         comp = rgb + (1 - alpha) * bg
         out = np.concatenate([_linear_to_srgb(comp), np.ones_like(alpha)], axis=-1)
+    return np.round(out * 255).astype(np.uint8)
+
+
+def _composite_floor(packed: np.ndarray, background, top=None) -> np.ndarray:
+    """Put the structure and its shadow on the background (see :func:`_catch_shadow`)."""
+    rgb, structure = packed[..., :3], packed[..., 3:4]
+    factor, added, on_floor = packed[..., 4:5], packed[..., 5:8], packed[..., 8:9]
+    if background is None:
+        # a transparent picture: the shadow is black with as much alpha as it darkens
+        shadow = on_floor * (1 - factor)
+        alpha = np.clip(structure + shadow, 0.0, 1.0)
+        straight = np.where(alpha > 1e-4, rgb / np.maximum(alpha, 1e-4), 0.0)
+        out = np.concatenate([_linear_to_srgb(straight), alpha], axis=-1)
+    else:
+        bg = _backdrop(structure.shape[:2], background, top)
+        floor = bg * factor + added
+        comp = rgb + on_floor * floor + (1 - structure - on_floor) * bg
+        out = np.concatenate([_linear_to_srgb(comp), np.ones_like(structure)], axis=-1)
     return np.round(out * 255).astype(np.uint8)

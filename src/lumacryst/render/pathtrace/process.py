@@ -59,8 +59,13 @@ def render_in_process(
     progress: Callable[[float], None] | None = None,
     cancelled: Callable[[], bool] | None = None,
     poll_s: float = 0.1,
+    preview: Callable[[np.ndarray, float], None] | None = None,
+    pass_spp: int | None = None,
 ) -> np.ndarray:
     """Like :func:`mitsuba_backend.render`, but in a child process.
+
+    With ``preview`` the child sends the picture so far after each pass of
+    ``pass_spp`` samples (the live view, G11).
 
     Blocks until the image is ready. Raises :class:`RenderCancelled` when ``cancelled()``
     turns true (the child is killed at once) and :class:`RenderProcessError` when the
@@ -71,14 +76,15 @@ def render_in_process(
     on that variant crashes, the render is retried once with ``scalar_rgb``, which is
     kept for the rest of the session."""
     args = (scene, camera, settings, metal_mask, progress, cancelled, poll_s)
+    extra = {"preview": preview, "pass_spp": pass_spp}
     try:
-        return _run(*args, variant=_session["variant"])
+        return _run(*args, variant=_session["variant"], **extra)
     except RenderProcessError as e:
         if not (e.crashed and e.variant == "llvm_ad_rgb" and _session["variant"] is None):
             raise
         log.warning("The LLVM render backend crashed; using the scalar variant from now on.")
         _session["variant"] = "scalar_rgb"
-        return _run(*args, variant="scalar_rgb")
+        return _run(*args, variant="scalar_rgb", **extra)
 
 
 def _run(
@@ -90,6 +96,8 @@ def _run(
     cancelled: Callable[[], bool] | None = None,
     poll_s: float = 0.1,
     variant: str | None = None,
+    preview: Callable[[np.ndarray, float], None] | None = None,
+    pass_spp: int | None = None,
 ) -> np.ndarray:
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
     env = dict(os.environ)
@@ -116,7 +124,8 @@ def _run(
     reader.start()
     try:
         try:
-            pickle.dump((scene, camera, settings, metal_mask), proc.stdin)
+            options = {"preview": preview is not None, "pass_spp": pass_spp}
+            pickle.dump((scene, camera, settings, metal_mask, options), proc.stdin)
             proc.stdin.close()
         except OSError:
             pass  # the child already died; reported below
@@ -130,6 +139,9 @@ def _run(
             if kind == "progress":
                 if progress is not None:
                     progress(value)
+            elif kind == "preview":
+                if preview is not None:
+                    preview(*value)
             elif kind == "variant":
                 used = value
             elif kind == "done":
@@ -161,7 +173,7 @@ def _child() -> int:
         out.flush()
 
     try:
-        scene, camera, settings, metal_mask = pickle.load(sys.stdin.buffer)
+        scene, camera, settings, metal_mask, options = pickle.load(sys.stdin.buffer)
         from lumacryst.render.pathtrace.mitsuba_backend import render, select_variant
 
         variant = select_variant()
@@ -170,7 +182,13 @@ def _child() -> int:
         if os.environ.get(TEST_ABORT_ENV) == variant:
             os.abort()
 
-        img = render(scene, camera, settings, metal_mask, progress=lambda f: send("progress", f))
+        extra = {}
+        if options.get("pass_spp"):
+            extra["pass_spp"] = int(options["pass_spp"])
+        if options.get("preview"):
+            extra["preview"] = lambda image, fraction: send("preview", (image, fraction))
+        img = render(scene, camera, settings, metal_mask,
+                     progress=lambda f: send("progress", f), **extra)  # fmt: skip
     except Exception as e:
         send("error", f"{type(e).__name__}: {e}")
         return 1

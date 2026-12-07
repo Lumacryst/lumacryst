@@ -127,6 +127,32 @@ class MeshBatch:
 
 
 @dataclass
+class VolumeCloud:
+    """A field drawn as a cloud (F07): direct volume rendering.
+
+    ``values`` are the field scaled to 0…1 on a grid that includes both faces of the
+    box that ``cell`` spans from ``origin``. ``table`` is the transfer function, 256
+    sRGBA rows: the colour of a value and its opacity over one voxel's length.
+    ``shifts`` are where the copies of the box go (the repeated cells).
+    """
+
+    values: np.ndarray  # (nx, ny, nz) in 0…1
+    cell: np.ndarray  # (3, 3): rows span the box
+    origin: np.ndarray  # (3,)
+    table: np.ndarray  # (256, 4)
+    shifts: np.ndarray = field(default_factory=lambda: np.zeros((1, 3)))
+
+    def __post_init__(self):
+        self.values = np.ascontiguousarray(self.values, dtype=np.float32)
+        if self.values.ndim != 3 or min(self.values.shape) < 2:
+            raise ValueError("a cloud needs a 3D grid with at least two points each way")
+        self.cell = np.asarray(self.cell, float).reshape(3, 3)
+        self.origin = np.asarray(self.origin, float).reshape(3)
+        self.table = _f32(self.table, (4,))
+        self.shifts = np.asarray(self.shifts, float).reshape(-1, 3)
+
+
+@dataclass
 class CameraSpec:
     """Where to look from. ``view_dir`` points from the camera towards the scene."""
 
@@ -220,6 +246,9 @@ class RenderScene:
     lines: list[LineSegments] = field(default_factory=list)
     meshes: list[MeshBatch] = field(default_factory=list)
     labels: list[LabelBatch] = field(default_factory=list)
+    #: Fields drawn as clouds (F07). The real-time view and image export draw them;
+    #: the path tracer and the vector and 3D-model exports leave them out.
+    volumes: list[VolumeCloud] = field(default_factory=list)
     background: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0)
     #: The colour at the top of the canvas when the background is a gradient (G12);
     #: None for a flat one. ``background`` is then the colour at the bottom.
