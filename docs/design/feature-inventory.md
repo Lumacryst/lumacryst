@@ -111,6 +111,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | B34 | Unskew / reduce / rebox cells ✅ | Atomsk | partial | **Write** | P3 | L |
 | B35 | Core–shell models for shell-model potentials (add, bind, remove shells) | Atomsk | — | **Write** | Later | L |
 | B36 | Initial velocities from a Maxwell–Boltzmann distribution ✅ | Atomsk | `ASE MaxwellBoltzmannDistribution` | UI | P3 | M |
+| B37 | Fill a region with atoms or molecules at a count or a density (solvent over a slab, gas in a pore) ✅ | Materials Studio, V_ASE, Packmol | ours (random sequential insertion) | New | P3 | M |
 
 ## C. Symmetry and crystallography
 
@@ -354,7 +355,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 
 | | Count |
 |---|---|
-| Total features | 210 |
+| Total features | 211 |
 | Backbone does the science; we add GUI only | 95 (45 %) |
 | Backbone helps, but we write significant code on top | 38 (18 %) |
 | No backbone; we write from scratch | 77 (37 %) — mostly rendering, interaction, MD/structure-ID analysis, nanostructure builders |

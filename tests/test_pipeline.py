@@ -20,6 +20,7 @@ from lumacryst.pipeline.steps import (
     ConvertUnits,
     DeleteAtoms,
     DensityDifference,
+    FillRegion,
     FixAtoms,
     FixLayers,
     GrainBoundary,
@@ -197,6 +198,7 @@ def test_every_step_type_roundtrips():
         "twist": Twist(2, 180.0),
         "identify_structure": IdentifyStructure("cna", 0.0, ""),
         "set_velocities": SetVelocities(300.0, True, False, False, 7),
+        "fill_region": FillRegion("H2O", 4, (0.0, 0.0, 0.5), (1.0, 1.0, 1.0), 2.0, 3),
         "build_interface": BuildInterface(
             film_symbols=("Ag",),
             film_positions=((0.0, 0.0, 0.0),),

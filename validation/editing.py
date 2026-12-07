@@ -344,8 +344,34 @@ def comparison() -> bool:
     return ok
 
 
+def filling() -> bool:
+    """B37: the count for a density is the textbook number, and what is placed
+    keeps the distance it was asked to keep, across the periodic boundary."""
+    from ase import Atoms
+    from ase.geometry import get_distances
+
+    from lumacryst.builders.fill import count_for_density, fill_region
+
+    ok = True
+    cell = np.eye(3) * 31.07  # the box that holds 1000 water molecules at 0.997 g/cm³
+    n = count_for_density("H2O", cell, (0, 0, 0), (1, 1, 1), 0.997)
+    ok &= check("fill: waters in a 31.07 Å cube at 0.997 g/cm³", "1000", str(n), abs(n - 1000) <= 1)
+    n = count_for_density("Ar", cell, (0, 0, 0), (1, 1, 0.5), 1.40)  # liquid argon, half the box
+    expected = 1.40 * 31.07**3 / 2 * 0.602214076 / 39.948
+    good = abs(n - expected) <= 1
+    ok &= check("fill: argon atoms in half of it at 1.40 g/cm³", f"{expected:.0f}", str(n), good)
+    box = Atoms(cell=[14.0, 14.0, 14.0], pbc=True)
+    out, report = fill_region(box, "Ar", 40, min_distance=3.0, seed=2)
+    _, d = get_distances(out.positions, cell=out.cell, pbc=True)
+    closest = d[np.triu_indices(len(out), 1)].min()
+    good = closest >= 3.0 and report.placed == 40
+    ours = f"{closest:.3f} Å, {report.placed} placed"
+    ok &= check("fill: closest pair of 40 Ar asked to stay 3 Å apart", ">= 3.000 Å", ours, good)
+    return ok
+
+
 def main() -> int:
-    ok = space_groups() & defects() & comparison()
+    ok = space_groups() & defects() & comparison() & filling()
     w = max(len(r[0]) for r in rows)
     for name, ref, ours, good in rows:
         print(f"{name:<{w}}  {ref:<40}  {ours:<56}  {'ok' if good else 'FAIL'}")

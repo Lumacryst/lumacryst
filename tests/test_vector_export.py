@@ -233,3 +233,61 @@ def test_the_export_uses_the_camera_the_user_is_looking_through(tmp_path) -> Non
     finally:
         window.close()
         app.processEvents()
+
+
+def test_saving_pictures_by_format(tmp_path):
+    """The file dialog's filter decides the suffix, and formats without
+    transparency get the picture over white instead of an error."""
+    from PIL import Image
+
+    from lumacryst.io.images import ImageError, flatten, save_picture, suffix_for_filter
+
+    assert suffix_for_filter("a/structure.png", "PDF, the same picture (*.pdf)").name == (
+        "structure.pdf"
+    )
+    assert suffix_for_filter("fig.PNG", "PNG image (*.png)").name == "fig.PNG"
+    assert suffix_for_filter("fig", "TIFF image (*.tif)").name == "fig.tif"
+    assert suffix_for_filter("fig.jpeg", "JPEG image (*.jpg *.jpeg)").name == "fig.jpeg"
+    assert suffix_for_filter("fig.png", "All files").name == "fig.png"
+    rgba = np.zeros((6, 8, 4), np.uint8)
+    rgba[:3] = (200, 30, 30, 255)  # top half opaque red, bottom half clear
+    flat = flatten(rgba)
+    assert flat.shape == (6, 8, 3)
+    assert tuple(flat[0, 0]) == (200, 30, 30) and tuple(flat[5, 0]) == (255, 255, 255)
+    for name in ("p.png", "p.tif", "p.jpg", "p.pdf"):
+        out = save_picture(rgba, tmp_path / name, dpi=300)
+        assert out.exists() and out.stat().st_size > 0
+    assert (tmp_path / "p.pdf").read_bytes().startswith(b"%PDF")
+    assert Image.open(tmp_path / "p.png").mode == "RGBA"  # transparency kept where it can be
+    with pytest.raises(ImageError):
+        save_picture(rgba, tmp_path / "p.xyz")
+
+
+def test_export_image_white_background_and_pdf_picture(tmp_path):
+    pytest.importorskip("PySide6")
+    from PIL import Image
+
+    from lumacryst.gui.app import create_window
+
+    _app, window = create_window()
+    window.confirm_discard = False
+    window.build_new("bulk", name="Cu", crystalstructure="fcc", a=3.61)
+    window.set_dark_canvas(True)
+    try:
+        assert window._dark_canvas()
+        dark = np.asarray(Image.open(window.export_image(tmp_path / "dark.png", scale=1)))
+        saved = window.export_image(tmp_path / "white.png", scale=1, white_background=True)
+        white = np.asarray(Image.open(saved))
+        assert dark[2, 2, :3].mean() < 80 and tuple(white[2, 2, :3]) == (255, 255, 255)
+        assert window._dark_canvas(), "saving on white must not change the view"
+        # A PDF of the same picture, not the vector drawing.
+        picture = window.export_image(tmp_path / "same.pdf", scale=1, vector=False,
+                                      white_background=True)  # fmt: skip
+        drawing = window.export_image(tmp_path / "drawn.pdf", scale=1)
+        assert picture.read_bytes().startswith(b"%PDF") and b"/Image" in picture.read_bytes()
+        assert drawing.read_bytes().startswith(b"%PDF") and drawing.stat().st_size > 0
+        # A drawing asked for under a picture's name is saved as the picture.
+        assert window.export_image(tmp_path / "x.png", scale=1, vector=True).exists()
+    finally:
+        window.set_dark_canvas(False)
+        window.close()
