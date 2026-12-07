@@ -31,20 +31,21 @@ class Colours:
     icon_active: str
     icon_disabled: str
     panel: str  # preview areas (path-trace dialog)
+    tile: str = "transparent"  # the resting face of a ribbon icon tile
 
 
 LIGHT = Colours(
     dark=False, background="#f6f7f9", text="#2d3440", muted="#5f6673", disabled="#868c97",
     accent="#1f6feb", hover="#e8ecf3", checked="#dde8fb", border="#d4dae4",
     scrollbar="#c9ced6", ok="#2b7a3d", warn="#8a5a00", error="#b33a00", icon="#2d3440",
-    icon_active="#1f6feb", icon_disabled="#959ba5", panel="#eef0f3",
+    icon_active="#1f6feb", icon_disabled="#959ba5", panel="#eef0f3", tile="#eceff4",
 )  # fmt: skip
 
 DARK = Colours(
     dark=True, background="#2f3136", text="#e3e6eb", muted="#a7adb7", disabled="#7d838d",
     accent="#5aa2ff", hover="#3b3f46", checked="#24406a", border="#4a4e56",
     scrollbar="#5a5f68", ok="#6fd08c", warn="#f2b35c", error="#ff8a73", icon="#dfe3ea",
-    icon_active="#5aa2ff", icon_disabled="#767c86", panel="#25272b",
+    icon_active="#5aa2ff", icon_disabled="#767c86", panel="#25272b", tile="#383b41",
 )  # fmt: skip
 
 

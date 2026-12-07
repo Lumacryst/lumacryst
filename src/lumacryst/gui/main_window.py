@@ -1346,7 +1346,9 @@ class MainWindow(QMainWindow):
 
         from lumacryst.gui.ribbon import LABEL_MODES
 
-        labels = {"text": "Names beside the icons", "icons": "Icons only"}
+        labels = {"grid": "Icon grid (names in the tooltips)",
+                  "text": "Names beside the icons",
+                  "icons": "Names under the large icons only"}  # fmt: skip
         current = self.ribbon.labels
         choice, ok = QInputDialog.getItem(
             self, "Tool Labels", "How should the ribbon label its tools?",

@@ -13,6 +13,13 @@ version is 0, a minor bump may change behaviour.
   on Pt(111) came out as 22.6 Å. Slabs in existing projects are not changed.
 
 ### Changed
+- **The toolbar is an even grid of icons.** Every tool is an icon tile of the
+  same size, two rows to a group; a group with an odd number of tools leads with
+  one double-height tile, so every group is a full rectangle. Every tab now fits
+  a 1200-pixel window without scrolling (the widest needed about 2000 before).
+  The name, shortcut, description, and the reason a tool is unavailable are in
+  its tooltip and the status bar. View → Tool Labels brings the names back.
+- Ten tools that had no icon have one, and no two tools on a tab share an icon.
 - **Placing adsorbates is now a live preview (D07).** The Adsorption Sites panel
   draws what Place would add as pale atoms in the main view. The arrow buttons
   (or the Left/Right keys) step the preview from site to site, a site type can
