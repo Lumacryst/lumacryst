@@ -78,14 +78,14 @@ This document lists every feature we intend to cover, where the idea comes from 
 | B01 | Bulk crystals from prototypes (fcc, bcc, hcp, rocksalt, perovskite, …) ✅ | ASE | `ASE ase.build.bulk` | Builder dialog | P2 | H |
 | B02 | Crystal from space group + Wyckoff positions ✅ | VESTA | `ASE ase.spacegroup.crystal`, `pmg Structure.from_spacegroup` | Form-based editor | P2 | H |
 | B03 | Supercell / arbitrary transformation matrix ✅ | VESTA, VASPKIT | `ASE make_supercell`, `pmg make_supercell` | Matrix dialog with live preview | P1 | H |
-| B04 | Primitive ↔ conventional; Niggli reduction ✅ (primitive/conventional) | VASPKIT | `pmg SpacegroupAnalyzer`, `ASE niggli_reduce` | Menu actions | P2 | H |
-| B05 | Add / delete / move / substitute atoms; edit occupancy ✅ (occupancy still to do) | VESTA | ASE Atoms | Interactive editing tools + undo/redo | P2 | H |
+| B04 | Primitive ↔ conventional; Niggli reduction ✅ | VASPKIT | `pmg SpacegroupAnalyzer`, `ASE niggli_reduce` | Menu actions | P2 | H |
+| B05 | Add / delete / move / substitute atoms; edit occupancy ✅ | VESTA | ASE Atoms | Interactive editing tools + undo/redo | P2 | H |
 | B06 | Molecule library; SMILES input; 2D sketcher ✅ | ASE | `ASE molecule` (G2 set); `dep: RDKit` | Search box | P2 | M |
 | B07 | Nanoparticles: Wulff, icosahedron, decahedron, octahedron ✅ | ASE | `ASE ase.cluster.*`, `wulff_construction` | Builder dialog | P2 | H |
 | B08 | Nanotubes, nanoribbons, 2D TMDs ✅ | ASE | `ASE nanotube, graphene_nanoribbon, mx2` | Builder dialog | P2 | M |
 | B09 | Special quasirandom structures (SQS) ✅ | — | `pmg SQSTransformation` (needs mcsqs); `dep: icet` | Wrap icet | P3 | M |
 | B10 | Enumerate orderings of disordered sites ✅ | — | `pmg EnumerateStructureTransformation` (needs enumlib binary) | Ship enumlib or use icet | P3 | M |
-| B11 | Point defects: vacancies, substitutions, interstitials ✅ (charged-defect inputs still to do) | VASPKIT | `dep: pymatgen-analysis-defects` | Defect builder | P2 | H |
+| B11 | Point defects: vacancies, substitutions, interstitials; charged cells (NELECT) ✅ | VASPKIT | `dep: pymatgen-analysis-defects` | Defect builder | P2 | H |
 | B12 | Apply strain / deform cell ✅ | VASPKIT | ASE `set_cell(scale_atoms)`, pmg `apply_strain` | Dialog | P2 | M |
 | B13 | Fix atoms / selective dynamics by layer or selection ✅ | VASPKIT | `ASE FixAtoms`, pmg Poscar selective dynamics | Layer picker GUI | P2 | H |
 | B14 | Wrap, center, add vacuum ✅ | VASPKIT | `ASE center, wrap` | Menu actions | P1 | H |
@@ -102,7 +102,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | B25 | Passivate dangling bonds (H or pseudo-H) on wires, ribbons, slabs, clusters ✅ | — | — | **Write** | P2 | M |
 | B26 | Polycrystals by Voronoi tessellation (grain count/size, random or given orientations) ✅ | Atomsk | — | **Write** | P3 | M |
 | B27 | Orient crystal along arbitrary [hkl] axes; find an equivalent orthogonal cell ✅ | Atomsk | partial (pmg transformations) | **Write** | P2 | H |
-| B28 | Selection-based transforms: rotate, mirror, shift part of the system, swap axes ✅ (swap axes still to do) | Atomsk | ASE `rotate`, `translate` | Gizmo-based UI | P2 | H |
+| B28 | Selection-based transforms: rotate, mirror, shift part of the system, swap axes ✅ | Atomsk | ASE `rotate`, `translate` | Gizmo-based UI | P2 | H |
 | B29 | Roll/bend sheets around an axis; apply torsion ✅ | Atomsk | — | **Write** | P3 | M |
 | B30 | Merge / stack systems along an axis ✅ | Atomsk | `ASE ase.build.stack` | UI | P2 | H |
 | B31 | Random displacements (rattle); separate atoms that are too close ✅ | Atomsk | `ASE Atoms.rattle` | **Write** separate | P2 | M |
@@ -265,7 +265,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 
 | ID | Feature | Seen in | Backbone | Our work | Phase | Pri |
 |---|---|---|---|---|---|---|
-| K01 | Elastic constants (stress–strain / energy–strain), strained-structure generation ✅ (stress–strain) | VASPKIT | `pmg ElasticTensor, DeformedStructureSet` | Workflow wizard | P3 | H |
+| K01 | Elastic constants (stress–strain / energy–strain), strained-structure generation ✅ | VASPKIT | `pmg ElasticTensor, DeformedStructureSet` | Workflow wizard | P3 | H |
 | K02 | Derived moduli (VRH, Poisson, Debye T), Born stability check ✅ | VASPKIT | `pmg ElasticTensor` | Report | P3 | H |
 | K03 | 3D elastic anisotropy surfaces (Young's modulus, etc.) | VASPKIT | — | **Write** | P4 | L |
 | K04 | Equation-of-state fits (Birch–Murnaghan, Vinet, …) ✅ | VASPKIT | `ASE EquationOfState`, `pmg EOS` | Plot + workflow | P3 | H |
@@ -281,7 +281,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | L01 | Absorption coefficient, refractive index, reflectivity, loss from the dielectric function ✅ | VASPKIT | dielectric data via pmg `Vasprun` | **Write** formulas + plots | P3 | M |
 | L02 | Boltzmann transport | VASPKIT | BoltzTraP2 (**GPL**) | Optional external plugin only | Later | L |
 | L03 | Magnetic moment display; magnetic ordering enumeration ✅ | VESTA (vectors) | `pmg MagneticStructureEnumerator, CollinearMagneticStructureAnalyzer` | UI | P3 | M |
-| L04 | Magnetic analysis: site/total moments from OUTCAR/PROCAR (✅ OUTCAR), magnetic space groups, anisotropy energy from SOC runs, exchange constants via Heisenberg mapping (waits for pymatgen's new HeisenbergMapper release) | VASPKIT | `pmg Outcar, MagneticSpaceGroup, HeisenbergMapper` | Panel + spin-vector display (E07) | P3 | M |
+| L04 | Magnetic analysis: site/total moments from OUTCAR/PROCAR (✅ OUTCAR), magnetic space groups, anisotropy energy from SOC runs (✅), exchange constants via Heisenberg mapping (waits for pymatgen's new HeisenbergMapper release) | VASPKIT | `pmg Outcar, MagneticSpaceGroup, HeisenbergMapper` | Panel + spin-vector display (E07) | P3 | M |
 
 ## M. Trajectories and MD analysis (OVITO territory)
 
@@ -309,7 +309,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | N01 | (Adaptive) common neighbour analysis ✅ | OVITO | — | **Write** | P4 | L |
 | N02 | Polyhedral template matching ✅ | OVITO | — | **Write** (complex) | Later | L |
 | N03 | Centrosymmetry parameter ✅ | OVITO | — | **Write** | P4 | L |
-| N04 | Ackland–Jones, diamond identification, Chill+ ✅ (Ackland–Jones and diamond; Chill+ still to do) | OVITO | — | **Write** | P4 | L |
+| N04 | Ackland–Jones, diamond identification, Chill+ ✅ | OVITO | — | **Write** | P4 | L |
 | N05 | Steinhardt order parameters ✅ | OVITO Pro | — | **Write** | P4 | L |
 | N06 | Voronoi analysis ✅ | OVITO | `pmg VoronoiNN` (slow), SciPy | **Write** fast version | P4 | L |
 | N07 | Wigner–Seitz defect analysis ✅ | OVITO | — | **Write** | P4 | L |
@@ -448,6 +448,7 @@ The heaviest original work is in **E/F/G (rendering)**, **O (pipeline + console)
 | 7 Dec 2026 | **Five more analyses for MD work (M11, M10, N10, E16, N09).** **M11** Dynamics → Vibrational DOS: the spectrum of an MD run from the velocities (stored ones when the file has them, differences of positions otherwise), per element, with the velocity autocorrelation beside it and the Nyquist limit stated. **M10** Dynamics → Structure Factor: S(q) on the cell's own reciprocal vectors with Ashcroft–Langreth partials and an optional neutron weighting, and the spatial correlation of any per-atom property. **N10** Analyze → Rings: primitive or King's rings through the periodic boundaries, from the drawn bonds or a cutoff; colour by rings per atom, select rings of a size. **E16** Analyze → Surface Mesh: an alpha-shape surface drawn over the structure, with its area, the solid volume, the empty fraction and each closed void. **N09** Analyze → Grains: a polycrystal split into grains from PTM orientations, with sizes, orientations, and colour by grain — validated in `validation/md_analysis.py` |
 | 7 Dec 2026 | **Dislocation analysis (N08).** Analyze → Dislocations finds the dislocation lines in an fcc or bcc crystal: each line with its Burgers vector (in crystal axes and in space), family, length, character (edge, screw, mixed) and shape (open, closed loop, through the cell), the total length per family and the dislocation density; the lines are drawn in the view coloured by family, the atoms of the perfect crystal can be hidden to see them, and they export as CSV. Saved pictures now show what the view shows: hidden atoms stay hidden and the surface mesh and dislocation lines are in the picture (they were left out). It finds perfect dislocations: a dissociated one is reported as the single dislocation its partials add up to. Validated in `validation/dislocation_lines.py` against the five built dislocations of B19, a glide loop, the spacing of a 3° tilt boundary (Frank's formula) and crystals without dislocations. The same work fixed two faults in grain segmentation (N09) before it was merged: misorientations were compared in the wrong axes (one crystal could split in two), and the window failed past 3000 atoms; and a crash in the Scene panel (E07), which deleted a row from inside a click on it |
 | 7 Dec 2026 | **Structure identification rebuilt after a real polycrystal (N02, N01–N07, B26).** An 82,699-atom Fe–Mn–P polycrystal took over ten minutes of template matching here and one second in OVITO. **The matching is new**: about 4 s for 72,000 atoms on two cores (50 µs an atom), with no slow path for the atoms of a grain boundary, and the RMSD is now the paper's own, so a cutoff of 0.1 means what it means elsewhere. Trying another cutoff on the same structure is instant. **Identify Structure is a side panel**, not a dialog: method, cutoff, a table of structure types with a tick box (which to look for), a colour swatch to click, count and share; Update, Select, Remove; the legend in the view names the kinds. Colours are the usual ones (fcc green, hcp red, bcc blue, other grey), changeable and remembered. One progress count instead of one per template. Codes are stable (fcc 1, hcp 2, bcc 3 …) whichever templates are ticked. Found on the way: **polycrystals (B26) had a seam on every box face** (each grain's far side was on a lattice not shifted by the box), fixed; the identification step wrote into metadata it shared with other cached results |
+| 7 Dec 2026 | **The small unfinished pieces (B04, B05, B11, B28, K01, N04, L04), and faster matching.** **B28** Build → Tidy Up → Swap axes: x↔y and the like (which are mirror images, and say so) or a cyclic change (a rotation). **B05** Tidy Up → Set the occupancy of the selected sites: type `Fe 0.6 Ni 0.4`; less than 1 in all leaves the rest vacant; Resolve Disorder then makes an ordered copy. **B11** VASP Inputs → Cell charge (and `--charge`): writes NELECT from the POTCARs' valence electrons, with the warning that the energy needs a finite-size correction. **K01** Elastic Constants can fit to **energies** instead of stresses (84 strained cells instead of 24), for codes whose stress is not to be trusted; `elastic-inputs --route energy`, `elastic --from-energies`. **N04** CHILL+ in Identify Structure: hexagonal ice, cubic ice, interfacial ice, clathrate hydrate, liquid, from the oxygens. **L04** Electronic → Anisotropy: magnetic anisotropy energy from spin–orbit runs along different spin axes, per cell, per magnetic atom and per area of film, with a uniaxial constant. **B04** Niggli reduction was already in Tidy Cell and is ticked. Template matching (N02) is faster again: the commonest structure is matched first and atoms it settles skip the rest (4.2 s → 2.5 s on the 72k polycrystal, same answers) — validated in `validation/small_pieces.py`. Not done: translating the app's text (O11), exchange constants (L04, waits on pymatgen), HDRI lighting (with the rendering batch) |
 
 ## Decision log
 

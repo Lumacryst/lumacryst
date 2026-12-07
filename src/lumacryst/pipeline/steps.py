@@ -2230,6 +2230,131 @@ class Center(Step):
         return f"Centre {where}" + ("" if names == "abc" else f" along {names}")
 
 
+@register_step
+@dataclass(frozen=True)
+class SwapAxes(Step):
+    """Relabel the Cartesian axes (B28): new axis k is old axis ``order[k]``.
+
+    (1, 0, 2) swaps x and y; (1, 2, 0) is the cyclic change x→z, y→x, z→y. The cell
+    vectors are reordered the same way, so that a is still the vector mostly along x
+    and the cell stays right-handed.
+
+    A cyclic change is a rotation and leaves the structure as it was. **A swap of two
+    axes is a mirror**: distances, angles and energies are unchanged, but a chiral
+    structure becomes its other hand, and ``describe`` says so.
+    """
+
+    type_name: ClassVar[str] = "swap_axes"
+    order: tuple[int, int, int] = (1, 0, 2)
+
+    def __post_init__(self):
+        object.__setattr__(self, "order", tuple(int(k) for k in self.order))
+
+    @property
+    def is_mirror(self) -> bool:
+        return self.order in ((1, 0, 2), (0, 2, 1), (2, 1, 0))
+
+    def apply(self, data):
+        s = _structure(data)
+        if sorted(self.order) != [0, 1, 2]:
+            raise StepError("give the three axes 0, 1, 2 in their new order")
+        if self.order == (0, 1, 2):
+            raise StepError("that order changes nothing")
+        order = list(self.order)
+        atoms = s.to_ase()
+        atoms.set_constraint()  # a line or plane constraint would point the old way
+        atoms.positions = atoms.positions[:, order]
+        if s.has_cell:
+            atoms.set_cell(np.asarray(atoms.cell)[order][:, order], scale_atoms=False)
+            atoms.pbc = np.asarray(atoms.pbc)[order]
+        for name, values in list(atoms.arrays.items()):
+            if name not in ("positions", "numbers") and values.ndim == 2 and values.shape[1] == 3:
+                atoms.arrays[name] = values[:, order]  # forces, momenta, moments
+        return _rebuild(data, atoms)
+
+    def python(self):
+        return ([], [f"order = {list(self.order)!r}",
+                     "atoms.positions = atoms.positions[:, order]",
+                     "atoms.set_cell(atoms.cell[order][:, order], scale_atoms=False)",
+                     "atoms.pbc = atoms.pbc[order]"])  # fmt: skip
+
+    def describe(self) -> str:
+        names = "xyz"
+        text = ", ".join(f"{names[k]} ← {names[old]}" for k, old in enumerate(self.order)
+                         if k != old)  # fmt: skip
+        return f"Swap axes ({text})" + (": a mirror image" if self.is_mirror else "")
+
+
+@register_step
+@dataclass(frozen=True)
+class SetOccupancy(Step):
+    """Say what the chosen sites hold (B05): ``species`` is (element, fraction) pairs.
+
+    A fraction of 1 for one element makes the site an ordinary, fully occupied one.
+    Fractions that add up to less than 1 leave the rest vacant. The atom drawn at a
+    site, and written to formats that cannot hold a mixture, is its majority element;
+    :class:`ResolveDisorder` turns the mixture into an ordered arrangement.
+    """
+
+    type_name: ClassVar[str] = "set_occupancy"
+    indices: tuple[int, ...] = ()
+    species: tuple[tuple[str, float], ...] = ()
+
+    def __post_init__(self):
+        object.__setattr__(self, "indices", tuple(int(i) for i in self.indices))
+        object.__setattr__(self, "species",
+                           tuple((str(el), float(f)) for el, f in self.species))  # fmt: skip
+
+    def apply(self, data):
+        from ase.data import atomic_numbers
+
+        from lumacryst.io.occupancy import Site, sites_from, to_metadata
+
+        s = _structure(data)
+        index = _check_indices(self.indices, len(s))
+        if not len(index):
+            raise StepError("select the sites whose occupancy to set")
+        if not self.species:
+            raise StepError("say what the site holds, for example Fe 0.6 Ni 0.4")
+        merged: dict[str, float] = {}
+        for element, fraction in self.species:
+            if element not in atomic_numbers:
+                raise StepError(f"{element!r} is not an element")
+            if fraction <= 0:
+                raise StepError(f"the fraction of {element} must be positive")
+            merged[element] = merged.get(element, 0.0) + fraction
+        total = sum(merged.values())
+        if total > 1.0 + 1e-6:
+            raise StepError(f"the fractions add up to {total:g}, more than one atom per site")
+        site = Site(tuple(sorted(merged.items(), key=lambda kv: -kv[1])))
+        sites = sites_from(data.metadata)
+        for i in index:
+            if site.is_mixed or site.is_partial:
+                sites[int(i)] = site
+            else:
+                sites.pop(int(i), None)
+        atoms = s.to_ase()
+        symbols = atoms.get_chemical_symbols()
+        for i in index:
+            symbols[int(i)] = site.majority
+        atoms.set_chemical_symbols(symbols)
+        if "occupancy" in atoms.arrays:
+            values = atoms.arrays["occupancy"].copy()
+            values[index] = min(total, 1.0)
+            atoms.set_array("occupancy", values)
+        meta = dict(data.metadata)
+        if sites:
+            meta["occupancy"] = to_metadata(sites)
+        else:
+            meta.pop("occupancy", None)
+        return _rebuild(data.replace(metadata=meta), atoms)
+
+    def describe(self) -> str:
+        what = ", ".join(f"{el} {f:g}" for el, f in self.species)
+        n = len(self.indices)
+        return f"Occupancy of {n} site{'s' if n != 1 else ''}: {what}"
+
+
 #: Ångströms per unit, for reading coordinates written in something else (A13).
 LENGTH_UNITS: dict[str, float] = {"angstrom": 1.0, "nm": 10.0, "pm": 0.01, "bohr": Bohr}
 

@@ -126,6 +126,28 @@ METHODS: dict[str, Method] = {
             "hex diamond 2NN",
         ),
     ),
+    "chill": Method(
+        id="chill",
+        title="CHILL+ (ice and hydrates)",
+        summary=(
+            "For water: names each molecule hexagonal ice, cubic ice, interfacial ice, "
+            "clathrate hydrate or liquid, from how the order around it lines up with "
+            "that of its four neighbours. It looks at the oxygen atoms only (at every "
+            "atom when there is no oxygen, as in a coarse-grained water model)."
+        ),
+        feature="N04",
+        reference="Nguyen & Molinero, J. Phys. Chem. B 119, 9369 (2015)",
+        labels=(
+            "other",
+            "hexagonal ice",
+            "cubic ice",
+            "interfacial ice",
+            "clathrate hydrate",
+            "interfacial clathrate",
+        ),
+        cutoff_label="O–O cutoff",
+        cutoff_default=3.5,
+    ),
     "centrosymmetry": Method(
         id="centrosymmetry",
         title="Centrosymmetry parameter",
@@ -302,6 +324,17 @@ def identify(
             f"{spec.title} compares against a perfect lattice, so it needs a "
             "reference structure — usually the same cell before it was damaged."
         )
+
+    if method == "chill":
+        from lumacryst.analysis import chill
+
+        element = "O" if "O" in atoms.get_chemical_symbols() else None
+        try:
+            codes = chill.chill_plus(atoms, element, float(cutoff) if cutoff else chill.CUTOFF)
+        except chill.ChillError as e:
+            raise StructureIdError(str(e)) from e
+        notes = ["the oxygen atoms were classified; the others are 'other'"] if element else []
+        return StructureReport(spec, codes=codes, counts=_tally(codes, spec), notes=notes)
 
     pyscal3 = None if method == "ptm" else _pyscal()
     work = atoms.copy()

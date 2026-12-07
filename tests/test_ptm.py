@@ -346,3 +346,42 @@ def test_classify_reports_progress_and_can_be_stopped():
         ptm.classify(other, orientations=False, progress=stop)
     with pytest.raises(ptm.PtmCancelled):
         ptm.classify(other, orientations=False, cancelled=lambda: True)
+
+
+def test_settled_atoms_skip_the_other_templates_without_changing_the_answer():
+    """Above 30,000 atoms the commonest structure is matched first and atoms within
+    SURE of it are not tried against the rest. The labels and RMSDs must be those of
+    trying everything, and SURE must stay under half the distance between the two
+    nearest templates."""
+    from lumacryst.analysis import ptm_engine
+
+    rng = np.random.default_rng(3)
+    atoms = bulk("Fe", "bcc", a=2.87, cubic=True) * (25, 25, 25)  # 31,250 atoms
+    atoms.positions += rng.normal(0.0, 0.16, atoms.positions.shape)
+    ptm._REMEMBERED.clear()
+    fast = ptm.classify(atoms, orientations=False)
+    vectors, _ = ptm_engine.neighbour_table(atoms, 14)
+    best = np.full(len(atoms), np.inf)
+    index = np.zeros(len(atoms), int)
+    for k, kind in enumerate(("fcc", "hcp", "bcc"), start=1):
+        value = ptm_engine.match(vectors[:, : ptm.KINDS[kind]], kind)[0]
+        better = value < best
+        best[better], index[better] = value[better], k
+    assert np.array_equal(fast.codes, np.where(best <= 0.1, index, 0))
+    known = np.isfinite(best)
+    assert np.array_equal(known, np.isfinite(fast.rmsd))
+    assert np.allclose(fast.rmsd[known], best[known], atol=1e-9)
+    assert 0.3 < (fast.codes == 3).mean() < 1.0  # warm enough that some are rejected
+
+    # how far apart the templates are: a perfect crystal of one against the others
+    nearest = np.inf
+    hcp = bulk("Mg", "hcp", a=3.21, c=3.21 * np.sqrt(8 / 3)) * (3, 3, 2)
+    for crystal, own in ((bulk("Fe", "bcc", a=2.87, cubic=True) * (3, 3, 3), "bcc"),
+                         (bulk("Cu", "fcc", a=3.61, cubic=True) * (3, 3, 3), "fcc"),
+                         (hcp, "hcp")):  # fmt: skip
+        v, _ = ptm_engine.neighbour_table(crystal, 14)
+        for kind in ("fcc", "hcp", "bcc", "ico"):
+            if kind != own:
+                nearest = min(nearest, ptm_engine.match(v[:, : ptm.KINDS[kind]], kind)[0].min())
+    assert nearest == pytest.approx(0.145, abs=0.003)
+    assert nearest / 2 > ptm_engine.SURE

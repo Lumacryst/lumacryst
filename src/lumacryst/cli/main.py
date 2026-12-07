@@ -605,8 +605,13 @@ def _cmd_elastic(args: argparse.Namespace) -> int:
                 reference = read_structure(args.reference, bonds=False).structure
             except ReadError as e:
                 raise ElasticReadError(str(e)) from e
-        pairs, eq, reference, _runs = collect(args.inputs, reference)
-        result = fit(pairs, reference, eq)
+        pairs, eq, reference, runs = collect(args.inputs, reference)
+        if args.from_energies:
+            from lumacryst.io.elastic import fit_energies
+
+            result = fit_energies(runs, reference)
+        else:
+            result = fit(pairs, reference, eq)
     except (ElasticReadError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
@@ -643,7 +648,7 @@ def _cmd_elastic_inputs(args: argparse.Namespace) -> int:
     try:
         written = write_deformed_inputs(structure, args.output,
                                         VaspSettings(task=args.task, functional=args.functional),
-                                        library, strains, strains)  # fmt: skip
+                                        library, strains, strains, route=args.route)  # fmt: skip
     except ValueError as err:
         print(f"error: {err}", file=sys.stderr)
         return 1
@@ -846,7 +851,7 @@ def _cmd_vasp_inputs(args: argparse.Namespace) -> int:
         hubbard_u="off" if args.no_u else "auto", vdw=args.vdw, dipole=args.dipole,
         kspacing=args.kspacing, encut=args.encut, preset=args.preset, potcars=potcars,
         potcar_set=args.potcar_set, hybrid_divisions=args.hybrid_divisions,
-        magnetic_order=order,
+        magnetic_order=order, charge=args.charge,
     )  # fmt: skip
     try:
         files = prepare(data, s, library)
@@ -1244,6 +1249,9 @@ def build_parser() -> argparse.ArgumentParser:
                        "'reference/')")  # fmt: skip
     p_el2.add_argument("-o", "--output", help="save the results as JSON")
     p_el2.add_argument("--json", action="store_true")
+    p_el2.add_argument("--from-energies", action="store_true",
+                       help="fit to the runs' energies instead of their stresses (needs the "
+                       "cells written by elastic-inputs --route energy)")  # fmt: skip
     p_el2.set_defaults(func=_cmd_elastic)
 
     p_ei2 = sub.add_parser("elastic-inputs", help="VASP inputs for an elastic-constant run")
@@ -1256,6 +1264,8 @@ def build_parser() -> argparse.ArgumentParser:
                        help="relax the atoms in each strained cell (default) or not")  # fmt: skip
     p_ei2.add_argument("--functional", default="PBE")
     p_ei2.add_argument("--potcar-dir", help="POTCAR library (default: the remembered one)")
+    p_ei2.add_argument("--route", choices=("stress", "energy"), default="stress",
+                       help="cells for a fit to stresses (24) or to energies (84)")  # fmt: skip
     p_ei2.set_defaults(func=_cmd_elastic_inputs)
 
     p_th = sub.add_parser(
@@ -1295,6 +1305,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_v.add_argument("--vdw", choices=list(VDW), default="none")
     p_v.add_argument("--dipole", choices=("auto", "on", "off"), default="auto")
     p_v.add_argument("--kspacing", type=float, default=0.25, help="1/A incl. 2pi (0.25)")
+    p_v.add_argument("--charge", type=float, default=0.0,
+                     help="cell charge in |e| (+1: one electron removed); sets NELECT")  # fmt: skip
     p_v.add_argument("--encut", type=float, help="eV (default: 1.3 x largest ENMAX)")
     p_v.add_argument("--list-orders", action="store_true",
                      help="list the antiferromagnetic orders of the cell and stop")  # fmt: skip

@@ -96,6 +96,16 @@ class VaspInputsWindow(QWidget):
         self.encut.setSingleStep(10)
         self.encut.setSuffix(" eV")
         self.encut.setSpecialValueText("Auto (1.3 × ENMAX)")
+        self.charge = QDoubleSpinBox()
+        self.charge.setRange(-20.0, 20.0)
+        self.charge.setDecimals(2)
+        self.charge.setSingleStep(1.0)
+        self.charge.setPrefix("q = ")
+        self.charge.setToolTip(
+            "Charge of the cell in units of |e|, for a charged defect: +1 is one electron "
+            "removed. Written as NELECT, from the POTCARs' valence electrons."
+        )
+        self.charge.valueChanged.connect(lambda _v: self.regenerate())
         k_row = QHBoxLayout()
         k_row.addWidget(self.kspacing)
         k_row.addWidget(self.mesh_label)
@@ -109,6 +119,7 @@ class VaspInputsWindow(QWidget):
         calc.addRow("Dipole correction", self.dipole)
         calc.addRow("k-point spacing", k_row)
         calc.addRow("ENCUT", self.encut)
+        calc.addRow("Cell charge", self.charge)
         calc_box = QGroupBox("Calculation")
         calc_box.setLayout(calc)
 
@@ -320,6 +331,7 @@ class VaspInputsWindow(QWidget):
             potcars=choices,
             potcar_set=self.potcar_set.currentData(),
             magnetic_order=self.selected_order(),
+            charge=self.charge.value(),
         )
 
     def selected_order(self) -> MagneticOrder | None:

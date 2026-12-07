@@ -382,19 +382,33 @@ def classify(
     short = 0
     total = n * len(wanted)
 
-    for index, kind in enumerate(wanted, start=1):
+    # The commonest structure first (from a sample), so that the atoms it settles
+    # need not be tried against the others.
+    order = list(enumerate(wanted, start=1))
+    if not thorough and len(wanted) > 1 and n > 20 * SAMPLE:
+        pick = np.random.default_rng(0).choice(n, SAMPLE, replace=False)
+        share = []
+        for _index, kind in order:
+            need = KINDS[kind]
+            ok = found[pick] >= need
+            value = ptm_engine.match(vectors[pick[ok], :need], kind)[0] if ok.any() else []
+            share.append(-int(np.sum(np.asarray(value) < ptm_engine.SURE)))
+        order = [order[k] for k in np.argsort(share, kind="stable")]
+
+    for position, (index, kind) in enumerate(order):
         need = KINDS[kind]
-        rows = np.flatnonzero(found >= need)
-        short += n - len(rows)
+        short += int((found < need).sum())
+        rows = np.flatnonzero((found >= need) & ~(best_rmsd <= ptm_engine.SURE))
         if not len(rows):
             continue
-        done_before = (index - 1) * n
+        done_before = position * n
+        scale_to = n / max(len(rows), 1)
 
-        def tick(done, kind=kind, done_before=done_before):
+        def tick(done, kind=kind, done_before=done_before, scale_to=scale_to):
             if cancelled is not None and cancelled():
                 raise PtmCancelled("structure identification was stopped")
             if progress is not None:
-                progress(done_before + done, total, kind)
+                progress(int(done_before + done * scale_to), total, kind)
 
         if cancelled is not None and cancelled():
             raise PtmCancelled("structure identification was stopped")
@@ -429,6 +443,9 @@ def classify(
         report.notes.extend(strain_notes)
     return report
 
+
+#: Atoms tried against every template first, to see which structure is commonest.
+SAMPLE = 1500
 
 #: The matching of the structure last classified, so that trying another cutoff on
 #: it (what a user does next) costs nothing: the cutoff only decides which of the

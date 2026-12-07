@@ -3183,6 +3183,16 @@ class MainWindow(QMainWindow):
         if plane != self.style_.slice_plane or repeat != self.style_.slice_repeat:
             self.set_style(slice_plane=plane, slice_repeat=repeat)
 
+    def show_anisotropy(self):
+        """Magnetic anisotropy energy from spin-orbit runs (L04)."""
+        from lumacryst.gui.anisotropy_window import AnisotropyWindow
+
+        if getattr(self, "anisotropy_window", None) is None:
+            self.anisotropy_window = AnisotropyWindow(self)
+        self.anisotropy_window.show()
+        self.anisotropy_window.raise_()
+        return self.anisotropy_window
+
     def show_magnetism(self):
         """Site moments, order and order check of a spin-polarised run (L04)."""
         from lumacryst.gui.magnetism_window import MagnetismWindow
@@ -4501,6 +4511,7 @@ class MainWindow(QMainWindow):
         r.bind("analyze.rings", self.show_rings)
         r.bind("analyze.surface_mesh", self.show_surface_mesh)
         r.bind("analyze.grains", self.show_grains)
+        r.bind("elec.anisotropy", self.show_anisotropy)
         r.bind("analyze.dislocations", self.show_dislocations)
         r.bind("elec.phonons", self.show_phonons)
         r.bind("elec.fermi", self.show_fermi_surface)

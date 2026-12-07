@@ -5,6 +5,7 @@ from ase.io import write
 
 from lumacryst.core.data import DataCollection, Structure
 from lumacryst.io.readers import ReadError
+from lumacryst.pipeline import steps as steps_module
 from lumacryst.pipeline.document import Document, FileSource, PipelineState
 from lumacryst.pipeline.steps import (
     STEP_TYPES,
@@ -243,6 +244,8 @@ def test_every_step_type_roundtrips():
         "center": Center(about="cell", vacuum=10.0, axes=(True, True, False)),
         "convert_units": ConvertUnits("bohr", cell=True),
         "round_coordinates": RoundCoordinates(decimals=4, fractional=True, cell=False),
+        "swap_axes": steps_module.SwapAxes((1, 2, 0)),
+        "set_occupancy": steps_module.SetOccupancy((0, 1), (("Cu", 0.5), ("Au", 0.25))),
         "add_adlayer": AddAdlayer(
             species=("CO", "O"),
             positions=((0.0, 0.0, 10.0), (2.8, 0.0, 10.0)),
