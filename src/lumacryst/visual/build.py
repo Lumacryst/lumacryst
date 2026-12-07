@@ -107,6 +107,14 @@ class Style:
     iso: IsoSettings = field(default_factory=IsoSettings)
     #: Use the full grid for isosurfaces (path tracing) instead of a sampled one.
     iso_full_resolution: bool = False
+    #: F07: draw a field as a cloud (direct volume rendering); the settings are a
+    #: visual.volume_cloud.CloudSettings as plain values, so they save like the rest.
+    show_cloud: bool = False
+    cloud_channel: str | None = None
+    cloud_map: str = ""
+    cloud_density: float = 4.0
+    cloud_gamma: float = 1.5
+    cloud_high: float | None = None
     #: A slicing plane to show (F02): analysis.slices.SlicePlane, with its 2D repeats.
     slice_plane: object = None
     slice_repeat: tuple[int, int] = (1, 1)
@@ -203,7 +211,7 @@ TRANSIENT_FIELDS = ("slice_plane", "slice_repeat", "iso_full_resolution", "vecto
 #: structure starts with these at their defaults; preferences such as the drawing
 #: mode, colours and labels carry over.
 STRUCTURE_FIELDS = ("repeat", "range_lo", "range_hi", "complete_bonds", "show_iso", "iso",
-                    "iso_full_resolution",
+                    "iso_full_resolution", "show_cloud", "cloud_channel", "cloud_high",
                     "slice_plane", "slice_repeat", "moment_scale", "polyhedra_centers",
                     "vector_source", "vector_scale", "vector_threshold", "vector_extra",
                     "planes", "color_by", "color_range", "cut_normal", "cut_offset",
@@ -234,6 +242,15 @@ def style_from_settings(style: Style | None = None) -> Style:
     if not isinstance(saved, dict) or not saved:
         return base
     return style_from_dict({k: v for k, v in saved.items() if k in REMEMBERED_FIELDS}, base)
+
+
+def cloud_settings(style: Style):
+    """The cloud settings held on the style (F07)."""
+    from lumacryst.visual.volume_cloud import CloudSettings
+
+    return CloudSettings(channel=style.cloud_channel, colormap=style.cloud_map,
+                         high=style.cloud_high, density=style.cloud_density,
+                         gamma=style.cloud_gamma)  # fmt: skip
 
 
 def style_for_new_structure(style: Style) -> Style:
@@ -602,6 +619,14 @@ def build_scene(
 
     if style.show_iso and data.volumetric is not None:
         scene.meshes.extend(_iso_meshes(data, style, scene.warnings))
+    if style.show_cloud and data.volumetric is not None:
+        from lumacryst.visual import volume_cloud
+
+        try:
+            scene.volumes.append(volume_cloud.cloud_of(data.volumetric, cloud_settings(style),
+                                                       style.repeat))  # fmt: skip
+        except volume_cloud.CloudError as e:
+            scene.warnings.append(str(e))
     _add_ellipsoids(scene, data, style)
     _add_reference(scene, reference, style)
     _apply_materials(scene, style)

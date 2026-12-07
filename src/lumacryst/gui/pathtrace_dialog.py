@@ -1,6 +1,7 @@
-"""Path Trace dialog (G03, G12): publication renders in a worker thread with progress,
-cancel, preview and save. The camera is the viewport's, so what you framed is what
-you get."""
+"""Path Trace dialog (G03, G06, G12): publication renders in a worker thread with
+progress, cancel, preview and save. The camera is the viewport's, so what you framed
+is what you get. The cover-art controls (G06) are here too: environment lighting, a
+floor that catches the shadow, depth of field and a gradient background."""
 
 from __future__ import annotations
 
@@ -16,12 +17,15 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
+    QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QLabel,
     QProgressBar,
     QPushButton,
+    QSlider,
+    QSpinBox,
     QVBoxLayout,
 )
 
@@ -46,7 +50,14 @@ BACKGROUNDS = {
     "White": (1.0, 1.0, 1.0, 1.0),
     "Transparent": None,
     "Black": (0.0, 0.0, 0.0, 1.0),
+    "As in the view (with its gradient)": "view",
 }
+GROUND_LABELS = {
+    "none": "None",
+    "shadow": "Catches the shadow",
+    "glossy": "Glossy: shadow and reflection",
+}
+FILE_CHOICE = "<file>"
 
 
 class RenderWorker(QThread):
@@ -109,6 +120,49 @@ class PathTraceDialog(QDialog):
             self.background.addItem(name, value)
         self.denoise = QCheckBox("Denoise (Intel Open Image Denoise)")
         self.denoise.setChecked(True)
+        # ---- cover art (G06) and environment lighting (G12)
+        from lumacryst.visual import environments
+
+        self.environment = QComboBox()
+        self.environment.addItem("The lighting chosen above", "")
+        for name in environments.ENVIRONMENTS:
+            self.environment.addItem(environments.LABELS[name], name)
+        self.environment.addItem("An image file (.hdr, .exr)…", FILE_CHOICE)
+        self.environment.setToolTip(
+            "Light the structure with its surroundings: glossy and metallic surfaces "
+            "then have something to reflect"
+        )
+        self.environment_file = ""
+        self.rotation = QSpinBox()
+        self.rotation.setRange(-180, 180)
+        self.rotation.setSuffix("°")
+        self.rotation.setSingleStep(15)
+        self.rotation.setToolTip("Turn the environment about the upward direction of the view")
+        self.strength = QDoubleSpinBox()
+        self.strength.setRange(0.05, 20.0)
+        self.strength.setSingleStep(0.1)
+        self.strength.setValue(1.0)
+        self.strength.setToolTip("Exposure of the environment")
+        self.show_environment = QCheckBox("Show the environment behind the structure")
+        self.ground = self._combo(GROUND_LABELS, "none")
+        self.blur = QSlider(Qt.Orientation.Horizontal)
+        self.blur.setRange(0, 50)
+        self.blur.setToolTip("Depth of field: 0 keeps everything sharp")
+        self.focus = QComboBox()
+        self.focus.addItem("The centre of the structure", "centre")
+        self.focus.addItem("The selected atoms", "selection")
+        self.cover_button = QPushButton("Cover Art Preset")
+        self.cover_button.setToolTip(
+            "Softbox lighting, a floor that catches the shadow, a little depth of "
+            "field and publication quality"
+        )
+        self.cover_button.clicked.connect(self.cover_art)
+        self.notes = QLabel("")
+        self.notes.setWordWrap(True)
+        self.environment.activated.connect(self._on_environment)
+        for box in (self.environment, self.ground, self.focus):
+            box.currentIndexChanged.connect(self._update_notes)
+        self.blur.valueChanged.connect(self._update_notes)
 
         form = QFormLayout()
         form.addRow("Resolution", self.size_box)
@@ -117,6 +171,15 @@ class PathTraceDialog(QDialog):
         form.addRow("Lighting", self.lighting)
         form.addRow("Background", self.background)
         form.addRow("", self.denoise)
+        form.addRow("Environment", self.environment)
+        form.addRow("Turned by", self.rotation)
+        form.addRow("Strength", self.strength)
+        form.addRow("", self.show_environment)
+        form.addRow("Floor", self.ground)
+        form.addRow("Depth of field", self.blur)
+        form.addRow("Focus on", self.focus)
+        form.addRow("", self.cover_button)
+        form.addRow(self.notes)
         hint = QLabel(theme.span("Uses the current view and style. Engine: Mitsuba 3 with "
                                  "Intel Open Image Denoise."))  # fmt: skip
         hint.setWordWrap(True)
@@ -192,16 +255,100 @@ class PathTraceDialog(QDialog):
         style = getattr(self.window_, "style_", None)
         return tuple(getattr(style, "materials", ()) or ())
 
+    def chosen_environment(self) -> str:
+        chosen = self.environment.currentData()
+        return self.environment_file if chosen == FILE_CHOICE else (chosen or "")
+
+    def set_environment(self, name: str) -> None:
+        """A built-in environment by name, "" for none, or the path of an image."""
+        index = self.environment.findData(name)
+        if index >= 0 and name != FILE_CHOICE:
+            self.environment.setCurrentIndex(index)
+            return
+        self.environment_file = str(name)
+        self.environment.setCurrentIndex(self.environment.findData(FILE_CHOICE))
+        self.environment.setItemText(self.environment.currentIndex(),
+                                     f"File: {Path(name).name}")  # fmt: skip
+
+    def _on_environment(self, index: int) -> None:
+        if self.environment.itemData(index) != FILE_CHOICE:
+            return
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Environment image", "",
+            "Environment images (*.hdr *.exr *.png *.jpg *.jpeg);;All files (*)",
+        )  # fmt: skip
+        if path:
+            self.set_environment(path)
+        elif not self.environment_file:
+            self.environment.setCurrentIndex(0)
+
+    def focus_distance(self) -> float | None:
+        """Distance from the camera to the selected atoms along the view, or None."""
+        from lumacryst.render.realtime.view import view_camera
+
+        w = self.window_
+        chosen = sorted(getattr(w, "selection", ()) or ())
+        if self.focus.currentData() != "selection" or not chosen or w.data is None:
+            return None
+        cam = view_camera(w.camera, self.size_box.currentData())
+        forward = np.asarray(cam.forward, float)
+        forward /= np.linalg.norm(forward)
+        centre = np.asarray(w.data.structure.positions, float)[chosen].mean(axis=0)
+        distance = float((centre - np.asarray(cam.eye, float)) @ forward)
+        return distance if distance > 0 else None
+
+    def backgrounds(self):
+        """(background, top) for the render."""
+        chosen = self.background.currentData()
+        if chosen != "view":
+            return chosen, None
+        scene = self.window_.graph.render_scene
+        return tuple(scene.background), scene.background_top
+
     def settings(self) -> mb.PathTraceSettings:
+        background, top = self.backgrounds()
         return mb.PathTraceSettings(
             size=self.size_box.currentData(),
             spp=mb.QUALITY[self.quality.currentData()],
             material=self.material.currentData(),
             materials=self.surface_materials(),
             lighting=self.lighting.currentData(),
-            background=self.background.currentData(),
+            background=background,
+            background_top=top,
             denoise=self.denoise.isChecked(),
+            environment=self.chosen_environment(),
+            environment_rotation=float(self.rotation.value()),
+            environment_strength=float(self.strength.value()),
+            show_environment=self.show_environment.isChecked(),
+            ground=self.ground.currentData(),
+            aperture=self.blur.value() / 100.0,
+            focus=self.focus_distance(),
         )
+
+    def cover_art(self) -> None:
+        """The cover-art look in one press (G06); every control stays editable."""
+        self.set_environment("softbox")
+        self.ground.setCurrentIndex(self.ground.findData("shadow"))
+        self.blur.setValue(12)
+        self.quality.setCurrentIndex(self.quality.findData("publication"))
+        self.background.setCurrentIndex(self.background.findData("view"))
+        self._update_notes()
+
+    def _update_notes(self, *_args) -> None:
+        from lumacryst.render.realtime.view import view_camera
+
+        s = self.settings()
+        notes = []
+        if self.window_.data is not None:
+            notes += mb.ground_notes(view_camera(self.window_.camera, s.size), s)
+        if s.aperture > 0 and self.focus.currentData() == "selection" and s.focus is None:
+            notes.append("No atoms are selected, so the centre of the structure is in focus.")
+        if s.aperture > 0 and getattr(self.window_.style_, "projection", "") == "orthographic":
+            notes.append("Depth of field needs a lens: the picture is taken in a narrow "
+                         "perspective that shows the same height.")  # fmt: skip
+        if s.ground != "none" and s.background is None:
+            notes.append("On a transparent picture the shadow is saved as transparency.")
+        self.notes.setText(theme.span(" ".join(notes)) if notes else "")
 
     @property
     def running(self) -> bool:
@@ -253,7 +400,9 @@ class PathTraceDialog(QDialog):
         self.render_button.setEnabled(not busy)
         self.stop_button.setEnabled(busy)
         self.save_button.setEnabled(not busy and self.image is not None)
-        for w in (self.size_box, self.quality, self.material, self.lighting, self.background):
+        for w in (self.size_box, self.quality, self.material, self.lighting, self.background,
+                  self.environment, self.rotation, self.strength, self.show_environment,
+                  self.ground, self.blur, self.focus, self.cover_button):  # fmt: skip
             w.setEnabled(not busy)
         self.denoise.setEnabled(not busy)
 

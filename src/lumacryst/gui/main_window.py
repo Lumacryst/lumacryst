@@ -195,6 +195,7 @@ class MainWindow(QMainWindow):
         self.symmetry_elements_window = None
         self.strain_window = None
         self.iso_panel: IsosurfacePanel | None = None
+        self._live_render = None  # gui.live_render.LiveRender, made when first used
         self.electronic_window = None
         self._layout_group = None
         self.brillouin_window = None
@@ -2395,6 +2396,8 @@ class MainWindow(QMainWindow):
         search pointing at a canvas Qt is about to delete — with several windows open
         that is no longer only an exit-time nicety.
         """
+        if self._live_render is not None:
+            self._live_render.shutdown()
         if self.console is not None:
             self.console.shut_down()
         lookup = getattr(self, "_spacegroup", None)
@@ -2671,9 +2674,26 @@ class MainWindow(QMainWindow):
         dlg.show()
         dlg.raise_()
         dlg.activateWindow()
-        if focus in ("material", "lighting"):
+        if focus in ("material", "lighting", "blur"):
             getattr(dlg, focus).setFocus()
         return dlg
+
+    def set_live_render(self, on: bool) -> bool:
+        """Render → Live Path Trace (G11): path trace the view as it is worked on."""
+        from lumacryst.gui.live_render import LiveRender
+
+        if self._live_render is None:
+            if not on:
+                return False
+            self._live_render = LiveRender(self)
+            self._live_render.status.connect(
+                lambda text: self.statusBar().showMessage(text, 0 if text else 1)
+            )
+        active = self._live_render.set_active(on)
+        action = self.actions.get("render.live")
+        if action is not None and action.isChecked() != active:
+            action.setChecked(active)
+        return active
 
     # ------------------------------------------------------------------ help
     def report_bug(self) -> BugReportDialog:
@@ -3412,12 +3432,19 @@ class MainWindow(QMainWindow):
             # keep the settings when they fit the new grid (an edit such as a supercell,
             # or a tab coming back); a new structure's style has none, so it gets defaults
             self.iso_panel.restore(grid, self.style_.iso, self.style_.show_iso)
+            s = self.style_
+            self.iso_panel.set_cloud(s.show_cloud and grid is not None, s.cloud_map,
+                                     s.cloud_density, s.cloud_gamma)  # fmt: skip
             self.style_ = replace(
-                self.style_, iso=self.iso_panel.settings(), show_iso=self.iso_panel.shown()
+                self.style_,
+                iso=self.iso_panel.settings(),
+                show_iso=self.iso_panel.shown(),
+                **self.iso_panel.cloud(),
             )
 
     def _iso_changed(self) -> None:
-        self.set_style(iso=self.iso_panel.settings(), show_iso=self.iso_panel.shown())
+        self.set_style(iso=self.iso_panel.settings(), show_iso=self.iso_panel.shown(),
+                       **self.iso_panel.cloud())  # fmt: skip
 
     def show_adsorption_panel(self) -> AdsorptionPanel:
         if self.adsorption is None:
@@ -4495,6 +4522,8 @@ class MainWindow(QMainWindow):
         r.bind("render.composer", self.composer_dialog)
         r.bind("render.batch", self.batch_render_dialog)
         r.bind("render.outline", self.set_line_art)
+        r.bind("render.dof", lambda: self.pathtrace_dialog("blur"))
+        r.bind("render.live", self.set_live_render)
         for cid, name in (("build.strain", "StrainDialog"), ("build.clean", "CleanDialog"),
                           ("build.center", "CenterDialog"),
                           ("build.orient", "OrientDialog"), ("build.merge", "MergeDialog"),

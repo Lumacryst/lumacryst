@@ -153,6 +153,7 @@ def _cmd_render(args: argparse.Namespace) -> int:
         show_iso=not args.no_iso,
         iso=IsoSettings(channel=args.iso_channel, level=args.iso_level, opacity=args.iso_opacity),
         iso_full_resolution=args.pathtrace,
+        show_cloud=args.cloud,
         show_moments=not args.no_moments,
         moment_scale=args.moment_scale,
     )
@@ -196,6 +197,10 @@ def _pathtrace(data, style, args, Image) -> int:
         lighting=args.lighting,
         background=None if args.transparent else (1.0, 1.0, 1.0, 1.0),
         denoise=not args.no_denoise,
+        environment=args.environment,
+        show_environment=args.show_environment,
+        ground=args.ground,
+        aperture=max(0.0, args.dof),
     )
 
     def progress(f: float) -> None:
@@ -1019,7 +1024,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_bug.add_argument("--no-open", action="store_true", help="print the link only")
     p_bug.set_defaults(func=_cmd_report_bug)
 
-    from lumacryst.render.pathtrace.mitsuba_backend import LIGHTING, MATERIALS
+    from lumacryst.render.pathtrace.mitsuba_backend import GROUNDS, LIGHTING, MATERIALS
     from lumacryst.visual.build import STYLES
     from lumacryst.visual.elements import COLOR_SCHEMES
 
@@ -1040,6 +1045,9 @@ def build_parser() -> argparse.ArgumentParser:
     iso.add_argument("--iso-channel", help="data channel, e.g. density or magnetization")
     iso.add_argument("--iso-opacity", type=float, default=0.6, help="0 to 1 (default 0.6)")
     iso.add_argument("--no-iso", action="store_true", help="do not draw isosurfaces")
+    iso.add_argument("--cloud", action="store_true",
+                     help="draw the field as a cloud: direct volume rendering (F07; not "
+                     "path traced)")  # fmt: skip
     mom = p_render.add_argument_group("magnetic moments (OUTCAR, or initial moments in the file)")
     mom.add_argument("--no-moments", action="store_true", help="do not draw moment arrows")
     mom.add_argument("--moment-scale", type=float, metavar="A_PER_MUB",
@@ -1054,6 +1062,16 @@ def build_parser() -> argparse.ArgumentParser:
     pt.add_argument("--material", choices=MATERIALS, default="glossy")
     pt.add_argument("--lighting", choices=LIGHTING, default="studio")
     pt.add_argument("--no-denoise", action="store_true", help="skip Open Image Denoise")
+    pt.add_argument("--environment", default="",
+                    help="light with an environment: sky, sunset, softbox, overcast, or an "
+                    ".hdr/.exr file (G12)")  # fmt: skip
+    pt.add_argument("--show-environment", action="store_true",
+                    help="show the environment behind the structure")  # fmt: skip
+    pt.add_argument("--ground", choices=GROUNDS, default="none",
+                    help="a floor that catches the shadow, or a glossy one (G06)")  # fmt: skip
+    pt.add_argument("--dof", type=float, default=0.0, metavar="LENS",
+                    help="depth of field: lens radius as a fraction of the structure's size, "
+                    "e.g. 0.1 (G06)")  # fmt: skip
     p_render.set_defaults(func=_cmd_render)
 
     p_el = sub.add_parser(

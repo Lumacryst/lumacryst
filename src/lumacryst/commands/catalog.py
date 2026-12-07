@@ -592,8 +592,12 @@ def standard_commands() -> list[Command]:
           "Studio, soft and dramatic lighting for path tracing", "G12", S),
         C("render.outline", "Line Art", "Render", "Look", "pen-line",
           "Flat shading with outlines, for printing in one colour", S, checkable=True),
-        P("render.dof", "Depth of Field", "Render", "Look", "aperture",
-          "Depth of field and cover-art effects", "G06", S),
+        C("render.dof", "Cover Art", "Render", "Look", "aperture",
+          "Depth of field, a floor with soft shadows, gradient backgrounds and "
+          "environment lighting for path-traced pictures (G06, G12)", S),
+        C("render.live", "Live Path Trace", "Render", "Publication", "monitor-play",
+          "Path trace the view as you work: the picture sharpens while the view is "
+          "still (G11)", S, checkable=True),
         P("render.ao", "Occlusion && Shadows", "Render", "Look", "contrast",
           "Ambient occlusion and soft shadows in the viewport", "G01", S),
     ]
