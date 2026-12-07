@@ -2491,9 +2491,11 @@ def test_theme_canvas_and_ribbon_fit(window, tmp_path, monkeypatch):
     assert np.allclose(window.graph.render_scene.background, dark)
     window.set_dark_canvas(False)
 
-    # 3: the ribbon shows the tool names, and only stops when it is asked to
+    # 3: the ribbon is an icon grid by default; with names shown, a narrow window
+    # must not take them away again
     ribbon = window.ribbon
-    assert ribbon.labels == "text"
+    assert ribbon.labels == "grid"
+    assert ribbon.set_labels("text", remember=False) == "text"
     window.resize(900, 900)
     assert ribbon.compact_tabs() == [], "the window being narrow must not hide names"
     assert ribbon.set_labels("icons", remember=False) == "icons"
@@ -3430,3 +3432,45 @@ def test_interstitial_panel_explains_a_molecule(window, h2o_file):
     assert panel.sites == [] and "periodic" in panel.info.text()
     assert not panel.place_button.isEnabled()
     panel.close()
+
+
+# --- ribbon icon grid ---------------------------------------------------------------
+def test_ribbon_icon_grid_is_even_and_every_tool_has_its_own_icon(window):
+    """The face lift: each group is a full rectangle of icon tiles, no tool is a
+    strip of text, and no two tools on a tab share a picture."""
+    from collections import Counter
+
+    from PySide6.QtCore import Qt
+
+    from lumacryst.gui.iconset import ICON_DIR
+    from lumacryst.gui.ribbon import BIG_TILE, GRID_ROWS, TILE
+
+    ribbon = window.ribbon
+    assert ribbon.set_labels("grid", remember=False) == "grid"
+    for (tab, title), group in ribbon._groups.items():
+        cells = set()
+        for button, row, column, rows in group.tiles():
+            assert button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly
+            assert button.size() == (BIG_TILE if rows > 1 else TILE), (tab, title)
+            assert not button.icon().isNull(), button.defaultAction().text()
+            assert button.toolTip().startswith("<b>"), "the name lives in the tooltip"
+            cells |= {(row + k, column) for k in range(rows)}
+        columns = max(c for _r, c in cells) + 1
+        assert len(cells) == GRID_ROWS * columns, f"{tab} / {title} has a gap in its grid"
+    for command in window.registry:
+        assert (ICON_DIR / f"{command.icon}.svg").exists(), command.id
+    used = Counter((c.tab, c.icon) for c in window.registry)
+    assert [k for k, n in used.items() if n > 1] == []
+    # Every tab fits a 1200 px window without scrolling.
+    window.resize(1200, 800)
+    for i in range(ribbon.pages.count()):
+        page = ribbon.pages.widget(i).widget()
+        name = ribbon.tabs.tabText(i)
+        widths = {g.title: (g.sizeHint().width(), g.minimumWidth(), g._holder.sizeHint().width())
+                  for g in ribbon._tab_groups[name]}  # fmt: skip
+        assert page.sizeHint().width() <= 1200 - 12, (name, widths)
+    # The older layouts are still there for anyone who wants the names.
+    assert ribbon.set_labels("text", remember=False) == "text"
+    some = next(b for b in ribbon.buttons() if b.property("ribbonSize") == "large")
+    assert some.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextUnderIcon
+    ribbon.set_labels("grid", remember=False)

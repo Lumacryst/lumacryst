@@ -6,9 +6,10 @@ Double-click a tab to collapse or expand the ribbon.
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QAction
+from PySide6.QtGui import QAction, QFont, QFontMetrics
 from PySide6.QtWidgets import (
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QScrollArea,
@@ -25,10 +26,23 @@ SMALL_ICON = QSize(16, 16)
 #: Small buttons stacked in one column before a new column is started.
 SMALL_PER_COLUMN = 3
 RIBBON_HEIGHT = 108
-#: How the ribbon labels its small buttons. Text is the default and what the ribbon
-#: has always shown; icons only is a choice under View, for a narrow window.
-LABEL_MODES = ("text", "icons")
+#: How the ribbon lays out its tools. "grid" is the default: every tool an icon tile
+#: of the same size, two rows to a group, the name in the tooltip and the status
+#: bar. "text" is the older layout with names beside the icons, and "icons" that
+#: layout with the small buttons' names dropped; both remain a choice under View.
+LABEL_MODES = ("grid", "text", "icons")
+DEFAULT_LABELS = "grid"
 LABEL_SETTING = "ribbon_labels"
+#: The icon grid: tiles in two rows; a group with an odd number of tools leads with
+#: one double-height tile, so every group is a full rectangle with no gap in it.
+TILE = QSize(38, 34)
+TILE_ICON = QSize(22, 22)
+BIG_TILE = QSize(54, 34 * 2 + 2)
+BIG_TILE_ICON = QSize(32, 32)
+GRID_ROWS = 2
+GRID_HEIGHT = 98
+TITLE_PIXELS = 11  # group names; the style sheet uses the same number
+_NO_LIMIT = 16777215  # QWIDGETSIZE_MAX
 
 
 def style_sheet(c=None) -> str:
@@ -44,10 +58,18 @@ def style_sheet(c=None) -> str:
                         background: transparent; }}
 #Ribbon QTabBar::tab:selected {{ color: {c.accent}; border-bottom: 2px solid {c.accent}; }}
 #Ribbon QTabBar::tab:hover:!selected {{ color: {c.accent}; }}
-#RibbonGroupTitle {{ color: {c.muted}; font-size: 11px; background: transparent; }}
+#RibbonGroupTitle {{ color: {c.muted}; font-size: {TITLE_PIXELS}px; background: transparent; }}
 #Ribbon QToolButton {{ border: 1px solid transparent; border-radius: 5px; padding: 2px 5px;
                        color: {c.text}; background: transparent; }}
 #Ribbon QToolButton[ribbonSize="small"] {{ padding: 1px 6px 1px 3px; text-align: left; }}
+#Ribbon QToolButton[ribbonTile="true"] {{ padding: 0; border-radius: 7px;
+                                          background: {c.tile}; }}
+#Ribbon QToolButton[ribbonTile="true"]:disabled {{ background: transparent;
+                                                   border: 1px dashed {c.border}; }}
+#Ribbon QToolButton[ribbonTile="true"]:hover:enabled {{ background: {c.checked};
+                                                        border-color: {c.accent}; }}
+#Ribbon QToolButton[ribbonTile="true"]:checked {{ background: {c.checked};
+                                                  border-color: {c.accent}; }}
 #Ribbon QScrollBar:horizontal {{ height: 7px; background: transparent; }}
 #Ribbon QScrollBar::handle:horizontal {{ background: {c.scrollbar}; border-radius: 3px;
                                          min-width: 30px; }}
@@ -61,76 +83,138 @@ def style_sheet(c=None) -> str:
 
 
 class RibbonGroup(QWidget):
-    """A labelled group: large buttons side by side, small ones stacked in columns.
+    """A labelled group of tools, laid out by the ribbon's mode.
 
-    Small buttons can show their icon alone (:meth:`set_compact`), which View → Tool
-    Labels offers for a narrow window; the name is still in the tooltip.
+    "grid": equal icon tiles in two rows; with an odd number of tools the group's
+    main tool is a double-height tile, so the group is always a full rectangle.
+    "text" and "icons": large buttons side by side with their names beneath, small
+    ones stacked three to a column, with or without their names.
     """
 
     def __init__(self, title: str, parent: QWidget | None = None):
         super().__init__(parent)
         self.buttons: list[QToolButton] = []
-        self._compact = False
-        self._row = QHBoxLayout()
-        self._row.setSpacing(2)
-        self._row.setContentsMargins(0, 0, 0, 0)
-        self._column: QVBoxLayout | None = None
-        self._column_count = 0
+        self._mode = "text"
+        self._holder = QWidget(self)
+        self._grid = QGridLayout(self._holder)
+        self._grid.setContentsMargins(0, 0, 0, 0)
+        self._grid.setSpacing(2)
         self.title = title.replace("&&", "&")
         label = QLabel(self.title)
         label.setObjectName("RibbonGroupTitle")
         label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         label.setToolTip(self.title)
+        # The name never widens the group: a long one is cut by the group's edge.
+        label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self._label = label
+        # ...but the group is never narrower than its own name.
+        # Measured in the size the style sheet draws it at (11 px): the label's own
+        # font is the desktop's until the sheet is applied, and on Windows that is
+        # nearly twice as wide, which made narrow groups wide enough to scroll.
+        font = QFont(label.font())
+        font.setPixelSize(TITLE_PIXELS)
+        # Capped per character as well: where no real font is installed (a headless
+        # Windows runner) every glyph measures a full em, twice its true width.
+        measured = QFontMetrics(font).horizontalAdvance(self.title)
+        self.setMinimumWidth(min(measured, 7 * len(self.title)) + 14)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 2)
         layout.setSpacing(2)
-        layout.addLayout(self._row, 1)
+        layout.addWidget(self._holder, 1, Qt.AlignmentFlag.AlignHCenter)
         layout.addWidget(label)
 
     def add_action(self, action: QAction, size: str = "large") -> QToolButton:
-        b = QToolButton(self)
+        b = QToolButton(self._holder)
         b.setDefaultAction(action)
         b.setAutoRaise(True)
         b.setProperty("ribbonSize", size)
-        if size == "small":
-            b.setIconSize(SMALL_ICON)
-            b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-            _apply_label_style(b, self._compact)
-            if self._column is None or self._column_count >= SMALL_PER_COLUMN:
-                holder = QWidget(self)
-                self._column = QVBoxLayout(holder)
-                self._column.setContentsMargins(0, 0, 0, 0)
-                self._column.setSpacing(0)
-                self._column.addStretch(1)
-                self._column_count = 0
-                self._row.addWidget(holder)
-            self._column.insertWidget(self._column_count, b)
-            self._column_count += 1
-        else:
-            b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-            b.setIconSize(LARGE_ICON)
-            text_w = b.fontMetrics().horizontalAdvance(action.text().replace("&&", "&"))
-            b.setMinimumWidth(max(56, text_w + 18))
-            b.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
-            self._row.addWidget(b)
-            self._column = None  # small buttons after a large one start a new column
         self.buttons.append(b)
+        self._relayout()
         return b
+
+    # ------------------------------------------------------------------ layout
+    @property
+    def mode(self) -> str:
+        return self._mode
+
+    def set_mode(self, mode: str) -> None:
+        if mode != self._mode:
+            self._mode = mode
+            self._relayout()
 
     @property
     def compact(self) -> bool:
-        """True when this group's small buttons show icons only."""
-        return self._compact
+        """True when this group's small buttons show no names."""
+        return self._mode != "text"
 
     def set_compact(self, compact: bool) -> None:
-        """Show small buttons as icons only (compact) or with their text."""
-        if compact == self._compact:
-            return
-        self._compact = compact
+        """Older name for choosing between "icons" and "text"."""
+        self.set_mode("icons" if compact else "text")
+
+    def tiles(self) -> list[tuple[QToolButton, int, int, int]]:
+        """Where each button sits in the icon grid: (button, row, column, rows)."""
+        buttons = list(self.buttons)
+        placed = []
+        column = 0
+        if len(buttons) % GRID_ROWS:  # odd: the main tool leads, double height
+            lead = next((b for b in buttons if b.property("ribbonSize") == "large"), buttons[0])
+            buttons.remove(lead)
+            placed.append((lead, 0, 0, GRID_ROWS))
+            column = 1
+        for k, b in enumerate(buttons):
+            placed.append((b, k % GRID_ROWS, column + k // GRID_ROWS, 1))
+        return placed
+
+    def _relayout(self) -> None:
         for b in self.buttons:
+            self._grid.removeWidget(b)
+        if self._mode == "grid":
+            for b, row, column, rows in self.tiles():
+                big = rows > 1
+                b.setProperty("ribbonTile", "true")
+                b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+                b.setIconSize(BIG_TILE_ICON if big else TILE_ICON)
+                b.setFixedSize(BIG_TILE if big else TILE)
+                self._grid.addWidget(b, row, column, rows, 1)
+        else:
+            self._legacy_layout()
+        for b in self.buttons:  # the style sheet keys on the properties just set
+            b.style().unpolish(b)
+            b.style().polish(b)
+        # A group on a tab that is not showing gets no layout pass, and its layouts
+        # keep the size they had in the previous mode unless told it is stale.
+        self._grid.invalidate()
+        self._holder.updateGeometry()
+        if self.layout() is not None:
+            self.layout().invalidate()
+        self.updateGeometry()
+
+    def _legacy_layout(self) -> None:
+        """Names shown: large buttons one per column, small ones three to a column."""
+        column, row = 0, 0
+        for b in self.buttons:
+            b.setProperty("ribbonTile", "false")
+            b.setMinimumSize(0, 0)
+            b.setMaximumSize(_NO_LIMIT, _NO_LIMIT)
+            action = b.defaultAction()
             if b.property("ribbonSize") == "small":
-                _apply_label_style(b, compact)
+                b.setIconSize(SMALL_ICON)
+                b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+                _apply_label_style(b, self._mode == "icons")
+                if row >= SMALL_PER_COLUMN:
+                    column, row = column + 1, 0
+                self._grid.addWidget(b, row, column, 1, 1, Qt.AlignmentFlag.AlignTop)
+                row += 1
+            else:
+                if row:  # a large button after small ones starts its own column
+                    column, row = column + 1, 0
+                b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+                b.setIconSize(LARGE_ICON)
+                text_w = b.fontMetrics().horizontalAdvance(action.text().replace("&&", "&"))
+                b.setMinimumWidth(max(56, text_w + 18))
+                b.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
+                self._grid.addWidget(b, 0, column, SMALL_PER_COLUMN, 1)
+                column += 1
 
 
 def _apply_label_style(button: QToolButton, compact: bool) -> None:
@@ -193,7 +277,7 @@ class Ribbon(QWidget):
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setFixedHeight(RIBBON_HEIGHT)
+        scroll.setFixedHeight(GRID_HEIGHT if self._labels == "grid" else RIBBON_HEIGHT)
         self.pages.addWidget(scroll)
         self.tabs.addTab(name)
 
@@ -209,16 +293,14 @@ class Ribbon(QWidget):
                 sep.setFrameShape(QFrame.Shape.VLine)
                 row.insertWidget(row.count() - 1, sep)
             g = RibbonGroup(title)
-            g.set_compact(self._compact)
+            g.set_mode(self._labels)
             row.insertWidget(row.count() - 1, g)
             self._groups[key] = g
             self._tab_groups.setdefault(tab, []).append(g)
         return self._groups[key]
 
     def add_action(self, tab: str, group: str, action: QAction, size: str = "large") -> QToolButton:
-        button = self.group(tab, group).add_action(action, size)
-        self.apply_labels()
-        return button
+        return self.group(tab, group).add_action(action, size)
 
     # --------------------------------------------------------------- labels
     @property
@@ -248,10 +330,15 @@ class Ribbon(QWidget):
         The ribbon shows the text. Nothing shrinks it on its own: a tab that grew
         icons by itself as the window narrowed was worse than a wide ribbon.
         """
-        compact = self._labels == "icons"
+        compact = self._labels != "text"
         for groups in self._tab_groups.values():
             for g in groups:
-                g.set_compact(compact)
+                g.set_mode(self._labels)
+        height = GRID_HEIGHT if self._labels == "grid" else RIBBON_HEIGHT
+        for i in range(self.pages.count()):
+            self.pages.widget(i).setFixedHeight(height)
+        for row in self._page_layouts.values():
+            row.invalidate()
         self._compact = compact
         return compact
 
@@ -291,5 +378,5 @@ def label_mode() -> str:
     """The label mode the user chose, or "auto"."""
     from lumacryst.core import settings
 
-    value = str(settings.get(LABEL_SETTING, "text"))
-    return value if value in LABEL_MODES else "text"
+    value = str(settings.get(LABEL_SETTING, DEFAULT_LABELS))
+    return value if value in LABEL_MODES else DEFAULT_LABELS
