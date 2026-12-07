@@ -202,6 +202,25 @@ class StructureIdPanel(QDockWidget):
                 return k
         return None
 
+    def follow_document(self) -> None:
+        """Another structure, or none, is open now. Stay only for a structure whose
+        pipeline has an identification, showing that one; otherwise close."""
+        from lumacryst.pipeline.steps import IdentifyStructure
+
+        self._timer.stop()
+        document = self.main.document
+        found = [s for s in document.state.steps if isinstance(s, IdentifyStructure)] if (
+            document is not None) else []  # fmt: skip
+        if not found:
+            self.hide()
+            return
+        if found[-1].method != self.spec().id:
+            self.set_method(found[-1].method)  # which also adopts its settings
+        else:
+            self._adopt_step()
+        self.show()
+        self.sync()
+
     def _adopt_step(self) -> None:
         """Show the settings of the step that is already there (a reopened project,
         another tab), so the panel never disagrees with the pipeline."""

@@ -3838,6 +3838,11 @@ class MainWindow(QMainWindow):
                 self.iso_panel.show()  # new grid: _sync_volumetric resets its settings
         if self.adsorption is not None and kind not in ("slab", "cluster"):
             self.adsorption.hide()
+        if self.structure_id_panel is not None:
+            # The panel belongs to the structure it was opened on: it goes when that
+            # tab is closed or left, and comes back with a tab that has an
+            # identification in its pipeline.
+            self.structure_id_panel.follow_document()
 
     def _sync_other_windows(self) -> None:
         """Windows that show the open structure follow it, or close when it lacks what

@@ -195,3 +195,28 @@ def test_other_methods_use_the_same_panel(window, tmp_path):
     assert window.style_.color_by == "centrosymmetry" and window.style_.color_map == "viridis"
     assert "mean" in panel.notes.text()
     panel.close()
+
+
+def test_the_panel_goes_with_its_structure(window, tmp_path):
+    """Closing the structure closes the panel; so does leaving for a tab without an
+    identification, and coming back to the tab that has one brings it back."""
+    atoms, _ = bicrystal()
+    first = tmp_path / "first.extxyz"
+    write(first, atoms)
+    window.open_file(first)
+    panel = window.structure_id_window("ptm")
+    panel.cutoff.setValue(0.08)
+    assert panel.identify() and panel.isVisible()
+
+    second = tmp_path / "second.extxyz"
+    write(second, bulk("Cu", "fcc", a=3.61, cubic=True) * (2, 2, 2))
+    window.open_file(second)  # a new tab, with nothing identified
+    assert not panel.isVisible()
+
+    window.doc_tabs.setCurrentIndex(window.doc_tabs.count() - 2)  # back to the first
+    assert panel.isVisible() and panel.spec().id == "ptm"
+    assert panel.cutoff.value() == pytest.approx(0.08)
+    assert panel.table.item(3, 3).text() != ""
+
+    window.data = None  # every tab closed
+    assert not panel.isVisible()
