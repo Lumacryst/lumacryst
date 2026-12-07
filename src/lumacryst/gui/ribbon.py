@@ -6,7 +6,7 @@ Double-click a tab to collapse or expand the ribbon.
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QAction
+from PySide6.QtGui import QAction, QFont, QFontMetrics
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -41,6 +41,7 @@ BIG_TILE = QSize(54, 34 * 2 + 2)
 BIG_TILE_ICON = QSize(32, 32)
 GRID_ROWS = 2
 GRID_HEIGHT = 98
+TITLE_PIXELS = 11  # group names; the style sheet uses the same number
 _NO_LIMIT = 16777215  # QWIDGETSIZE_MAX
 
 
@@ -57,7 +58,7 @@ def style_sheet(c=None) -> str:
                         background: transparent; }}
 #Ribbon QTabBar::tab:selected {{ color: {c.accent}; border-bottom: 2px solid {c.accent}; }}
 #Ribbon QTabBar::tab:hover:!selected {{ color: {c.accent}; }}
-#RibbonGroupTitle {{ color: {c.muted}; font-size: 11px; background: transparent; }}
+#RibbonGroupTitle {{ color: {c.muted}; font-size: {TITLE_PIXELS}px; background: transparent; }}
 #Ribbon QToolButton {{ border: 1px solid transparent; border-radius: 5px; padding: 2px 5px;
                        color: {c.text}; background: transparent; }}
 #Ribbon QToolButton[ribbonSize="small"] {{ padding: 1px 6px 1px 3px; text-align: left; }}
@@ -107,7 +108,12 @@ class RibbonGroup(QWidget):
         label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self._label = label
         # ...but the group is never narrower than its own name.
-        self.setMinimumWidth(label.fontMetrics().horizontalAdvance(self.title) + 14)
+        # Measured in the size the style sheet draws it at (11 px): the label's own
+        # font is the desktop's until the sheet is applied, and on Windows that is
+        # nearly twice as wide, which made narrow groups wide enough to scroll.
+        font = QFont(label.font())
+        font.setPixelSize(TITLE_PIXELS)
+        self.setMinimumWidth(QFontMetrics(font).horizontalAdvance(self.title) + 14)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 2)
         layout.setSpacing(2)
