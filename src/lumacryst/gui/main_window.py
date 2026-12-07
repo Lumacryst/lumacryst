@@ -645,6 +645,9 @@ class MainWindow(QMainWindow):
         if self.data is None or self.data.structure is None:
             return
         window = WavefunctionWindow(self.data.structure, self)
+        folder = self._input_folder()
+        if folder is not None and (folder / "WAVECAR").is_file():
+            window.wavecar.setText(str(folder / "WAVECAR"))  # the one beside the structure
         window.exec()
         if window.grid is not None:
             self.show_grid(window.grid)

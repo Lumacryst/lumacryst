@@ -19,11 +19,11 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
-    QLabel,
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
     QVBoxLayout,
+    QWidget,
 )
 
 from lumacryst.analysis import bader as bader_analysis
@@ -66,8 +66,7 @@ class _ReportDialog(QDialog):
 def _file_row(form: QFormLayout, label: str, placeholder: str = "") -> QLineEdit:
     field = QLineEdit()
     field.setPlaceholderText(placeholder)
-    browse = QPushButton("…")
-    browse.setFixedWidth(32)
+    browse = QPushButton("Choose…")
 
     def pick() -> None:
         chosen, _ = QFileDialog.getOpenFileName(None, f"Choose {label}")
@@ -75,10 +74,14 @@ def _file_row(form: QFormLayout, label: str, placeholder: str = "") -> QLineEdit
             field.setText(chosen)
 
     browse.clicked.connect(pick)
+    # A plain QWidget, not a QLabel: a label sizes itself from its (empty) text and
+    # ignores the layout inside it, which drew this row with no height at all -- the
+    # field and the button were there and could not be seen.
     row = QHBoxLayout()
-    row.addWidget(field)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.addWidget(field, 1)
     row.addWidget(browse)
-    holder = QLabel()
+    holder = QWidget()
     holder.setLayout(row)
     form.addRow(label, holder)
     return field
