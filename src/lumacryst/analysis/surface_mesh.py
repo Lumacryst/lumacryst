@@ -98,36 +98,32 @@ def _circumradius(p: np.ndarray) -> np.ndarray:
     return r
 
 
-def surface_mesh(atoms, probe: float | None = None, max_atoms: int = 400_000) -> SurfaceMesh:
-    """Build the surface of ``atoms`` (an ASE Atoms or LumaCryst Structure)."""
+def periodic_delaunay(atoms, reach: float):
+    """Delaunay triangulation of the atoms and of their images within ``reach`` Å of
+    the cell, so that it repeats with the cell.
+
+    Returns ``(points, owner, triangulation, inverse cell or None)``: ``owner[k]`` is
+    the atom that point ``k`` is (an image of). An atom and its images get the same
+    tiny nudge, which makes a perfect lattice (degenerate for Delaunay) triangulate
+    the same way in every image.
+    """
     from scipy.spatial import Delaunay
 
-    atoms = atoms.to_ase() if hasattr(atoms, "to_ase") else atoms
     n = len(atoms)
-    if n < 4:
-        raise SurfaceMeshError("a surface needs at least four atoms")
-    if n > max_atoms:
-        raise SurfaceMeshError(f"{n} atoms is past the {max_atoms} this builds in reasonable time")
-    probe = float(probe) if probe else default_probe(atoms)
-    if probe <= 0:
-        raise SurfaceMeshError("the probe radius must be positive")
     pos = np.asarray(atoms.get_positions(wrap=True), float)
     cell = np.asarray(atoms.cell.array, float)
     pbc = np.asarray(atoms.pbc, bool)
     periodic = bool(pbc.any()) and abs(np.linalg.det(cell)) > 1e-9
-    notes: list[str] = []
     owner = np.arange(n)
     points = pos
     inv = None
     if periodic:
         inv = np.linalg.inv(cell)
         frac = pos @ inv
-        # images within a margin of the cell, in fractions of each periodic axis
         heights = 1.0 / np.linalg.norm(inv, axis=0)  # distance between opposite faces
-        margin = np.where(pbc, np.minimum(1.0, (4.0 * probe + 2.0) / heights), 0.0)
+        margin = np.where(pbc, np.minimum(1.0, reach / heights), 0.0)
         all_pts, all_own = [pos], [owner]
-        shifts = [s for s in np.ndindex(3, 3, 3)]
-        for s in shifts:
+        for s in np.ndindex(3, 3, 3):
             s = np.array(s) - 1
             if not s.any() or np.any((s != 0) & ~pbc):
                 continue
@@ -138,15 +134,43 @@ def surface_mesh(atoms, probe: float | None = None, max_atoms: int = 400_000) ->
                 all_own.append(owner[keep])
         points = np.vstack(all_pts)
         owner = np.concatenate(all_own)
-    # a touch of noise: a perfect lattice is degenerate for Delaunay (co-spherical points)
-    # The same nudge for an atom and all its images, so the triangulation repeats
-    # with the cell and each tetrahedron has exactly one copy whose centroid is home.
     rng = np.random.default_rng(0)
     jittered = points + rng.normal(scale=1e-4, size=(n, 3))[owner]
     try:
         tri = Delaunay(jittered)
     except Exception as e:
         raise SurfaceMeshError(f"the triangulation failed ({e}); are the atoms in a plane?") from e
+    return points, owner, tri, inv
+
+
+def home_tetrahedra(points, tets, inv, pbc) -> np.ndarray:
+    """Which tetrahedra to count: for each one and its periodic copies, the copy whose
+    centroid is in the cell. All of them without a periodic cell."""
+    if inv is None:
+        return np.ones(len(tets), bool)
+    # A centroid exactly on a cell face (common in a perfect lattice) can round to
+    # outside in both of its copies and be lost, so the box is nudged off the
+    # lattice planes: each tetrahedron then has exactly one copy inside.
+    cf = points[tets].mean(axis=1) @ inv - np.array([3.7e-7, 6.1e-7, 8.3e-7])
+    return np.all((cf >= 0) | ~pbc, axis=1) & np.all((cf < 1) | ~pbc, axis=1)
+
+
+def surface_mesh(atoms, probe: float | None = None, max_atoms: int = 400_000) -> SurfaceMesh:
+    """Build the surface of ``atoms`` (an ASE Atoms or LumaCryst Structure)."""
+    atoms = atoms.to_ase() if hasattr(atoms, "to_ase") else atoms
+    n = len(atoms)
+    if n < 4:
+        raise SurfaceMeshError("a surface needs at least four atoms")
+    if n > max_atoms:
+        raise SurfaceMeshError(f"{n} atoms is past the {max_atoms} this builds in reasonable time")
+    probe = float(probe) if probe else default_probe(atoms)
+    if probe <= 0:
+        raise SurfaceMeshError("the probe radius must be positive")
+    notes: list[str] = []
+    points, owner, tri, inv = periodic_delaunay(atoms, 4.0 * probe + 2.0)
+    cell = np.asarray(atoms.cell.array, float)
+    pbc = np.asarray(atoms.pbc, bool)
+    periodic = inv is not None
     tets = tri.simplices
     p = points[tets]
     radius = _circumradius(p)
@@ -170,14 +194,7 @@ def surface_mesh(atoms, probe: float | None = None, max_atoms: int = 400_000) ->
         radius[flat] = worst
     solid = radius <= probe
     centroid = p.mean(axis=1)
-    if periodic:
-        # A centroid exactly on a cell face (common in a perfect lattice) can round to
-        # outside in both of its copies and be lost, so the box is nudged off the
-        # lattice planes: each tetrahedron then has exactly one copy inside.
-        cf = centroid @ inv - np.array([3.7e-7, 6.1e-7, 8.3e-7])
-        home = np.all((cf >= 0) | ~pbc, axis=1) & np.all((cf < 1) | ~pbc, axis=1)
-    else:
-        home = np.ones(len(tets), bool)
+    home = home_tetrahedra(points, tets, inv, pbc)
     solid_volume = float(volume[solid & home].sum())
 
     # surface: faces of solid tets whose neighbour across the face is not solid

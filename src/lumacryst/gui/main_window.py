@@ -178,6 +178,7 @@ class MainWindow(QMainWindow):
         self._manip: dict | None = None  # a selection being moved with the mouse
         #: A surface mesh drawn over the structure it was built from (E16).
         self._surface: dict | None = None
+        self._dislocations: dict | None = None
         #: A frame being fetched from slow storage on a worker (see _fetch_frame_first).
         self._frame_fetch: dict | None = None
         #: "box" or "lasso" while one of the region tools is on, else None.
@@ -906,6 +907,9 @@ class MainWindow(QMainWindow):
         surface = self._surface_batch()
         if surface is not None:
             rs.meshes.append(surface)
+        tubes = self._dislocation_batch()
+        if tubes is not None:
+            rs.cylinders.append(tubes)
         if self.scene_panel is not None and self.scene_panel.isVisible():
             self.scene_panel.sync()
         overlay = self._measure_overlay()
@@ -1988,6 +1992,40 @@ class MainWindow(QMainWindow):
                          np.repeat(normal, 3, axis=0), (0.35, 0.6, 0.9, s["opacity"]),
                          role="surface-mesh")  # fmt: skip
 
+    def set_dislocation_overlay(self, result, radius: float = 0.6) -> None:
+        """Draw dislocation lines (N08) over the structure they were found in, coloured
+        by Burgers vector family; None removes them. Display only, like the surface."""
+        if result is None or not result.lines:
+            self._dislocations = None
+        else:
+            self._dislocations = {
+                "result": result,
+                "radius": float(radius),
+                "document": self.document,
+                "frame": self.document.frame if self.document else 0,
+                "atoms": len(self.data.structure) if self.data else 0,
+            }
+        self.refresh()
+
+    def _dislocation_batch(self):
+        from lumacryst.gui.md_extra_windows import family_colour
+        from lumacryst.visual.scene import CylinderBatch
+
+        d = self._dislocations
+        if d is None or self.data is None or self.document is None:
+            return None
+        if (d["document"] is not self.document or d["frame"] != self.document.frame
+                or d["atoms"] != len(self.data.structure)):  # fmt: skip
+            self._dislocations = None  # another structure now: these are not its lines
+            return None
+        p0, p1, colours = [], [], []
+        for line in d["result"].lines:
+            p0.append(line.points[:-1])
+            p1.append(line.points[1:])
+            colours.append(np.tile(family_colour(line.family), (len(line.points) - 1, 1)))
+        p0, p1, colours = np.vstack(p0), np.vstack(p1), np.vstack(colours)
+        return CylinderBatch(p0, p1, np.full(len(p0), d["radius"]), colours, colours)
+
     def _analysis_window(self, attribute: str, factory):
         window = getattr(self, attribute, None)
         if window is None:
@@ -2031,6 +2069,14 @@ class MainWindow(QMainWindow):
 
         self.note_use("ptm")
         return self._analysis_window("grains_window", GrainsWindow)
+
+    def show_dislocations(self):
+        """Dislocation analysis (N08)."""
+        from lumacryst.gui.md_extra_windows import DislocationsWindow
+
+        self.note_use("ptm")
+        self.note_use("dislocation_lines")
+        return self._analysis_window("dislocations_window", DislocationsWindow)
 
     def show_rdf(self):
         """RDF window (M02)."""
@@ -2475,7 +2521,14 @@ class MainWindow(QMainWindow):
         if white_background and not transparent:
             style = replace(style, background=(1.0, 1.0, 1.0, 1.0), background_mode="white",
                             background_top_mode="none")  # fmt: skip
-        rs = build_scene(self.data, style)
+        # what is in the view: hidden atoms stay hidden, and the surface and the
+        # dislocation lines drawn over the structure are part of the picture
+        rs = build_scene(self.data, style, None, None, self.hidden, reference=self.reference)
+        surface, tubes = self._surface_batch(), self._dislocation_batch()
+        if surface is not None:
+            rs.meshes.append(surface)
+        if tubes is not None:
+            rs.cylinders.append(tubes)
         suffix = path.suffix.lower()
         if vector is None:
             vector = suffix in vector_art.FORMATS
@@ -4436,6 +4489,7 @@ class MainWindow(QMainWindow):
         r.bind("analyze.rings", self.show_rings)
         r.bind("analyze.surface_mesh", self.show_surface_mesh)
         r.bind("analyze.grains", self.show_grains)
+        r.bind("analyze.dislocations", self.show_dislocations)
         r.bind("elec.phonons", self.show_phonons)
         r.bind("elec.fermi", self.show_fermi_surface)
         r.bind("elec.unfold", self.show_unfolding)

@@ -461,6 +461,23 @@ REFERENCES: dict[str, Reference] = {
         "ring statistics follow the shortest-path criterion",
         doi="10.1038/2131112a0",
     ),
+    "dxa": _ref(
+        "stukowski2010dxa",
+        "Extracting dislocations and non-dislocation crystal defects from atomistic "
+        "simulation data",
+        """
+@article{stukowski2010dxa,
+  title = {Extracting dislocations and non-dislocation crystal defects from atomistic
+           simulation data},
+  author = {Stukowski, Alexander and Albe, Karsten},
+  journal = {Modelling and Simulation in Materials Science and Engineering},
+  volume = {18}, number = {8}, pages = {085001}, year = {2010},
+  doi = {10.1088/0965-0393/18/8/085001}
+}""",
+        "dislocation lines and their Burgers vectors were found by Burgers circuits on a "
+        "Delaunay triangulation of the atoms",
+        doi="10.1088/0965-0393/18/8/085001",
+    ),
     "alpha_shapes": _ref(
         "edelsbrunner1994",
         "Three-dimensional alpha shapes",
@@ -610,6 +627,7 @@ BY_FEATURE: dict[str, tuple[str, ...]] = {
     "vdos": ("dickey_paskin",),
     "rings": ("king_rings",),
     "surface_mesh": ("alpha_shapes",),
+    "dislocation_lines": ("dxa",),
     "unfolding": ("popescu_zunger",),
 }
 
