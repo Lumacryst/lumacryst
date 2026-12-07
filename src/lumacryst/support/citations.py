@@ -433,6 +433,48 @@ REFERENCES: dict[str, Reference] = {
         "local von Mises shear strains were computed as defined by Shimizu, Ogata and Li",
         doi="10.2320/matertrans.MJ200769",
     ),
+    "dickey_paskin": _ref(
+        "dickey1969",
+        "Computer simulation of the lattice dynamics of solids",
+        """
+@article{dickey1969,
+  title = {Computer simulation of the lattice dynamics of solids},
+  author = {Dickey, J. M. and Paskin, A.},
+  journal = {Physical Review},
+  volume = {188}, number = {3}, pages = {1407--1418}, year = {1969},
+  doi = {10.1103/PhysRev.188.1407}
+}""",
+        "the vibrational density of states was obtained from the velocity autocorrelation",
+        doi="10.1103/PhysRev.188.1407",
+    ),
+    "king_rings": _ref(
+        "king1967",
+        "Ring configurations in a random network model of vitreous silica",
+        """
+@article{king1967,
+  title = {Ring configurations in a random network model of vitreous silica},
+  author = {King, Shirley V.},
+  journal = {Nature},
+  volume = {213}, pages = {1112--1113}, year = {1967},
+  doi = {10.1038/2131112a0}
+}""",
+        "ring statistics follow the shortest-path criterion",
+        doi="10.1038/2131112a0",
+    ),
+    "alpha_shapes": _ref(
+        "edelsbrunner1994",
+        "Three-dimensional alpha shapes",
+        """
+@article{edelsbrunner1994,
+  title = {Three-dimensional alpha shapes},
+  author = {Edelsbrunner, Herbert and M{\\"u}cke, Ernst P.},
+  journal = {ACM Transactions on Graphics},
+  volume = {13}, number = {1}, pages = {43--72}, year = {1994},
+  doi = {10.1145/174462.156635}
+}""",
+        "surfaces and voids were constructed as alpha shapes",
+        doi="10.1145/174462.156635",
+    ),
     "popescu_zunger": _ref(
         "popescu2012",
         "Extracting E versus k effective band structure from supercell calculations",
@@ -565,6 +607,9 @@ BY_FEATURE: dict[str, tuple[str, ...]] = {
     "md_run": ("ase",),
     "atomic_strain": ("falk_langer", "shimizu"),
     "phonons": ("phonopy",),
+    "vdos": ("dickey_paskin",),
+    "rings": ("king_rings",),
+    "surface_mesh": ("alpha_shapes",),
     "unfolding": ("popescu_zunger",),
 }
 

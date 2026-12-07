@@ -105,6 +105,8 @@ jobs:
         run: python validation/dislocations.py
       - name: Phonons vs ase.phonons and Dulong-Petit; Fermi surfaces; unfolding sum rules
         run: python validation/phonons_fermi.py
+      - name: Vibrational DOS, S(q), rings, surface mesh and grains vs known answers
+        run: python validation/md_analysis.py
 
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})
