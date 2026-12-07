@@ -59,6 +59,11 @@ class PlotsWindow(QWidget):
         self.main = parent
         self.data = None
         self.runlog = None
+        #: True when the log is the open trajectory's own frames: then row k of the
+        #: log is frame k, and the plot can follow playback and be clicked.
+        self.log_follows = False
+        self._marker = None
+        self._marker_x = None
 
         self.tabs = QTabWidget()
         self.tabs.addTab(self._histogram_tab(), "Histogram")
@@ -143,6 +148,7 @@ class PlotsWindow(QWidget):
         from_frames = QPushButton("Read the open trajectory")
         from_frames.clicked.connect(self.log_from_trajectory)
         self.log_figure, self.log_canvas, self.log_toolbar = self._figure()
+        self.log_canvas.mpl_connect("button_press_event", self._log_clicked)
         self.log_note = QPlainTextEdit()
         self.log_note.setReadOnly(True)
         self.log_note.setMaximumHeight(96)
@@ -238,6 +244,7 @@ class PlotsWindow(QWidget):
             self.load_log(path)
 
     def load_log(self, path) -> bool:
+        self.log_follows = False
         try:
             self.runlog = read(path)
         except RunLogError as error:
@@ -255,6 +262,7 @@ class PlotsWindow(QWidget):
                 "Open a multi-frame file first: this reads the energies the frames carry."
             )
             return False
+        self.log_follows = False
         try:
             self.runlog = from_trajectory(reader)
         except RunLogError as error:
@@ -262,8 +270,43 @@ class PlotsWindow(QWidget):
             self.runlog = None
             self.redraw()
             return False
+        self.log_follows = True
         self._fill_log_boxes()
+        self.log_note.appendPlainText(
+            "The line marks the frame in the view and follows playback. Click the "
+            "plot to go to a frame."
+        )
         return True
+
+    # ---------------------------------------------------------------- following
+    def _current_frame(self) -> int:
+        document = getattr(self.main, "document", None)
+        return int(getattr(document, "frame", 0) or 0) if document is not None else 0
+
+    def set_frame(self, frame: int) -> None:
+        """Move the marker to ``frame``. Cheap: only the line moves, nothing is replotted."""
+        if not self.log_follows or self._marker is None or self._marker_x is None:
+            return
+        if not 0 <= frame < len(self._marker_x):
+            return
+        x = float(self._marker_x[frame])
+        self._marker.set_xdata([x, x])
+        self.log_canvas.draw_idle()
+
+    def frame_at(self, x: float) -> int | None:
+        """The frame whose position on the x axis is nearest ``x``."""
+        if not self.log_follows or self._marker_x is None or not len(self._marker_x):
+            return None
+        values = np.asarray(self._marker_x, float)
+        return int(np.nanargmin(np.abs(values - float(x))))
+
+    def _log_clicked(self, event) -> None:
+        if event.inaxes is None or event.xdata is None or self.log_toolbar.mode:
+            return  # outside the plot, or the toolbar's zoom or pan is in use
+        frame = self.frame_at(event.xdata)
+        timeline = getattr(self.main, "timeline", None)
+        if frame is not None and timeline is not None:
+            timeline.set_frame(frame)
 
     def _fill_log_boxes(self) -> None:
         names = self.runlog.names
@@ -407,6 +450,11 @@ class PlotsWindow(QWidget):
             self.runlog.series[against].label() if against in self.runlog.series else "Step"
         )
         axes.set_ylabel(series.label())
+        self._marker = self._marker_x = None
+        if self.log_follows and len(x):
+            self._marker_x = np.asarray(x, float)
+            at = float(self._marker_x[min(self._current_frame(), len(x) - 1)])
+            self._marker = axes.axvline(at, color="#d55e00", lw=1.4, zorder=5)
         self.log_figure.tight_layout()
         self.log_canvas.draw_idle()
         self._last = (np.asarray(x, float), y, (against or "step", name))

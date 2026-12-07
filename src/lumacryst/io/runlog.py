@@ -252,7 +252,13 @@ def from_trajectory(reader, limit: int = 100_000) -> RunLog:
     for index in range(count):
         atoms = reader[index]
         info = dict(getattr(atoms, "info", {}) or {})
-        for key, value in info.items():
+        # The readers follow ASE and put a frame's energy on its calculator, not in
+        # ``info``; without this an extended-XYZ run with energies showed none.
+        results = getattr(getattr(atoms, "calc", None), "results", None) or {}
+        scalars = {k: v for k, v in results.items() if np.ndim(v) == 0 and k not in info}
+        for key, value in {**info, **scalars}.items():
+            if isinstance(value, np.generic):
+                value = value.item()
             if isinstance(value, int | float) and not isinstance(value, bool):
                 columns.setdefault(key, [float("nan")] * index).append(float(value))
         try:

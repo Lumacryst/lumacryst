@@ -1312,6 +1312,8 @@ class MainWindow(QMainWindow):
         # it stays in the middle of the view instead of drifting off the screen.
         self.refresh(reset_camera=_shape_changed(extent, _extent_of(self.data.structure)))
         self.status_label.setText(self._describe(self.data))
+        if self.plots_window is not None and self.plots_window.isVisible():
+            self.plots_window.set_frame(self.document.frame)  # the energy graph follows
 
     def _sync_timeline(self) -> None:
         doc = self.document

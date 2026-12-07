@@ -3508,3 +3508,41 @@ def test_fill_dialog_by_count_and_density(window, pt111_file):
     d.impurities.setText("Kryptonite: 3")
     assert not d.ok.isEnabled()
     d.deleteLater()
+
+
+def test_energy_graph_follows_playback_and_takes_clicks(window, tmp_path):
+    """Dynamics → Run Log on the open trajectory: the marker is on the frame in the
+    view, moves with it, and a click on the plot goes to that frame."""
+    from types import SimpleNamespace
+
+    from ase import Atoms
+    from ase.calculators.singlepoint import SinglePointCalculator
+
+    frames = []
+    for k in range(8):
+        a = Atoms("Cu2", positions=[(0, 0, 0), (2.2 + 0.05 * k, 0, 0)], cell=[8, 8, 8], pbc=True)
+        a.calc = SinglePointCalculator(a, energy=-3.0 + 0.1 * (k - 4) ** 2)
+        frames.append(a)
+    path = tmp_path / "run.extxyz"
+    write(path, frames)
+    window.open_file(path)
+    window.show_plots(3)
+    plots = window.plots_window
+    assert plots.log_from_trajectory() and plots.log_follows, plots.log_note.toPlainText()
+    plots.log_series.setCurrentIndex(plots.log_series.findData("energy"))
+    assert plots._marker is not None and plots._marker.get_xdata()[0] == 0
+    window.timeline.set_frame(5)
+    assert plots._marker.get_xdata()[0] == 5  # followed, without a replot
+    assert plots.frame_at(2.4) == 2 and plots.frame_at(99) == 7
+    plots._log_clicked(SimpleNamespace(inaxes=object(), xdata=6.2))
+    assert window.document.frame == 6 and plots._marker.get_xdata()[0] == 6
+    plots._log_clicked(SimpleNamespace(inaxes=None, xdata=1.0))  # outside the axes
+    assert window.document.frame == 6
+    # A log read from a file is not the frames: no marker, no jumping.
+    (tmp_path / "OSZICAR").write_text(
+        "   1 F= -.10000000E+02 E0= -.10000000E+02  d E =-.100000E+02\n"
+        "   2 F= -.10100000E+02 E0= -.10100000E+02  d E =-.100000E-00\n"
+    )
+    assert plots.load_log(tmp_path / "OSZICAR") and not plots.log_follows
+    assert plots._marker is None and plots.frame_at(1.0) is None
+    plots.close()
