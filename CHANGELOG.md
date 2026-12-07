@@ -8,6 +8,9 @@ version is 0, a minor bump may change behaviour.
 ## [Unreleased]
 
 ### Fixed
+- **Run Log found no energies in a trajectory that had them.** Energies of an
+  extended-XYZ run are kept on each frame's calculator, and the reader looked
+  only at the frame's info.
 - **Export honours the file type you pick.** Choosing PDF and leaving the
   suggested name `structure.png` used to write a PNG. The chosen type now sets
   the suffix.
@@ -39,6 +42,18 @@ version is 0, a minor bump may change behaviour.
   free, and has a Done button.
 
 ### Added
+- **Move and rotate the selection with the mouse (B28).** Select atoms, press G
+  to move them with the pointer or R to turn them; X, Y or Z locks to an axis.
+  The result shows as pale atoms. Enter or a click applies it as one undoable
+  step; Esc or the right button cancels.
+- **Build → Constraints (B13).** Hold the selected atoms to a line or a plane,
+  or tie two atoms together with a spring. Each is drawn in the view as a blue
+  guide, and a relaxation run from the app honours them.
+- **The energy graph follows playback (M12).** In Dynamics → Run Log, "Read the
+  open trajectory" now draws a marker on the frame in the view; it moves as the
+  trajectory plays, and clicking the plot goes to that frame.
+- **View → Scene (E16).** A panel listing the unit cell, the bonds and each
+  element with tick boxes to hide them; double-click an element to select it.
 - **Molten salts in Fill a Region (B37).** Choose FLiBe (2 LiF : 1 BeF2),
   FLiNaK, NaF-BeF2 or LiF-BeF2-ZrF4 and the region is filled with the formula
   units in the right proportion at a density near 700 °C, which you can change.

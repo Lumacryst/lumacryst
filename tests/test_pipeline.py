@@ -17,6 +17,7 @@ from lumacryst.pipeline.steps import (
     CarveNanocrystal,
     Center,
     CleaveSlab,
+    Constrain,
     ConvertUnits,
     DeleteAtoms,
     DensityDifference,
@@ -198,6 +199,7 @@ def test_every_step_type_roundtrips():
         "twist": Twist(2, 180.0),
         "identify_structure": IdentifyStructure("cna", 0.0, ""),
         "set_velocities": SetVelocities(300.0, True, False, False, 7),
+        "constrain": Constrain("plane", (0, 1), (0.0, 0.0, 1.0), 5.0, 0.0),
         "fill_region": FillRegion("H2O", 4, (0.0, 0.0, 0.5), (1.0, 1.0, 1.0), 2.0, 3),
         "build_interface": BuildInterface(
             film_symbols=("Ag",),

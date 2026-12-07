@@ -648,3 +648,69 @@ class FillDialog(_StepDialog):
         if len(self.structure) + step.count > 60000:
             return f"Would try to place {step.count} {step.species}."
         return step.apply(self.main.data).metadata.get("fill", step.describe())
+
+
+class ConstraintDialog(_StepDialog):
+    """Fixed line, fixed plane and spring constraints on the selected atoms (B13)."""
+
+    def __init__(self, main):
+        super().__init__(main, "Constraints")
+        self.kind = QComboBox()
+        self.kind.addItem("Move only along a line", "line")
+        self.kind.addItem("Move only in a plane", "plane")
+        self.kind.addItem("Spring between two atoms", "spring")
+        self.kind.addItem("Remove these constraints", "clear")
+        self.axis = QComboBox()
+        for key in ("x", "y", "z", "a", "b", "c", "custom"):
+            self.axis.addItem(key, key)
+        self.axis.setCurrentIndex(2)
+        self.vector = [_spin(-100.0, 100.0, v, 0.1) for v in (0.0, 0.0, 1.0)]
+        self.spring = _spin(0.01, 1000.0, 5.0, 0.5, " eV/Å²")
+        self.length = _spin(0.0, 100.0, 0.0, 0.1, " Å")
+        self.length.setSpecialValueText("Their present distance")
+        self.form.addRow("Constraint", self.kind)
+        self.form.addRow("Direction", self.axis)
+        self.form.addRow("", _row(*self.vector))
+        self.form.addRow("Spring constant", self.spring)
+        self.form.addRow("Acts beyond", self.length)
+        self.kind.currentIndexChanged.connect(self._changed)
+        self.axis.currentIndexChanged.connect(self._changed)
+        for w in (*self.vector, self.spring, self.length):
+            w.valueChanged.connect(self._update)
+        self._changed()
+
+    def _changed(self, *_):
+        kind = self.kind.currentData()
+        directed = kind in ("line", "plane")
+        self.axis.setEnabled(directed)
+        for w in self.vector:
+            w.setEnabled(directed and self.axis.currentData() == "custom")
+        for w in (self.spring, self.length):
+            w.setEnabled(kind == "spring")
+        self._update()
+
+    def _direction(self) -> tuple[float, float, float]:
+        key = self.axis.currentData()
+        if key == "custom":
+            return tuple(round(w.value(), 6) for w in self.vector)
+        if key in "abc" and self.structure is not None and self.structure.has_cell:
+            v = np.array(self.structure.cell, float)["abc".index(key)]
+            return tuple(round(float(x), 6) for x in v / np.linalg.norm(v))
+        return tuple(float(k == key) for k in "xyz") if key in "xyz" else (0.0, 0.0, 1.0)
+
+    def step(self) -> Step:
+        from lumacryst.pipeline.steps import Constrain
+
+        indices = tuple(sorted(getattr(self.main, "selection", ()) or ()))
+        kind = self.kind.currentData()
+        if kind != "clear" and not indices:
+            raise ValueError("Select the atoms to constrain first.")
+        return Constrain(kind, indices, self._direction(), round(self.spring.value(), 4),
+                         round(self.length.value(), 4))  # fmt: skip
+
+    def preview(self, step: Step) -> str:
+        step.apply(self.main.data)  # raises with the reason when it cannot be done
+        note = step.describe() + "."
+        if step.kind == "plane":
+            note += " The direction is the plane's normal."
+        return note + " Shown as blue guides in the view; a relaxation here honours them."

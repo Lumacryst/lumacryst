@@ -198,6 +198,10 @@ def standard_commands() -> list[Command]:
         C("view.pipeline", "Pipeline", "View", "Window", "list-ordered",
           "The steps behind this structure: switch off, reorder, edit or remove them, "
           "and walk the history (O02)", checkable=True, shortcut="Ctrl+Shift+P"),
+        C("view.scene", "Scene", "View", "Window", "list-checks",
+          "What is in the view, with a tick box each: the cell, the bonds and every "
+          "element. Untick to hide; double-click an element to select it (E16)",
+          checkable=True),
         C("view.console", "Python Console", "View", "Window", "terminal",
           "Work on the open structure with ASE, pymatgen and NumPy (O01)",
           checkable=True, shortcut="Ctrl+`"),
@@ -283,6 +287,9 @@ def standard_commands() -> list[Command]:
           "Stretch, compress or shear the cell", CELL, size="small"),
         C("build.merge", "Merge", "Build", "Edit", "combine",
           "Stack another structure on this one, or merge it in", S, size="small"),
+        C("build.constrain", "Constraints", "Build", "Edit", "cable",
+          "Hold the selected atoms to a line or a plane, or tie two together with a "
+          "spring; shown as guides in the view (B13)", S, size="small"),
         C("build.fill", "Fill a Region", "Build", "Edit", "droplets",
           "Fill the cell, the vacuum above a slab, or a range with atoms or molecules "
           "at a number or a density, e.g. water (B37)", CELL, size="small"),

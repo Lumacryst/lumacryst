@@ -1053,6 +1053,83 @@ class FixAtoms(Step):
 
 @register_step
 @dataclass(frozen=True)
+class Constrain(Step):
+    """Constrain atoms to a line or a plane, or tie two together with a spring (B13).
+
+    These are ASE's ``FixedLine``, ``FixedPlane`` and ``Hookean``: a relaxation run
+    from the app honours them, and they travel with the structure to ASE.
+    ``kind``: "line" (move only along ``direction``), "plane" (move only in the
+    plane whose normal is ``direction``), "spring" (two atoms; pulled back with
+    ``spring`` eV/Å² once further apart than ``length`` Å, 0 meaning their present
+    distance) or "clear" (remove these constraints from the atoms, or from all
+    atoms when none are given). Fixed atoms are a separate step and are untouched.
+    """
+
+    type_name: ClassVar[str] = "constrain"
+    kind: str = "line"
+    indices: tuple[int, ...] = ()
+    direction: tuple[float, float, float] = (0.0, 0.0, 1.0)
+    spring: float = 5.0
+    length: float = 0.0
+
+    KINDS: ClassVar[tuple[str, ...]] = ("line", "plane", "spring", "clear")
+
+    def apply(self, data):
+        from ase.constraints import FixedLine, FixedPlane, Hookean
+
+        if self.kind not in self.KINDS:
+            raise StepError(f"constraint must be one of {', '.join(self.KINDS)}")
+        s = _structure(data)
+        idx = _check_indices(self.indices, len(s)) if self.indices else np.zeros(0, int)
+        chosen = {int(i) for i in idx}
+        atoms = s.to_ase()
+        if self.kind == "clear" and not chosen:
+            chosen = set(range(len(atoms)))
+        elif not chosen:
+            raise StepError("select the atoms to constrain first")
+        kept = []
+        for c in atoms.constraints:  # take the chosen atoms out of what they had before
+            if isinstance(c, FixedLine | FixedPlane):
+                rest = [int(i) for i in np.atleast_1d(c.index) if int(i) not in chosen]
+                if rest:
+                    kept.append(type(c)(rest, c.dir))
+            elif isinstance(c, Hookean) and self.kind in ("spring", "clear"):
+                if not chosen.issuperset(int(i) for i in c.indices):
+                    kept.append(c)
+            else:
+                kept.append(c)
+        if self.kind in ("line", "plane"):
+            d = np.asarray(self.direction, float)
+            if d.shape != (3,) or not np.all(np.isfinite(d)) or np.linalg.norm(d) < 1e-9:
+                raise StepError("the direction needs three numbers that are not all zero")
+            make = FixedLine if self.kind == "line" else FixedPlane
+            kept.append(make(sorted(chosen), d / np.linalg.norm(d)))
+        elif self.kind == "spring":
+            if len(chosen) != 2:
+                raise StepError("a spring joins exactly two atoms")
+            if not 0 < self.spring <= 1000:
+                raise StepError("the spring constant must be between 0 and 1000 eV/Å²")
+            a, b = sorted(chosen)
+            length = float(self.length) or float(atoms.get_distance(a, b, mic=atoms.cell.rank == 3))
+            if length <= 0:
+                raise StepError("the spring's length must be positive")
+            kept.append(Hookean(a, b, float(self.spring), length))
+        atoms.set_constraint(kept)
+        return _rebuild(data, atoms)
+
+    def describe(self):
+        n = _plural(len(set(self.indices)), "atom")
+        if self.kind == "clear":
+            return f"Remove constraints from {n if self.indices else 'all atoms'}"
+        if self.kind == "spring":
+            return "Spring between 2 atoms"
+        x, y, z = (f"{v:g}" for v in self.direction)
+        what = "to a line along" if self.kind == "line" else "to the plane normal to"
+        return f"Constrain {n} {what} [{x} {y} {z}]"
+
+
+@register_step
+@dataclass(frozen=True)
 class DensityDifference(Step):
     """Add other volumetric files to the current grid with weights, e.g. AB − A − B
     (F03). The result becomes the first channel, named "difference"."""

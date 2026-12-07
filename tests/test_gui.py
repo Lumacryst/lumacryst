@@ -3508,3 +3508,152 @@ def test_fill_dialog_by_count_and_density(window, pt111_file):
     d.impurities.setText("Kryptonite: 3")
     assert not d.ok.isEnabled()
     d.deleteLater()
+
+
+def test_energy_graph_follows_playback_and_takes_clicks(window, tmp_path):
+    """Dynamics → Run Log on the open trajectory: the marker is on the frame in the
+    view, moves with it, and a click on the plot goes to that frame."""
+    from types import SimpleNamespace
+
+    from ase import Atoms
+    from ase.calculators.singlepoint import SinglePointCalculator
+
+    frames = []
+    for k in range(8):
+        a = Atoms("Cu2", positions=[(0, 0, 0), (2.2 + 0.05 * k, 0, 0)], cell=[8, 8, 8], pbc=True)
+        a.calc = SinglePointCalculator(a, energy=-3.0 + 0.1 * (k - 4) ** 2)
+        frames.append(a)
+    path = tmp_path / "run.extxyz"
+    write(path, frames)
+    window.open_file(path)
+    window.show_plots(3)
+    plots = window.plots_window
+    assert plots.log_from_trajectory() and plots.log_follows, plots.log_note.toPlainText()
+    plots.log_series.setCurrentIndex(plots.log_series.findData("energy"))
+    assert plots._marker is not None and plots._marker.get_xdata()[0] == 0
+    window.timeline.set_frame(5)
+    assert plots._marker.get_xdata()[0] == 5  # followed, without a replot
+    assert plots.frame_at(2.4) == 2 and plots.frame_at(99) == 7
+    plots._log_clicked(SimpleNamespace(inaxes=object(), xdata=6.2))
+    assert window.document.frame == 6 and plots._marker.get_xdata()[0] == 6
+    plots._log_clicked(SimpleNamespace(inaxes=None, xdata=1.0))  # outside the axes
+    assert window.document.frame == 6
+    # A log read from a file is not the frames: no marker, no jumping.
+    (tmp_path / "OSZICAR").write_text(
+        "   1 F= -.10000000E+02 E0= -.10000000E+02  d E =-.100000E+02\n"
+        "   2 F= -.10100000E+02 E0= -.10100000E+02  d E =-.100000E-00\n"
+    )
+    assert plots.load_log(tmp_path / "OSZICAR") and not plots.log_follows
+    assert plots._marker is None and plots.frame_at(1.0) is None
+    plots.close()
+
+
+def test_constraint_dialog_and_guides_in_the_view(window, pt111_file):
+    from lumacryst.gui.structure_dialogs import ConstraintDialog
+
+    window.open_file(pt111_file)
+    before = len(window.graph.render_scene.lines)
+    d = ConstraintDialog(window)
+    assert not d.ok.isEnabled() and "Select" in d.note.text()
+    window.set_selection([20, 21])
+    d._update()
+    assert d.ok.isEnabled() and "line along [0 0 1]" in d.note.text()
+    d.kind.setCurrentIndex(d.kind.findData("plane"))
+    assert "normal" in d.note.text() and not d.spring.isEnabled()
+    assert window.apply_step(d.step())
+    assert len(window.graph.render_scene.lines) == before + 1  # the guides are drawn
+    window.set_selection([20, 21])  # an edit clears the selection
+    d.kind.setCurrentIndex(d.kind.findData("spring"))
+    assert d.spring.isEnabled() and d.ok.isEnabled()
+    window.set_selection([20])
+    d._update()
+    assert not d.ok.isEnabled() and "two atoms" in d.note.text()
+    window.undo()
+    assert len(window.graph.render_scene.lines) == before
+    d.deleteLater()
+
+
+def test_grab_and_rotate_in_the_window(window, pt111_file):
+    from types import SimpleNamespace
+
+    window.open_file(pt111_file)
+    window.view_along(2)
+    key = lambda k: window._on_key(SimpleNamespace(key=k))  # noqa: E731
+    before = window.data.structure.positions.copy()
+    key("g")
+    assert window._manip is None  # nothing selected, nothing to move
+    window.set_selection([24, 25])
+    key("g")
+    assert window._manip["mode"] == "move"
+    window._on_move(SimpleNamespace(x=100, y=100))  # where the pointer was
+    window._on_move(SimpleNamespace(x=140, y=100))
+    shift = window._manip["shift"].copy()
+    assert np.linalg.norm(shift) > 0.1 and abs(shift[2]) < 1e-6  # in the plane of the screen
+    ghost = [b for b in window.graph.render_scene.spheres if b.role == "preview"]
+    assert len(ghost) == 1 and np.allclose(ghost[0].centers, before[[24, 25]] + shift, atol=1e-5)
+    assert np.allclose(window.data.structure.positions, before)  # not applied yet
+    key("z")  # lock to z: a sideways drag seen along z moves nothing
+    assert window._manip["axis"] == "z" and np.allclose(window._manip["shift"], 0, atol=1e-6)
+    key("z")  # the same key frees it again
+    assert window._manip["axis"] is None and np.allclose(window._manip["shift"], shift)
+    key("Enter")
+    after = window.data.structure.positions
+    assert window._manip is None and np.allclose(after[[24, 25]], before[[24, 25]] + shift)
+    assert np.allclose(after[:24], before[:24]) and window.selection == {24, 25}
+    assert window.document.undo_label == "Move 2 atoms"
+    window.undo()
+    # Rotate, then Esc: nothing changes and no step is made.
+    window.set_selection([24, 25, 26])
+    key("r")
+    window._on_move(SimpleNamespace(x=0, y=0))
+    window._on_move(SimpleNamespace(x=90, y=0))
+    assert window._manip["degrees"] == 45
+    window.clear_selection()  # what Esc is bound to
+    assert window._manip is None and window.selection == {24, 25, 26}
+    assert np.allclose(window.data.structure.positions, before)
+    # Rotate and accept with a click: distances inside the group are kept.
+    key("r")
+    window._on_move(SimpleNamespace(x=0, y=0))
+    window._on_move(SimpleNamespace(x=60, y=0))
+    assert window.finish_manipulation(True)
+    p = window.data.structure.positions[[24, 25, 26]]
+    q = before[[24, 25, 26]]
+    assert np.allclose(np.linalg.norm(p[0] - p[1]), np.linalg.norm(q[0] - q[1]))
+    assert np.allclose(p.mean(0), q.mean(0)) and not np.allclose(p, q)
+    assert window.document.undo_label == "Rotate by 30.0°, 3 atoms"
+    window.undo()
+
+
+def test_scene_panel_hides_and_selects(window, tmp_path):
+    from ase.build import bulk
+    from PySide6.QtCore import Qt
+
+    path = tmp_path / "NaCl.vasp"
+    write(path, bulk("NaCl", "rocksalt", a=5.64, cubic=True), format="vasp")
+    window.open_file(path)
+    window.toggle_scene(True)
+    panel = window.scene_panel
+    assert window.actions["view.scene"].isChecked()
+    assert [panel.tree.topLevelItem(i).text(0) for i in range(4)] == [
+        "Unit cell", "Bonds", "Cl   (4 atoms)", "Na   (4 atoms)",
+    ]  # fmt: skip
+    unchecked, checked = Qt.CheckState.Unchecked, Qt.CheckState.Checked
+    panel.row("el:Cl").setCheckState(0, unchecked)
+    chlorine = {i for i, x in enumerate(window.data.structure.symbols) if x == "Cl"}
+    assert window.hidden == chlorine and "4 hidden" in panel.row("el:Cl").text(0)
+    panel._picked(panel.row("el:Na"))
+    assert window.selection == set(range(8)) - chlorine
+    panel.row("cell").setCheckState(0, unchecked)
+    assert window.style_.show_cell is False
+    panel.row("bonds").setCheckState(0, unchecked)
+    assert window.style_.show_bonds is False
+    window.show_all()  # hiding here is the ordinary hidden set
+    assert panel.row("el:Cl").checkState(0) == checked and not window.hidden
+    window.hidden = {next(iter(chlorine))}
+    window.refresh()
+    assert panel.row("el:Cl").checkState(0) == Qt.CheckState.PartiallyChecked
+    window.hidden = set()
+    window.set_style(show_cell=True, show_bonds=True)
+    assert panel.row("cell").checkState(0) == checked
+    window.toggle_scene(False)
+    assert not window.actions["view.scene"].isChecked()
