@@ -199,7 +199,8 @@ def test_cover_art_renders_in_the_child_process_with_previews():
 def test_renderer_validation_passes():
     """The checks that need the path tracer run in their own process, as renders do."""
     out = subprocess.run([sys.executable, str(ROOT / "validation" / "publication.py")],
-                         capture_output=True, text=True, timeout=1500)  # fmt: skip
+                         capture_output=True, text=True, encoding="utf-8", errors="replace",
+                         timeout=1500)  # fmt: skip
     assert out.returncode == 0, out.stdout[-3000:] + out.stderr[-2000:]
     assert "skipped: the path tracer" not in out.stdout
 

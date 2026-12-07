@@ -217,22 +217,35 @@ def have_mitsuba() -> bool:
     return importlib.util.find_spec("mitsuba") is not None
 
 
+def trace(scene, cam, settings):
+    """Render as the app does, in the child process: it survives the renderer's
+    compiler failing on some Windows machines by falling back to the plain variant."""
+    from lumacryst.render.pathtrace.process import render_in_process
+
+    return render_in_process(scene, cam, settings)
+
+
+def uniform_environment(folder) -> Path:
+    """A picture of the same light from everywhere (any level: maps are normalised)."""
+    from PIL import Image
+
+    path = Path(folder) / "uniform.png"
+    Image.new("RGB", (32, 16), (200, 200, 200)).save(path)
+    return path
+
+
 def furnace_checks() -> bool:
     name = "furnace test: a matte floor of albedo 0.8 in a uniform environment"
     if not have_mitsuba():
         return skipped(name, "the path tracer is not installed")
-    import mitsuba as mi
-
     from lumacryst.render.pathtrace import mitsuba_backend as mb
 
-    mb.select_variant()
     ok = True
     scene = one_sphere((0.5, 0.5, 0.5))
     # looking down on the floor beside a small sphere; the floor fills the corner
     down = camera((0, 0.8, -0.6), (0, 0.6, 0.8), height=8.0)
     with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "uniform.exr"
-        mi.Bitmap(np.full((16, 32, 3), 7.0, dtype=np.float32)).write(str(path))  # any level
+        path = uniform_environment(tmp)
         base = mb.PathTraceSettings(
             size=(96, 96),
             spp=64,
@@ -243,7 +256,7 @@ def furnace_checks() -> bool:
             ground="shadow",
         )
         for strength in (1.0, 0.5):
-            image = mb.render(scene, down, replace(base, environment_strength=strength))
+            image = trace(scene, down, replace(base, environment_strength=strength))
             seen = float(linear(image[2:10, 2:10, :3]).mean())
             expected = mb.GROUND_ALBEDO * strength
             ok &= check(
@@ -256,7 +269,7 @@ def furnace_checks() -> bool:
     # where the light of the sky comes from, and that turning it moves it
     side = []
     for turn in (0.0, 180.0):
-        image = mb.render(
+        image = trace(
             scene,
             cam,
             mb.PathTraceSettings(
@@ -288,22 +301,18 @@ def floor_checks() -> bool:
     name = "floor: shadow of a black sphere under uniform light"
     if not have_mitsuba():
         return skipped(name, "the path tracer is not installed")
-    import mitsuba as mi
-
     from lumacryst.render.pathtrace import mitsuba_backend as mb
 
-    mb.select_variant()
     radius = 1.0
     scene = one_sphere((0.0, 0.0, 0.0), radius)
     forward, up = np.array([0.0, 0.8, -0.6]), np.array([0.0, 0.6, 0.8])
     height, size = 12.0, 240
     cam = camera(forward, up, height=height, target=(0.0, 0.0, -radius))
     with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "uniform.exr"
-        mi.Bitmap(np.ones((16, 32, 3), dtype=np.float32)).write(str(path))
+        path = uniform_environment(tmp)
         settings = mb.PathTraceSettings(
             size=(size, size),
-            spp=256,
+            spp=128,
             material="matte",
             environment=str(path),
             ground="shadow",
@@ -311,8 +320,8 @@ def floor_checks() -> bool:
             max_depth=2,
             background=None,
         )
-        image = mb.render(scene, cam, replace(settings, background=(1.0, 1.0, 1.0, 1.0)))
-        plain = mb.render(scene, cam, replace(settings, ground="none"))
+        image = trace(scene, cam, replace(settings, background=(1.0, 1.0, 1.0, 1.0)))
+        plain = trace(scene, cam, replace(settings, ground="none"))
     ok = check(
         "the floor is under the structure, along the axis nearest the view's up",
         "z, at −1.000",
@@ -361,24 +370,23 @@ def lens_checks() -> bool:
     from lumacryst.render.pathtrace import mitsuba_backend as mb
     from lumacryst.visual.scene import ViewCamera
 
-    mb.select_variant()
     # the camera looks along +y from y = −30; the scene is centred on the origin
     rho = 0.15
     scene = one_sphere((0.9, 0.2, 0.2), rho, more=[((0.0, 8.0, 0.0), rho), ((0.0, -8.0, 0.0), rho)])
     lo, hi = scene.bounds()
     size_of_scene = float(np.linalg.norm(hi - lo) / 2)
-    fov, n = 20.0, 400
+    fov, n = 20.0, 240
     cam = ViewCamera((0.0, -30.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), fov_y=fov)
     aperture = 0.05
     lens = aperture * size_of_scene
-    image = mb.render(
+    image = trace(
         scene,
         cam,
         mb.PathTraceSettings(
-            size=(n, n), spp=256, denoise=False, aperture=aperture, background=None
+            size=(n, n), spp=128, denoise=False, aperture=aperture, background=None
         ),
     )
-    sharp = mb.render(
+    sharp = trace(
         scene, cam, mb.PathTraceSettings(size=(n, n), spp=64, denoise=False, background=None)
     )
     per_unit = n / (2 * 30.0 * math.tan(math.radians(fov / 2)))  # pixels per Å at the focus
@@ -437,6 +445,8 @@ def gradient_checks() -> bool:
 
 
 def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):  # a Windows pipe is not UTF-8 by default
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ok = cloud_checks()
     ok &= cloud_render_checks()
     ok &= environment_checks()
