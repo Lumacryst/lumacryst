@@ -348,8 +348,9 @@ def standard_commands() -> list[Command]:
         C("surface.ordering", "Chemical Ordering", "Surface", "Alloys", "shuffle",
           "Random and symmetric alloy orderings, layer by layer or shell by shell (D11)",
           SLAB_OR_CLUSTER),
-        P("surface.ga", "Genetic Algorithm", "Surface", "Alloys", "dna",
-          "Global optimisation of nanoalloys and adlayers", "D12", SLAB_OR_CLUSTER),
+        C("surface.ga", "Genetic Algorithm", "Surface", "Alloys", "dna",
+          "Search for the lowest-energy arrangement of the elements in an alloy particle "
+          "or slab, with the in-app calculators (D12)", S, size="small"),
         C("surface.wulff", "Wulff Shape", "Surface", "Shape", "gem",
           "The equilibrium habit from surface energies, and the atoms it implies (D14)",
           CELL, size="large"),
@@ -358,8 +359,9 @@ def standard_commands() -> list[Command]:
         P("surface.free_energy", "Free-Energy Corrections", "Surface", "Catalysis",
           "thermometer", "ZPE, ∫C dT and TS from vibrational frequencies, adsorbates and gases",
           "D16"),
-        P("surface.reaction", "Reaction Diagram", "Surface", "Catalysis", "chart-line",
-          "Free-energy and reaction-pathway diagrams", "D18"),
+        C("surface.reaction", "Reaction Diagram", "Surface", "Catalysis", "chart-line",
+          "Free-energy diagrams from typed energies: steps, barriers, the limiting "
+          "step, and the limiting potential of electrochemical steps (D18)", size="small"),
         # ================================================================ Analyze
         C("analyze.measure", "Measure", "Analyze", "Geometry", "ruler",
           "Click atoms to measure distances, angles and dihedrals", S, checkable=True,
@@ -398,6 +400,9 @@ def standard_commands() -> list[Command]:
           CELL, size="large"),
         C("analyze.saed", "Electron Diffraction", "Analyze", "Experiments",
           "aperture", "Single-crystal SAED patterns down any beam direction (H09)", CELL),
+        C("analyze.leed", "LEED Pattern", "Analyze", "Experiments", "circle-dot",
+          "Where the LEED spots of a slab are at a beam energy: substrate and "
+          "superstructure spots, with Wood's notation (H10)", SLAB, size="small"),
         C("analyze.stm", "STM Image", "Analyze", "Experiments", "scan-line",
           "Tersoff-Hamann STM images from a partial charge density (H08)", VOL),
         C("analyze.structure_id", "Identify", "Analyze", "Structure ID", "fingerprint",
@@ -464,6 +469,12 @@ def standard_commands() -> list[Command]:
         C("elec.unfold", "Unfold Bands", "Electronic", "Bands", "unfold-horizontal",
           "The primitive-cell band structure of a supercell, from its WAVECAR "
           "(Popescu-Zunger weights); writes the K-points to run (J05)", CELL, size="small"),
+        C("elec.bands3d", "3D Bands", "Electronic", "Bands", "mountain-snow",
+          "Bands as surfaces over a plane of the Brillouin zone, for 2D materials, from "
+          "a run on a uniform k-mesh (J07)", ELEC, size="small"),
+        C("elec.cohp", "COHP", "Electronic", "Bands", "link",
+          "Bonding analysis from LOBSTER: COHP, COOP or COBI per bond against energy, "
+          "and its integral to the Fermi level (J08)", size="small"),
         C("elec.fermi", "Fermi Surface", "Electronic", "Bands", "orbit",
           "Fermi-surface sheets in the Brillouin zone from a run on a uniform k-mesh (J06)",
           ELEC, size="small"),
@@ -493,6 +504,12 @@ def standard_commands() -> list[Command]:
         P("elec.elastic", "Elastic Constants", "Electronic", "Properties", "stretch-horizontal",
           "Cij from strained runs, moduli, Born stability; and the strained inputs (K01, K02)",
           "K01", CELL),
+        C("elec.elastic_surface", "Elastic Anisotropy", "Electronic", "Properties", "globe",
+          "Young's modulus, linear compressibility, shear modulus and Poisson's ratio "
+          "in every direction, as 3D surfaces, from Cij (K03)", size="small"),
+        C("elec.phase", "Phase Diagram", "Electronic", "Properties", "triangle",
+          "Convex-hull phase diagrams from your energies, and Pourbaix diagrams from "
+          "formation free energies or the Materials Project (K07)", size="small"),
         P("elec.eos", "Equation of State", "Electronic", "Properties", "chart-scatter",
           "E(V) fits (Birch–Murnaghan, Vinet, ...) and the strained inputs for them", "K04"),
         C("elec.optical", "Optical", "Electronic", "Properties", "sun",

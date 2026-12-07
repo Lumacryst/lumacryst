@@ -151,12 +151,12 @@ def test_tools_enable_with_context(window, h2o_file, tmp_path):
     # tooltip names the feature it belongs to.
     # (whichever tool this names has to be one that is still planned: when it gets
     # built, this test is the reminder to point it at another one)
-    planned = window.actions["surface.ga"]
+    planned = window.actions["build.crack"]
     assert not planned.isEnabled()
-    assert "future version" in planned.toolTip() and "D12" in planned.toolTip()
+    assert "future version" in planned.toolTip() and "B32" in planned.toolTip()
     assert planned.isVisible() or True  # still in the ribbon, just greyed out
 
-    window.open_file(h2o_file)  # a molecule: surface tools don't apply either way
+    window.open_file(h2o_file)  # with a structure open it is still not built
     assert not planned.isEnabled()
     built = window.actions["surface.sites"]  # built, and needs a slab or cluster
     assert not built.isEnabled() and "slab or cluster" in built.toolTip()
