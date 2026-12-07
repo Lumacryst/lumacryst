@@ -50,9 +50,12 @@ _CLOUD = """$$ if mode == 'cloud'
         let the_coord = start_coord;
         for (var iter=0.0; iter<nstepsf; iter=iter+1.0) {
             let coord = start_coord + (iter + 0.5) * step_coord;
-            let value = sample_vol(coord, sizef);
+            // an explicit level: sampling with implicit derivatives inside a loop is
+            // what Direct3D's compiler refuses (it must unroll such a loop, and cannot)
+            let value = textureSampleLevel(t_img, s_vol, coord.xyz, 0.0);
             let color = sampled_value_to_color(value);
-            let a = 1.0 - pow(1.0 - clamp(color.a, 0.0, 0.999), step_voxels);
+            // no early exit either: a saturated ray adds nothing anyway (w goes to zero)
+            let a = 1.0 - pow(max(1.0 - clamp(color.a, 0.0, 0.999), 0.001), step_voxels);
             $$ if colorspace == 'srgb'
                 let physical_color = srgb2physical(color.rgb);
             $$ else
@@ -60,7 +63,6 @@ _CLOUD = """$$ if mode == 'cloud'
             $$ endif
             let w = (1.0 - acc.a) * a;
             acc = vec4<f32>(acc.rgb + w * physical_color, acc.a + w);
-            if (acc.a > 0.995) { break; }
         }
         if (acc.a < 0.002) { discard; }
 
