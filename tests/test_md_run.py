@@ -130,7 +130,10 @@ def test_slurm_and_pbs_scripts():
     assert js.submit_command(spec) == "sbatch job.sh"
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+@pytest.mark.skipif(
+    os.name == "nt" or shutil.which("bash") is None,
+    reason="needs a real bash (on Windows `bash` may be the WSL launcher with no distro)",
+)
 def test_scripts_are_valid_bash(tmp_path):
     for scheduler in js.SCHEDULERS:
         for code in js.CODES:
