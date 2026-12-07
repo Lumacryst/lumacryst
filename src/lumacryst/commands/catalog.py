@@ -283,6 +283,9 @@ def standard_commands() -> list[Command]:
           "Stretch, compress or shear the cell", CELL, size="small"),
         C("build.merge", "Merge", "Build", "Edit", "combine",
           "Stack another structure on this one, or merge it in", S, size="small"),
+        C("build.fill", "Fill a Region", "Build", "Edit", "droplets",
+          "Fill the cell, the vacuum above a slab, or a range with atoms or molecules "
+          "at a number or a density, e.g. water (B37)", CELL, size="small"),
         C("build.rattle", "Rattle", "Build", "Edit", "waves",
           "Displace atoms at random, or push apart atoms that are too close", S,
           size="small"),

@@ -3474,3 +3474,23 @@ def test_ribbon_icon_grid_is_even_and_every_tool_has_its_own_icon(window):
     some = next(b for b in ribbon.buttons() if b.property("ribbonSize") == "large")
     assert some.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextUnderIcon
     ribbon.set_labels("grid", remember=False)
+
+
+def test_fill_dialog_by_count_and_density(window, pt111_file):
+    from lumacryst.gui.structure_dialogs import FillDialog
+
+    window.open_file(pt111_file)
+    assert window.actions["build.fill"].isEnabled()
+    d = FillDialog(window)
+    d.region.setCurrentIndex(d.region.findData("above"))
+    assert d.lo[2].value() > 0.3 and not d.lo[2].isEnabled()  # starts above the top layer
+    d.count.setValue(5)
+    assert d.ok.isEnabled() and "5 H2O placed" in d.note.text()
+    assert window.apply_step(d.step()) and len(window.data.structure) == 27 + 15
+    window.undo()
+    d.by.setCurrentIndex(d.by.findData("density"))
+    d.density.setValue(1.0)
+    assert d.step().count > 5 and d.ok.isEnabled()
+    d.species.setText("Zz9")
+    assert not d.ok.isEnabled() and "not an element" in d.note.text()
+    d.deleteLater()

@@ -133,6 +133,15 @@ def _shape_changed(before, after, tolerance: float = RESHAPE_TOLERANCE) -> bool:
     return bool(np.any(np.abs(after - before) / scale > tolerance))
 
 
+#: What Export Image offers. "drawing" in a filter's name means vector art; the
+#: plain PDF is the same picture as the PNG, on a page.
+EXPORT_FILTERS = (
+    "PNG image (*.png);;JPEG image (*.jpg);;TIFF image (*.tif);;"
+    "PDF, the same picture (*.pdf);;"
+    "SVG vector drawing (*.svg);;PDF vector drawing (*.pdf);;EPS vector drawing (*.eps)"
+)
+
+
 class MainWindow(QMainWindow):
     #: Every window this one opened (A08). Qt frees a parentless window as soon as
     #: nothing refers to it, so the references live here and go when a window closes.
@@ -2031,8 +2040,13 @@ class MainWindow(QMainWindow):
             scale.addItem(f"{k}×  ({int(w * k)} × {int(h * k)} px)", k)
         scale.setCurrentIndex(1)
         transparent = QCheckBox("Transparent background")
+        white = QCheckBox("White background")
+        white.setToolTip("Save on white whatever the canvas colour is. The view does not change.")
+        white.setChecked(self._dark_canvas())  # a dark canvas is for working, not for a page
+        transparent.toggled.connect(lambda on: white.setEnabled(not on))
         form = QFormLayout(dlg)
         form.addRow("Resolution", scale)
+        form.addRow("", white)
         form.addRow("", transparent)
         bb = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -2042,37 +2056,64 @@ class MainWindow(QMainWindow):
         form.addRow(bb)
         if not exec_modal(dlg):
             return
-        path, _ = QFileDialog.getSaveFileName(
-            self,
-            "Save Image",
-            "structure.png",
-            "PNG image (*.png);;SVG drawing (*.svg);;PDF drawing (*.pdf);;EPS drawing (*.eps)",
-        )
+        path, chosen = QFileDialog.getSaveFileName(self, "Save Image", "structure.png",
+                                                   EXPORT_FILTERS)  # fmt: skip
         if path:
-            self.export_image(path, scale.currentData(), transparent.isChecked())
+            from lumacryst.io.images import suffix_for_filter
 
-    def export_image(self, path: str | Path, scale: int = 2, transparent: bool = False) -> Path:
-        """Save the view. A vector suffix writes real vector art, not a wrapped PNG (G04)."""
-        from PIL import Image
+            self.export_image(
+                suffix_for_filter(path, chosen), scale.currentData(), transparent.isChecked(),
+                vector="drawing" in chosen, white_background=white.isChecked(),
+            )  # fmt: skip
 
-        from lumacryst.render.export import vector
+    def _dark_canvas(self) -> bool:
+        from lumacryst.visual.build import is_dark
+
+        return bool(is_dark(self.style_.background))
+
+    def export_image(
+        self, path: str | Path, scale: int = 2, transparent: bool = False,
+        vector: bool | None = None, white_background: bool = False,
+    ) -> Path:  # fmt: skip
+        """Save the view.
+
+        ``vector``: draw vector art (G04) instead of saving the rendered picture.
+        None decides from the suffix: .svg and .eps are always drawings and .pdf is
+        one unless told otherwise, which is what the command line has always done.
+        ``vector=False`` with a .pdf puts the same picture as the PNG on a PDF page.
+        ``white_background``: save on white whatever the canvas is; the cell edges
+        and labels take the colour that shows on white. The view is not changed.
+        """
+        from lumacryst.io.images import save_picture
+        from lumacryst.render.export import vector as vector_art
 
         path = Path(path)
         w, h = self.canvas.get_logical_size()
         size = (max(16, int(w * scale)), max(16, int(h * scale)))
-        rs = build_scene(self.data, self.style_)
-        if path.suffix.lower() in vector.FORMATS:
+        style = self.style_
+        if white_background and not transparent:
+            style = replace(style, background=(1.0, 1.0, 1.0, 1.0), background_mode="white",
+                            background_top_mode="none")  # fmt: skip
+        rs = build_scene(self.data, style)
+        suffix = path.suffix.lower()
+        if vector is None:
+            vector = suffix in vector_art.FORMATS
+        if vector and suffix not in vector_art.FORMATS:
+            vector = False  # a drawing was asked for under a picture's name
+        if not vector and suffix == ".svg":
+            vector = True  # there is no such thing as an SVG of pixels here
+        if vector:
             page = (max(16, int(w)), max(16, int(h)))  # vector art needs no up-scaling
             scene = replace(rs, camera=self._camera_spec(rs))
-            _written, warnings = vector.write(scene, path, size=page, transparent=transparent)
+            _written, warnings = vector_art.write(scene, path, size=page, transparent=transparent)
             for why in warnings:
                 self.statusBar().showMessage(why, 12000)
             if not warnings:
                 self.statusBar().showMessage(f"Saved {path.name} as vector art", 6000)
             return path
         img = render_image(rs, size=size, camera_state=self.camera.get_state(),
-                           transparent=transparent, style=self.style_)  # fmt: skip
-        Image.fromarray(img).save(path)
+                           transparent=transparent, style=style)  # fmt: skip
+        save_picture(img, path, dpi=72.0 * scale)
         self.statusBar().showMessage(f"Saved {path.name} ({size[0]} × {size[1]})", 6000)
         return path
 
@@ -3683,7 +3724,8 @@ class MainWindow(QMainWindow):
         for cid, name in (("build.strain", "StrainDialog"), ("build.clean", "CleanDialog"),
                           ("build.center", "CenterDialog"),
                           ("build.orient", "OrientDialog"), ("build.merge", "MergeDialog"),
-                          ("build.rattle", "RattleDialog")):  # fmt: skip
+                          ("build.rattle", "RattleDialog"),
+                          ("build.fill", "FillDialog")):  # fmt: skip
             r.bind(cid, lambda _n=name: self.structure_dialog(_n))
         r.bind("view.properties", self.show_properties)
         r.bind("analyze.measure", self.set_measure_mode)

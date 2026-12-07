@@ -8,6 +8,12 @@ version is 0, a minor bump may change behaviour.
 ## [Unreleased]
 
 ### Fixed
+- **Export honours the file type you pick.** Choosing PDF and leaving the
+  suggested name `structure.png` used to write a PNG. The chosen type now sets
+  the suffix.
+- **A PDF export is the picture you see.** PDF used to mean the vector drawing,
+  which is a different rendering of the scene; that is now its own, clearly
+  named choice.
 - **Cleave Slab now makes the vacuum you type.** The slab generator only
   promised at least that much and rounded up to whole stacking periods, so 15 Å
   on Pt(111) came out as 22.6 Å. Slabs in existing projects are not changed.
@@ -33,6 +39,17 @@ version is 0, a minor bump may change behaviour.
   free, and has a Done button.
 
 ### Added
+- **Build → Fill a Region (B37).** Fill the whole cell, the vacuum above a slab,
+  or a range you choose with an element or a molecule (water, CO2, argon…), by a
+  number of copies or a density in g/cm³. Copies get random orientations and
+  keep a closest distance from everything else; what does not fit is reported,
+  not forced in. It makes a starting point for a relaxation or MD run.
+- **Export Image: white background.** A tick box saves on white whatever the
+  canvas colour, and is on by default when the canvas is dark. The view is not
+  changed.
+- **Export Image: more formats.** JPEG, TIFF, and a PDF holding the same picture
+  as the PNG, beside the vector drawings. The path tracer saves TIFF, JPEG and
+  PDF too.
 - **Play a reaction path (B16).** Electronic → Interpolate a Path has a "Play
   the path" button: the images open in a new tab and play from the first to the
   last and back. The timeline has a "Back & forth" switch for any trajectory.

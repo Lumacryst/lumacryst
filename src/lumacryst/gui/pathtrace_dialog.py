@@ -293,17 +293,19 @@ class PathTraceDialog(QDialog):
     def save_dialog(self) -> None:
         if self.image is None:
             return
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Save Image", "structure-pathtraced.png", "PNG image (*.png)"
-        )
+        path, chosen = QFileDialog.getSaveFileName(
+            self, "Save Image", "structure-pathtraced.png",
+            "PNG image (*.png);;TIFF image (*.tif);;JPEG image (*.jpg);;PDF (*.pdf)",
+        )  # fmt: skip
         if path:
-            self.save(path)
+            from lumacryst.io.images import suffix_for_filter
+
+            self.save(suffix_for_filter(path, chosen))
 
     def save(self, path: str | Path) -> Path:
-        from PIL import Image
+        from lumacryst.io.images import save_picture
 
-        path = Path(path)
-        Image.fromarray(self.image).save(path, dpi=(300, 300))
+        path = save_picture(self.image, Path(path), dpi=300)
         self.status.setText(f"Saved {path.name}.")
         self.window_.statusBar().showMessage(f"Saved {path.name}", 6000)
         return path

@@ -486,3 +486,99 @@ class RattleDialog(_StepDialog):
         if self.only_selected.isChecked() and self.main.selection:
             indices = tuple(sorted(self.main.selection))
         return Rattle(round(self.amplitude.value(), 5), self.seed.value(), indices)
+
+
+class FillDialog(_StepDialog):
+    """Fill a region of the cell with atoms or molecules (B37)."""
+
+    REGIONS = (("The whole cell", "cell"), ("The vacuum above the atoms (along c)", "above"),
+               ("A range you choose", "range"))  # fmt: skip
+
+    def __init__(self, main):
+        from PySide6.QtWidgets import QLineEdit
+
+        super().__init__(main, "Fill a Region")
+        self.species = QLineEdit("H2O")
+        self.species.setToolTip(
+            "An element (Ar, Li) or a molecule from the library (H2O, CO2, NH3)"
+        )
+        self.region = QComboBox()
+        for label, key in self.REGIONS:
+            self.region.addItem(label, key)
+        self.lo = [_spin(0.0, 1.0, 0.0, 0.05) for _ in range(3)]
+        self.hi = [_spin(0.0, 1.0, 1.0, 0.05) for _ in range(3)]
+        self.by = QComboBox()
+        self.by.addItem("A number of copies", "count")
+        self.by.addItem("A density (g/cm³)", "density")
+        self.count = _int_spin(10, 1, 20000)
+        self.density = _spin(0.001, 30.0, 1.0, 0.05, " g/cm³")
+        self.distance = _spin(0.3, 20.0, 2.0, 0.1, " Å")
+        self.distance.setToolTip("No new atom is put closer than this to any other atom")
+        self.seed = _int_spin(0, 0, 10**6)
+        self.form.addRow("Fill with", self.species)
+        self.form.addRow("Region", self.region)
+        self.form.addRow("From (a b c)", _row(*self.lo))
+        self.form.addRow("To (a b c)", _row(*self.hi))
+        self.form.addRow("How much", self.by)
+        self.form.addRow("Copies", self.count)
+        self.form.addRow("Density", self.density)
+        self.form.addRow("Closest approach", self.distance)
+        self.form.addRow("Seed", self.seed)
+        self.species.textChanged.connect(self._update)
+        self.region.currentIndexChanged.connect(self._region_changed)
+        self.by.currentIndexChanged.connect(self._by_changed)
+        for w in (*self.lo, *self.hi, self.density, self.distance):
+            w.valueChanged.connect(self._update)
+        for w in (self.count, self.seed):
+            w.valueChanged.connect(self._update)
+        self._by_changed()
+        self._region_changed()
+
+    def _by_changed(self, *_):
+        by_count = self.by.currentData() == "count"
+        self.count.setEnabled(by_count)
+        self.density.setEnabled(not by_count)
+        self._update()
+
+    def _region_changed(self, *_):
+        key = self.region.currentData()
+        s = self.structure
+        lo, hi = [0.0, 0.0, 0.0], [1.0, 1.0, 1.0]
+        if key == "above" and s is not None and len(s):
+            # from just above the highest atom to the top of the cell
+            top = float((s.to_ase().get_scaled_positions(wrap=True)[:, 2]).max())
+            height = float(np.linalg.norm(np.cross(s.cell[0], s.cell[1]) @ s.cell[2])
+                           / np.linalg.norm(np.cross(s.cell[0], s.cell[1])))  # fmt: skip
+            lo[2] = min(0.99, top + self.distance.value() / max(height, 1e-9))
+        for boxes, values in ((self.lo, lo), (self.hi, hi)):
+            for box, value in zip(boxes, values, strict=True):
+                box.blockSignals(True)
+                if key != "range":
+                    box.setValue(value)
+                box.setEnabled(key == "range")
+                box.blockSignals(False)
+        self._update()
+
+    def step(self) -> Step:
+        from lumacryst.builders.fill import FillError, count_for_density
+        from lumacryst.pipeline.steps import FillRegion
+
+        lo = tuple(round(b.value(), 4) for b in self.lo)
+        hi = tuple(round(b.value(), 4) for b in self.hi)
+        species = self.species.text().strip()
+        count = self.count.value()
+        if self.by.currentData() == "density":
+            try:
+                count = count_for_density(species, self.structure.cell, lo, hi,
+                                          self.density.value())  # fmt: skip
+            except FillError as error:
+                raise ValueError(str(error)) from error
+            if count < 1:
+                raise ValueError("that density is less than one copy in this region")
+        return FillRegion(species, int(count), lo, hi, round(self.distance.value(), 3),
+                          self.seed.value())  # fmt: skip
+
+    def preview(self, step: Step) -> str:
+        if len(self.structure) + step.count > 60000:
+            return f"Would try to place {step.count} {step.species}."
+        return step.apply(self.main.data).metadata.get("fill", step.describe())

@@ -579,6 +579,48 @@ class Twist(Step):
 
 @register_step
 @dataclass(frozen=True)
+class FillRegion(Step):
+    """Fill a box of the cell with copies of an atom or a molecule (B37).
+
+    ``lo`` and ``hi`` are fractional coordinates. ``seed`` is kept in the step, so a
+    project reopened later holds the same arrangement it was saved with.
+    """
+
+    type_name: ClassVar[str] = "fill_region"
+    species: str = "H2O"
+    count: int = 10
+    lo: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    hi: tuple[float, float, float] = (1.0, 1.0, 1.0)
+    min_distance: float = 2.0
+    seed: int = 0
+
+    def __post_init__(self):
+        object.__setattr__(self, "lo", tuple(float(x) for x in self.lo))
+        object.__setattr__(self, "hi", tuple(float(x) for x in self.hi))
+
+    def apply(self, data):
+        from lumacryst.builders.fill import FillError, fill_region
+
+        s = _structure(data)
+        if not s.has_cell:
+            raise StepError("filling a region needs a unit cell")
+        try:
+            out, report = fill_region(s.to_ase(), self.species, int(self.count), self.lo, self.hi,
+                                      float(self.min_distance), int(self.seed))  # fmt: skip
+        except FillError as error:
+            raise StepError(str(error)) from error
+        if report.placed == 0:
+            raise StepError("nothing fitted in that region: allow the copies closer together, "
+                            "or choose a larger region")  # fmt: skip
+        built = _rebuild(data, out)
+        return built.replace(metadata={**built.metadata, "fill": report.summary()})
+
+    def describe(self):
+        return f"Fill with {self.count} {self.species}"
+
+
+@register_step
+@dataclass(frozen=True)
 class SetVelocities(Step):
     """Draw initial velocities from a Maxwell–Boltzmann distribution (B36).
 
