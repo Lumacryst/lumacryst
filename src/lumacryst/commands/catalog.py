@@ -79,6 +79,12 @@ def standard_commands() -> list[Command]:
           shortcut="Del", size="small"),
         C("select.all", "Select All", "Home", "Selection", "square-dashed-mouse-pointer",
           "Select every atom", S, shortcut="Ctrl+A", size="small"),
+        C("select.box", "Box Select", "Home", "Selection", "square-dashed",
+          "Drag a rectangle over the atoms to select; Shift adds, Ctrl removes, Alt keeps "
+          "only atoms wholly inside", S, size="small", shortcut="B", checkable=True),
+        C("select.lasso", "Lasso Select", "Home", "Selection", "lasso",
+          "Draw round the atoms to select; Shift adds, Ctrl removes, Alt keeps only "
+          "atoms wholly inside", S, size="small", shortcut="L", checkable=True),
         C("select.invert", "Invert", "Home", "Selection", "flip-horizontal-2",
           "Invert the selection", S, shortcut="Ctrl+I", size="small"),
         C("select.clear", "Clear", "Home", "Selection", "circle-x", "Deselect everything", S,
@@ -421,8 +427,9 @@ def standard_commands() -> list[Command]:
         C("elec.other_codes", "Other Codes", "Electronic", "Setup", "file-code",
           "Quantum ESPRESSO, LAMMPS, CASTEP, ABINIT, FHI-aims and more, with the "
           "preparation each needs (I05)", S),
-        P("elec.job_script", "Job Script", "Electronic", "Setup", "terminal",
-          "SLURM / PBS job script", "I07"),
+        C("elec.job_script", "Job Script", "Electronic", "Setup", "server",
+          "A SLURM or PBS script for running the inputs on a cluster; the VASP build is "
+          "chosen from the INCAR and KPOINTS (I07)", size="small"),
         C("elec.quick_relax", "Quick Relax", "Electronic", "Setup", "zap",
           "Push the structure downhill with EMT or an ML potential, before you "
           "write inputs (I08)",
@@ -488,6 +495,9 @@ def standard_commands() -> list[Command]:
         # ================================================================ Dynamics
         C("dyn.velocities", "Velocities", "Dynamics", "Setup", "wind",
           "Initial velocities from a Maxwell-Boltzmann distribution (B36)", S, size="large"),
+        C("dyn.run_md", "Run MD", "Dynamics", "Setup", "flame",
+          "Molecular dynamics in the app with EMT or a machine-learned potential (NVE, "
+          "NVT, NPT); the run opens as a new tab", S, size="large"),
         C("dyn.play", "Play", "Dynamics", "Playback", "play", "Play the trajectory", TRAJ,
           checkable=True),
         C("dyn.process", "Clean Up", "Dynamics", "Playback", "unfold-vertical",

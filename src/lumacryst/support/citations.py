@@ -504,6 +504,7 @@ BY_FEATURE: dict[str, tuple[str, ...]] = {
     "idpp": ("idpp", "ase"),
     "optical": ("pymatgen",),
     "dband": ("hammer_norskov", "pymatgen"),
+    "md_run": ("ase",),
 }
 
 

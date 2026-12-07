@@ -97,6 +97,8 @@ jobs:
         run: python validation/optical.py
       - name: Wulff habits, carved nanocrystals and Voronoi polycrystals
         run: python validation/shapes.py
+      - name: In-app MD vs free motion, energy conservation, equipartition and the EOS
+        run: python validation/md_run.py
 
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})

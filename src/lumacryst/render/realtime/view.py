@@ -49,6 +49,12 @@ class SceneGraph:
         self.overlay_camera.local.position = (0, 0, 10)
         self.has_overlay = False
         self._overlay_spec: tuple = (None, None, (0, 0))
+        #: Outline of a box or lasso being dragged (in logical pixels, y down), drawn
+        #: over everything by :meth:`render_region`; None when nothing is dragged.
+        self.region = gfx.Scene()
+        self.region_camera = gfx.OrthographicCamera(100, 100)
+        self.region_camera.local.position = (0, 0, 10)
+        self.region_points: np.ndarray | None = None
 
     def set_scene(self, rs: RenderScene) -> None:
         self.render_scene = rs
@@ -176,6 +182,36 @@ class SceneGraph:
             text = _flat_text(bar.label, float(bar.size), bar.color, "bottom-center")
             text.local.position = ((x0 + x1) / 2, -(y - bar.thickness - 3), 0)
             self.overlay.add(text)
+
+    def set_region(self, points, color=(0.12, 0.45, 0.95, 1.0)) -> None:
+        """Show the outline of a region being dragged; ``None`` removes it."""
+        self.region.clear()
+        if points is None or len(points) < 2:
+            self.region_points = None
+            return
+        pts = np.asarray(points, np.float32).reshape(-1, 2)
+        self.region_points = pts
+        closed = np.vstack([pts, pts[:1]])
+        xyz = np.zeros((len(closed), 3), np.float32)
+        xyz[:, 0], xyz[:, 1] = closed[:, 0], -closed[:, 1]
+        for order, (thickness, tint) in enumerate(((4.0, (1.0, 1.0, 1.0, 0.9)), (2.0, color))):
+            # no depth test: the scene's depth buffer is still bound under the overlay
+            material = gfx.LineMaterial(thickness=thickness, color=tint, aa=True,
+                                        depth_test=False)  # fmt: skip
+            line = gfx.Line(gfx.Geometry(positions=xyz), material)
+            line.render_order = order
+            self.region.add(line)
+
+    def render_region(self, renderer) -> None:
+        """Draw the region outline over what was just rendered."""
+        if self.region_points is None:
+            return
+        width, height = (int(v) for v in renderer.logical_size)
+        self.region_camera.width = max(width, 1)
+        self.region_camera.height = max(height, 1)
+        self.region_camera.local.position = (width / 2, -height / 2, 10)
+        renderer.render(self.region, self.region_camera, rect=(0, 0, width, height),
+                        clear=False)  # fmt: skip
 
     def face(self, camera: gfx.Camera) -> None:
         """Turn labels towards the camera and align the triad with it (call per frame)."""
