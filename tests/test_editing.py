@@ -696,3 +696,46 @@ def test_occupancy_is_a_property(disordered):
     assert np.allclose(props.values_of(data, "occupancy"), [1.0, 0.75])
     assert props.values_of(DataCollection(
         structure=Structure.from_ase(bulk("Cu", "fcc", a=3.6))), "occupancy") is None  # fmt: skip
+
+
+def test_every_interstitial_site_agrees_with_the_orbits_and_scales():
+    """One entry per site, the same sites the symmetry search finds, without the
+    symmetry: counts for the textbook lattices, and a cell far past the old limit."""
+    from collections import Counter
+
+    from ase.build import bulk
+
+    from lumacryst.builders.defects import (
+        MAX_ATOMS,
+        equivalent_positions,
+        every_interstitial_site,
+        interstitial_sites,
+    )
+    from lumacryst.core.data import Structure
+
+    expected = {
+        "Cu": {"octahedral": 4, "tetrahedral": 8},
+        "Fe": {"octahedral (distorted)": 6, "tetrahedral": 12},
+        "Si": {"hexagonal ring": 16, "tetrahedral": 8},
+    }
+    for symbol, counts in expected.items():
+        for repeat in (1, 2):
+            s = Structure.from_ase(bulk(symbol, cubic=True).repeat(repeat))
+            every = every_interstitial_site(s)
+            assert dict(Counter(x.kind for x in every)) == {
+                k: v * repeat**3 for k, v in counts.items()
+            }
+            assert all(x.multiplicity == 1 for x in every)
+            # Position for position the same sites as the orbits expand to.
+            mine = np.array([x.frac for x in every])
+            for orbit in interstitial_sites(s):
+                for p in equivalent_positions(s, orbit) @ np.linalg.inv(s.cell):
+                    d = mine - p
+                    d -= np.round(d)
+                    assert np.linalg.norm(d @ s.cell, axis=1).min() < 0.05
+    big = Structure.from_ase(bulk("Cu", cubic=True).repeat(6))  # 864 atoms
+    assert len(big) > MAX_ATOMS and len(every_interstitial_site(big)) == 12 * 6**3
+    # A defect already in the cell does not stop the search, it changes the map.
+    holed = bulk("Cu", cubic=True).repeat(3)
+    del holed[0]
+    assert len(every_interstitial_site(Structure.from_ase(holed))) > 0

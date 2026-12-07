@@ -20,6 +20,19 @@ version is 0, a minor bump may change behaviour.
   removes the whole fill. The panel shows how many sites of each type are still
   free, and has a Done button.
 
+### Added
+- **Build → Interstitials (B11): place interstitials with a live preview.** Every
+  interstitial site of the structure is marked, coloured by type. The arrows step
+  a pale preview atom from site to site, a site type can be chosen, and Place
+  adds it; keep pressing Place to add several. "Fill every free site of this
+  type" adds many in one step, optionally kept a minimum distance apart. "At
+  coordinates" places at a typed Cartesian or fractional position. While the
+  panel is open the atoms are drawn small so the sites inside the crystal can be
+  seen; display settings are not changed.
+- Interstitial sites are now found on large supercells: the old search refused
+  anything over 400 atoms, the new one lists every site of a 6,900-atom cell in
+  about two seconds, and also works on a cell that already holds a defect.
+
 ## [0.1.0] — 2026-12-05
 
 First public pre-release: the first build that installs without a Python

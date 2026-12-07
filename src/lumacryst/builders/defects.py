@@ -183,6 +183,106 @@ def interstitial_sites(s: Structure, min_fraction: float = 0.55, merge: float = 
     return sites
 
 
+#: Largest structure whose individual interstitial sites are listed (B11).
+MAX_ATOMS_EVERY_SITE = 20000
+#: How far beyond the cell atoms are copied for the search (Å). A void is found
+#: correctly as long as its nearest atoms are within this of it.
+PADDING = 8.0
+
+
+def _padded(frac: np.ndarray, cell: np.ndarray, pbc, margin: float):
+    """Atoms of the cell (first, in order) followed by the periodic images that lie
+    within ``margin`` Å of it. Returns Cartesian positions and each one's atom index."""
+    reach = margin / widths(cell)
+    spans = [range(-int(np.ceil(r)), int(np.ceil(r)) + 1) if on else (0,)
+             for r, on in zip(reach, pbc, strict=True)]  # fmt: skip
+    points, owners = [frac @ cell], [np.arange(len(frac))]
+    for i in spans[0]:
+        for j in spans[1]:
+            for k in spans[2]:
+                if (i, j, k) == (0, 0, 0):
+                    continue
+                f = frac + np.array((i, j, k), float)
+                near = np.all((f > -reach) & (f < 1 + reach), axis=1)
+                if near.any():
+                    points.append(f[near] @ cell)
+                    owners.append(np.flatnonzero(near))
+    return np.concatenate(points), np.concatenate(owners)
+
+
+def every_interstitial_site(s: Structure, min_fraction: float = 0.55,
+                            merge: float = 0.4) -> list[InterstitialSite]:  # fmt: skip
+    """Every interstitial site in the cell, one entry each, in a stable order
+    (by kind, then along c, b, a).
+
+    :func:`interstitial_sites` answers "which *kinds* of site does this crystal
+    have" and needs the symmetry for it, which limits it to small cells. This
+    answers "where can I put an atom in the structure in front of me", which is
+    what placing by hand needs, and it uses nothing but each site's surroundings:
+    it works on a supercell that already holds a defect, and its cost grows with
+    the number of atoms rather than with its square. The candidates are the same
+    (Voronoi vertices, and midpoints of atom pairs that share a Voronoi face),
+    with the same rules for how close a site may be to an atom.
+    """
+    from scipy.spatial import KDTree, Voronoi
+
+    if not s.has_cell or not all(s.pbc):
+        raise DefectError("interstitials need a periodic crystal (3D cell)")
+    if len(s) < 1:
+        raise DefectError("there are no atoms to put an interstitial between")
+    if len(s) > MAX_ATOMS_EVERY_SITE:
+        raise DefectError(f"too many atoms to list every site ({len(s)}; at most "
+                          f"{MAX_ATOMS_EVERY_SITE}). Give coordinates instead.")  # fmt: skip
+    atoms = s.to_ase()
+    cell = np.array(atoms.cell[:])
+    inv = np.linalg.inv(cell)
+    frac0 = atoms.get_scaled_positions(wrap=True)
+    n = len(atoms)
+    points, owners = _padded(frac0, cell, (True, True, True), PADDING)
+    if len(points) < 5:
+        return []
+    vor = Voronoi(points)
+    rp = vor.ridge_points
+    own = (rp < n).any(axis=1)
+    mids = 0.5 * (points[rp[own, 0]] + points[rp[own, 1]])
+    cand = np.vstack([vor.vertices, mids])
+    f = cand @ inv
+    keep = np.all((f > -1e-6) & (f < 1 - 1e-6), axis=1)
+    f = f[keep]
+    cart = f @ cell
+    tree = KDTree(points)
+    dist, _ = tree.query(cart)
+    good = dist >= min_fraction * _shortest_distance(atoms)
+    f, cart, dist = f[good], cart[good], dist[good]
+    if len(f) == 0:
+        return []
+
+    # Merge near-duplicates, the roomiest winning, across the periodic boundary too.
+    all_points, all_owner = _padded(f, cell, (True, True, True), merge * 1.01)
+    close = KDTree(all_points).query_ball_point(cart, merge)
+    alive = np.ones(len(f), bool)
+    accepted = []
+    for i in np.argsort(-dist, kind="stable"):
+        if not alive[i]:
+            continue
+        accepted.append(int(i))
+        alive[all_owner[close[i]]] = False
+    symbols = atoms.get_chemical_symbols()
+    sites: list[InterstitialSite] = []
+    for i in accepted:
+        near = tree.query_ball_point(cart[i], dist[i] * 1.1 + 0.05)
+        if len(near) < 2:  # a midpoint that is not on its Voronoi face: not a void centre
+            continue
+        outer = tree.query_ball_point(cart[i], dist[i] * 1.45)
+        kind = _kind(points[near] - cart[i], len(outer))
+        elements = tuple(sorted(symbols[owners[k]] for k in near))
+        sites.append(InterstitialSite(
+            tuple(float(x) for x in cart[i]), tuple(float(x) for x in f[i]), 1,
+            float(dist[i]), len(near), elements, kind))  # fmt: skip
+    sites.sort(key=lambda t: (t.kind, t.neighbours, *(round(x, 4) for x in t.frac[::-1])))
+    return sites
+
+
 def _unique(frac: np.ndarray, cell: np.ndarray, tol: float = 0.05) -> np.ndarray:
     out: list[np.ndarray] = []
     for p in frac:

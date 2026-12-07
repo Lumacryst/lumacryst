@@ -3318,3 +3318,108 @@ def test_dft_output_does_not_open_a_window_by_itself(window):
     shown = window.electronic_window is not None and window.electronic_window.isVisible()
     assert not shown, "reading DFT output must not open the window by itself"
     assert "electronic structure" in window.statusBar().currentMessage().lower()
+
+
+# --- interstitials panel (B11) ------------------------------------------------------
+def test_interstitial_panel_previews_cycles_and_places(window, tmp_path):
+    from ase.build import bulk
+
+    path = tmp_path / "Cu.vasp"
+    write(path, bulk("Cu", cubic=True).repeat(2), format="vasp")
+    window.open_file(path)
+    assert window.actions["build.interstitial"].isEnabled()
+    window.show_adsorption_panel()
+    panel = window.show_interstitial_panel()
+    assert not window.adsorption.isVisible()  # one live session at a time
+    assert len(panel.sites) == 96 and "96" in panel.info.text()
+    assert len(_markers(window)[0]) == 96 and len(_preview(window)[0]) == 1
+    octa = next(panel.target.itemData(i) for i in range(panel.target.count())
+                if (panel.target.itemData(i) or "").startswith("octahedral"))  # fmt: skip
+    panel.target.setCurrentIndex(panel.target.findData(octa))
+    cands = panel.candidates()
+    assert len(cands) == 32 and len(_markers(window)[0]) == 32
+    assert panel.current == cands[0] and "1 of 32" in panel.where.text()
+    panel.next.click()
+    assert panel.current == cands[1]
+    assert panel.handle_key("ArrowLeft") and panel.current == cands[0]
+    panel.element.setText("C")
+    ghost = _preview(window)[0].centers[0].copy()
+    assert len(window.data.structure) == 32  # nothing is added by looking
+    assert panel.handle_key("Enter")
+    s = window.data.structure
+    assert len(s) == 33 and s.symbols[-1] == "C"
+    assert s.positions[-1] == pytest.approx(ghost, abs=1e-5)
+    assert window.document.undo_label == "C interstitial (octahedral)"
+    # The sites are still the host's: the new atom took one and the preview moved on.
+    assert len(panel.sites) == 96 and int(panel.occupied.sum()) == 1
+    assert len(panel.candidates()) == 31 and panel.current == cands[1]
+    assert "31 free of 32" in panel.target.currentText()
+    # A marker click moves the preview; a second click on it places.
+    assert not panel.pick(cands[5]) and panel.current == cands[5]
+    assert panel.pick(cands[5])
+    window.undo()
+    assert len(window.data.structure) == 32 and not panel.occupied.any()
+    # An element that does not exist cannot be placed, and says so.
+    panel.element.setText("Qq")
+    assert not panel.place_button.isEnabled() and "not an element" in panel.summary.text()
+    assert not window.place_previewed() and _preview(window) == []
+    panel.element.setText("H")
+    panel.done_button.click()
+    assert not panel.isVisible() and _markers(window) == [] and _preview(window) == []
+
+
+def test_interstitial_fill_and_coordinates(window, tmp_path):
+    from ase.build import bulk
+
+    path = tmp_path / "Fe.vasp"
+    write(path, bulk("Fe", cubic=True).repeat(3), format="vasp")
+    window.open_file(path)
+    panel = window.show_interstitial_panel()
+    tet = next(panel.target.itemData(i) for i in range(panel.target.count())
+               if (panel.target.itemData(i) or "").startswith("tetrahedral"))  # fmt: skip
+    panel.target.setCurrentIndex(panel.target.findData(tet))
+    panel.fill.setChecked(True)
+    assert len(panel.chosen()) == 12 * 27 and panel.place_button.text() == "Place 324"
+    panel.spacing.setValue(4.0)
+    few = panel.chosen()
+    assert 1 < len(few) < 100 and len(_preview(window)[0]) == len(few)
+    assert window.place_previewed()
+    s = window.data.structure
+    assert len(s) == 54 + len(few) and window.document.undo_label.startswith("H interstitial ×")
+    added = s.positions[54:]
+    for i in range(len(added)):
+        d = added[:i] - added[i]
+        f = d @ np.linalg.inv(s.cell)
+        assert i == 0 or np.linalg.norm((f - np.round(f)) @ s.cell, axis=1).min() >= 4.0
+    window.undo()  # the whole fill is one step
+    assert len(window.data.structure) == 54
+    # Typed coordinates: fractional and Cartesian name the same point.
+    panel.fill.setChecked(False)
+    panel.manual.setChecked(True)
+    panel.fractional.setChecked(True)
+    for spin, value in zip(panel.coords, (0.5, 0.25, 0.0), strict=True):
+        spin.setValue(value)
+    a = s.cell[0, 0]
+    assert panel.typed_position() == pytest.approx([0.5 * a, 0.25 * a, 0.0])
+    panel.fractional.setChecked(False)
+    assert [spin.value() for spin in panel.coords] == pytest.approx(
+        [0.5 * a, 0.25 * a, 0], abs=1e-4
+    )
+    assert _preview(window)[0].centers[0] == pytest.approx([0.5 * a, 0.25 * a, 0.0], abs=1e-4)
+    assert window.place_previewed() and len(window.data.structure) == 55
+    window.undo()
+    # On top of an atom is refused before anything is applied.
+    for spin in panel.coords:
+        spin.setValue(0.0)
+    assert not panel.place_button.isEnabled() and "too close" in panel.summary.text()
+    assert not window.place_previewed() and len(window.data.structure) == 54
+    panel.manual.setChecked(False)
+    panel.close()
+
+
+def test_interstitial_panel_explains_a_molecule(window, h2o_file):
+    window.open_file(h2o_file)
+    panel = window.show_interstitial_panel()
+    assert panel.sites == [] and "periodic" in panel.info.text()
+    assert not panel.place_button.isEnabled()
+    panel.close()
