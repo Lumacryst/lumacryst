@@ -254,22 +254,20 @@ def cones(base: np.ndarray, axis: np.ndarray, height: np.ndarray, radius: float,
     # side normals: perpendicular to the slant, pointing out
     side_n = height[:, None, None] * radial + radius * axis[:, None, :]
     side_n /= np.linalg.norm(side_n, axis=2, keepdims=True)
-    verts, normals, faces = [], [], []
-    offset = 0
-    for c in range(len(base)):
-        # side: ring vertices + one apex per segment (with the segment's normal)
-        nxt = (np.arange(n) + 1) % n
-        mid_n = side_n[c] + side_n[c][nxt]
-        mid_n /= np.linalg.norm(mid_n, axis=1, keepdims=True)
-        v_side = np.vstack([ring[c], np.repeat(apex[c][None], n, axis=0)])
-        n_side = np.vstack([side_n[c], mid_n])
-        f_side = np.column_stack([np.arange(n), nxt, n + np.arange(n)])
-        # base disc facing -axis
-        v_base = np.vstack([ring[c], base[c][None]])
-        n_base = np.repeat(-axis[c][None], n + 1, axis=0)
-        f_base = np.column_stack([np.full(n, n), nxt, np.arange(n)]) + 2 * n
-        verts += [v_side, v_base]
-        normals += [n_side, n_base]
-        faces += [f_side + offset, f_base + offset]
-        offset += 3 * n + 1
-    return np.vstack(verts), np.vstack(faces), np.vstack(normals)
+    # Every cone has the same layout of 3n + 1 vertices -- the ring, one apex per
+    # segment (carrying that segment's normal), the ring again and the disc's centre
+    # -- so all of them are built at once. A loop over the cones cost seconds for
+    # the moments of a hundred thousand atoms.
+    count = len(base)
+    nxt = (np.arange(n) + 1) % n
+    mid_n = side_n + side_n[:, nxt, :]
+    mid_n /= np.linalg.norm(mid_n, axis=2, keepdims=True)
+    verts = np.concatenate(
+        [ring, np.repeat(apex[:, None, :], n, axis=1), ring, base[:, None, :]], axis=1
+    )
+    normals = np.concatenate([side_n, mid_n, np.repeat(-axis[:, None, :], n + 1, axis=1)], axis=1)
+    f_side = np.column_stack([np.arange(n), nxt, n + np.arange(n)])
+    f_base = np.column_stack([np.full(n, n), nxt, np.arange(n)]) + 2 * n  # faces -axis
+    one = np.vstack([f_side, f_base])
+    faces = one[None, :, :] + (np.arange(count) * (3 * n + 1))[:, None, None]
+    return verts.reshape(-1, 3), faces.reshape(-1, 3), normals.reshape(-1, 3)

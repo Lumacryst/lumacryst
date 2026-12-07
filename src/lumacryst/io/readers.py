@@ -176,8 +176,27 @@ def _read_trajectory(path: Path, fmt: str, index: int, bonds: bool,
             ) from e
         return None
     if len(reader) < 2 and not reader.indexing:
-        reader.close()
-        return None  # one frame: an ordinary structure
+        # One frame: an ordinary structure. The index pass has just read the whole
+        # file, so it is parsed from those bytes rather than read again -- on a mount
+        # a few MB/s wide, reading it twice more was most of the time to open it.
+        try:
+            atoms = reader[index] if reader.in_memory(0) else None
+        except Exception as e:  # anything odd: the plain reader has the last word
+            log.debug("%s: single frame not taken from the index pass (%s)", path.name, e)
+            atoms = None
+        finally:
+            reader.close()
+        if atoms is None or len(atoms) == 0:
+            return None
+        structure = Structure.from_ase(atoms)
+        log.info("Read %s: %s (format %s, one read)", path.name, structure.formula, fmt)
+        note = bond_note(structure) if bonds else ""
+        return DataCollection(
+            structure=structure,
+            bonds=detect_bonds(structure) if bonds else None,
+            source=str(path),
+            metadata={"format": fmt, **({"warning": note} if note else {})},
+        )
     try:
         atoms = reader[index]
     except (IndexError, TrajectoryError) as e:
