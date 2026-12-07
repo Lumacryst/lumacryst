@@ -517,8 +517,12 @@ def standard_commands() -> list[Command]:
           "Displacement vectors", "M04", TRAJ),
         P("dyn.bond_dist", "Bond Distributions", "Dynamics", "Analysis",
           "chart-no-axes-column", "Bond-length and bond-angle distributions", "M06", S),
-        P("dyn.clusters", "Clusters", "Dynamics", "Analysis", "group", "Cluster analysis",
-          "M09", S),
+        C("dyn.clusters", "Clusters", "Dynamics", "Analysis", "group",
+          "Atoms joined within a cutoff, across periodic boundaries: sizes, compositions, "
+          "centres, and which clusters are infinite (M09)", S, size="small"),
+        C("dyn.atomic_strain", "Atomic Strain", "Dynamics", "Analysis", "move-diagonal",
+          "Local shear and volumetric strain and D²min against a reference frame or "
+          "structure (M05)", S, size="small"),
         C("dyn.runlog", "Run Log", "Dynamics", "Plots", "chart-line",
           "Energy, temperature and pressure against time, from an OSZICAR or a LAMMPS "
           "log (M12)", size="large"),

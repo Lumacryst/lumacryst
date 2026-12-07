@@ -182,6 +182,8 @@ class MainWindow(QMainWindow):
         self._region: dict | None = None
         self.scene_panel = None
         self.salt_window = None
+        self.clusters_window = None
+        self.strain_window = None
         self.iso_panel: IsosurfacePanel | None = None
         self.electronic_window = None
         self._layout_group = None
@@ -1783,6 +1785,28 @@ class MainWindow(QMainWindow):
         self.optical_window.show()
         self.optical_window.raise_()
         return self.optical_window
+
+    def show_clusters(self):
+        """Cluster analysis (M09)."""
+        from lumacryst.gui.strain_cluster_windows import ClustersWindow
+
+        if self.clusters_window is None:
+            self.clusters_window = ClustersWindow(self)
+        self.clusters_window.set_data(self.data)
+        self.clusters_window.show()
+        self.clusters_window.raise_()
+        return self.clusters_window
+
+    def show_atomic_strain(self):
+        """Atomic strain against a reference (M05)."""
+        from lumacryst.gui.strain_cluster_windows import AtomicStrainWindow
+
+        if self.strain_window is None:
+            self.strain_window = AtomicStrainWindow(self)
+        self.strain_window.set_data(self.data)
+        self.strain_window.show()
+        self.strain_window.raise_()
+        return self.strain_window
 
     def show_salt(self):
         """Salt Interface window (M13, M14, B38)."""
@@ -4172,6 +4196,8 @@ class MainWindow(QMainWindow):
         r.bind("elec.quick_relax", self.relax_dialog)
         r.bind("elec.job_script", self.job_script_dialog)
         r.bind("dyn.run_md", self.md_dialog)
+        r.bind("dyn.clusters", self.show_clusters)
+        r.bind("dyn.atomic_strain", self.show_atomic_strain)
         r.bind("elec.vibrations", self.vibrations_dialog)
         r.bind("elec.bader", self.bader_window)
         r.bind("elec.parchg", self.wavefunction_grid_window)

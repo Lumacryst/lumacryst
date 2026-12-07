@@ -405,6 +405,49 @@ REFERENCES: dict[str, Reference] = {
         "the d-band centre was used as a descriptor",
         doi="10.1016/S0360-0564(02)45013-4",
     ),
+    "falk_langer": _ref(
+        "falk1998",
+        "Dynamics of viscoplastic deformation in amorphous solids",
+        """
+@article{falk1998,
+  title = {Dynamics of viscoplastic deformation in amorphous solids},
+  author = {Falk, M. L. and Langer, J. S.},
+  journal = {Physical Review E},
+  volume = {57}, number = {6}, pages = {7192--7205}, year = {1998},
+  doi = {10.1103/PhysRevE.57.7192}
+}""",
+        "the non-affine displacement D2min was computed after Falk and Langer",
+        doi="10.1103/PhysRevE.57.7192",
+    ),
+    "shimizu": _ref(
+        "shimizu2007",
+        "Theory of shear banding in metallic glasses and molecular dynamics calculations",
+        """
+@article{shimizu2007,
+  title = {Theory of shear banding in metallic glasses and molecular dynamics calculations},
+  author = {Shimizu, Futoshi and Ogata, Shigenobu and Li, Ju},
+  journal = {Materials Transactions},
+  volume = {48}, number = {11}, pages = {2923--2927}, year = {2007},
+  doi = {10.2320/matertrans.MJ200769}
+}""",
+        "local von Mises shear strains were computed as defined by Shimizu, Ogata and Li",
+        doi="10.2320/matertrans.MJ200769",
+    ),
+    "phonopy": _ref(
+        "togo2023",
+        "Implementation strategies in phonopy and phono3py",
+        """
+@article{togo2023,
+  title = {Implementation strategies in phonopy and phono3py},
+  author = {Togo, Atsushi and Chaput, Laurent and Tadano, Terumasa and Tanaka, Isao},
+  journal = {Journal of Physics: Condensed Matter},
+  volume = {35}, number = {35}, pages = {353001}, year = {2023},
+  doi = {10.1088/1361-648X/acd831}
+}""",
+        "phonons were computed by the finite-displacement method with phonopy",
+        doi="10.1088/1361-648X/acd831",
+        version_of="phonopy",
+    ),
     "latimer_munro": _ref(
         "latimer2021",
         "Evaluation of thermodynamic equations of state across chemistry and structure",
@@ -505,6 +548,7 @@ BY_FEATURE: dict[str, tuple[str, ...]] = {
     "optical": ("pymatgen",),
     "dband": ("hammer_norskov", "pymatgen"),
     "md_run": ("ase",),
+    "atomic_strain": ("falk_langer", "shimizu"),
 }
 
 

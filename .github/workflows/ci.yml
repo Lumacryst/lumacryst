@@ -99,6 +99,8 @@ jobs:
         run: python validation/shapes.py
       - name: In-app MD vs free motion, energy conservation, equipartition and the EOS
         run: python validation/md_run.py
+      - name: Atomic strain vs homogeneous maps; clusters vs brute force and geometry
+        run: python validation/strain_clusters.py
 
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})
