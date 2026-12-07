@@ -842,6 +842,12 @@ class MainWindow(QMainWindow):
         overlay = self._measure_overlay()
         if overlay is not None:
             rs.lines.append(overlay)
+        if self.data is not None and self.data.structure is not None:
+            from lumacryst.visual.constraints import constraint_guides
+
+            guides = constraint_guides(self.data.structure)  # lines, planes and springs
+            if guides is not None:
+                rs.lines.append(guides)
         trail = self._trail_overlay()
         if trail is not None:
             rs.lines.append(trail)
@@ -3727,7 +3733,8 @@ class MainWindow(QMainWindow):
                           ("build.center", "CenterDialog"),
                           ("build.orient", "OrientDialog"), ("build.merge", "MergeDialog"),
                           ("build.rattle", "RattleDialog"),
-                          ("build.fill", "FillDialog")):  # fmt: skip
+                          ("build.fill", "FillDialog"),
+                          ("build.constrain", "ConstraintDialog")):  # fmt: skip
             r.bind(cid, lambda _n=name: self.structure_dialog(_n))
         r.bind("view.properties", self.show_properties)
         r.bind("analyze.measure", self.set_measure_mode)

@@ -3546,3 +3546,28 @@ def test_energy_graph_follows_playback_and_takes_clicks(window, tmp_path):
     assert plots.load_log(tmp_path / "OSZICAR") and not plots.log_follows
     assert plots._marker is None and plots.frame_at(1.0) is None
     plots.close()
+
+
+def test_constraint_dialog_and_guides_in_the_view(window, pt111_file):
+    from lumacryst.gui.structure_dialogs import ConstraintDialog
+
+    window.open_file(pt111_file)
+    before = len(window.graph.render_scene.lines)
+    d = ConstraintDialog(window)
+    assert not d.ok.isEnabled() and "Select" in d.note.text()
+    window.set_selection([20, 21])
+    d._update()
+    assert d.ok.isEnabled() and "line along [0 0 1]" in d.note.text()
+    d.kind.setCurrentIndex(d.kind.findData("plane"))
+    assert "normal" in d.note.text() and not d.spring.isEnabled()
+    assert window.apply_step(d.step())
+    assert len(window.graph.render_scene.lines) == before + 1  # the guides are drawn
+    window.set_selection([20, 21])  # an edit clears the selection
+    d.kind.setCurrentIndex(d.kind.findData("spring"))
+    assert d.spring.isEnabled() and d.ok.isEnabled()
+    window.set_selection([20])
+    d._update()
+    assert not d.ok.isEnabled() and "two atoms" in d.note.text()
+    window.undo()
+    assert len(window.graph.render_scene.lines) == before
+    d.deleteLater()
