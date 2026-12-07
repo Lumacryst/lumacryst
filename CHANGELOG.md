@@ -47,6 +47,16 @@ version is 0, a minor bump may change behaviour.
   free, and has a Done button.
 
 ### Added
+- **Dynamics → Salt Interface (B38, M13, M14)**, for a molten salt on an alloy:
+  - *Charges*: formal ionic charges per element, editable, with the total shown
+    so you can see whether the cell is neutral. Assigning them makes a LAMMPS
+    data file come out with `atom_style charge`.
+  - *Profile*: how each element is distributed across the interface, averaged
+    over the run.
+  - *Dissolved*: which alloy atoms have moved out into the salt, frame by frame,
+    with a button to select them.
+  - *Coordination*: how many of one element sit round another (fluorine round
+    chromium or beryllium) through the run.
 - **Move and rotate the selection with the mouse (B28).** Select atoms, press G
   to move them with the pointer or R to turn them; X, Y or Z locks to an axis.
   The result shows as pale atoms. Enter or a click applies it as one undoable

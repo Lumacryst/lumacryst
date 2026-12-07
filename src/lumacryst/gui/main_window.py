@@ -175,6 +175,7 @@ class MainWindow(QMainWindow):
         self.interstitial = None  # InterstitialPanel, made when first asked for
         self._manip: dict | None = None  # a selection being moved with the mouse
         self.scene_panel = None
+        self.salt_window = None
         self.iso_panel: IsosurfacePanel | None = None
         self.electronic_window = None
         self._layout_group = None
@@ -1738,6 +1739,17 @@ class MainWindow(QMainWindow):
         self.optical_window.show()
         self.optical_window.raise_()
         return self.optical_window
+
+    def show_salt(self):
+        """Salt Interface window (M13, M14, B38)."""
+        from lumacryst.gui.salt_window import SaltWindow
+
+        if self.salt_window is None:
+            self.salt_window = SaltWindow(self)
+        self.salt_window.set_data(self.data)
+        self.salt_window.show()
+        self.salt_window.raise_()
+        return self.salt_window
 
     def show_rdf(self):
         """RDF window (M02)."""
@@ -3947,6 +3959,7 @@ class MainWindow(QMainWindow):
         r.bind("surface.ordering", self.ordering_dialog)
         r.bind("dyn.play", self.play)
         r.bind("dyn.rdf", self.show_rdf)
+        r.bind("dyn.salt", self.show_salt)
         r.bind("dyn.msd", self.show_msd)
         r.bind("dyn.bond_dist", self.show_distributions)
         r.bind("dyn.movie", self.movie_dialog)
