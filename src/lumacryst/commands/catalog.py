@@ -423,6 +423,9 @@ def standard_commands() -> list[Command]:
         C("analyze.grains", "Grains", "Analyze", "Structure ID", "puzzle",
           "Split a polycrystal into grains by lattice orientation; sizes, orientations "
           "and colour by grain (N09)", S, size="small"),
+        C("analyze.dislocations", "Dislocations", "Analyze", "Structure ID", "spline",
+          "Find the dislocation lines in an fcc or bcc crystal, with their Burgers "
+          "vectors, lengths and the dislocation density (N08)", S, size="small"),
         C("analyze.surface_mesh", "Surface Mesh", "Analyze", "Geometry", "mountain",
           "The surface as a mesh: area, solid volume, empty fraction and closed voids "
           "(E16)", S, size="small"),

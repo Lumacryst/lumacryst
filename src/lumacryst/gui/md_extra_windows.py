@@ -1,5 +1,5 @@
-"""Vibrational DOS (M11), structure factor (M10), rings (N10), surface mesh (E16) and
-grains (N09).
+"""Vibrational DOS (M11), structure factor (M10), rings (N10), surface mesh (E16),
+grains (N09) and dislocations (N08).
 
 The two spectra reuse the frame range, figure and export of the RDF and MSD windows.
 The three structural analyses put their per-atom result on the structure as a
@@ -500,3 +500,165 @@ class GrainsWindow(_ReportWindow):
         if ok:
             self.main.set_style(color_map="labels")
         return ok
+
+
+# ======================================================================== N08
+LINE_COLUMNS = (
+    "#",
+    "Burgers vector",
+    "Family",
+    "Length (Å)",
+    "Character",
+    "Angle (°)",
+    "Shape",
+    "b in space (Å)",
+)
+FAMILY_COLOURS = {"½<110>": "#2a6fdb", "½<111>": "#2a9d4a", "<100>": "#d6336c",
+                  "<110>": "#e8890c", "½<112>": "#8e5bb5", "<111>": "#b8860b"}  # fmt: skip
+
+
+def family_colour(name: str) -> tuple[float, float, float, float]:
+    """Colour of a Burgers vector family in the view and the table."""
+    from PySide6.QtGui import QColor
+
+    c = QColor(FAMILY_COLOURS.get(name, "#c0392b"))
+    return (c.redF(), c.greenF(), c.blueF(), 1.0)
+
+
+class DislocationsWindow(_ReportWindow):
+    title = "Dislocations"
+
+    def __init__(self, main=None):
+        super().__init__(main)
+        self.resize(680, 600)
+        self.lattice = QComboBox()
+        for label, value in (("Automatic", None), ("fcc", "fcc"), ("bcc", "bcc")):
+            self.lattice.addItem(label, value)
+        self.constant = _spin(0.0, 20.0, 0.0, 0.01, " Å", 3)
+        self.constant.setSpecialValueText("Automatic")
+        self.threshold = _spin(0.5, 60.0, 4.0, 0.5, "°", 1)
+        self.min_faces = QSpinBox()
+        self.min_faces.setRange(1, 10_000)
+        self.min_faces.setValue(12)
+        self.smooth = QSpinBox()
+        self.smooth.setRange(0, 200)
+        self.smooth.setValue(12)
+        self.radius = _spin(0.05, 5.0, 0.6, 0.05, " Å")
+        self.radius.valueChanged.connect(lambda _v: self.draw())
+        self.form.addRow("Lattice", self.lattice)
+        self.form.addRow("Lattice constant", self.constant)
+        self.form.addRow("Grain threshold", self.threshold)
+        self.form.addRow("Ignore lines shorter than", self.min_faces)
+        self.form.addRow("Smoothing passes", self.smooth)
+        self.form.addRow("Line radius", self.radius)
+        self.min_faces.setSuffix(" triangles")
+        self.show_box = QCheckBox("Draw the lines in the view")
+        self.show_box.setChecked(True)
+        self.show_box.toggled.connect(lambda _on: self.draw())
+        self.form.addRow("", self.show_box)
+        self.button("Export Lines…", self.export_dialog)
+        self.table = QTableWidget(0, len(LINE_COLUMNS))
+        self.table.setHorizontalHeaderLabels(LINE_COLUMNS)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.verticalHeader().setVisible(False)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.body.addWidget(self.table, 2)
+        self.finish("A Burgers circuit round every triangle of a triangulation of the atoms, "
+                    "in fcc and bcc crystals. Burgers vectors are in units of the lattice "
+                    "constant, in the crystal's axes. Partial dislocations are not told "
+                    "apart: a dissociated dislocation is drawn as one line in its stacking "
+                    "fault. Make the atoms small or translucent to see the lines.")  # fmt: skip
+
+    def _compute(self, s):
+        from lumacryst.analysis.dislocation_lines import find_dislocations
+
+        atoms = s.to_ase()
+        args = {"lattice": self.lattice.currentData(), "a": self.constant.value() or None,
+                "threshold": self.threshold.value(), "min_faces": self.min_faces.value(),
+                "smooth": self.smooth.value()}  # fmt: skip
+        if self.main is not None and len(atoms) > 2000:
+            from lumacryst.gui import loader
+
+            def work(progress):
+                return find_dislocations(atoms, progress=lambda done, total, *_: progress(
+                    done, total, "Matching templates"), **args)  # fmt: skip
+
+            result, error = loader.run_in_background(
+                self.main, work, "Dislocations", "Finding the orientation of every atom"
+            )
+            if error is not None:
+                raise error if isinstance(error, Exception) else ValueError(str(error))
+            if result is None:
+                raise ValueError("Stopped.")
+        else:
+            result = find_dislocations(atoms, **args)
+        self.result = result
+        self._fill()
+        self.draw()
+        return result
+
+    def _fill(self) -> None:
+        from PySide6.QtGui import QColor
+
+        lines = self.result.lines[:5000]
+        self.table.setRowCount(len(lines))
+        shapes = {"open": "open", "loop": "closed loop", "periodic": "through the cell"}
+        for r, line in enumerate(lines):
+            vector = " ".join(f"{v:+.3g}" for v in line.burgers)
+            space = " ".join(f"{v:+.3f}" for v in line.burgers_lab)
+            row = (r + 1, f"[{vector}]", line.family, round(line.length, 2), line.character,
+                   round(line.angle, 1), shapes[line.kind], space)  # fmt: skip
+            for c, value in enumerate(row):
+                item = QTableWidgetItem()
+                item.setData(Qt.ItemDataRole.DisplayRole, value)
+                if c == 2:
+                    item.setForeground(QColor(FAMILY_COLOURS.get(line.family, "#c0392b")))
+                self.table.setItem(r, c, item)
+        self.table.resizeColumnsToContents()
+
+    def draw(self) -> None:
+        if self.main is None:
+            return
+        result = self.result if self.show_box.isChecked() else None
+        self.main.set_dislocation_overlay(result, self.radius.value())
+
+    def export_dialog(self):
+        from PySide6.QtWidgets import QFileDialog
+
+        if self.result is None:
+            return None
+        path, _ = QFileDialog.getSaveFileName(self, "Export Dislocation Lines",
+                                              "dislocations.csv", "CSV (*.csv)")  # fmt: skip
+        return self.export_data(path) if path else None
+
+    def export_data(self, path):
+        """One row per point of every line: line number, its Burgers vector (in crystal
+        axes in units of a, and in the axes of the atoms in Å), family, character,
+        length, and the point in Å."""
+        if self.result is None:
+            return None
+        with open(path, "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["line", "b1", "b2", "b3", "bx_A", "by_A", "bz_A", "family",
+                        "character", "length_A", "x_A", "y_A", "z_A"])  # fmt: skip
+            for k, line in enumerate(self.result.lines, 1):
+                for x, y, z in line.points:
+                    point = (f"{x:.4f}", f"{y:.4f}", f"{z:.4f}")
+                    w.writerow(
+                        [
+                            k,
+                            *line.burgers,
+                            *(f"{v:.4f}" for v in line.burgers_lab),
+                            line.family,
+                            line.character,
+                            f"{line.length:.4f}",
+                            *point,
+                        ]
+                    )
+        return path
+
+    def closeEvent(self, event) -> None:
+        if self.main is not None:
+            self.main.set_dislocation_overlay(None)
+        super().closeEvent(event)
