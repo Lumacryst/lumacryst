@@ -3622,3 +3622,38 @@ def test_grab_and_rotate_in_the_window(window, pt111_file):
     assert np.allclose(p.mean(0), q.mean(0)) and not np.allclose(p, q)
     assert window.document.undo_label == "Rotate by 30.0°, 3 atoms"
     window.undo()
+
+
+def test_scene_panel_hides_and_selects(window, tmp_path):
+    from ase.build import bulk
+    from PySide6.QtCore import Qt
+
+    path = tmp_path / "NaCl.vasp"
+    write(path, bulk("NaCl", "rocksalt", a=5.64, cubic=True), format="vasp")
+    window.open_file(path)
+    window.toggle_scene(True)
+    panel = window.scene_panel
+    assert window.actions["view.scene"].isChecked()
+    assert [panel.tree.topLevelItem(i).text(0) for i in range(4)] == [
+        "Unit cell", "Bonds", "Cl   (4 atoms)", "Na   (4 atoms)",
+    ]  # fmt: skip
+    unchecked, checked = Qt.CheckState.Unchecked, Qt.CheckState.Checked
+    panel.row("el:Cl").setCheckState(0, unchecked)
+    chlorine = {i for i, x in enumerate(window.data.structure.symbols) if x == "Cl"}
+    assert window.hidden == chlorine and "4 hidden" in panel.row("el:Cl").text(0)
+    panel._picked(panel.row("el:Na"))
+    assert window.selection == set(range(8)) - chlorine
+    panel.row("cell").setCheckState(0, unchecked)
+    assert window.style_.show_cell is False
+    panel.row("bonds").setCheckState(0, unchecked)
+    assert window.style_.show_bonds is False
+    window.show_all()  # hiding here is the ordinary hidden set
+    assert panel.row("el:Cl").checkState(0) == checked and not window.hidden
+    window.hidden = {next(iter(chlorine))}
+    window.refresh()
+    assert panel.row("el:Cl").checkState(0) == Qt.CheckState.PartiallyChecked
+    window.hidden = set()
+    window.set_style(show_cell=True, show_bonds=True)
+    assert panel.row("cell").checkState(0) == checked
+    window.toggle_scene(False)
+    assert not window.actions["view.scene"].isChecked()

@@ -198,6 +198,10 @@ def standard_commands() -> list[Command]:
         C("view.pipeline", "Pipeline", "View", "Window", "list-ordered",
           "The steps behind this structure: switch off, reorder, edit or remove them, "
           "and walk the history (O02)", checkable=True, shortcut="Ctrl+Shift+P"),
+        C("view.scene", "Scene", "View", "Window", "list-checks",
+          "What is in the view, with a tick box each: the cell, the bonds and every "
+          "element. Untick to hide; double-click an element to select it (E16)",
+          checkable=True),
         C("view.console", "Python Console", "View", "Window", "terminal",
           "Work on the open structure with ASE, pymatgen and NumPy (O01)",
           checkable=True, shortcut="Ctrl+`"),

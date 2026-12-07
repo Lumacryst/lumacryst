@@ -174,6 +174,7 @@ class MainWindow(QMainWindow):
         self.adsorption: AdsorptionPanel | None = None
         self.interstitial = None  # InterstitialPanel, made when first asked for
         self._manip: dict | None = None  # a selection being moved with the mouse
+        self.scene_panel = None
         self.iso_panel: IsosurfacePanel | None = None
         self.electronic_window = None
         self._layout_group = None
@@ -844,6 +845,8 @@ class MainWindow(QMainWindow):
             rs.spheres.append(preview)  # what a live session would add, not yet real
         if self._manip is not None and self.data is not None:
             rs.spheres.append(self._manipulation_preview())
+        if self.scene_panel is not None and self.scene_panel.isVisible():
+            self.scene_panel.sync()
         overlay = self._measure_overlay()
         if overlay is not None:
             rs.lines.append(overlay)
@@ -1019,6 +1022,22 @@ class MainWindow(QMainWindow):
                 "standard buttons, file dialogs — will use it. LumaCryst's own labels "
                 "are not translated yet, so they stay in English for now.",
             )  # fmt: skip
+
+    def toggle_scene(self, on: bool | None = None) -> None:
+        """Show or hide the Scene panel (E16): what is in the view, with tick boxes."""
+        if self.scene_panel is None:
+            from lumacryst.gui.scene_panel import ScenePanel
+
+            self.scene_panel = ScenePanel(self)
+            self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.scene_panel)
+            self._follow_dock(self.scene_panel, "view.scene")
+        wanted = self.scene_panel.isHidden() if on is None else bool(on)
+        self.scene_panel.setVisible(wanted)
+        if wanted:
+            self.scene_panel.sync()
+        action = self.actions.get("view.scene")
+        if action is not None and action.isChecked() != wanted:
+            action.setChecked(wanted)
 
     # ------------------------------------------------------------------ pipeline
     def toggle_pipeline(self, on: bool | None = None) -> None:
@@ -3973,6 +3992,7 @@ class MainWindow(QMainWindow):
         r.bind("render.ao", self.occlusion_dialog)
         r.bind("view.console", self.toggle_console)
         r.bind("view.pipeline", self.toggle_pipeline)
+        r.bind("view.scene", self.toggle_scene)
         r.bind("help.plugins", self.plugins_dialog)
         r.bind("help.tutorials", self.gallery_dialog)
         r.bind("help.updates", self.updates_dialog)
