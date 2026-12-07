@@ -161,7 +161,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | E04 | Bond rules: per-pair min/max, covalent radii, H-bonds, across PBC ✅ | VESTA, OVITO | `ASE NeighborList`, `pmg CrystalNN` | Rules editor | P1 | H |
 | E05 | Coordination polyhedra (transparency, edges) ✅ | VESTA, OVITO | pmg local env + SciPy ConvexHull | **Write** | P1 | H |
 | E06 | Lattice planes (hkl) with opacity ✅ | VESTA | — | **Write** | P1 | H |
-| E07 | Vectors on atoms: magnetic moments, forces, displacements (moments ✅) | VESTA | — | **Write** | P2 | H |
+| E07 | Vectors on atoms: magnetic moments, forces, displacements ✅ | VESTA | — | **Write** | P2 | H |
 | E08 | Thermal ellipsoids (ADPs) ✅ | VESTA | CIF ADP parsing partial | **Write** | P3 | M |
 | E09 | Colour schemes (CPK, Jmol, VESTA) + colour-by-property with colour bar ✅ | VESTA, OVITO | — | **Write** | P1 | H |
 | E10 | Labels, legend, axis triad, scale bar ✅ | VESTA, OVITO | — | **Write** | P1 | H |
@@ -170,7 +170,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | E13 | Overlay or side-by-side comparison of structures ✅ | VESTA, OVITO Pro | — | **Write** | P3 | M |
 | E14 | Partial occupancy display (pie-chart spheres) ✅ | VESTA | — | **Write** | P2 | M |
 | E15 | Trajectory lines ✅ | OVITO | — | **Write** | P3 | M |
-| E16 | Surface mesh / solvent-accessible surface | OVITO | — | **Write** (alpha shapes) | P4 | L |
+| E16 | Surface mesh / solvent-accessible surface ✅ | OVITO | — | **Write** (alpha shapes) | P4 | L |
 | E17 | Phonon / vibrational mode animation ✅ | — | phonopy / ASE Vibrations eigenvectors | **Write** | P4 | M |
 | E18 | Scene panel: the cell, the bonds and each element with a visibility tick box; double-click selects ✅ | V_ASE, OVITO | ours | New | P3 | M |
 
@@ -296,8 +296,8 @@ This document lists every feature we intend to cover, where the idea comes from 
 | M07 | Unwrap, centre-of-mass correction, smoothing, time averaging ✅ | OVITO | — | **Write** | P3 | M |
 | M08 | Histogram, scatter plot, time series, spatial binning ✅ | OVITO | — | **Write** | P3 | M |
 | M09 | Cluster analysis ✅ | OVITO | `dep: SciPy / NetworkX` | **Write** | P4 | L |
-| M10 | Spatial correlation, structure factor | OVITO | — | **Write** | P4 | L |
-| M11 | Velocity autocorrelation → vibrational DOS | — | — | **Write** | P4 | L |
+| M10 | Spatial correlation, structure factor ✅ | OVITO | — | **Write** | P4 | L |
+| M11 | Velocity autocorrelation → vibrational DOS ✅ | — | — | **Write** | P4 | L |
 | M12 | Energy / temperature / pressure vs time ✅ | VASPKIT | pmg `Oszicar, Outcar`; LAMMPS log parse | Plots | P3 | M |
 | M13 | Composition profile of each element across an interface; alloy atoms that dissolved into a salt, per frame ✅ | — | — | **Write** | P3 | M |
 | M14 | Coordination of one element by another over a run (e.g. F round Cr or Be) ✅ | OVITO | `ASE neighbor_list` | **Write** | P3 | M |
@@ -314,8 +314,8 @@ This document lists every feature we intend to cover, where the idea comes from 
 | N06 | Voronoi analysis ✅ | OVITO | `pmg VoronoiNN` (slow), SciPy | **Write** fast version | P4 | L |
 | N07 | Wigner–Seitz defect analysis ✅ | OVITO | — | **Write** | P4 | L |
 | N08 | Dislocation analysis (DXA) | OVITO | — | **Write** (very hard) | Later | L |
-| N09 | Grain segmentation | OVITO | — | **Write** | Later | L |
-| N10 | Ring statistics | OVITO Pro | `dep: NetworkX` | **Write** | P4 | L |
+| N09 | Grain segmentation ✅ | OVITO | — | **Write** | Later | L |
+| N10 | Ring statistics ✅ | OVITO Pro | `dep: NetworkX` | **Write** | P4 | L |
 
 ## O. Scripting, workflow and extensibility
 
@@ -445,6 +445,7 @@ The heaviest original work is in **E/F/G (rendering)**, **O (pipeline + console)
 | 5 Dec 2026 | **Relaxing and vibrating in the app (I08, K06).** Electronic → Quick Relax pushes a structure downhill with EMT or, if you have installed one, a machine-learned potential — for settling a rattled cell or a hand-placed adsorbate before you write inputs, with the cell held fixed unless you ask and the atoms you fixed staying fixed. Electronic → Vibrations computes frequencies by finite differences over the atoms that are free to move and feeds them into the same thermochemistry as D16, giving ZPE, entropy and free energies without queueing a job. Both say plainly what the potential is worth, and refuse elements it was never fitted to rather than returning numbers that look fine. |
 | 5 Dec 2026 | **The rest of the visualization (F06, E13, E08, G18, G09).** An isosurface can be painted with a second field, so the potential on a charge-density surface is one picture. Analyze → Compare in the View draws another structure behind this one, over the top or beside it, faded so which is which is never in doubt. View → Thermal Ellipsoids draws the displacement ellipsoids a refined CIF carries, in place of the spheres, and says so plainly when the file has none. Home → Web Page writes one self-contained HTML file with the structure rotatable in any browser, with nothing loaded from the network — for supplementary information that still opens in ten years. And View → Layout gives one, two or four views of the same structure at once, the first keeping the view you already had and the rest looking down the lattice vectors. |
 | 7 Dec 2026 | **The last ten from the 5 Dec list.** **E11** Home → Selection gains **Box Select** (B) and **Lasso Select** (L): drag over atoms; Shift adds, Ctrl removes, Alt keeps only atoms wholly inside; periodic images select their atom; per pane in split layouts. **G02** Export Image shows the view to **drag a crop** on, with Fit to Structure; crops apply to pictures and to SVG/PDF/EPS drawings. **Run MD** (Dynamics → Run MD, `lumacryst md`): NVE, Langevin, Nosé–Hoover chain, Berendsen NVT/NPT with the Quick Relax calculators, written frame by frame, Stop keeps the frames, the run opens as a tab; validated for units, NVE drift, equipartition, canonical temperature spread and NPT volume. **I07** Electronic → Job Script, `lumacryst job-script`: SLURM/PBS with live preview, checks, the VASP build chosen from the INCAR and KPOINTS. **M05** Dynamics → Atomic Strain: Green–Lagrange strain, von Mises shear, volumetric strain and D²min against a frame, the unedited structure or a file. **M09** Dynamics → Clusters: connected components across boundaries, sizes, formulas, centres, radii of gyration and percolating (infinite) clusters. **C04** Analyze → Symmetry Elements: rotation, screw and rotoinversion axes, mirror and glide planes and inversion centres drawn in the cell. **B19** Build → Dislocation: edge, screw or mixed dislocations in a cylinder with the isotropic or anisotropic (Stroh) field, presets for fcc and bcc. **K05/E17** Electronic → Phonons (phonopy, optional): bands, DOS, thermal properties, modes animated in a new tab, forces from the app or from DFT runs. **J06** Electronic → Fermi Surface from a uniform-mesh run. **J05** Electronic → Unfold Bands from a supercell WAVECAR. **B06** Build → Sketch: draw a molecule, see its SMILES, build it in 3D (RDKit) — validated in `validation/md_run.py`, `strain_clusters.py`, `dislocations.py` and `phonons_fermi.py` |
+| 7 Dec 2026 | **Five more analyses for MD work (M11, M10, N10, E16, N09).** **M11** Dynamics → Vibrational DOS: the spectrum of an MD run from the velocities (stored ones when the file has them, differences of positions otherwise), per element, with the velocity autocorrelation beside it and the Nyquist limit stated. **M10** Dynamics → Structure Factor: S(q) on the cell's own reciprocal vectors with Ashcroft–Langreth partials and an optional neutron weighting, and the spatial correlation of any per-atom property. **N10** Analyze → Rings: primitive or King's rings through the periodic boundaries, from the drawn bonds or a cutoff; colour by rings per atom, select rings of a size. **E16** Analyze → Surface Mesh: an alpha-shape surface drawn over the structure, with its area, the solid volume, the empty fraction and each closed void. **N09** Analyze → Grains: a polycrystal split into grains from PTM orientations, with sizes, orientations, and colour by grain — validated in `validation/md_analysis.py` |
 
 ## Decision log
 

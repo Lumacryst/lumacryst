@@ -176,6 +176,8 @@ class MainWindow(QMainWindow):
         self.adsorption: AdsorptionPanel | None = None
         self.interstitial = None  # InterstitialPanel, made when first asked for
         self._manip: dict | None = None  # a selection being moved with the mouse
+        #: A surface mesh drawn over the structure it was built from (E16).
+        self._surface: dict | None = None
         #: A frame being fetched from slow storage on a worker (see _fetch_frame_first).
         self._frame_fetch: dict | None = None
         #: "box" or "lasso" while one of the region tools is on, else None.
@@ -901,6 +903,9 @@ class MainWindow(QMainWindow):
             rs.spheres.append(preview)  # what a live session would add, not yet real
         if self._manip is not None and self.data is not None:
             rs.spheres.append(self._manipulation_preview())
+        surface = self._surface_batch()
+        if surface is not None:
+            rs.meshes.append(surface)
         if self.scene_panel is not None and self.scene_panel.isVisible():
             self.scene_panel.sync()
         overlay = self._measure_overlay()
@@ -1953,6 +1958,79 @@ class MainWindow(QMainWindow):
         self.salt_window.show()
         self.salt_window.raise_()
         return self.salt_window
+
+    def set_surface_overlay(self, mesh, opacity: float = 0.45) -> None:
+        """Draw a surface mesh (E16) over the structure it was built from; None removes
+        it. It is display only, and goes when the structure it belongs to changes."""
+        if mesh is None or not len(mesh.faces):
+            self._surface = None
+        else:
+            self._surface = {"mesh": mesh, "opacity": float(opacity), "document": self.document,
+                             "frame": self.document.frame if self.document else 0,
+                             "atoms": len(self.data.structure) if self.data else 0}  # fmt: skip
+        self.refresh()
+
+    def _surface_batch(self):
+        from lumacryst.visual.scene import MeshBatch
+
+        s = self._surface
+        if s is None or self.data is None or self.document is None:
+            return None
+        if (s["document"] is not self.document or s["frame"] != self.document.frame
+                or s["atoms"] != len(self.data.structure)):  # fmt: skip
+            self._surface = None  # another structure now: the mesh is not its surface
+            return None
+        mesh = s["mesh"]
+        tri = mesh.vertices[mesh.faces]  # (F, 3, 3): flat shading, a normal per face
+        normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+        normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-12)
+        return MeshBatch(tri.reshape(-1, 3), np.arange(3 * len(tri)).reshape(-1, 3),
+                         np.repeat(normal, 3, axis=0), (0.35, 0.6, 0.9, s["opacity"]),
+                         role="surface-mesh")  # fmt: skip
+
+    def _analysis_window(self, attribute: str, factory):
+        window = getattr(self, attribute, None)
+        if window is None:
+            window = factory(self)
+            setattr(self, attribute, window)
+        window.set_data(self.data)
+        window.show()
+        window.raise_()
+        return window
+
+    def show_vdos(self):
+        """Vibrational density of states from an MD run (M11)."""
+        from lumacryst.gui.md_extra_windows import VdosWindow
+
+        self.note_use("vdos")
+        return self._analysis_window("vdos_window", VdosWindow)
+
+    def show_structure_factor(self):
+        """Structure factor and spatial correlations (M10)."""
+        from lumacryst.gui.md_extra_windows import StructureFactorWindow
+
+        return self._analysis_window("sq_window", StructureFactorWindow)
+
+    def show_rings(self):
+        """Ring statistics (N10)."""
+        from lumacryst.gui.md_extra_windows import RingsWindow
+
+        self.note_use("rings")
+        return self._analysis_window("rings_window", RingsWindow)
+
+    def show_surface_mesh(self):
+        """Surface mesh, area, volume and voids (E16)."""
+        from lumacryst.gui.md_extra_windows import SurfaceWindow
+
+        self.note_use("surface_mesh")
+        return self._analysis_window("surface_window", SurfaceWindow)
+
+    def show_grains(self):
+        """Grain segmentation (N09)."""
+        from lumacryst.gui.md_extra_windows import GrainsWindow
+
+        self.note_use("ptm")
+        return self._analysis_window("grains_window", GrainsWindow)
 
     def show_rdf(self):
         """RDF window (M02)."""
@@ -4353,6 +4431,11 @@ class MainWindow(QMainWindow):
         r.bind("elec.job_script", self.job_script_dialog)
         r.bind("dyn.run_md", self.md_dialog)
         r.bind("dyn.clusters", self.show_clusters)
+        r.bind("dyn.vdos", self.show_vdos)
+        r.bind("dyn.structure_factor", self.show_structure_factor)
+        r.bind("analyze.rings", self.show_rings)
+        r.bind("analyze.surface_mesh", self.show_surface_mesh)
+        r.bind("analyze.grains", self.show_grains)
         r.bind("elec.phonons", self.show_phonons)
         r.bind("elec.fermi", self.show_fermi_surface)
         r.bind("elec.unfold", self.show_unfolding)

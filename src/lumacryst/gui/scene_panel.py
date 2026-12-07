@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections import Counter
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QDockWidget,
     QLabel,
@@ -31,6 +31,7 @@ class ScenePanel(QDockWidget):
         self.setObjectName("ScenePanel")
         self.window_ = window
         self._shown = None  # what the tree was last built from
+        self._toggling = False  # inside a row's itemChanged: its item must not be deleted
         self.tree = QTreeWidget()
         self.tree.setHeaderHidden(True)
         self.tree.setRootIsDecorated(False)
@@ -63,21 +64,44 @@ class ScenePanel(QDockWidget):
         state = self._state()
         if state == self._shown:
             return
+        rows = self._rows(state)
+        keys = [self.tree.topLevelItem(i).data(0, Qt.ItemDataRole.UserRole)
+                for i in range(self.tree.topLevelItemCount())]  # fmt: skip
+        if keys != [key for _, key, _ in rows] and self._toggling:
+            # Ticking a row redraws the view, which comes back here while Qt is still
+            # inside that row's setData. Deleting the row now is a use after free
+            # (it crashed on Windows); rebuild once Qt has let go of it.
+            QTimer.singleShot(0, self.sync)
+            return
         self._shown = state
         self.tree.blockSignals(True)
-        self.tree.clear()
-        if state is not None:
-            cell, bonds, has_cell, elements = state
-            on, off, part = (Qt.CheckState.Checked, Qt.CheckState.Unchecked,
-                             Qt.CheckState.PartiallyChecked)  # fmt: skip
-            if has_cell:
-                self._row("Unit cell", CELL, on if cell else off)
-            self._row("Bonds", BONDS, on if bonds else off)
-            for element, n, gone in elements:
-                check = on if gone == 0 else off if gone == n else part
-                text = f"{element}   ({n} atom{'s' if n != 1 else ''}"
-                self._row(text + (f", {gone} hidden)" if gone else ")"), f"el:{element}", check)
+        if keys == [key for _, key, _ in rows]:
+            # the same rows: change them where they are, so no item is ever deleted
+            # from under a click on it
+            for i, (text, _, check) in enumerate(rows):
+                item = self.tree.topLevelItem(i)
+                item.setText(0, text)
+                item.setCheckState(0, check)
+        else:
+            self.tree.clear()
+            for text, key, check in rows:
+                self._row(text, key, check)
         self.tree.blockSignals(False)
+
+    @staticmethod
+    def _rows(state) -> list[tuple[str, str, Qt.CheckState]]:
+        if state is None:
+            return []
+        cell, bonds, has_cell, elements = state
+        on, off, part = (Qt.CheckState.Checked, Qt.CheckState.Unchecked,
+                         Qt.CheckState.PartiallyChecked)  # fmt: skip
+        rows = [("Unit cell", CELL, on if cell else off)] if has_cell else []
+        rows.append(("Bonds", BONDS, on if bonds else off))
+        for element, n, gone in elements:
+            check = on if gone == 0 else off if gone == n else part
+            text = f"{element}   ({n} atom{'s' if n != 1 else ''}"
+            rows.append((text + (f", {gone} hidden)" if gone else ")"), f"el:{element}", check))
+        return rows
 
     def _row(self, text: str, key: str, check) -> None:
         item = QTreeWidgetItem([text])
@@ -99,6 +123,13 @@ class ScenePanel(QDockWidget):
 
     # ------------------------------------------------------------------ actions
     def _toggled(self, item, _column=0) -> None:
+        self._toggling = True
+        try:
+            self._apply(item)
+        finally:
+            self._toggling = False
+
+    def _apply(self, item) -> None:
         w = self.window_
         key = item.data(0, Qt.ItemDataRole.UserRole)
         on = item.checkState(0) != Qt.CheckState.Unchecked

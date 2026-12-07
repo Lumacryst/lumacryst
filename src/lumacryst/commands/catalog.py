@@ -417,8 +417,15 @@ def standard_commands() -> list[Command]:
           "How far each atom's surroundings depart from a centre of symmetry: "
           "near zero in the bulk, large at a defect or a surface (N03)",
           S),
-        P("analyze.rings", "Rings", "Analyze", "Structure ID", "circle-dot-dashed",
-          "Ring statistics", "N10", S),
+        C("analyze.rings", "Rings", "Analyze", "Structure ID", "circle-dot-dashed",
+          "Ring statistics of a bonded network: primitive or King's rings, through the "
+          "periodic boundaries (N10)", S, size="small"),
+        C("analyze.grains", "Grains", "Analyze", "Structure ID", "puzzle",
+          "Split a polycrystal into grains by lattice orientation; sizes, orientations "
+          "and colour by grain (N09)", S, size="small"),
+        C("analyze.surface_mesh", "Surface Mesh", "Analyze", "Geometry", "mountain",
+          "The surface as a mesh: area, solid volume, empty fraction and closed voids "
+          "(E16)", S, size="small"),
         # ================================================================ Electronic
         P("elec.vasp_inputs", "VASP Inputs", "Electronic", "Setup", "file-cog",
           "INCAR, KPOINTS and POTCAR wizard", "I01", S, size="large"),
@@ -529,6 +536,12 @@ def standard_commands() -> list[Command]:
         C("dyn.clusters", "Clusters", "Dynamics", "Analysis", "group",
           "Atoms joined within a cutoff, across periodic boundaries: sizes, compositions, "
           "centres, and which clusters are infinite (M09)", S, size="small"),
+        C("dyn.vdos", "Vibrational DOS", "Dynamics", "Analysis", "audio-lines",
+          "Vibrational density of states of an MD run, from the velocity autocorrelation "
+          "(M11)", TRAJ, size="small"),
+        C("dyn.structure_factor", "Structure Factor", "Dynamics", "Analysis", "radar",
+          "S(q) with partials, and the spatial correlation of any per-atom property (M10)",
+          CELL, size="small"),
         C("dyn.atomic_strain", "Atomic Strain", "Dynamics", "Analysis", "move-diagonal",
           "Local shear and volumetric strain and D²min against a reference frame or "
           "structure (M05)", S, size="small"),

@@ -3655,6 +3655,13 @@ def test_scene_panel_hides_and_selects(window, tmp_path):
     window.hidden = set()
     window.set_style(show_cell=True, show_bonds=True)
     assert panel.row("cell").checkState(0) == checked
+    # ticking a row redraws the view from inside Qt's handling of that row: the row
+    # must be changed in place, not deleted and rebuilt (a use after free on Windows)
+    item = panel.row("el:Na")
+    item.setCheckState(0, unchecked)
+    assert panel.row("el:Na") is item and "4 hidden" in item.text(0)
+    item.setCheckState(0, checked)
+    assert panel.row("el:Na") is item and not window.hidden
     window.toggle_scene(False)
     assert not window.actions["view.scene"].isChecked()
 
