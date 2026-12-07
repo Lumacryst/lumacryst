@@ -113,7 +113,10 @@ class RibbonGroup(QWidget):
         # nearly twice as wide, which made narrow groups wide enough to scroll.
         font = QFont(label.font())
         font.setPixelSize(TITLE_PIXELS)
-        self.setMinimumWidth(QFontMetrics(font).horizontalAdvance(self.title) + 14)
+        # Capped per character as well: where no real font is installed (a headless
+        # Windows runner) every glyph measures a full em, twice its true width.
+        measured = QFontMetrics(font).horizontalAdvance(self.title)
+        self.setMinimumWidth(min(measured, 7 * len(self.title)) + 14)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 2)
         layout.setSpacing(2)
