@@ -355,6 +355,10 @@ def standard_commands() -> list[Command]:
         C("surface.identify", "Identify Coverage", "Surface", "Adsorption", "scan-search",
           "Find which sites a relaxed structure's adsorbates occupy", SLAB_OR_CLUSTER,
           size="small"),
+        C("surface.adlayer_search", "Adlayer Search", "Surface", "Adsorption", "dices",
+          "Search for the lowest-energy arrangement of a number of adsorbates over the "
+          "surface's sites, with the in-app calculators (D12)", SLAB_OR_CLUSTER,
+          size="small"),
         C("surface.ordering", "Chemical Ordering", "Surface", "Alloys", "shuffle",
           "Random and symmetric alloy orderings, layer by layer or shell by shell (D11)",
           SLAB_OR_CLUSTER),
@@ -597,6 +601,9 @@ def standard_commands() -> list[Command]:
         C("elec.anisotropy", "Anisotropy", "Electronic", "Properties", "navigation",
           "Magnetic anisotropy energy from spin-orbit runs along different spin "
           "directions: easy and hard axes, per cell, per atom and per area (L04)"),
+        C("elec.exchange", "Exchange Constants", "Electronic", "Properties", "git-compare",
+          "Heisenberg exchange constants from the energies of several magnetic "
+          "arrangements of one crystal (L04)"),
         C("elec.defect_energy", "Defect Energies", "Electronic", "Properties", "circle-off",
           "Formation energies against the Fermi level, and the charge-transition "
           "levels where they cross (J10)",

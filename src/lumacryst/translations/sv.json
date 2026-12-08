@@ -1294,5 +1294,17 @@
  "e.g. O or Ti O": "t.ex. O eller Ti O",
  "e.g. c,a,b or a-b,a+b,c;0,0,1/4": "t.ex. c,a,b eller a-b,a+b,c;0,0,1/4",
  "k-points each way": "k-punkter per riktning",
- "k-points each way (model)": "k-punkter per riktning (modell)"
+ "k-points each way (model)": "k-punkter per riktning (modell)",
+ "Adlayer Search": "Sökning av adsorbatskikt",
+ "All sites": "Alla platser",
+ "At least apart": "Minsta avstånd",
+ "Bridge sites": "Bryggplatser",
+ "Exchange Constants": "Utbyteskonstanter",
+ "Hollow and bridge sites": "Hål- och bryggplatser",
+ "Hollow sites": "Hålplatser",
+ "OUTCAR.gz": "OUTCAR.gz",
+ "On-top sites": "Toppplatser",
+ "Place the Best Arrangement": "Placera det bästa arrangemanget",
+ "Shells of neighbours": "Grannskal",
+ "Spin S (0: leave out)": "Spinn S (0: utelämna)"
 }

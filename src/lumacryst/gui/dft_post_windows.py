@@ -697,3 +697,108 @@ class GeneticWindow(_FigureWindow):
         step = SetOrdering(tuple(self.result.indices), tuple(self.result.best),
                            label="genetic algorithm")  # fmt: skip
         return bool(self.main.apply_step(step))
+
+
+class AdlayerSearchWindow(_FigureWindow):
+    title = "Adlayer Search"
+    button = "Search"
+    note = ("Searches for the lowest-energy arrangement of a number of adsorbates over "
+            "the adsorption sites of the open surface, with a genetic algorithm. It finds "
+            "low arrangements, not provably the lowest. Adsorbates sit at a standard "
+            "height above their site unless each candidate is relaxed. The energies are "
+            "the calculator's: EMT is rough.")  # fmt: skip
+    KINDS = (("All sites", ()), ("Hollow sites", ("fcc", "hcp", "3fold", "4fold")),
+             ("On-top sites", ("ontop",)), ("Bridge sites", ("bridge",)),
+             ("Hollow and bridge sites", ("fcc", "hcp", "3fold", "4fold", "bridge")))  # fmt: skip
+
+    def __init__(self, main=None):
+        super().__init__(main)
+        from lumacryst.analysis import calculators
+        from lumacryst.builders.adsorption import ADSORBATES
+
+        self.data = None
+        self.species = QComboBox()
+        for name in ADSORBATES:
+            self.species.addItem(name, name)
+        self.species.setCurrentIndex(max(0, self.species.findData("O")))
+        self.count = _whole(1, 500, 2)
+        self.kinds = QComboBox()
+        for label, kinds in self.KINDS:
+            self.kinds.addItem(label, kinds)
+        self.kinds.setCurrentIndex(1)
+        self.minimum = _spin(0.0, 20.0, 2.0, 0.1, " Å", 2)
+        self.calculator = QComboBox()
+        for c in calculators.available():
+            self.calculator.addItem(c.name, c.key)
+        self.population = _whole(4, 200, 16)
+        self.generations = _whole(1, 1000, 25)
+        self.relax = QCheckBox("Relax the adsorbates of each candidate (much slower)")
+        self.seed = _whole(0, 10**6, 0)
+        self.form.addRow("Adsorbate", self.species)
+        self.form.addRow("How many", self.count)
+        self.form.addRow("On", self.kinds)
+        self.form.addRow("At least apart", self.minimum)
+        self.form.addRow("Calculator", self.calculator)
+        self.form.addRow("Population", self.population)
+        self.form.addRow("Generations", self.generations)
+        self.form.addRow("", self.relax)
+        self.form.addRow("Seed", self.seed)
+        self.apply = QPushButton("Place the Best Arrangement")
+        self.apply.setEnabled(False)
+        self.apply.clicked.connect(lambda: self.apply_best())
+        self.buttons.addWidget(self.apply)
+
+    def set_data(self, data) -> None:
+        self.data = data
+        self.result = None
+        self.apply.setEnabled(False)
+
+    def _compute(self):
+        from lumacryst.analysis import adlayer_search, genetic
+
+        if self.data is None or self.data.structure is None:
+            raise genetic.GeneticError("Open or build a slab or a particle first.")
+        structure = self.data.structure
+        sites = adlayer_search.candidate_sites(structure, self.kinds.currentData())
+        settings = genetic.GeneticSettings(
+            population=self.population.value(), generations=self.generations.value(),
+            relax=self.relax.isChecked(), calculator=self.calculator.currentData() or "emt",
+            seed=self.seed.value())  # fmt: skip
+        arguments = (structure.to_ase(), sites, self.species.currentData(), self.count.value(),
+                     settings, self.minimum.value())  # fmt: skip
+        if self.main is None:
+            result = adlayer_search.search(*arguments)
+        else:
+            from lumacryst.gui import loader
+
+            def work(report):
+                try:
+                    return adlayer_search.search(*arguments, progress=report)
+                except genetic.GeneticCancelled as stopped:
+                    return stopped.result
+
+            result, error = loader.run_in_background(
+                self, work, "Adlayer Search", "Searching the arrangements…")  # fmt: skip
+            if error is not None:
+                raise error if isinstance(error, Exception) else ValueError(str(error))
+            if result is None:
+                raise ValueError("Stopped.")
+        self.apply.setEnabled(True)
+        return result
+
+    def _draw(self) -> None:
+        plots.draw_genetic(self.figure, self.result)
+
+    def apply_best(self) -> bool:
+        from lumacryst.pipeline.steps import AddAdlayer
+
+        if self.result is None or self.main is None:
+            return False
+        placed = self.result.placements()
+        step = AddAdlayer(tuple(p[0] for p in placed), tuple(tuple(p[1]) for p in placed),
+                          tuple(tuple(p[2]) for p in placed), tuple(p[3] for p in placed),
+                          label="genetic algorithm")  # fmt: skip
+        done = bool(self.main.apply_step(step))
+        if done:
+            self.apply.setEnabled(False)
+        return done

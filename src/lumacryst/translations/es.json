@@ -1294,5 +1294,17 @@
  "e.g. O or Ti O": "p. ej. O o Ti O",
  "e.g. c,a,b or a-b,a+b,c;0,0,1/4": "p. ej. c,a,b o a-b,a+b,c;0,0,1/4",
  "k-points each way": "Puntos k por dirección",
- "k-points each way (model)": "Puntos k por dirección (modelo)"
+ "k-points each way (model)": "Puntos k por dirección (modelo)",
+ "Adlayer Search": "Búsqueda de capa adsorbida",
+ "All sites": "Todos los sitios",
+ "At least apart": "Separación mínima",
+ "Bridge sites": "Sitios puente",
+ "Exchange Constants": "Constantes de intercambio",
+ "Hollow and bridge sites": "Sitios huecos y puente",
+ "Hollow sites": "Sitios huecos",
+ "OUTCAR.gz": "OUTCAR.gz",
+ "On-top sites": "Sitios sobre átomo",
+ "Place the Best Arrangement": "Colocar la mejor disposición",
+ "Shells of neighbours": "Capas de vecinos",
+ "Spin S (0: leave out)": "Espín S (0: omitir)"
 }
