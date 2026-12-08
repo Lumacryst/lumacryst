@@ -386,7 +386,12 @@ def test_scene_bounds_take_in_a_cloud():
 
 
 def test_a_cloud_is_path_traced(tmp_path):
-    pytest.importorskip("mitsuba")
+    # looked for, never imported: Dr.Jit in this process crashes Python on exit on
+    # Windows, so only the render child may load it
+    import importlib.util
+
+    if importlib.util.find_spec("mitsuba") is None:
+        pytest.skip("Mitsuba is not installed")
     from PIL import Image
 
     from lumacryst.render.pathtrace.mitsuba_backend import PathTraceSettings
