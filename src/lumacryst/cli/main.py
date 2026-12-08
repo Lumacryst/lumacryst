@@ -1046,8 +1046,8 @@ def build_parser() -> argparse.ArgumentParser:
     iso.add_argument("--iso-opacity", type=float, default=0.6, help="0 to 1 (default 0.6)")
     iso.add_argument("--no-iso", action="store_true", help="do not draw isosurfaces")
     iso.add_argument("--cloud", action="store_true",
-                     help="draw the field as a cloud: direct volume rendering (F07; not "
-                     "path traced)")  # fmt: skip
+                     help="draw the field as a cloud: direct volume rendering (F07; with "
+                     "--pathtrace, as a lit, scattering cloud)")  # fmt: skip
     mom = p_render.add_argument_group("magnetic moments (OUTCAR, or initial moments in the file)")
     mom.add_argument("--no-moments", action="store_true", help="do not draw moment arrows")
     mom.add_argument("--moment-scale", type=float, metavar="A_PER_MUB",

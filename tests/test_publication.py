@@ -341,3 +341,70 @@ def test_live_path_tracing_follows_the_view(window, tmp_path, monkeypatch):
     assert live.renders == before + 1
     assert not window.set_live_render(False) and not live.overlay.isVisible()
     assert not window.actions["render.live"].isChecked() and live.worker is None
+
+
+# ------------------------------------------------------------------ the cloud, path traced
+def _uniform_cloud(alpha=0.05, colour=(0.0, 0.0, 0.0), n=12, cell=None):
+    from lumacryst.visual.scene import VolumeCloud
+
+    table = np.zeros((256, 4), np.float32)
+    table[:, :3] = colour
+    table[:, 3] = alpha
+    cell = np.eye(3) * 6.0 if cell is None else cell
+    return VolumeCloud(np.full((n, n, n), 0.5), cell, np.zeros(3), table)
+
+
+def test_cloud_as_a_medium():
+    from lumacryst.render.pathtrace.mitsuba_backend import cloud_medium
+
+    cell = np.array([[6.0, 0.0, 0.0], [1.0, 5.0, 0.0], [0.0, 0.0, 8.0]])
+    cloud = _uniform_cloud(0.05, (1.0, 0.5, 0.0), n=11, cell=cell)
+    sigma, albedo, box = cloud_medium(cloud)
+    voxel = np.mean(np.linalg.norm(cell, axis=1) / 10)
+    assert sigma.shape == (11, 11, 11) and sigma == pytest.approx(-np.log(0.95) / voxel)
+    assert albedo.shape == (11, 11, 11, 3)
+    assert albedo[0, 0, 0] == pytest.approx([0.98, 0.2140, 0.0], abs=1e-3)  # linear, capped
+    # the unit cube goes to the cell grown by half a voxel on every side, sheared with it
+    corner = box @ np.array([0.0, 0.0, 0.0, 1.0])
+    far = box @ np.array([1.0, 1.0, 1.0, 1.0])
+    assert corner[:3] == pytest.approx(-0.05 * cell.sum(axis=0))
+    assert far[:3] == pytest.approx(1.05 * cell.sum(axis=0))
+    clear = _uniform_cloud(0.0)
+    assert float(cloud_medium(clear)[0].max()) == 0.0
+
+
+def test_scene_bounds_take_in_a_cloud():
+    from lumacryst.visual.scene import RenderScene
+
+    scene = RenderScene()
+    assert scene.bounds() is None
+    cloud = _uniform_cloud()
+    cloud.shifts = np.array([[0.0, 0.0, 0.0], [6.0, 0.0, 0.0]])
+    scene.volumes.append(cloud)
+    lo, hi = scene.bounds()
+    assert lo == pytest.approx([0, 0, 0]) and hi == pytest.approx([12, 6, 6])
+
+
+def test_a_cloud_is_path_traced(tmp_path):
+    # looked for, never imported: Dr.Jit in this process crashes Python on exit on
+    # Windows, so only the render child may load it
+    import importlib.util
+
+    if importlib.util.find_spec("mitsuba") is None:
+        pytest.skip("Mitsuba is not installed")
+    from PIL import Image
+
+    from lumacryst.render.pathtrace.mitsuba_backend import PathTraceSettings
+    from lumacryst.render.pathtrace.process import render_in_process
+    from lumacryst.visual.scene import RenderScene, ViewCamera
+
+    Image.new("RGB", (32, 16), (200, 200, 200)).save(tmp_path / "even.png")
+    settings = PathTraceSettings(size=(48, 48), spp=16, denoise=False, show_environment=True,
+                                 environment=str(tmp_path / "even.png"))  # fmt: skip
+    cam = ViewCamera((3.0, 3.0, 23.0), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0), ortho_height=12.0)
+    scene = RenderScene()
+    scene.volumes.append(_uniform_cloud(0.2))  # black: it only absorbs
+    image = np.asarray(render_in_process(scene, cam, settings))
+    assert image.shape == (48, 48, 4)
+    assert image[24, 24, :3].mean() < 0.5 * image[2, 2, :3].mean()  # dark where the cloud is
+    assert image[2, 2, :3].min() > 240  # and nothing outside it

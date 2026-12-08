@@ -448,3 +448,25 @@ def _read_outcar(path: Path, bonds: bool) -> DataCollection:
         metadata=metadata,
         magnetism=magnetism,
     )
+
+
+def is_wavecar(path) -> bool:
+    """A VASP WAVECAR by its name (WAVECAR, WAVECAR.run2, run2.WAVECAR …). It holds
+    plane-wave coefficients and no atoms, so it is not a structure file."""
+    return "WAVECAR" in Path(path).name.upper()
+
+
+def structure_beside(path) -> Path | None:
+    """The structure file of the same run as a WAVECAR: CONTCAR, POSCAR, vasprun.xml or
+    OUTCAR in its folder, the one decorated like it first (WAVECAR.run2 → CONTCAR.run2)."""
+    path = Path(path)
+    name = path.name
+    at = name.upper().find("WAVECAR")
+    before, after = (name[:at], name[at + 7 :]) if at >= 0 else ("", "")
+    for stem in ("CONTCAR", "POSCAR", "vasprun.xml", "OUTCAR"):
+        for candidate in (f"{before}{stem}{after}", stem):
+            for ending in ("", ".gz"):
+                found = path.parent / f"{candidate}{ending}"
+                if found.is_file() and found.stat().st_size > 0:
+                    return found
+    return None

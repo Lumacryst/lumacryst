@@ -283,6 +283,10 @@ class RenderScene:
         pts += [ls.points for ls in self.lines]
         pts += [b.p0 for b in self.cylinders] + [b.p1 for b in self.cylinders]
         pts += [m.vertices for m in self.meshes]
+        for cloud in self.volumes:  # the corners of every copy of a cloud's box
+            corners = np.array([[i, j, k] for i in (0, 1) for j in (0, 1) for k in (0, 1)], float)
+            box = cloud.origin + corners @ cloud.cell
+            pts += [box + shift for shift in cloud.shifts]
         pts = [p for p in pts if len(p)]
         if not pts:
             return None

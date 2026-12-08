@@ -165,6 +165,66 @@ def cloud_render_checks() -> bool:
 
 
 # ------------------------------------------------------------------ environments
+def cloud_pathtrace_checks(folder) -> bool:
+    """The cloud as the path tracer sees it: a participating medium. A black cloud
+    only absorbs, so it obeys Beer-Lambert; a white one in light that is the same from
+    everywhere gives back what it takes (a furnace), so it cannot be seen."""
+    name = "cloud path traced: light through a uniform black cloud (Beer–Lambert)"
+    if not have_mitsuba():
+        return skipped(name, "Mitsuba is not installed")
+    from lumacryst.render.pathtrace.mitsuba_backend import PathTraceSettings, cloud_medium
+    from lumacryst.visual.scene import RenderScene, VolumeCloud
+
+    n, length = 24, 6.0
+    settings = PathTraceSettings(size=(96, 96), spp=64, denoise=False, show_environment=True,
+                                 environment=str(uniform_environment(folder)))  # fmt: skip
+    cam = camera((0, 0, -1), (0, 1, 0), height=12.0, target=(length / 2,) * 3)
+    ok = True
+
+    def through(table):
+        scene = RenderScene()
+        scene.volumes.append(
+            VolumeCloud(np.full((n, n, n), 0.5), np.eye(3) * length, np.zeros(3), table)
+        )
+        image = np.asarray(trace(scene, cam, settings))
+        middle = float(linear(image[40:56, 40:56, :3]).mean())
+        return middle / float(linear(image[2:6, 2:6, :3]).mean())
+
+    for alpha in (0.02, 0.08):
+        table = np.zeros((256, 4), np.float32)
+        table[:, 3] = alpha
+        got = through(table)
+        ok &= check(
+            f"{name}, {alpha} per voxel over {n} voxels",
+            f"{(1 - alpha) ** n:.4f} of the light",
+            f"{got:.4f}",
+            abs(got - (1 - alpha) ** n) < 0.02,
+        )
+    white = np.ones((256, 4), np.float32)
+    white[:, 3] = 0.08
+    got = through(white)
+    ok &= check(
+        "... a white cloud in even light: scattering returns what it takes (albedo 0.98)",
+        "nearly all of the light, far more than the black cloud's 0.135",
+        f"{got:.3f}",
+        0.80 < got <= 1.01,
+    )
+    cloud = VolumeCloud(np.full((n, n, n), 0.5), np.diag([6.0, 4.0, 9.0]), np.ones(3), white)
+    sigma, albedo, box = cloud_medium(cloud)
+    voxel = np.mean(np.array([6.0, 4.0, 9.0]) / (n - 1))
+    ok &= check(
+        "... its extinction is −ln(1 − a)/voxel, and the box is the grid plus half a voxel",
+        f"{-np.log(1 - 0.08) / voxel:.5f} per Å; from {1 - 3 / 23:.4f} to {7 + 3 / 23:.4f} Å in x",
+        f"{float(sigma[0, 0, 0]):.5f} per Å; from {box[0, 3]:.4f} to "
+        f"{box[0, 3] + box[0, 0]:.4f} Å in x",
+        abs(float(sigma[0, 0, 0]) + np.log(1 - 0.08) / voxel) < 1e-6
+        and abs(box[0, 3] - (1 - 3 / 23)) < 1e-9
+        and abs(box[0, 3] + box[0, 0] - (7 + 3 / 23)) < 1e-9
+        and float(albedo.max()) <= 0.98 + 1e-6,
+    )
+    return ok
+
+
 def environment_checks() -> bool:
     from lumacryst.visual import environments as env
 
@@ -449,6 +509,8 @@ def main() -> int:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ok = cloud_checks()
     ok &= cloud_render_checks()
+    with tempfile.TemporaryDirectory() as folder:
+        ok &= cloud_pathtrace_checks(folder)
     ok &= environment_checks()
     ok &= furnace_checks()
     ok &= floor_checks()
