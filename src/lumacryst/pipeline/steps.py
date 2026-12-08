@@ -2790,3 +2790,89 @@ class IdentifyStructure(Step):
 
         spec = sid.METHODS.get(self.method)
         return f"Identify: {spec.title}" if spec else f"Identify ({self.method})"
+
+
+@register_step
+@dataclass(frozen=True)
+class CoreShell(Step):
+    """Shells for a shell-model potential (B35). ``action``: "add" gives every atom
+    of ``elements`` a shell (``charges``: (element, shell charge) pairs; the share
+    ``mass_fraction`` of the mass goes to the shell), "remove" deletes shells and
+    gives their charge and mass back, "bind" pairs shells with their cores again
+    (within ``cutoff`` Å) and puts each beside its core."""
+
+    type_name: ClassVar[str] = "core_shell"
+    action: str = "add"
+    elements: tuple[str, ...] = ()
+    charges: tuple[tuple[str, float], ...] = ()
+    mass_fraction: float = 0.1
+    cutoff: float = 0.8
+
+    def __post_init__(self):
+        object.__setattr__(self, "elements", tuple(str(e) for e in self.elements))
+        object.__setattr__(self, "charges",
+                           tuple((str(e), float(q)) for e, q in self.charges))  # fmt: skip
+
+    def run(self, atoms):
+        from lumacryst.builders import coreshell
+
+        if self.action == "add":
+            return coreshell.add_shells(atoms, self.elements, dict(self.charges),
+                                        float(self.mass_fraction))  # fmt: skip
+        if self.action == "remove":
+            return coreshell.remove_shells(atoms, self.elements or None)
+        if self.action == "bind":
+            return coreshell.bind_shells(atoms, float(self.cutoff))
+        raise StepError("the action is add, remove or bind")
+
+    def apply(self, data):
+        from lumacryst.builders.coreshell import CoreShellError
+
+        try:
+            out, report = self.run(_structure(data).to_ase())
+        except CoreShellError as error:
+            raise StepError(str(error)) from error
+        built = _rebuild(data, out)
+        return built.replace(metadata={**built.metadata, "core_shell": report.summary()})
+
+    def describe(self) -> str:
+        what = {"add": "Add shells", "remove": "Remove shells", "bind": "Bind shells"}
+        names = f" ({', '.join(self.elements)})" if self.elements else ""
+        return what.get(self.action, "Shells") + names
+
+
+@register_step
+@dataclass(frozen=True)
+class ChangeSetting(Step):
+    """Describe the crystal in another space-group setting (C06): a tabulated one
+    (``hall_number``, 1 to 530) or a change of basis typed as in International
+    Tables (``transformation``, e.g. "c,a,b" or "a-b,a+b,c;0,0,1/4")."""
+
+    type_name: ClassVar[str] = "change_setting"
+    hall_number: int = 0
+    transformation: str = ""
+    symprec: float = 0.01
+
+    def run(self, atoms):
+        from lumacryst.builders import settings
+
+        if self.transformation.strip():
+            return settings.transform(atoms, self.transformation, float(self.symprec))
+        if not self.hall_number:
+            raise StepError("choose a setting or type a transformation")
+        return settings.change_setting(atoms, int(self.hall_number), float(self.symprec))
+
+    def apply(self, data):
+        from lumacryst.builders.settings import SettingError
+
+        try:
+            out, report = self.run(_structure(data).to_ase())
+        except SettingError as error:
+            raise StepError(str(error)) from error
+        built = _rebuild(data, out)
+        return built.replace(metadata={**built.metadata, "setting": report.summary()})
+
+    def describe(self) -> str:
+        if self.transformation.strip():
+            return f"Change of axes ({self.transformation.strip()})"
+        return f"Change setting (Hall number {self.hall_number})"

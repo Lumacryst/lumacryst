@@ -171,6 +171,10 @@ def test_every_code_writes_a_file(tmp_path):
                                                             cubic=True)))  # fmt: skip
     for key in CODES:
         path = tmp_path / default_name(key)
+        if key == "lammps-cs":  # a core-shell file needs shells (tested with B35)
+            with pytest.raises(CodeError, match="add shells first"):
+                write_input(data, path, key)
+            continue
         report = write_input(data, path, key)
         assert path.exists() and path.stat().st_size > 0
         assert report.code and report.atoms == 8

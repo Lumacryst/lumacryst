@@ -96,6 +96,26 @@ CODES: dict[str, Code] = {
         "The cell is reduced so the box skew is within what LAMMPS accepts, "
         "and masses are written.",
     ),
+    "lammps-cs": Code(
+        "lammps-cs",
+        "LAMMPS (core-shell)",
+        "",
+        "coreshell.data",
+        (
+            "pair_style born/coul/long/cs or similar, and the spring (bond_style harmonic)",
+            "an input script with fix nve and the CORESHELL thermostat groups",
+        ),
+        "atom_style full, a type for cores and one for shells of each element, a bond "
+        "for every pair and the CS-Info section.",
+    ),
+    "gulp": Code(
+        "gulp",
+        "GULP",
+        "",
+        "structure.gin",
+        ("the potentials (buck, spring, …)", "the keywords for the run you want"),
+        "Cell and fractional coordinates, with core and shel lines and their charges.",
+    ),
     "castep": Code(
         "castep", "CASTEP", "castep-cell", "structure.cell", ("a .param file", "pseudopotentials")
     ),
@@ -183,6 +203,21 @@ def write_input(data, path, code: str = "lammps", kpoints=None,
     path = Path(path)
     report = InputReport(code=entry.name, path=path, atoms=len(atoms), missing=entry.missing)
     options: dict = {}
+    if code in ("lammps-cs", "gulp"):
+        from lumacryst.builders import coreshell
+
+        try:
+            text = (coreshell.lammps_data(atoms) if code == "lammps-cs"
+                    else coreshell.gulp_input(atoms))  # fmt: skip
+        except coreshell.CoreShellError as error:
+            raise CodeError(str(error)) from error
+        path.write_text(text)
+        summary = coreshell.report(atoms)
+        report.prepared.append(f"{summary.shells} shell(s) on {summary.cores} core(s); "
+                               f"total charge {summary.charge:+.4g} e.")  # fmt: skip
+        report.warnings.extend(summary.notes)
+        report.warnings.append(entry.note)
+        return report
 
     if code == "lammps":
         charged = atoms.has("initial_charges") and bool(np.any(atoms.get_initial_charges()))

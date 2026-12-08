@@ -3367,6 +3367,27 @@ class MainWindow(QMainWindow):
         """Infrared intensities from a VASP run (H14)."""
         return self._echem_window("infrared_window", "InfraredWindow")
 
+    def _topology_window(self, attribute: str, name: str):
+        from lumacryst.gui import topology_windows
+
+        window = getattr(self, attribute, None)
+        if window is None:
+            window = getattr(topology_windows, name)(self)
+            setattr(self, attribute, window)
+        window.set_data(self.data)
+        window.show()
+        window.raise_()
+        self.note_use("berry")
+        return window
+
+    def show_berry(self):
+        """Berry curvature and Chern numbers from a Wannier90 model (J09)."""
+        return self._topology_window("berry_window", "BerryWindow")
+
+    def show_spin_texture(self):
+        """Spin texture from a PROCAR or a spinor model (J09)."""
+        return self._topology_window("spin_texture_window", "SpinTextureWindow")
+
     def stepped_dialog(self, kind: str = "family"):
         """Surface → Stepped / Kinked Surface (D22, D23)."""
         from lumacryst.gui.steps_dialogs import SteppedSurfaceDialog
@@ -4752,6 +4773,8 @@ class MainWindow(QMainWindow):
         r.bind("analyze.pdf", self.show_pair_distribution)
         r.bind("analyze.exafs", self.show_exafs)
         r.bind("analyze.infrared", self.show_infrared)
+        r.bind("elec.berry", self.show_berry)
+        r.bind("elec.spin_texture", self.show_spin_texture)
         r.bind("surface.stepped", lambda: self.stepped_dialog("family"))
         r.bind("surface.kinked", lambda: self.stepped_dialog("kinked"))
         r.bind("surface.reconstruct", self.reconstruct_dialog)
@@ -4776,6 +4799,8 @@ class MainWindow(QMainWindow):
         for cid, name in (("build.strain", "StrainDialog"), ("build.clean", "CleanDialog"),
                           ("build.stress", "StressDialog"), ("build.crack", "CrackDialog"),
                           ("build.center", "CenterDialog"),
+                          ("build.core_shell", "CoreShellDialog"),
+                          ("analyze.setting", "SettingDialog"),
                           ("build.orient", "OrientDialog"), ("build.merge", "MergeDialog"),
                           ("build.rattle", "RattleDialog"),
                           ("build.fill", "FillDialog"),

@@ -123,6 +123,8 @@ jobs:
         run: python validation/crack_stress.py
       - name: Dislocation lines vs built dislocations, a glide loop and Frank's formula
         run: python validation/dislocation_lines.py
+      - name: Core-shell models, space-group settings, Berry curvature and spin texture
+        run: python validation/later_core.py
 
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})
