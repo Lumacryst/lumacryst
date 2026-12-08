@@ -1000,6 +1000,25 @@ class MainWindow(QMainWindow):
 
         if is_project(path):
             return self.open_project(path)
+        from lumacryst.analysis import cohp
+
+        if cohp.is_lobster_file(path):
+            # not a structure: LOBSTER's bond curves go to the window that reads them
+            window = self.show_cohp()
+            if window.open(path) is None:
+                return False
+            self.remember_recent(path)
+            self.statusBar().showMessage(
+                f"{Path(path).name} is LOBSTER bond data: opened in Electronic → COHP", 8000
+            )
+            return True
+        if Path(path).suffix.lower() == ".lobster":
+            QMessageBox.information(
+                self, "LOBSTER file",
+                f"{Path(path).name} is a LOBSTER output LumaCryst does not read. It reads "
+                "COHPCAR.lobster, COOPCAR.lobster and COBICAR.lobster (Electronic → COHP).",
+            )  # fmt: skip
+            return False
         if loader.is_small(path):
             try:
                 document = Document.open(path)

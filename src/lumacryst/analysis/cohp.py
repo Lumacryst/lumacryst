@@ -111,6 +111,13 @@ class Cohp:
         return "\n".join(lines + self.notes)
 
 
+def is_lobster_file(path) -> bool:
+    """Whether the name is one of LOBSTER's bond-analysis files (COHPCAR.lobster,
+    COOPCAR.lobster, COBICAR.lobster, with any prefix, suffix or compression)."""
+    name = Path(path).name.upper()
+    return any(key in name for key in ("COHPCAR", "COOPCAR", "COBICAR"))
+
+
 def kind_of(path) -> str:
     name = Path(path).name.upper()
     for key in ("COOP", "COBI", "COHP"):
