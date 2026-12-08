@@ -260,6 +260,11 @@ class PtmReport:
     strain: np.ndarray  # (N, 6) Voigt, or empty when not asked for
     rmsd_max: float = RMSD_MAX
     notes: list[str] = field(default_factory=list)
+    #: For lattices with two atoms per lattice point (hcp, the diamonds): 0 or 1, which
+    #: of the two orientations of its surroundings the atom has, relative to the
+    #: reduced ``orientation``. The two sublattices have opposite values. Empty unless
+    #: orientations were asked for.
+    variant: np.ndarray = field(default_factory=lambda: np.zeros(0, np.int8))
 
     MAX_LISTED: ClassVar[int] = 10
 
@@ -473,12 +478,15 @@ def _report(labels, best_rmsd, best_index, best_rotation, rmsd_max, orientations
     rmsd[finite] = best_rmsd[finite]  # kept whether or not it passes, for the histogram
     taken = finite & (best_index > 0) & (best_rmsd <= rmsd_max)
     codes[taken] = best_index[taken]
+    variant = np.zeros(n if orientations else 0, np.int8)
     if orientations:
         for index, kind in enumerate(labels):
             members = np.flatnonzero(codes == index) if index else ()
             if len(members):
-                quats[members] = _reduce_orientations(best_rotation[members], kind)
-    return PtmReport(labels, codes, rmsd, quats, np.zeros((0, 6)), rmsd_max, list(notes))
+                quats[members], pick = _reduce_orientations(best_rotation[members], kind,
+                                                            with_pick=True)  # fmt: skip
+                variant[members] = ~own_symmetry(kind)[pick]
+    return PtmReport(labels, codes, rmsd, quats, np.zeros((0, 6)), rmsd_max, list(notes), variant)
 
 
 def _exact(neighbours: np.ndarray, kind: str):
@@ -520,8 +528,28 @@ def _exact(neighbours: np.ndarray, kind: str):
     return best
 
 
-def _reduce_orientations(rotations: np.ndarray, kind: str) -> np.ndarray:
-    """:func:`_reduce_orientation` for many atoms at once: quaternions (N, 4)."""
+@cache
+def own_symmetry(kind: str) -> np.ndarray:
+    """Which rotations of the lattice's group (cubic 24, hexagonal 12) turn the
+    template of ``kind`` into itself. All of them for a lattice with one atom per
+    point; half of them for hcp and the diamonds, where the other half turn an atom's
+    surroundings into those of the other sublattice."""
+    group = _cubic_rotations() if kind in _CUBIC else _hexagonal_rotations()
+    try:
+        points = template(kind)
+    except PtmError:
+        return np.ones(len(group), bool)
+    out = np.zeros(len(group), bool)
+    for k, rotation in enumerate(group):
+        turned = points @ rotation.T
+        apart = np.linalg.norm(turned[:, None, :] - points[None, :, :], axis=2).min(axis=1)
+        out[k] = bool(apart.max() < 1e-6)
+    return out
+
+
+def _reduce_orientations(rotations: np.ndarray, kind: str, with_pick: bool = False):
+    """:func:`_reduce_orientation` for many atoms at once: quaternions (N, 4), and with
+    ``with_pick`` also which rotation of the group was applied to each."""
     from scipy.spatial.transform import Rotation
 
     group = _cubic_rotations() if kind in _CUBIC else _hexagonal_rotations()
@@ -538,7 +566,8 @@ def _reduce_orientations(rotations: np.ndarray, kind: str) -> np.ndarray:
     ], axis=-1)  # fmt: skip
     prod *= np.where(prod[..., 3:] < 0, -1.0, 1.0)
     pick = np.argmax(prod[..., 3], axis=1)
-    return prod[np.arange(len(q)), pick]
+    reduced = prod[np.arange(len(q)), pick]
+    return (reduced, pick) if with_pick else reduced
 
 
 def _strains(labels, codes, orders, neighbour_lists, given):

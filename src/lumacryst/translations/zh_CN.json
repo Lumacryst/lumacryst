@@ -1099,7 +1099,6 @@
  "Take one now": "立即创建一个",
  "Task": "任务",
  "Tell neighbours of different elements apart": "区分不同元素的近邻",
- "Tell partial dislocations apart (fcc)": "区分不全位错 (fcc)",
  "Temperature": "温度",
  "Termination": "终止面",
  "Tetrahedral order q": "四面体有序度 q",
@@ -1269,5 +1268,6 @@
  "vasp/6.4.3, intel-oneapi-mpi": "vasp/6.4.3, intel-oneapi-mpi",
  "vdW Stack": "vdW 堆叠",
  "your own key from materialsproject.org": "您在 materialsproject.org 获取的密钥",
- "Σ up to": "Σ 上限"
+ "Σ up to": "Σ 上限",
+ "Tell partial dislocations apart": "区分不全位错"
 }

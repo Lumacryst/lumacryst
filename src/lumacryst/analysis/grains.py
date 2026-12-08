@@ -90,6 +90,15 @@ def _cubic_quaternions() -> np.ndarray:
     return Rotation.from_matrix(_cubic_rotations()).as_quat()
 
 
+def _hexagonal_quaternions() -> np.ndarray:
+    """The 12 proper rotations of a hexagonal lattice (c along z)."""
+    from scipy.spatial.transform import Rotation
+
+    from lumacryst.analysis.ptm import _hexagonal_rotations
+
+    return Rotation.from_matrix(_hexagonal_rotations()).as_quat()
+
+
 def _quat_multiply(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     """Hamilton product of quaternions stored x y z w (broadcasting)."""
     ax, ay, az, aw = (a[..., k] for k in range(4))
@@ -119,12 +128,14 @@ def _misorientation(qa: np.ndarray, qb: np.ndarray, symmetry: np.ndarray | None 
 
 def segment(atoms, orientations: np.ndarray, crystalline: np.ndarray, *, threshold: float = 4.0,
             cutoff: float | None = None, min_size: int = 50, adopt: bool = True,
-            structures=None) -> GrainResult:  # fmt: skip
+            structures=None, symmetry=None) -> GrainResult:  # fmt: skip
     """Grains from per-atom orientations.
 
     ``orientations`` are quaternions (N, 4), x y z w, as PTM reports them;
     ``crystalline`` marks the atoms that have one. ``threshold`` is in degrees.
     ``adopt`` hands boundary atoms to the grain most of their neighbours are in.
+    ``symmetry``: the lattice's proper rotations as quaternions (default: the cube's 24;
+    give :func:`_hexagonal_quaternions` for an hcp crystal).
     """
     from ase.neighborlist import neighbor_list
     from scipy.sparse import coo_matrix
@@ -154,7 +165,7 @@ def segment(atoms, orientations: np.ndarray, crystalline: np.ndarray, *, thresho
     angle = np.empty(len(pi))
     for start in range(0, len(pi), 200_000):
         sl = slice(start, start + 200_000)
-        angle[sl] = _misorientation(q[pi[sl]], q[pj[sl]])
+        angle[sl] = _misorientation(q[pi[sl]], q[pj[sl]], symmetry)
     same = np.degrees(angle) < threshold
     graph = coo_matrix((np.ones(same.sum()), (pi[same], pj[same])), shape=(n, n))
     _count, label = connected_components(graph, directed=False)
@@ -184,7 +195,9 @@ def segment(atoms, orientations: np.ndarray, crystalline: np.ndarray, *, thresho
     # not name (a thin neck, a dislocation wall) are one grain: merge neighbouring
     # grains whose mean orientations agree within the threshold.
     if len(order) > 1:
-        means = np.array([_mean_orientation(q[(labels == g) & good]) for g in range(len(order))])
+        means = np.array(
+            [_mean_orientation(q[(labels == g) & good], symmetry) for g in range(len(order))]
+        )
         touching = (labels[i] >= 0) & (labels[j] >= 0) & (labels[i] < labels[j])
         pairs = np.unique(np.stack([labels[i[touching]], labels[j[touching]]], axis=1), axis=0)
         parent = np.arange(len(order))
@@ -196,7 +209,10 @@ def segment(atoms, orientations: np.ndarray, crystalline: np.ndarray, *, thresho
             return x
 
         if len(pairs):
-            close = np.degrees(_misorientation(means[pairs[:, 0]], means[pairs[:, 1]])) < threshold
+            close = (
+                np.degrees(_misorientation(means[pairs[:, 0]], means[pairs[:, 1]], symmetry))
+                < threshold
+            )
             for a, b in pairs[close]:
                 ra, rb = root(int(a)), root(int(b))
                 if ra != rb:
@@ -216,7 +232,7 @@ def segment(atoms, orientations: np.ndarray, crystalline: np.ndarray, *, thresho
     for g in range(len(order)):
         members = np.flatnonzero(labels == g)
         core = members[good[members]]
-        mean = _mean_orientation(q[core])
+        mean = _mean_orientation(q[core], symmetry)
         kind = ""
         if names is not None and len(core):
             values, counts = np.unique(names[core].astype(str), return_counts=True)
@@ -229,12 +245,12 @@ def segment(atoms, orientations: np.ndarray, crystalline: np.ndarray, *, thresho
     return GrainResult(grains, labels, float(threshold), int((labels < 0).sum()), notes)
 
 
-def _mean_orientation(q: np.ndarray) -> np.ndarray:
+def _mean_orientation(q: np.ndarray, symmetry: np.ndarray | None = None) -> np.ndarray:
     """Mean of quaternions that are already in one fundamental zone and close together."""
     if not len(q):
         return np.array([0.0, 0.0, 0.0, 1.0])
     ref = q[0]
-    sym = _cubic_quaternions()
+    sym = _cubic_quaternions() if symmetry is None else symmetry
     # bring every quaternion to the symmetry-equivalent nearest the first
     cand = _quat_multiply(sym[None, :, :], q[:, None, :])  # (M, 24, 4): S·M
     dots = np.einsum("msk,k->ms", cand, ref)

@@ -1099,7 +1099,6 @@
  "Take one now": "En prendre un maintenant",
  "Task": "Tâche",
  "Tell neighbours of different elements apart": "Distinguer les voisins d'éléments différents",
- "Tell partial dislocations apart (fcc)": "Distinguer les dislocations partielles (cfc)",
  "Temperature": "Température",
  "Termination": "Terminaison",
  "Tetrahedral order q": "Ordre tétraédrique q",
@@ -1269,5 +1268,6 @@
  "vasp/6.4.3, intel-oneapi-mpi": "vasp/6.4.3, intel-oneapi-mpi",
  "vdW Stack": "Empilement vdW",
  "your own key from materialsproject.org": "votre propre clé de materialsproject.org",
- "Σ up to": "Σ jusqu'à"
+ "Σ up to": "Σ jusqu'à",
+ "Tell partial dislocations apart": "Distinguer les dislocations partielles"
 }

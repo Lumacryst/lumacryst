@@ -31,8 +31,26 @@ partial (the same shift, seen with a different lattice vector), ⅙<110> for a
 stair-rod where two faults meet. A dissociated dislocation is then two lines with
 the fault between them, not one.
 
-It knows fcc and bcc lattices. Partials in bcc and hcp crystals are not looked for,
-and a twin boundary is a grain boundary here, not a fault.
+**Lattices with two atoms per lattice point.** hcp and diamond are not Bravais
+lattices: half the bonds join the two sublattices and are a lattice vector plus or
+minus the offset between them. So an edge there takes the nearest of the lattice
+vectors *and* the lattice vectors shifted by that offset; a circuit still closes on
+a lattice vector, since it crosses between the sublattices an even number of times.
+
+* **diamond** (silicon, germanium, diamond): the fcc lattice plus ¼<111>. Perfect
+  dislocations are ½<110>; a stacking fault is a slab the template matching calls
+  hexagonal diamond, and carries the same ⅙<112> shifts as in fcc, so the partials
+  are found the same way.
+* **hcp** (Mg, Ti, Zr, Zn …): vectors are kept in the hexagonal axes a1, a2, c, and
+  the c/a ratio is measured from the crystal. Perfect dislocations are ⅓<11-20>
+  (a), <0001> (c) and ⅓<11-23> (c + a). A basal stacking fault is a slab the
+  template matching calls fcc; at it an edge may take any vector between two sites
+  of close-packed layers, so the partials that bound a fault (⅓<10-10> Shockley,
+  ⅙<20-23>, ½<0001>) come out as lines of their own.
+
+bcc has no partials to find: it has no stable stacking fault, so its dislocations do
+not split into partials with a fault between them. A twin boundary, in any lattice,
+is a grain boundary here, not a fault.
 """
 
 from __future__ import annotations
@@ -42,11 +60,15 @@ from math import gcd
 
 import numpy as np
 
-LATTICES = ("fcc", "bcc")
+LATTICES = ("fcc", "bcc", "hcp", "diamond")
+
+#: The template-matching structure of each lattice, and of its stacking faults.
+_KIND = {"fcc": "fcc", "bcc": "bcc", "hcp": "hcp", "diamond": "cubic diamond"}
+_FAULT = {"fcc": "hcp", "hcp": "fcc", "diamond": "hex diamond"}
 
 #: Edge and Burgers vectors are whole numbers in units of a / _SCALE: sixths for fcc,
 #: so that lattice vectors (multiples of ½) and Shockley shifts (⅙<112>) both fit.
-_SCALE = {"fcc": 6, "bcc": 2}
+_SCALE = {"fcc": 6, "bcc": 2, "hcp": 6, "diamond": 12}
 
 #: The eight stacking-fault shifts of fcc in units of a/6: (s1, s2, −2·s3) lies in the
 #: plane (s1 s2 s3), and the three ⅙<112> of a plane differ by lattice vectors.
@@ -57,10 +79,15 @@ NAMES = {
     "fcc": {"½<110>": "perfect", "⅙<112>": "Shockley partial", "⅓<111>": "Frank partial",
             "⅙<110>": "stair-rod", "⅓<100>": "Hirth"},
     "bcc": {"½<111>": "perfect", "<100>": "perfect"},
+    "hcp": {"⅓<11-20>": "perfect, a", "<0001>": "perfect, c", "⅓<11-23>": "perfect, c + a",
+            "⅓<10-10>": "Shockley partial", "⅙<20-23>": "Frank–Shockley partial",
+            "½<0001>": "Frank partial"},
 }  # fmt: skip
+NAMES["diamond"] = NAMES["fcc"]
 
 #: Nearest-neighbour distance in units of the cubic lattice constant.
-_NEAREST = {"fcc": 1.0 / np.sqrt(2.0), "bcc": np.sqrt(3.0) / 2.0}
+_NEAREST = {"fcc": 1.0 / np.sqrt(2.0), "bcc": np.sqrt(3.0) / 2.0, "hcp": 1.0,
+            "diamond": np.sqrt(3.0) / 4.0}  # fmt: skip
 
 
 class DislocationError(ValueError):
@@ -70,9 +97,10 @@ class DislocationError(ValueError):
 @dataclass
 class DislocationLine:
     points: np.ndarray  # (M, 3) Å, not wrapped into the cell
-    #: In crystal axes, in units of the lattice constant. Which of the equivalent cube
-    #: axes is called x is the template matching's choice, so this says which family
-    #: the vector is of; its direction in space is ``burgers_lab``.
+    #: In crystal axes, in units of the lattice constant (hcp: along a1, a2 and c, in
+    #: units of each). Which of the equivalent axes is called x is the template
+    #: matching's choice, so this says which family the vector is of; its direction in
+    #: space is ``burgers_lab``.
     burgers: np.ndarray
     burgers_lab: np.ndarray  # Å, in the axes of the atoms
     kind: str  # "open" (ends at junctions or where the crystal ends), "loop", "periodic"
@@ -91,7 +119,7 @@ class DislocationLine:
 
     @property
     def family(self) -> str:
-        return family(self.burgers)
+        return family_hexagonal(self.burgers) if self.lattice == "hcp" else family(self.burgers)
 
     @property
     def angle(self) -> float:
@@ -124,6 +152,7 @@ class DislocationResult:
     #: boundaries and faults, which is what is worth looking at beside the lines.
     crystalline: np.ndarray = field(default_factory=lambda: np.zeros(0, bool))
     notes: list[str] = field(default_factory=list)
+    c: float = 0.0  # hcp: the c lattice constant found, Å
 
     @property
     def total_length(self) -> float:
@@ -133,6 +162,11 @@ class DislocationResult:
     def density(self) -> float:
         """Line length per volume in m⁻² (0 without a cell volume)."""
         return self.total_length / self.volume * 1e20 if self.volume > 0 else 0.0
+
+    def _constants(self) -> str:
+        if self.c > 0:
+            return f"a = {self.a:.3f} Å, c/a = {self.c / self.a:.3f}"
+        return f"a = {self.a:.3f} Å"
 
     def by_family(self) -> dict[str, tuple[int, float]]:
         """Burgers vector family → (number of lines, total length in Å)."""
@@ -144,10 +178,10 @@ class DislocationResult:
 
     def summary(self) -> str:
         if not self.lines:
-            head = f"No dislocations in {self.n_atoms} atoms ({self.lattice}, a = {self.a:.3f} Å)"
+            head = f"No dislocations in {self.n_atoms} atoms ({self.lattice}, {self._constants()})"
             return "\n".join([head, *self.notes])
         lines = [f"{len(self.lines)} dislocation line(s), {self.total_length:.1f} Å in all "
-                 f"({self.lattice}, a = {self.a:.3f} Å, {self.n_grains} grain(s))"]  # fmt: skip
+                 f"({self.lattice}, {self._constants()}, {self.n_grains} grain(s))"]  # fmt: skip
         if self.volume > 0:
             lines.append(f"dislocation density {self.density:.3e} m⁻²")
         called = NAMES.get(self.lattice, {})
@@ -238,6 +272,264 @@ def nearest_lattice_vector(doubled: np.ndarray, lattice: str) -> np.ndarray:
 
 
 # ---------------------------------------------------------------------------
+# Diamond: the fcc lattice with two atoms per point. Units of a/12.
+# ---------------------------------------------------------------------------
+_SHIFTS_12 = 2 * _SHIFTS  # the fault shifts ⅙<112> in units of a/12
+
+
+def _nearest_odd(quarters: np.ndarray, remainder=None) -> np.ndarray:
+    """Nearest all-odd vector (units of a/4); with ``remainder`` (1 or 3), the nearest
+    whose coordinates add up to that modulo 4, which is one way round a bond."""
+    v = np.asarray(quarters, float)
+    r = 2.0 * np.rint((v - 1.0) / 2.0) + 1.0
+    if remainder is not None:
+        wrong = (r.sum(axis=1).astype(np.int64) % 4) != remainder
+        if wrong.any():
+            err = v[wrong] - r[wrong]
+            worst = np.argmax(np.abs(err), axis=1)
+            step = np.where(err[np.arange(len(err)), worst] >= 0, 2.0, -2.0)
+            fixed = r[wrong]
+            fixed[np.arange(len(err)), worst] += step
+            r[wrong] = fixed
+    return r
+
+
+def _nearest_diamond(quarters: np.ndarray, how=None, first: int = 3) -> np.ndarray:
+    """Nearest vector between two atoms of perfect diamond, in units of a/12.
+    ``quarters`` is in units of a/4, where such a vector is an fcc lattice vector (all
+    even, adding up to a multiple of four: the same sublattice at both ends) or all
+    odd (a bond across the two sublattices; the sum is 3 modulo 4 one way round and 1
+    the other). ``how`` says per row which it must be (0 same, 1 and 2 across, 3 not
+    known); ``first`` is the remainder that goes with 1."""
+    v = np.asarray(quarters, float)
+    lattice = 2.0 * nearest_lattice_vector(v / 2.0, "fcc")
+    if how is None:
+        odd = _nearest_odd(v)
+        take_odd = ((v - odd) ** 2).sum(axis=1) < ((v - lattice) ** 2).sum(axis=1)
+        return (3 * np.where(take_odd[:, None], odd, lattice)).astype(np.int64)
+    how = np.asarray(how)
+    out = lattice.copy()
+    for value, remainder in ((1, first), (2, 4 - first), (3, None)):
+        rows = how == value
+        if not rows.any():
+            continue
+        odd = _nearest_odd(v[rows], remainder)
+        if value == 3:
+            keep = ((v[rows] - lattice[rows]) ** 2).sum(axis=1) <= ((v[rows] - odd) ** 2).sum(
+                axis=1
+            )
+            odd[keep] = lattice[rows][keep]
+        out[rows] = odd
+    return (3 * out).astype(np.int64)
+
+
+def nearest_diamond_vector(quarters: np.ndarray, fault: np.ndarray, how=None,
+                           first: int = 3) -> np.ndarray:  # fmt: skip
+    """As :func:`_nearest_diamond`; rows where ``fault`` is set may also take one of
+    the stacking-fault shifts on top."""
+    v = np.asarray(quarters, float)
+    best = _nearest_diamond(v, how, first)
+    fault = np.asarray(fault, bool)
+    if fault.any():
+        part = v[fault]
+        rule = None if how is None else np.asarray(how)[fault]
+        found = best[fault]
+        error = ((3.0 * part - found) ** 2).sum(axis=1)
+        for shift in _SHIFTS_12:
+            trial = _nearest_diamond(part - shift / 3.0, rule, first) + shift
+            e = ((3.0 * part - trial) ** 2).sum(axis=1)
+            better = e < error - 1e-9
+            found[better], error[better] = trial[better], e[better]
+        best[fault] = found
+    return best
+
+
+def _plain_diamond(twelfths: np.ndarray, how: int = 3, first: int = 3) -> np.ndarray:
+    v = np.asarray(twelfths, np.int64)
+    thirds = (v % 3 == 0).all(axis=-1)
+    q = v // 3
+    lattice = (q % 2 == 0).all(axis=-1) & ((q.sum(axis=-1) // 2) % 2 == 0)
+    odd = (q % 2 != 0).all(axis=-1)
+    if how == 0:
+        return thirds & lattice
+    if how in (1, 2):
+        wanted = first if how == 1 else 4 - first
+        return thirds & odd & (q.sum(axis=-1) % 4 == wanted)
+    return thirds & (lattice | odd)
+
+
+# ---------------------------------------------------------------------------
+# hcp: hexagonal axes a1, a2, c; coordinates in sixths of each.
+# ---------------------------------------------------------------------------
+def _hexagonal_cell(a: float, c: float) -> np.ndarray:
+    """Rows a1, a2, c in the crystal's Cartesian axes, as the hcp template has them."""
+    return np.array([[a, 0.0, 0.0], [-a / 2.0, a * np.sqrt(3.0) / 2.0, 0.0], [0.0, 0.0, c]])
+
+
+def nearest_hexagonal_vector(cartesian: np.ndarray, a: float, c: float, fault: np.ndarray,
+                             how=None, first: int = 1) -> np.ndarray:  # fmt: skip
+    """Nearest vector between two atoms of an hcp crystal, as whole sixths of a1, a2, c.
+
+    Sites of close-packed layers are of three kinds in the plane, A, B and C: A at
+    lattice points, B at (⅓, ⅔), C at (⅔, ⅓), and the layers are c/2 apart. In perfect
+    hcp a vector between atoms of the same sublattice is a lattice vector (a whole
+    number of c, kind A), and one between the two sublattices has a half number of c
+    and kind B or C. Rows where ``fault`` is set (an edge at a basal stacking fault)
+    may take any kind at any half number of c. ``how`` says per row what is known of
+    its two ends (0 the same sublattice, 1 and 2 across one way and the other, 3 not
+    known); ``first`` is the kind, B (1) or C (2), that goes with 1."""
+    v = np.asarray(cartesian, float)
+    cell = _hexagonal_cell(a, c)
+    frac = v @ np.linalg.inv(cell)
+    fault = np.asarray(fault, bool)
+    best = np.zeros((len(v), 3), np.int64)
+    error = np.full(len(v), np.inf)
+    steps = np.array([(i, j) for i in (-1, 0, 1) for j in (-1, 0, 1)])
+    half = np.floor(2.0 * frac[:, 2])
+    for dw in (0, 1):
+        w2 = (half + dw).astype(np.int64)  # in halves of c
+        whole = w2 % 2 == 0
+        for kind in (0, 1, 2):
+            allowed = whole if kind == 0 else ~whole
+            if how is not None and kind:
+                rule = np.asarray(how)
+                wanted = np.where(rule == 1, first, np.where(rule == 2, 3 - first, kind))
+                allowed = allowed & (rule != 0) & (wanted == kind)
+            elif how is not None:
+                allowed = allowed & np.isin(np.asarray(how), (0, 3))
+            allowed = fault | allowed
+            if not allowed.any():
+                continue
+            offset = np.array([kind / 3.0, 2.0 * kind / 3.0])
+            base = np.rint(frac[:, :2] - offset)
+            for step in steps:
+                uv = base + step + offset
+                trial = np.column_stack([uv, w2 / 2.0])
+                e = (((trial - frac) @ cell) ** 2).sum(axis=1)
+                better = allowed & (e < error - 1e-12)
+                best[better] = np.rint(6.0 * trial[better]).astype(np.int64)
+                error[better] = e[better]
+    return best
+
+
+def _hexagonal_kind(sixths: np.ndarray):
+    """(is a site-to-site vector, in-plane kind 0/1/2, c is a whole number)."""
+    v = np.asarray(sixths, np.int64)
+    u, w = v[..., 0], v[..., 1]
+    kind = (u % 6) // 2
+    valid = (u % 2 == 0) & (w % 6 == (4 * kind) % 6) & (v[..., 2] % 3 == 0)
+    return valid, kind, v[..., 2] % 6 == 0
+
+
+def family_hexagonal(burgers) -> str:
+    """Miller–Bravais name of a Burgers vector given along a1, a2, c: ``⅓<11-20>`` for
+    (1, 0, 0), ``<0001>`` for (0, 0, 1), ``⅓<10-10>`` for (⅔, ⅓, 0)."""
+    from fractions import Fraction
+
+    big, v, w = (float(x) for x in burgers)
+    # [U V W] in three indices is [(2U − V)/3, (2V − U)/3, −(U + V)/3, W] in four
+    four = np.array([(2 * big - v) / 3.0, (2 * v - big) / 3.0, -(big + v) / 3.0])
+    sixths = np.rint(6.0 * np.append(four, w)).astype(int)
+    if not sixths.any():
+        return "0"
+    basal = sixths[:3]
+    # written with the two indices of one sign first, the larger leading, and the
+    # third, of the other sign, barred: 11-20, 10-10
+    if (basal > 0).sum() < (basal < 0).sum():
+        basal = -basal
+    lone = int(np.argmin(basal))
+    pair = sorted((int(x) for k, x in enumerate(basal) if k != lone), reverse=True)
+    digits = [pair[0], pair[1], int(basal[lone]), abs(int(sixths[3]))]
+    common = gcd(*(abs(x) for x in digits))
+    digits = [x // common for x in digits]
+    size = Fraction(common, 6)
+    glyphs = {Fraction(1, 6): "⅙", Fraction(1, 3): "⅓", Fraction(1, 2): "½",
+              Fraction(2, 3): "⅔", Fraction(1): ""}  # fmt: skip
+    text = "".join(str(x) for x in digits)
+    return f"{glyphs.get(size, str(size))}<{text}>"
+
+
+def _allowed(vector, fault: bool, lattice: str, how: int = 3, first: int = 1) -> bool:
+    """May an edge of this lattice have this vector (in the lattice's own units)?
+    ``how`` and ``first`` as in the functions that find the nearest vector."""
+    v = np.asarray(vector, np.int64)
+    if lattice == "fcc":
+        return admissible(v, fault)
+    if lattice == "diamond":
+        if bool(_plain_diamond(v, how, first)):
+            return True
+        return bool(fault and _plain_diamond(v[None, :] - _SHIFTS_12, how, first).any())
+    if lattice == "hcp":
+        valid, kind, whole = _hexagonal_kind(v)
+        if not valid:
+            return False
+        if fault:
+            return True
+        if how == 0:
+            return bool(whole and kind == 0)
+        if how in (1, 2):
+            return bool(not whole and kind == (first if how == 1 else 3 - first))
+        return bool(whole == (kind == 0))
+    return True
+
+
+def _vote(value: np.ndarray, how: np.ndarray, fault: np.ndarray) -> int:
+    """Which value (a kind, a remainder) the bonds that go across one way round have:
+    the commonest among those found with nothing assumed, away from any fault."""
+    rows = (how == 1) & ~fault
+    other = (how == 2) & ~fault
+    values, counts = np.unique(value[rows], return_counts=True) if rows.any() else ([], [])
+    tally = {int(v): int(k) for v, k in zip(values, counts, strict=True)}
+    if other.any():  # the other way round votes for the opposite value
+        values, counts = np.unique(value[other], return_counts=True)
+        for v, k in zip(values, counts, strict=True):
+            tally[int(v)] = tally.get(int(v), 0) - int(k)
+    return max(tally, key=tally.get) if tally else 1
+
+
+def _spread_sides(side_of, ends, in_crystal, lattice: str, d_nn: float, skip=None,
+                  rounds: int = 4) -> None:  # fmt: skip
+    """Give atoms the template matching could not place (cores, and in diamond the
+    atoms of a fault) the sublattice most of their bonds say they are on. In diamond every
+    bond joins the two sublattices. In hcp a bond within a layer joins atoms of one
+    sublattice and a bond to the next layer joins the two; atoms of a stacking fault
+    (``skip``) are on neither."""
+    length = np.linalg.norm(in_crystal, axis=1)
+    bond = length < 1.25 * d_nn
+    if lattice == "hcp":
+        flips = np.abs(in_crystal[:, 2]) > 0.5 * d_nn
+    else:
+        flips = np.ones(len(length), bool)
+    u = np.concatenate([ends[bond, 0], ends[bond, 1]])
+    v = np.concatenate([ends[bond, 1], ends[bond, 0]])
+    flip = np.concatenate([flips[bond], flips[bond]])
+    for _ in range(rounds):
+        take = (side_of[u] < 0) & (side_of[v] >= 0)
+        if skip is not None:
+            take &= ~skip[u]
+        if not take.any():
+            return
+        said = np.where(flip[take], 1 - side_of[v[take]], side_of[v[take]])
+        score = np.zeros(len(side_of))
+        count = np.zeros(len(side_of))
+        np.add.at(score, u[take], np.where(said == 1, 1.0, -1.0))
+        np.add.at(count, u[take], 1.0)
+        new = count > 0
+        side_of[new] = (score[new] > 0).astype(np.int64)
+    # a bond that contradicts what was found (the same sublattice at both ends of a
+    # bond that should join the two, or the reverse) means one end is wrong: in a core
+    # that happens, and an atom on the wrong sublattice forces wrong vectors on all
+    # its edges. Both ends are left unknown; their edges take the nearest vector of
+    # either kind.
+    a0, a1 = ends[bond, 0], ends[bond, 1]
+    known = (side_of[a0] >= 0) & (side_of[a1] >= 0)
+    differ = side_of[a0] != side_of[a1]
+    wrong = known & (differ != flips[bond])
+    side_of[a0[wrong]] = -1
+    side_of[a1[wrong]] = -1
+
+
+# ---------------------------------------------------------------------------
 # Smoothing
 # ---------------------------------------------------------------------------
 def smooth_line(points: np.ndarray, kind: str, passes: int = 12) -> np.ndarray:
@@ -278,8 +570,9 @@ def find_dislocations(
 ) -> DislocationResult:  # fmt: skip
     """Find the dislocation lines in ``atoms`` (an ASE Atoms or LumaCryst Structure).
 
-    ``lattice`` is "fcc" or "bcc" (default: whichever most atoms have); ``a`` its
-    lattice constant in Å (default: from the nearest-neighbour distance).
+    ``lattice`` is "fcc", "bcc", "hcp" or "diamond" (default: whichever most atoms
+    have); ``a`` its lattice constant in Å (default: from the nearest-neighbour
+    distance; the c of an hcp crystal is always measured).
     ``threshold`` (degrees) and ``min_grain`` (atoms) define the grains, as in grain
     segmentation. Loops and stubs of fewer than ``min_faces`` triangles are noise
     from the cores and are dropped. ``smooth`` is the number of smoothing passes.
@@ -306,29 +599,39 @@ def find_dislocations(
     notes: list[str] = []
 
     # 1. structure, orientation, grains
-    try:
-        report = ptm.classify(atoms, kinds=("fcc", "hcp", "bcc"), orientations=True,
-                              progress=progress, cancelled=cancelled)  # fmt: skip
-    except ptm.PtmError as e:
-        raise DislocationError(str(e)) from e
+    def structures(kinds):
+        try:
+            return ptm.classify(atoms, kinds=kinds, orientations=True,
+                                progress=progress, cancelled=cancelled)  # fmt: skip
+        except ptm.PtmError as e:
+            raise DislocationError(str(e)) from e
+
+    if lattice == "diamond":
+        report = structures(("cubic diamond", "hex diamond"))
+    else:
+        report = structures(("fcc", "hcp", "bcc"))
     names = report.names().astype(str)
     if lattice is None:
-        counts = {kind: int((names == kind).sum()) for kind in LATTICES}
+        counts = {kind: int((names == _KIND[kind]).sum()) for kind in ("fcc", "bcc", "hcp")}
         lattice = max(counts, key=counts.get)
-        if counts[lattice] == 0:
-            hcp = int((names == "hcp").sum())
-            raise DislocationError(
-                "no fcc or bcc crystal was found"
-                + (" (the atoms are hcp, which this does not analyse yet)" if hcp > n // 2 else "")
-            )
-    good = names == lattice
+        if counts[lattice] < max(20, n // 10):
+            # nothing close-packed or bcc: a diamond lattice has four neighbours and
+            # is matched with templates of its own
+            other = structures(("cubic diamond", "hex diamond"))
+            found = int((other.names().astype(str) == "cubic diamond").sum())
+            if found > counts[lattice]:
+                report, names, lattice = other, other.names().astype(str), "diamond"
+            elif counts[lattice] == 0:
+                raise DislocationError("no fcc, bcc, hcp or diamond crystal was found")
+    good = names == _KIND[lattice]
     if good.sum() < 20:
         raise DislocationError(f"hardly any atom has the {lattice} structure")
-    faulted = (names == "hcp") if lattice == "fcc" else np.zeros(n, bool)
-    n_hcp = int(faulted.sum())
-    if lattice == "fcc" and n_hcp > max(10, n // 200):
+    fault_kind = _FAULT.get(lattice)
+    faulted = (names == fault_kind) if fault_kind else np.zeros(n, bool)
+    n_fault = int(faulted.sum())
+    if fault_kind and n_fault > max(10, n // 200):
         notes.append(
-            f"{n_hcp} atoms are hcp (stacking faults or twins)."
+            f"{n_fault} atoms are {fault_kind} (stacking faults or twins)."
             + (
                 ""
                 if partials
@@ -336,9 +639,11 @@ def find_dislocations(
                 "the one perfect dislocation it adds up to."
             )
         )
+    hexagonal = lattice == "hcp"
+    sym = grains._hexagonal_quaternions() if hexagonal else grains._cubic_quaternions()
     try:
         seg = grains.segment(atoms, report.orientation, good, threshold=threshold,
-                             min_size=min_grain, adopt=False)  # fmt: skip
+                             min_size=min_grain, adopt=False, symmetry=sym)  # fmt: skip
     except grains.GrainError as e:
         raise DislocationError(str(e)) from e
     if not seg.grains:
@@ -348,7 +653,6 @@ def find_dislocations(
 
     # every atom's orientation as the symmetry equivalent nearest its grain's mean,
     # so that all atoms of a grain describe vectors in the same crystal axes
-    sym = grains._cubic_quaternions()
     quats = np.asarray(report.orientation, float)
     means = np.array([g.orientation for g in seg.grains])
     frames = np.zeros((n, 3, 3))
@@ -356,9 +660,16 @@ def find_dislocations(
     if inside.any():
         cand = grains._quat_multiply(sym[None, :, :], quats[inside][:, None, :])
         dots = np.abs(np.einsum("msk,mk->ms", cand, means[grain[inside]]))
-        best = cand[np.arange(len(cand)), np.argmax(dots, axis=1)]
+        chosen = np.argmax(dots, axis=1)
+        best = cand[np.arange(len(cand)), chosen]
         frames[inside] = _matrices(best)
     grain_frames = _matrices(means)
+    # which of the two sublattices each atom is on (hcp, diamond), in its grain's axes:
+    # what the template matching found, turned by the rotation just applied
+    side_of = np.full(n, -1, np.int64)
+    if lattice in ("hcp", "diamond") and inside.any() and len(report.variant) == n:
+        turned = ~ptm.own_symmetry(_KIND[lattice])[chosen]
+        side_of[inside] = report.variant[inside].astype(bool) ^ turned
 
     # 2. triangulation, as a complex that repeats with the cell: its edges, faces and
     # tetrahedra are counted once, and a vertex is an atom plus a cell translation
@@ -399,7 +710,10 @@ def find_dislocations(
     edge_of = edge_of.reshape(n_tets, 6)
     edge_sign = np.where(flip, -1, 1)
     span = pos[edges[:, 1]] + edges[:, 2:] @ cell - pos[edges[:, 0]]
-    short = np.linalg.norm(span, axis=1) < 2.0 * d_nn
+    # edges long enough to be the triangulation's own, not across a hole. Diamond is
+    # an open structure: its tetrahedra reach the third neighbours (1.9 bond lengths)
+    # even when perfect, and further in a core
+    short = np.linalg.norm(span, axis=1) < (2.5 if lattice == "diamond" else 2.0) * d_nn
 
     # 3. atoms without a grain take the grain and orientation of their neighbours
     _adopt(grain, frames, edges[short, 0], edges[short, 1], n_grains)
@@ -407,18 +721,61 @@ def find_dislocations(
     g0, g1 = grain[edges[:, 0]], grain[edges[:, 1]]
     valid = short & (g0 >= 0) & (g0 == g1)
     vectors = np.zeros((len(edges), 3), np.int64)
-    # edges that touch a stacking fault, which may carry its shift
-    fine = valid & (faulted[edges[:, 0]] | faulted[edges[:, 1]]) & bool(partials)
+    # edges that touch a stacking fault, which may carry its shift. The fault runs on
+    # to the partial that bounds it through atoms too distorted to be given any
+    # structure, so those next to fault atoms count as part of it (a core with no
+    # fault beside it does not, and stays one perfect dislocation).
+    at_fault_atom = faulted.copy()
+    if partials and faulted.any():
+        unnamed = ~good & ~faulted
+        u, v = edges[short, 0], edges[short, 1]
+        for _ in range(3):
+            grow = np.zeros(n, bool)
+            grow[u[at_fault_atom[v]]] = True
+            grow[v[at_fault_atom[u]]] = True
+            grow &= unnamed & ~at_fault_atom
+            if not grow.any():
+                break
+            at_fault_atom |= grow
+    fine = valid & (at_fault_atom[edges[:, 0]] | at_fault_atom[edges[:, 1]]) & bool(partials)
+    c = 0.0
+    #: per edge, for lattices with two sublattices: 0 the same one at both ends, 1 and
+    #: 2 across (one way and the other), 3 not known
+    across = np.full(len(edges), 3, np.int64)
+    first_kind = 1
     if valid.any():
         mean_frame = 0.5 * (frames[edges[valid, 0]] + frames[edges[valid, 1]])
         in_crystal = np.einsum("eij,ej->ei", mean_frame, span[valid])
-        scale = _SCALE[lattice]
-        vectors[valid] = (scale // 2) * nearest_lattice_vector(2.0 * in_crystal / a, lattice)
-        if fine.any():
-            at_fault = fine[valid]
-            found = vectors[valid]
-            found[at_fault] = nearest_fault_vector(2.0 * in_crystal[at_fault] / a)
+        at_fault = fine[valid]
+        if lattice in ("hcp", "diamond"):
+            if lattice == "hcp":
+                a, c = _hexagonal_constants(in_crystal[~at_fault], a)
+            _spread_sides(side_of, edges[valid], in_crystal, lattice, a * _NEAREST[lattice],
+                          faulted if lattice == "hcp" else None)  # fmt: skip
+            s0, s1 = side_of[edges[valid, 0]], side_of[edges[valid, 1]]
+            known = (s0 >= 0) & (s1 >= 0)
+            how = np.where(~known, 3, np.where(s0 == s1, 0, np.where(s0 < s1, 1, 2)))
+            across[valid] = how
+            if lattice == "hcp":
+                free = nearest_hexagonal_vector(in_crystal, a, c, at_fault)
+                first_kind = _vote(_hexagonal_kind(free)[1], how, at_fault)
+                vectors[valid] = nearest_hexagonal_vector(in_crystal, a, c, at_fault, how,
+                                                          first_kind)  # fmt: skip
+            else:
+                quarters = 4.0 * in_crystal / a
+                free = _nearest_diamond(quarters)
+                first_kind = _vote((free // 3).sum(axis=1) % 4, how, at_fault)
+                vectors[valid] = nearest_diamond_vector(quarters, at_fault, how, first_kind)
+        else:
+            scale = _SCALE[lattice]
+            found = (scale // 2) * nearest_lattice_vector(2.0 * in_crystal / a, lattice)
+            if at_fault.any():
+                found[at_fault] = nearest_fault_vector(2.0 * in_crystal[at_fault] / a)
             vectors[valid] = found
+    crystal_axes = _hexagonal_cell(1.0, c / a) if lattice == "hcp" else np.eye(3)
+
+    def may_have(e: int, vector) -> bool:
+        return _allowed(vector, bool(fine[e]), lattice, int(across[e]), first_kind)
 
     # 4. faces. Going anticlockwise round a face, seen from outside its tetrahedron,
     # the lattice vectors add up to minus the Burgers vector of the line leaving
@@ -467,7 +824,8 @@ def find_dislocations(
     # a small loop round itself. Changing one edge's vector by a lattice vector
     # changes no Burgers circuit that does not pass next to it, so each edge takes
     # the vector that leaves the fewest of its faces pierced.
-    _settle(vectors, burgers, f_edges, f_coef, f_valid, valid, fine if lattice == "fcc" else None)
+    _settle(vectors, burgers, f_edges, f_coef, f_valid, valid,
+            may_have if lattice != "bcc" else None)  # fmt: skip
     if cancelled and cancelled():
         raise DislocationError("cancelled")
 
@@ -548,21 +906,22 @@ def find_dislocations(
             continue
         g = int(grain[own[origin, 0]])
         vector = b / float(_SCALE[lattice])
-        lab = a * (grain_frames[g].T @ vector) if g >= 0 else np.zeros(3)
+        # (hcp: along a1, a2, c; turned into the crystal's Cartesian axes for space)
+        lab = a * (grain_frames[g].T @ (vector @ crystal_axes)) if g >= 0 else np.zeros(3)
         lines.append(DislocationLine(smooth_line(path, kind, smooth), vector, lab, kind, g,
                                      faces, lattice))  # fmt: skip
     lines.sort(key=lambda line: -line.length)
     volume = float(abs(np.linalg.det(cell))) if inv is not None else 0.0
     if volume and not pbc.all():
         notes.append("The density divides by the volume of the whole cell, vacuum included.")
-    return DislocationResult(lines, lattice, a, volume, n, n_grains, dropped, good, notes)
+    return DislocationResult(lines, lattice, a, volume, n, n_grains, dropped, good, notes, c)
 
 
-def _settle(vectors, burgers, f_edges, f_coef, f_valid, e_valid, fine=None) -> int:
+def _settle(vectors, burgers, f_edges, f_coef, f_valid, e_valid, may_have=None) -> int:
     """Change edge vectors, one at a time, wherever that leaves fewer faces pierced.
     Updates ``vectors`` and ``burgers`` in place; returns the number of changes.
-    ``fine`` (fcc, vectors in sixths): which edges touch a stacking fault; a change is
-    made only if the edge may have the new vector (see :func:`admissible`)."""
+    ``may_have(edge, vector)``: a change is made only if the edge may have the new
+    vector (see :func:`_allowed`)."""
     faces = np.nonzero(f_valid)[0]
     entry_edge = f_edges[faces].reshape(-1)
     entry_face = np.repeat(faces, 3)
@@ -590,7 +949,7 @@ def _settle(vectors, burgers, f_edges, f_coef, f_valid, e_valid, fine=None) -> i
         if counts[best] <= idle:
             continue
         delta = -values[best]
-        if fine is not None and not admissible(vectors[e] + delta, bool(fine[e])):
+        if may_have is not None and not may_have(e, vectors[e] + delta):
             continue
         vectors[e] += delta
         burgers[fs] += cs[:, None] * delta
@@ -611,7 +970,22 @@ def _matrices(quaternions: np.ndarray) -> np.ndarray:
 #: Neighbours averaged over to get the nearest-neighbour distance, and that average
 #: in units of the distance. bcc takes both its shells (8 at 1 and 6 at 2/√3), which
 #: thermal motion mixes; fcc its first.
-_SHELL = {"fcc": (12, 1.0), "bcc": (14, (8 + 6 * 2 / np.sqrt(3.0)) / 14)}
+_SHELL = {"fcc": (12, 1.0), "bcc": (14, (8 + 6 * 2 / np.sqrt(3.0)) / 14), "hcp": (12, 1.0),
+          "diamond": (4, 1.0)}  # fmt: skip
+
+
+def _hexagonal_constants(in_crystal: np.ndarray, guess: float) -> tuple[float, float]:
+    """a and c of an hcp crystal from its bonds, given in the crystal's axes (c along
+    z). The six neighbours in the layer are a apart; the six in the layers above and
+    below are c/2 up or down. ``guess`` is the mean first-neighbour distance."""
+    length = np.linalg.norm(in_crystal, axis=1)
+    near = length < 1.25 * guess
+    height = np.abs(in_crystal[:, 2])
+    flat = near & (height < 0.25 * guess)
+    steep = near & (height > 0.5 * guess)
+    if flat.sum() < 6 or steep.sum() < 6:
+        return float(guess), float(guess) * np.sqrt(8.0 / 3.0)
+    return float(np.median(length[flat])), float(2.0 * np.median(height[steep]))
 
 
 def _nearest_distance(atoms, good: np.ndarray, lattice: str) -> float:
