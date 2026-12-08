@@ -1,0 +1,19 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "lumacryst-abtem"
+version = "0.1.0"
+description = "TEM and STEM image simulation in LumaCryst, with abTEM (multislice)"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = ["lumacryst>=0.1.0", "abtem>=1.0.8", "matplotlib"]
+
+[project.entry-points."lumacryst.plugins"]
+abtem = "lumacryst_abtem"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/lumacryst_abtem"]

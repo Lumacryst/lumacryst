@@ -9,6 +9,7 @@ recorded with the reason and switched off, with everything else carrying on.
 from __future__ import annotations
 
 import textwrap
+from pathlib import Path as _Path
 
 import pytest
 
@@ -474,3 +475,48 @@ def test_the_dialog_can_switch_one_off(folder) -> None:
     finally:
         window.close()
         app.processEvents()
+
+
+# ------------------------------------------------------------------ the GPL plugins
+PLUGINS = _Path(__file__).resolve().parents[1] / "plugins"
+
+
+@pytest.mark.parametrize(
+    "package, tab, library",
+    [("lumacryst_abtem", "Analyze", "abtem"), ("lumacryst_boltztrap", "Electronic", "BoltzTraP2")],
+)
+def test_separate_plugins_register_without_their_gpl_library(package, tab, library, monkeypatch):
+    """The two GPL plugins live in the repository but are packages of their own. They
+    must register through the public API alone, and LumaCryst must not depend on the
+    GPL library they wrap."""
+    import importlib
+    import tomllib
+
+    from lumacryst.commands.registry import TABS
+
+    folder = PLUGINS / package.replace("_", "-")
+    monkeypatch.syspath_prepend(str(folder / "src"))
+    module = importlib.import_module(package)
+    info = module.LUMACRYST_PLUGIN
+    assert compatible(info.api) and info.register is not None
+
+    added = []
+
+    class Collect:
+        def add_command(self, command, handler=None):
+            added.append((command, handler))
+
+    info.register(Collect())
+    ((command, handler),) = added
+    assert command.tab == tab and command.tab in TABS and callable(handler)
+    icons = _Path(__file__).resolve().parents[1] / "src/lumacryst/gui/icons/lucide"
+    assert (icons / f"{command.icon}.svg").is_file()
+    assert "GPL plugin" in command.tooltip
+
+    core = tomllib.loads((PLUGINS.parent / "pyproject.toml").read_text())
+    everything = " ".join(core["project"]["dependencies"])
+    everything += " ".join(" ".join(v) for v in core["project"]["optional-dependencies"].values())
+    assert library.lower() not in everything.lower()  # never in the core install
+    own = tomllib.loads((folder / "pyproject.toml").read_text())["project"]
+    assert own["license"] == "GPL-3.0-or-later" and (folder / "LICENSE").is_file()
+    assert any(library.lower() in d.lower() for d in own["dependencies"])
