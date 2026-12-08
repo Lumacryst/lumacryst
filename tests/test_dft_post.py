@@ -280,3 +280,23 @@ def test_structure_windows(window, tmp_path):
     w = window.show_band_surfaces()
     assert w.compute() is None and "uniform k-mesh" in w.summary.toPlainText()
     w.close()
+
+
+def test_a_lobster_file_opened_like_any_other_goes_to_the_cohp_window(window, tmp_path):
+    from dft_post import write_cohpcar
+
+    for name in ("COHPCAR.lobster", "run2-COOPCAR.lobster"):
+        path = tmp_path / name
+        write_cohpcar(path, 1)
+        tabs = window.doc_tabs.count()
+        assert window.open_file(path)  # was: "Could not read COHPCAR.lobster: lobster"
+        assert window.doc_tabs.count() == tabs  # bond curves are not a structure
+        assert window.cohp_window.isVisible() and window.cohp_window.list.count() == 2
+        assert window.cohp_window.result.kind == ("cohp" if "COHP" in name else "coop")
+    other = tmp_path / "ICOHPLIST.lobster"
+    other.write_text("x")
+    assert not window.open_file(other)
+    bad = tmp_path / "COHPCAR.lobster.bad"
+    bad.write_text("not a lobster file\n")
+    assert not window.open_file(bad) and "COHPCAR" in window.cohp_window.summary.toPlainText()
+    window.cohp_window.close()
