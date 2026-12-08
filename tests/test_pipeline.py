@@ -241,6 +241,7 @@ def test_every_step_type_roundtrips():
         "resolve_disorder": ResolveDisorder("random", 4),
         "merge": MergeStructures("other.cif", "stack", 1, 1.5, (0.0, 0.0, 0.0), False, 0.3),
         "passivate": Passivate("H", 1.1, 0.4),
+        "reconstruct": steps_module.Reconstruct("dimer_rows", 0, 2.3, True),
         "center": Center(about="cell", vacuum=10.0, axes=(True, True, False)),
         "convert_units": ConvertUnits("bohr", cell=True),
         "round_coordinates": RoundCoordinates(decimals=4, fractional=True, cell=False),

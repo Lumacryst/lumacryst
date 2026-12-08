@@ -1840,6 +1840,36 @@ class Passivate(Step):
 
 @register_step
 @dataclass(frozen=True)
+class Reconstruct(Step):
+    """Reconstruct the top layer of a slab (D24): remove every other row (the missing
+    row of Au, Pt and Ir(110)), or pair the rows into dimers (Si and Ge(100))."""
+
+    type_name: ClassVar[str] = "reconstruct"
+    kind: str = "missing_row"
+    across: int = -1  # in-plane axis the rows are counted across; −1 = chosen for you
+    bond: float = 0.0  # Å, dimer bond; 0 = the shortest bond in the structure
+    both_faces: bool = False
+
+    def apply(self, data):
+        from lumacryst.builders.reconstruct import ReconstructError, reconstruct
+
+        s = _structure(data)
+        if not s.has_cell:
+            raise StepError("a reconstruction needs a slab in a cell")
+        try:
+            atoms, _count = reconstruct(s.to_ase(), self.kind, self.across, self.bond,
+                                        self.both_faces)  # fmt: skip
+        except ReconstructError as e:
+            raise StepError(str(e)) from e
+        return _rebuild(data, atoms)
+
+    def describe(self):
+        what = "Missing-row" if self.kind == "missing_row" else "Dimer-row"
+        return f"{what} reconstruction" + (" (both faces)" if self.both_faces else "")
+
+
+@register_step
+@dataclass(frozen=True)
 class Rattle(Step):
     """Displace atoms at random (B31), e.g. to break a symmetry before a relaxation."""
 
