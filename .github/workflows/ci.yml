@@ -113,6 +113,8 @@ jobs:
         run: python validation/dft_post.py
       - name: Volume clouds, environments, floor shadows and depth of field vs physical laws
         run: python validation/publication.py
+      - name: Surface energetics and local order vs closed forms, NIST and published tables
+        run: python validation/energetics_order.py
       - name: Dislocation lines vs built dislocations, a glide loop and Frank's formula
         run: python validation/dislocation_lines.py
 

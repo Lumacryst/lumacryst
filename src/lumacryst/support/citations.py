@@ -493,6 +493,49 @@ REFERENCES: dict[str, Reference] = {
         "chemical bonding was analysed with crystal orbital Hamilton populations from LOBSTER",
         doi="10.1002/jcc.24300",
     ),
+    "reuter_scheffler": _ref(
+        "reuter2001",
+        "Composition, structure, and stability of RuO2(110) as a function of oxygen pressure",
+        """
+@article{reuter2001,
+  title = {Composition, structure, and stability of {RuO2}(110) as a function of oxygen
+           pressure},
+  author = {Reuter, Karsten and Scheffler, Matthias},
+  journal = {Physical Review B},
+  volume = {65}, pages = {035406}, year = {2001},
+  doi = {10.1103/PhysRevB.65.035406}
+}""",
+        "surface phase stability was evaluated by ab initio atomistic thermodynamics",
+        doi="10.1103/PhysRevB.65.035406",
+    ),
+    "cowley": _ref(
+        "cowley1950",
+        "An approximate theory of order in alloys",
+        """
+@article{cowley1950,
+  title = {An approximate theory of order in alloys},
+  author = {Cowley, J. M.},
+  journal = {Physical Review},
+  volume = {77}, number = {5}, pages = {669--675}, year = {1950},
+  doi = {10.1103/PhysRev.77.669}
+}""",
+        "chemical short-range order was measured with Warren--Cowley parameters",
+        doi="10.1103/PhysRev.77.669",
+    ),
+    "errington_debenedetti": _ref(
+        "errington2001",
+        "Relationship between structural order and the anomalies of liquid water",
+        """
+@article{errington2001,
+  title = {Relationship between structural order and the anomalies of liquid water},
+  author = {Errington, Jeffrey R. and Debenedetti, Pablo G.},
+  journal = {Nature},
+  volume = {409}, pages = {318--321}, year = {2001},
+  doi = {10.1038/35053024}
+}""",
+        "tetrahedral order was measured with the orientational order parameter q",
+        doi="10.1038/35053024",
+    ),
     "alpha_shapes": _ref(
         "edelsbrunner1994",
         "Three-dimensional alpha shapes",
@@ -644,6 +687,9 @@ BY_FEATURE: dict[str, tuple[str, ...]] = {
     "surface_mesh": ("alpha_shapes",),
     "dislocation_lines": ("dxa",),
     "cohp": ("lobster", "pymatgen"),
+    "surface_phases": ("reuter_scheffler", "ase"),
+    "sro": ("cowley",),
+    "angular_order": ("errington_debenedetti",),
     "genetic": ("ase",),
     "unfolding": ("popescu_zunger",),
 }

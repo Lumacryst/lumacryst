@@ -365,6 +365,15 @@ def standard_commands() -> list[Command]:
           "Free-energy diagrams from typed energies: steps, barriers, the limiting "
           "step, and the limiting potential of electrochemical steps (D18)", size="small"),
         # ================================================================ Analyze
+        C("surface.surface_energy", "Surface Energy", "Surface", "Energetics", "land-plot",
+          "Surface energy from slab and bulk energies, converged against thickness (D19)",
+          size="large"),
+        C("surface.adsorption_energy", "Adsorption Energy", "Surface", "Energetics", "anchor",
+          "Adsorption energy per adsorbate against coverage, average and differential (D20)"),
+        C("surface.phase_diagram", "Surface Phase Diagram", "Surface", "Energetics",
+          "thermometer-sun",
+          "Which coverage is stable at a temperature and gas pressure: ab initio "
+          "thermodynamics (D21)"),
         C("analyze.measure", "Measure", "Analyze", "Geometry", "ruler",
           "Click atoms to measure distances, angles and dihedrals", S, checkable=True,
           shortcut="M"),
@@ -438,6 +447,13 @@ def standard_commands() -> list[Command]:
           "The surface as a mesh: area, solid volume, empty fraction and closed voids "
           "(E16)", S, size="small"),
         # ================================================================ Electronic
+        C("analyze.sro", "Short-Range Order", "Analyze", "Local Order", "blend",
+          "Warren-Cowley parameters of an alloy: which elements seek or avoid each other, "
+          "shell by shell (N11)", S, size="large"),
+        C("analyze.similarity", "Environment Similarity", "Analyze", "Local Order", "copy-check",
+          "Find the atoms whose surroundings are like those of the selected atom (N12)", S),
+        C("analyze.angular_order", "Angular Order", "Analyze", "Local Order", "triangle-right",
+          "Tetrahedral order and planar bond-orientational order of every atom (N13)", S),
         P("elec.vasp_inputs", "VASP Inputs", "Electronic", "Setup", "file-cog",
           "INCAR, KPOINTS and POTCAR wizard", "I01", S, size="large"),
         P("elec.kpoints", "k-Points", "Electronic", "Setup", "grid-3x3",
