@@ -50,9 +50,20 @@ def write(folder: Path) -> list[Path]:
     return written
 
 
-def _text(path: Path) -> bytes:
-    """The file with one kind of line ending: Windows writes and checks out another."""
-    return path.read_bytes().replace(b"\r\n", b"\n")
+def _same(ours: Path, fresh: Path) -> bool:
+    """The same structures in both files. Not the same bytes: how a number or a
+    symmetry line is written out changes with the versions of the libraries."""
+    import numpy as np
+    from ase.io import read
+
+    old, new = read(ours, index=":"), read(fresh, index=":")
+    return len(old) == len(new) and all(
+        len(a) == len(b)
+        and (a.numbers == b.numbers).all()
+        and np.allclose(a.cell.array, b.cell.array, atol=1e-5)
+        and np.allclose(a.positions, b.positions, atol=1e-5)
+        for a, b in zip(old, new, strict=True)
+    )
 
 
 def main(argv: list[str]) -> int:
@@ -64,7 +75,7 @@ def main(argv: list[str]) -> int:
         stale = [
             path.name
             for path in write(Path(scratch))
-            if not (OUT / path.name).is_file() or _text(OUT / path.name) != _text(path)
+            if not (OUT / path.name).is_file() or not _same(OUT / path.name, path)
         ]
     if stale:
         print("out of date, run `python tools/examples.py`: " + ", ".join(sorted(stale)))
