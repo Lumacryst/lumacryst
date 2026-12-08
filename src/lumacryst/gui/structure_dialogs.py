@@ -25,7 +25,9 @@ from PySide6.QtWidgets import (
 from lumacryst.gui import theme
 from lumacryst.pipeline.steps import (
     Center,
+    ChangeSetting,
     ConvertUnits,
+    CoreShell,
     InsertCrack,
     MergeStructures,
     OrientCrystal,
@@ -359,6 +361,126 @@ class CrackDialog(_StepDialog):
         try:
             return insert_crack(s.to_ase(), **step._arguments())[1].summary()
         except CrackError as e:
+            raise StepError(str(e)) from e
+
+
+class CoreShellDialog(_StepDialog):
+    """Shells for a shell-model potential (B35)."""
+
+    ACTIONS = (("Add shells", "add"), ("Remove shells", "remove"),
+               ("Bind shells to their cores", "bind"))  # fmt: skip
+
+    def __init__(self, main):
+        super().__init__(main, "Core–Shell Model")
+        self.action = QComboBox()
+        for label, key in self.ACTIONS:
+            self.action.addItem(label, key)
+        self.elements = QLineEdit(self._anions())
+        self.elements.setPlaceholderText("e.g. O or Ti O")
+        self.charges = QLineEdit()
+        self.charges.setPlaceholderText("e.g. O -2.86  Ti -35.86")
+        self.charges.setToolTip("The charge of each element's shell. The core keeps the rest "
+                                "of the ion's charge, so set the ions' charges first")  # fmt: skip
+        self.mass = _spin(0.0, 50.0, 10.0, 1.0, " %", 1)
+        self.mass.setToolTip("The share of the ion's mass given to the shell: about 10 % for "
+                             "shells that move in the dynamics, 0 for shells relaxed at "
+                             "every step")  # fmt: skip
+        self.cutoff = _spin(0.05, 3.0, 0.8, 0.05, " Å", 2)
+        self.form.addRow("Action", self.action)
+        self.form.addRow("Elements", self.elements)
+        self.form.addRow("Shell charges", self.charges)
+        self.form.addRow("Mass of the shell", self.mass)
+        self.form.addRow("Pair within", self.cutoff)
+        self.action.currentIndexChanged.connect(self._update)
+        for w in (self.elements, self.charges):
+            w.textChanged.connect(self._update)
+        for w in (self.mass, self.cutoff):
+            w.valueChanged.connect(self._update)
+        self._update()
+
+    def _anions(self) -> str:
+        s = self.structure
+        if s is None:
+            return ""
+        symbols = list(dict.fromkeys(s.to_ase().get_chemical_symbols()))
+        return " ".join(x for x in symbols if x in ("O", "S", "Se", "F", "Cl", "Br", "I", "N"))
+
+    def step(self) -> CoreShell:
+        words = self.charges.text().replace(",", " ").replace("=", " ").split()
+        if len(words) % 2:
+            raise StepError("give the shell charges as pairs: an element, then its charge")
+        try:
+            charges = tuple((words[k], float(words[k + 1])) for k in range(0, len(words), 2))
+        except ValueError as e:
+            raise StepError("a shell charge is a number, e.g. O -2.86") from e
+        action = self.action.currentData()
+        self.charges.setEnabled(action == "add")
+        self.mass.setEnabled(action == "add")
+        self.cutoff.setEnabled(action == "bind")
+        self.elements.setEnabled(action != "bind")
+        return CoreShell(action, tuple(self.elements.text().replace(",", " ").split()),
+                         charges, self.mass.value() / 100.0, self.cutoff.value())  # fmt: skip
+
+    def preview(self, step: CoreShell) -> str:
+        from lumacryst.builders.coreshell import CoreShellError
+
+        s = self.structure
+        if s is None:
+            raise StepError("open a structure first")
+        try:
+            return step.run(s.to_ase())[1].summary()
+        except CoreShellError as e:
+            raise StepError(str(e)) from e
+
+
+class SettingDialog(_StepDialog):
+    """Another setting of the space group, or any change of axes (C06)."""
+
+    def __init__(self, main):
+        super().__init__(main, "Space-Group Setting")
+        from lumacryst.builders import settings
+
+        self.choice = QComboBox()
+        self.typed = QLineEdit()
+        self.typed.setPlaceholderText("e.g. c,a,b or a-b,a+b,c;0,0,1/4")
+        self.typed.setToolTip("The new axes in terms of the old, then (after a semicolon) "
+                              "the shift of the origin, as in International Tables")  # fmt: skip
+        self.tolerance = _spin(0.00001, 0.5, 0.01, 0.01, " Å", 5)
+        self.form.addRow("Setting", self.choice)
+        self.form.addRow("Or type the axes", self.typed)
+        self.form.addRow("Tolerance", self.tolerance)
+        self._problem = ""
+        s = self.structure
+        try:
+            found = settings.settings(s.to_ase()) if s is not None else []
+        except settings.SettingError as e:
+            found, self._problem = [], str(e)
+        for entry in found:
+            self.choice.addItem(entry.label, entry.hall_number)
+        target = next((k for k, e in enumerate(found) if not e.current), 0)
+        self.choice.setCurrentIndex(target)
+        self.choice.currentIndexChanged.connect(self._update)
+        self.typed.textChanged.connect(self._update)
+        self.tolerance.valueChanged.connect(self._update)
+        self._update()
+
+    def step(self) -> ChangeSetting:
+        text = self.typed.text().strip()
+        self.choice.setEnabled(not text)
+        if not text and self.choice.count() == 0:
+            raise StepError(self._problem or "this structure has no space-group settings")
+        return ChangeSetting(0 if text else int(self.choice.currentData()), text,
+                             self.tolerance.value())  # fmt: skip
+
+    def preview(self, step: ChangeSetting) -> str:
+        from lumacryst.builders.settings import SettingError
+
+        s = self.structure
+        if s is None:
+            raise StepError("open a structure first")
+        try:
+            return step.run(s.to_ase())[1].summary()
+        except SettingError as e:
             raise StepError(str(e)) from e
 
 

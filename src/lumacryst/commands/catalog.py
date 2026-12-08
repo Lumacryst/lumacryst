@@ -302,6 +302,9 @@ def standard_commands() -> list[Command]:
         C("build.stress", "Apply Stress", "Build", "Edit", "gauge",
           "Strain the cell by what a stress or pressure causes, through the elastic "
           "constants (B33)", CELL, size="small"),
+        C("build.core_shell", "Core–Shell", "Build", "Edit", "disc",
+          "Shells for a shell-model potential: add them to chosen elements, remove "
+          "them, or pair them with their cores again (B35)", S, size="small"),
         C("build.merge", "Merge", "Build", "Edit", "combine",
           "Stack another structure on this one, or merge it in", S, size="small"),
         C("build.constrain", "Constraints", "Build", "Edit", "cable",
@@ -410,6 +413,10 @@ def standard_commands() -> list[Command]:
           "Space group, Wyckoff positions, or the point group of a molecule", S),
         C("analyze.symmetrize", "Symmetrize", "Analyze", "Crystallography", "sparkle",
           "Make a slightly distorted crystal exactly symmetric", CELL, size="small"),
+        C("analyze.setting", "Setting", "Analyze", "Crystallography", "replace",
+          "Describe the crystal in another setting of its space group (unique axis, "
+          "axis order, origin choice, hexagonal or rhombohedral axes), or on any axes "
+          "typed as in International Tables (C06)", CELL, size="small"),
         C("analyze.symmetry_elements", "Symmetry Elements", "Analyze", "Crystallography",
           "rotate-ccw", "Draw rotation and screw axes, mirror and glide planes and inversion "
           "centres in the cell (C04)", CELL),
@@ -581,6 +588,12 @@ def standard_commands() -> list[Command]:
           CELL),
         P("elec.magnetism", "Magnetism", "Electronic", "Properties", "compass",
           "Site moments, order and whether the run kept its starting order", "L04", MAG),
+        C("elec.berry", "Berry Curvature", "Electronic", "Bands", "tornado",
+          "Berry curvature, Chern number and anomalous Hall conductivity from a "
+          "Wannier90 tight-binding model (J09)"),
+        C("elec.spin_texture", "Spin Texture", "Electronic", "Bands", "wind",
+          "The spin of a band over the zone, from the PROCAR of a spin-orbit run or a "
+          "Wannier90 model with spinors (J09)"),
         C("elec.anisotropy", "Anisotropy", "Electronic", "Properties", "navigation",
           "Magnetic anisotropy energy from spin-orbit runs along different spin "
           "directions: easy and hard axes, per cell, per atom and per area (L04)"),

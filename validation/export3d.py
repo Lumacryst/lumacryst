@@ -49,7 +49,7 @@ from ase.build import bulk
 
 from lumacryst.analysis.bonding import detect_bonds
 from lumacryst.core.data import DataCollection, Structure
-from lumacryst.io.codes import CODES, write_input
+from lumacryst.io.codes import CODES, codes_for, write_input
 from lumacryst.render.export.mesh3d import icosphere, tube, write
 from lumacryst.visual.build import Style, build_scene
 
@@ -292,7 +292,8 @@ def codes(folder: Path) -> bool:
 
     # every offered code writes something non-empty
     empty = []
-    for key in CODES:
+    offered = [code.key for code in codes_for(data.structure)]
+    for key in offered:
         path = folder / f"all_{key}"
         try:
             write_input(data, path, key)
@@ -300,8 +301,8 @@ def codes(folder: Path) -> bool:
                 empty.append(key)
         except Exception:
             empty.append(key)
-    ok &= check("every offered code writes a file", f"{len(CODES)} of {len(CODES)}",
-                f"{len(CODES) - len(empty)} of {len(CODES)}", not empty)  # fmt: skip
+    ok &= check("every offered code writes a file", f"{len(offered)} of {len(offered)}",
+                f"{len(offered) - len(empty)} of {len(offered)}", not empty)  # fmt: skip
 
     # LAMMPS: a skewed cell must come out within LAMMPS's own limit
     from ase import Atoms

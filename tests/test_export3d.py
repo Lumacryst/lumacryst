@@ -171,6 +171,10 @@ def test_every_code_writes_a_file(tmp_path):
                                                             cubic=True)))  # fmt: skip
     for key in CODES:
         path = tmp_path / default_name(key)
+        if key == "lammps-cs":  # a core-shell file needs shells (tested with B35)
+            with pytest.raises(CodeError, match="add shells first"):
+                write_input(data, path, key)
+            continue
         report = write_input(data, path, key)
         assert path.exists() and path.stat().st_size > 0
         assert report.code and report.atoms == 8
@@ -277,7 +281,7 @@ def test_the_code_dialog_offers_the_codes_and_their_gaps(window):
 
     window.build_new("bulk", name="Cu", crystalstructure="fcc", a=3.6, cubic=True)
     dlg = CodeExportDialog(window.data.structure, window)
-    assert dlg.code.count() == len(CODES)
+    assert dlg.code.count() == len(CODES) - 1  # the core-shell format needs shells
     dlg.code.setCurrentIndex(dlg.code.findData("lammps"))
     assert "force field" in dlg.missing.text()
     params = dlg.params()

@@ -155,6 +155,9 @@ def detect_bonds(structure: Structure, rule: BondRule | None = None,
     # Each bond appears twice (i→j and j→i); keep one copy.
     keep = (i < j) | ((i == j) & _lexpos(S))
     keep &= d > rule.min_distance
+    if "shell" in atoms.arrays:  # the shells of a shell model are not atoms to bond
+        shell = np.asarray(atoms.arrays["shell"]).astype(bool)
+        keep &= ~(shell[i] | shell[j])
     i, j, d, S = i[keep], j[keep], d[keep], S[keep]
 
     covalent = d < radii[i] + radii[j]

@@ -551,6 +551,22 @@ REFERENCES: dict[str, Reference] = {
         "electrochemical free energies used the computational hydrogen electrode",
         doi="10.1021/jp047349j",
     ),
+    "fukui2005": _ref(
+        "fukui2005",
+        "Chern numbers in discretized Brillouin zone",
+        """
+@article{fukui2005,
+  title = {Chern numbers in discretized {B}rillouin zone: efficient method of computing
+           (spin) {H}all conductances},
+  author = {Fukui, Takahiro and Hatsugai, Yasuhiro and Suzuki, Hiroshi},
+  journal = {Journal of the Physical Society of Japan},
+  volume = {74}, number = {6}, pages = {1674--1677}, year = {2005},
+  doi = {10.1143/JPSJ.74.1674}
+}""",
+        "Chern numbers were computed with the link-variable method on a Wannier "
+        "tight-binding model",
+        doi="10.1143/JPSJ.74.1674",
+    ),
     "alpha_shapes": _ref(
         "edelsbrunner1994",
         "Three-dimensional alpha shapes",
@@ -705,6 +721,7 @@ BY_FEATURE: dict[str, tuple[str, ...]] = {
     "surface_phases": ("reuter_scheffler", "ase"),
     "sro": ("cowley",),
     "che": ("norskov2004",),
+    "berry": ("fukui2005",),
     "angular_order": ("errington_debenedetti",),
     "genetic": ("ase",),
     "unfolding": ("popescu_zunger",),
