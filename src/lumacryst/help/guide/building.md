@@ -1,0 +1,89 @@
+# Building and editing
+
+Every builder opens a dialog with a preview; OK adds the structure as a new tab (or,
+for tools that change the open structure, as a step you can undo).
+
+## Crystals
+
+| Tool | Makes |
+|---|---|
+| **Build → Bulk Crystal** | A crystal from a prototype: fcc, bcc, hcp, diamond, rock salt, perovskite and others |
+| **Build → From Space Group** | A crystal from its space group, lattice parameters and one row per Wyckoff position |
+| **Build → Supercell** | Repeats of the cell, or any integer transformation matrix |
+| **Build → Primitive / Conventional** | The primitive or the conventional cell |
+| **Build → Orient Crystal** | A new cell along lattice directions you choose; finds an orthogonal one |
+
+**Analyze → Setting** describes the same crystal in another setting of its space
+group (for example Pnma as Pbnm, or origin choice 2).
+
+## Molecules
+
+**Build → Molecule** has a searchable library (type *water*, *CH3OH*, *benzene*) and
+takes a SMILES string when RDKit is installed. **Build → Sketch** lets you draw a
+molecule in 2D and builds it in 3D.
+
+## Nanostructures
+
+| Tool | Makes |
+|---|---|
+| **Build → Nanoparticle** | Icosahedra, decahedra, octahedra, Wulff shapes, spheres |
+| **Build → Nanocrystal** | A faceted crystal carved out of *any* crystal by Wulff's construction |
+| **Build → Nanowire** | A wire along [uvw], round, hexagonal or square |
+| **Build → Nanotube** | An (n, m) tube |
+| **Build → Nanoribbon** | A ribbon of graphene or of any 2D sheet you have open |
+
+## Layers and interfaces
+
+- **Build → Moiré Bilayer** lists the twist angles at which two layers fit exactly,
+  with the size of each cell.
+- **Build → Interface** finds lattice matches between two surfaces and ranks them by
+  the strain they cost.
+- **Build → vdW Stack** stacks 2D layers AA, AB, AC or by a shift of your own.
+- **Build → Roll / Bend** and **Build → Twist** deform a sheet or a wire.
+
+## Defects
+
+| Tool | Makes |
+|---|---|
+| **Build → Point Defects** | Vacancies, substitutions and interstitials in a supercell, by symmetry-distinct site |
+| **Build → Interstitials** | Interstitials placed by hand with a live preview of every site |
+| **Build → Grain Boundary** | Coincidence-site-lattice tilt and twist boundaries, chosen by Σ |
+| **Build → Dislocation** | An edge, screw or mixed dislocation with its elastic field |
+| **Build → Polycrystal** | A box of randomly oriented grains |
+| **Build → Crack** | The displacement field of a crack tip at a stress intensity |
+
+## Alloys
+
+**Build → SQS** makes a special quasirandom structure and **Build → Orderings**
+lists every symmetry-distinct ordering (both need the `alloys` extra).
+**Surface → Chemical Ordering** and **Surface → Genetic Algorithm** arrange the
+elements of a slab or a particle.
+
+## Editing by hand
+
+Select atoms first where a tool acts on a selection.
+
+| Tool | Does |
+|---|---|
+| **Home → Delete** (Del) | Deletes the selected atoms |
+| **Build → Add Atom** | Adds an atom at coordinates, or above the selection |
+| **Build → Replace Element** | Changes the element of the selection, from a periodic table |
+| **Build → Move / Rotate / Mirror** | Moves, turns or mirrors the selection by numbers |
+| **G** and **R** in the view | Move and turn the selection with the mouse (Enter accepts, Esc cancels) |
+| **Build → Fix Selected**, **Build → Constraints** | Fixes atoms, or holds them to a line, a plane or a spring |
+| **Build → Strain**, **Build → Apply Stress** | Deforms the cell by a strain, or by what a stress causes |
+| **Build → Merge** | Stacks another structure on this one, or merges it in |
+| **Build → Fill a Region** | Fills the cell, or the vacuum above a slab, with atoms or molecules to a density |
+| **Build → Rattle** | Random displacements; pushes apart atoms that are too close |
+| **Build → Passivate** | Caps dangling bonds with hydrogen |
+| **Build → Tidy Up** | Sorts atoms, removes duplicates, renames an element, rounds coordinates, swaps axes |
+| **Build → Tidy Cell** | Reduces or unskews the cell without changing the crystal |
+| **Build → Wrap Atoms**, **Build → Centre** | Puts atoms back in the cell; centres the structure |
+| **Build → Core–Shell** | Adds, removes or binds the shells of a shell-model potential |
+
+## A note on what builders promise
+
+Builders give you starting structures. A grain boundary, a dislocation, a rolled
+sheet or a filled box of molecules is geometrically right and physically unrelaxed:
+relax it (see **Electronic → Quick Relax**, or your own code) before you trust
+energies or fine distances.

@@ -1,0 +1,63 @@
+# The user guide as a website. The pages live in the package, because the app shows
+# the same files under Home → User Guide (F1):
+#
+#   pip install -e ".[docs]"
+#   mkdocs serve            # preview at http://127.0.0.1:8000
+#   mkdocs build --strict   # write the site into ./site
+#
+# The navigation repeats lumacryst.help.NAV; a test keeps the two the same.
+site_name: LumaCryst
+site_description: User guide for LumaCryst, a program for building, viewing and analysing crystal structures
+repo_url: https://github.com/Lumacryst/lumacryst
+docs_dir: src/lumacryst/help
+exclude_docs: |
+  *.py
+  __pycache__/
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - search.highlight
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      toggle:
+        icon: material/weather-night
+        name: Dark
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      toggle:
+        icon: material/weather-sunny
+        name: Light
+markdown_extensions:
+  - tables
+  - toc:
+      permalink: true
+nav:
+  - Start:
+      - Welcome: index.md
+      - Installing: install.md
+      - Your first ten minutes: getting-started.md
+  - Guide:
+      - The window: guide/window.md
+      - Files and projects: guide/files.md
+      - Viewing and pictures: guide/viewing.md
+      - Building and editing: guide/building.md
+      - Surfaces and catalysis: guide/surfaces.md
+      - Analysis: guide/analysis.md
+      - Electronic structure: guide/electronic.md
+      - Trajectories and dynamics: guide/dynamics.md
+      - Publication rendering: guide/rendering.md
+      - Scripting: guide/scripting.md
+  - Reference:
+      - Every tool: reference/tools.md
+      - Keyboard and mouse: reference/shortcuts.md
+      - Command line: reference/cli.md
+      - File formats: reference/formats.md
+  - Help:
+      - Troubleshooting and privacy: troubleshooting.md
+      - Citing: citing.md

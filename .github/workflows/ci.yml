@@ -154,6 +154,27 @@ jobs:
       - name: Diagnostics
         run: lumacryst info
 
+  docs:
+    name: user guide (website build)
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install "mkdocs>=1.6,<2" "mkdocs-material>=9.5"
+      - name: Build the site, failing on a broken link
+        run: mkdocs build --strict
+      - uses: actions/upload-artifact@v4
+        with:
+          name: user-guide-site
+          path: site
+          retention-days: 14
+
   plugins:
     # abTEM and BoltzTraP2 are GPL: they are installed here, in a job of their own,
     # and never in the jobs that test the core install.

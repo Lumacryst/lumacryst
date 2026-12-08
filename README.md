@@ -2,11 +2,11 @@
 
 **Free, cross-platform software for building, visualizing and analysing crystal structures — with publication-quality rendering built in.**
 
-> ⚠️ LumaCryst is in early development (Phase 0). Nothing here is ready for production use yet.
+> LumaCryst 0.1 is a first release. Its results are checked against known answers (see `validation/`), but it has had few users yet: please report what you find with **Home → Report a Bug**.
 
 LumaCryst brings together structure building, visualization, calculation setup and post-processing in one application for Windows, Linux and macOS. It is built on [ASE](https://wiki.fysik.dtu.dk/ase/), [pymatgen](https://pymatgen.org) and [ACAT](https://gitlab.com/asm-dtu/acat).
 
-## Planned highlights
+## Highlights
 
 - **Beautiful by default.** A GPU viewport for millions of atoms, plus a one-click path tracer (Mitsuba 3) for cover-quality figures.
 - **Build anything.** Bulk crystals, slabs, adsorbates, nanoparticles, nanowires, moiré bilayers, defects, grain boundaries, polycrystals.
@@ -14,7 +14,7 @@ LumaCryst brings together structure building, visualization, calculation setup a
 - **Reproducible.** Every action is a recorded step you can undo, edit, save, replay headless or export as Python.
 - **Everything else is a line of Python away.** A live console with ASE, pymatgen and ACAT ready to use.
 
-See [`docs/design/`](docs/design/) for the full feature inventory and architecture.
+**The user guide** is inside the app (**Home → User Guide**, F1) and in [`src/lumacryst/help/`](src/lumacryst/help/index.md); `mkdocs serve` shows it as a website. See [`docs/design/`](docs/design/) for the feature inventory and the architecture.
 
 ![LumaCryst Phase 0 viewer: CO on Pt(111)](docs/images/phase0-viewer.png)
 

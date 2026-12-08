@@ -118,7 +118,8 @@ class RibbonGroup(QWidget):
         # Capped per character as well: where no real font is installed (a headless
         # Windows runner) every glyph measures a full em, twice its true width.
         measured = QFontMetrics(font).horizontalAdvance(self.title)
-        self.setMinimumWidth(min(measured, 7 * len(self.title)) + 14)
+        self._title_width = min(measured, 7 * len(self.title)) + 14
+        self.setMinimumWidth(self._title_width)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 2)
         layout.setSpacing(2)
@@ -187,6 +188,12 @@ class RibbonGroup(QWidget):
         # keep the size they had in the previous mode unless told it is stale.
         self._grid.invalidate()
         self._holder.updateGeometry()
+        # ...and never narrower than its tools either. An explicit minimum width
+        # replaces the one the layout would work out, so it has to include the
+        # tools: with the name's width alone, a ribbon narrower than its tab (a
+        # dock open beside it) squeezed the groups until the tiles overlapped,
+        # where it should scroll.
+        self.setMinimumWidth(max(self._title_width, self._grid.minimumSize().width() + 8))
         if self.layout() is not None:
             self.layout().invalidate()
         self.updateGeometry()

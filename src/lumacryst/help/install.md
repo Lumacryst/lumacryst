@@ -1,0 +1,78 @@
+# Installing
+
+## Installers
+
+Each release comes with an installer for the three systems. Download the one for
+your computer from the project's Releases page on GitHub.
+
+| System | File | Notes |
+|---|---|---|
+| Windows 10 or 11 (64-bit) | `.msi` | Double-click and follow the steps |
+| macOS 12 or newer, Apple silicon | `.dmg` | Open it and drag LumaCryst to Applications |
+| Linux (Debian, Ubuntu) | `.deb` | `sudo apt install ./lumacryst_*.deb` |
+
+The installers are not yet signed, so the system may warn you the first time:
+
+- **Windows:** choose *More info*, then *Run anyway*.
+- **macOS:** right-click the app and choose *Open*, then *Open* again.
+
+The installers hold the program, the viewer and the publication renderer. They do not
+hold the optional extras listed below; for those, install with pip.
+
+There is no installer for Macs with Intel processors: use pip there (the publication
+renderer is not available on Intel Macs).
+
+## With pip
+
+LumaCryst needs Python 3.12 or newer.
+
+```bash
+pip install "lumacryst[gui]"              # the app
+pip install "lumacryst[gui,pathtrace]"    # with the publication renderer
+pip install "lumacryst[all]"              # everything optional as well
+lumacryst                                 # start it
+```
+
+Without `[gui]` you get the command line and the Python package only, which is what
+you want on a cluster.
+
+### Optional extras
+
+| Extra | Adds | Needed for |
+|---|---|---|
+| `gui` | PySide6, pygfx | The window |
+| `pathtrace` | Mitsuba 3, Open Image Denoise | **Render → Path Trace**, cover art, live path tracing |
+| `alloys` | icet | **Build → SQS**, **Build → Orderings** |
+| `phonons` | phonopy | **Electronic → Phonons** |
+| `catalysis` | ACAT | Only as a reference to compare site finding against |
+
+A tool whose extra is missing says so, with the command to install it.
+
+### From the source
+
+```bash
+git clone https://github.com/Lumacryst/lumacryst
+cd lumacryst
+pip install -e ".[gui,dev]"
+pytest
+```
+
+## Things LumaCryst does not ship
+
+- **VASP POTCARs.** They are licensed to each VASP group. Point LumaCryst at your own
+  folder once (in **Electronic → VASP Inputs**); it is remembered.
+- **The `bader` program** and **ffmpeg**. **Electronic → Bader Charges** and MP4
+  movies use your own copy if it is installed.
+- **GPL software.** Two features rest on GPL tools and are separate plugins, each
+  under its own licence: TEM/STEM image simulation (abTEM) and Boltzmann transport
+  (BoltzTraP2). See [Scripting → Plugins](guide/scripting.md#plugins).
+
+## If the window does not start
+
+Start in **safe mode**, which draws without relying on the graphics driver:
+
+- hold **Shift** while LumaCryst starts, or
+- set the environment variable `LUMACRYST_SAFE_MODE=1`, or
+- from a terminal: `lumacryst gui --safe-mode`.
+
+More in [Troubleshooting](troubleshooting.md).
