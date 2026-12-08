@@ -3725,3 +3725,25 @@ def test_a_one_line_scene_note_goes_to_the_status_bar_not_a_box(window, monkeypa
     window._show_scene_warnings(scene)
     window._show_scene_warnings(scene)  # once per document
     assert shown == [_HELP]
+
+
+def test_restore_defaults_forgets_the_look_or_everything_and_keeps_a_backup(window):
+    import json
+
+    from lumacryst.core import settings
+    from lumacryst.visual.build import Style
+
+    settings.set("potcar_library_for_this_test", "/somewhere")
+    window.set_style(mode="polyhedral", atom_scale=0.9)
+    assert settings.get("style")["mode"] == "polyhedral"
+    gone = window.restore_defaults(everything=False)
+    assert "style" in gone and "potcar_library_for_this_test" not in gone
+    assert window.style_.mode == Style().mode and window.style_.atom_scale == Style().atom_scale
+    assert settings.get("style") is None  # nothing remembered: the next start is the default
+    assert settings.get("potcar_library_for_this_test") == "/somewhere"
+    backup = json.loads(settings.settings_path().with_name(settings.BACKUP_NAME).read_text())
+    assert backup["style"]["mode"] == "polyhedral"
+    assert window.restore_defaults(everything=False) == []  # already there
+    assert "potcar_library_for_this_test" in window.restore_defaults(everything=True)
+    assert settings.load() == {}
+    assert not window.actions["help.restore_defaults"].toolTip().count("future version")
