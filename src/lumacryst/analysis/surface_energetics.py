@@ -374,6 +374,32 @@ class PhaseDiagram1D:
         return "\n".join(lines)
 
 
+def lower_envelope(offsets, slopes) -> list[tuple[float, float, int]]:
+    """Which of the lines ``offset + slope·x`` is lowest, for every x.
+
+    Returns (from x, to x, index of the line) in order of increasing x. Found by
+    walking from x → −∞, where the steepest rising line is lowest, from crossing to
+    crossing: exact, with nothing sampled."""
+    offsets = np.asarray(offsets, float)
+    slopes = np.asarray(slopes, float)
+    if offsets.shape != slopes.shape or offsets.ndim != 1 or len(offsets) == 0:
+        raise EnergeticsError("give one offset and one slope for each line")
+    stable, at = [], -np.inf
+    current = int(np.lexsort((offsets, -slopes))[0])
+    while True:
+        best, where = None, np.inf
+        for k in range(len(offsets)):
+            if slopes[k] >= slopes[current] - 1e-15:
+                continue  # only a line falling faster can take over further on
+            cross = (offsets[k] - offsets[current]) / (slopes[current] - slopes[k])
+            if cross < where - 1e-12 or (abs(cross - where) <= 1e-12 and slopes[k] < slopes[best]):
+                best, where = k, cross
+        stable.append((at, where, current))
+        if best is None:
+            return stable
+        current, at = best, where
+
+
 def surface_phases(
     phases, clean: float, reference: float, area: float, window=(-3.0, 0.5)
 ) -> PhaseDiagram1D:
@@ -392,21 +418,7 @@ def surface_phases(
     energies = np.array([p.energy for p in listed])
     offsets = (energies - clean - counts * reference) / area
     slopes = -counts / area
-    # the lower envelope of lines: walk from Δμ → −∞ (fewest adsorbates wins) upwards
-    stable, at = [], -np.inf
-    current = int(np.lexsort((offsets, counts))[0])
-    while True:
-        best, where = None, np.inf
-        for k in range(len(listed)):
-            if slopes[k] >= slopes[current] - 1e-15:
-                continue  # only a steeper (more covered) phase can take over
-            cross = (offsets[k] - offsets[current]) / (slopes[current] - slopes[k])
-            if cross < where - 1e-12 or (abs(cross - where) <= 1e-12 and slopes[k] < slopes[best]):
-                best, where = k, cross
-        stable.append((at, where, current))
-        if best is None:
-            break
-        current, at = best, where
+    stable = lower_envelope(offsets, slopes)
     notes = []
     lo, hi = window
     inside = [s for s in stable if s[1] > lo and s[0] < hi]

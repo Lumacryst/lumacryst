@@ -3285,6 +3285,45 @@ class MainWindow(QMainWindow):
         return self._energetics_window("angular_order_window", "AngularOrderWindow",
                                        "angular_order")  # fmt: skip
 
+    def _echem_window(self, attribute: str, name: str, feature: str = ""):
+        """One of the electrochemistry or spectra windows, made once."""
+        from lumacryst.gui import echem_spectra_windows
+
+        window = getattr(self, attribute, None)
+        if window is None:
+            window = getattr(echem_spectra_windows, name)(self)
+            setattr(self, attribute, window)
+        window.set_data(self.data)
+        window.show()
+        window.raise_()
+        if feature:
+            self.note_use(feature)
+        return window
+
+    def show_hydrogen_electrode(self):
+        """Computational hydrogen electrode (D25)."""
+        return self._echem_window("che_window", "HydrogenElectrodeWindow", "che")
+
+    def show_surface_pourbaix(self):
+        """Surface Pourbaix diagram (D26)."""
+        return self._echem_window("surface_pourbaix_window", "SurfacePourbaixWindow", "che")
+
+    def show_volcano(self):
+        """Volcano plot (D27)."""
+        return self._echem_window("volcano_window", "VolcanoWindow", "che")
+
+    def show_pair_distribution(self):
+        """Pair distribution function G(r) (H12)."""
+        return self._echem_window("pdf_window", "PairDistributionWindow")
+
+    def show_exafs(self):
+        """EXAFS shells and FEFF input (H13)."""
+        return self._echem_window("exafs_window", "ExafsWindow")
+
+    def show_infrared(self):
+        """Infrared intensities from a VASP run (H14)."""
+        return self._echem_window("infrared_window", "InfraredWindow")
+
     def stepped_dialog(self, kind: str = "family"):
         """Surface → Stepped / Kinked Surface (D22, D23)."""
         from lumacryst.gui.steps_dialogs import SteppedSurfaceDialog
@@ -4664,6 +4703,12 @@ class MainWindow(QMainWindow):
         r.bind("surface.surface_energy", self.show_surface_energy)
         r.bind("surface.adsorption_energy", self.show_adsorption_energy)
         r.bind("surface.phase_diagram", self.show_surface_phases)
+        r.bind("surface.hydrogen_electrode", self.show_hydrogen_electrode)
+        r.bind("surface.pourbaix", self.show_surface_pourbaix)
+        r.bind("surface.volcano", self.show_volcano)
+        r.bind("analyze.pdf", self.show_pair_distribution)
+        r.bind("analyze.exafs", self.show_exafs)
+        r.bind("analyze.infrared", self.show_infrared)
         r.bind("surface.stepped", lambda: self.stepped_dialog("family"))
         r.bind("surface.kinked", lambda: self.stepped_dialog("kinked"))
         r.bind("surface.reconstruct", self.reconstruct_dialog)
