@@ -45,6 +45,9 @@ def test_every_label_is_translated_and_keeps_its_marks(language):
     assert set(have) <= set(strings["labels"]) | set(strings["long"])  # no stale keys
     missing = [text for text in strings["labels"] if text not in have]
     assert not missing, missing[:5]
+    # the longer texts (tooltips, notes): a few may lag behind a change of wording
+    untranslated = [text for text in strings["long"] if text not in have]
+    assert len(untranslated) <= 0.05 * len(strings["long"]), untranslated[:5]
     for source, shown in have.items():
         assert shown.strip() == shown and shown, source
         # what the program fills in or reads must survive: %s, tags, the ellipsis of a
@@ -172,3 +175,13 @@ def test_translating_twice_changes_nothing_and_data_is_left_alone(french_app):
     translate.translate_tree(dialog)
     assert label.text() == "Pression"
     dialog.close()
+
+
+def test_tooltips_and_notes_are_translated(in_language):
+    in_language("fr")
+    assert i18n.tr("Undo the last change") == "Annuler la dernière modification"
+    assert i18n.tr("Open a structure with a cell first.").startswith("Ouvrez d'abord")
+    in_language("zh_CN")
+    assert i18n.tr("Show the unit cell") == "显示晶胞"
+    in_language("en")
+    assert i18n.tr("Undo the last change") == "Undo the last change"
