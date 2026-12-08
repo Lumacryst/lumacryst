@@ -335,3 +335,13 @@ def test_berry_and_spin_windows(window, tmp_path):
     assert s.open(tmp_path / "PROCAR.path") is not None  # a path: drawn as curves
     w.close()
     s.close()
+
+
+def test_core_shell_format_is_offered_only_with_shells():
+    from lumacryst.io.codes import codes_for
+
+    plain = data_of(mgo())
+    assert "lammps-cs" not in [c.key for c in codes_for(plain.structure)]
+    assert "gulp" in [c.key for c in codes_for(plain.structure)]
+    built = CoreShell("add", ("O",)).apply(plain)
+    assert "lammps-cs" in [c.key for c in codes_for(built.structure)]

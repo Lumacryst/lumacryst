@@ -281,7 +281,7 @@ def test_the_code_dialog_offers_the_codes_and_their_gaps(window):
 
     window.build_new("bulk", name="Cu", crystalstructure="fcc", a=3.6, cubic=True)
     dlg = CodeExportDialog(window.data.structure, window)
-    assert dlg.code.count() == len(CODES)
+    assert dlg.code.count() == len(CODES) - 1  # the core-shell format needs shells
     dlg.code.setCurrentIndex(dlg.code.findData("lammps"))
     assert "force field" in dlg.missing.text()
     params = dlg.params()

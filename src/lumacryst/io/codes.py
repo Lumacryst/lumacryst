@@ -57,6 +57,8 @@ class Code:
     note: str = ""
     #: Whether the format carries the cell (a molecule-only format does not).
     periodic: bool = True
+    #: Only offered for a structure that holds core-shell pairs (B35).
+    shells: bool = False
 
     @property
     def extension(self) -> str:
@@ -107,6 +109,7 @@ CODES: dict[str, Code] = {
         ),
         "atom_style full, a type for cores and one for shells of each element, a bond "
         "for every pair and the CS-Info section.",
+        shells=True,
     ),
     "gulp": Code(
         "gulp",
@@ -179,7 +182,13 @@ class InputReport:
 def codes_for(structure) -> list[Code]:
     """The codes that can take this structure, periodic or not."""
     periodic = bool(getattr(structure, "has_cell", False))
-    return [code for code in CODES.values() if periodic or not code.periodic]
+    shells = False
+    if structure is not None and hasattr(structure, "to_ase"):
+        from lumacryst.builders.coreshell import pairs
+
+        shells = bool(pairs(structure.to_ase()))
+    return [code for code in CODES.values()
+            if (periodic or not code.periodic) and (shells or not code.shells)]  # fmt: skip
 
 
 def write_input(data, path, code: str = "lammps", kpoints=None,
