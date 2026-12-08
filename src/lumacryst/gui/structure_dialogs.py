@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QPlainTextEdit,
     QPushButton,
     QSpinBox,
     QVBoxLayout,
@@ -25,6 +26,7 @@ from lumacryst.gui import theme
 from lumacryst.pipeline.steps import (
     Center,
     ConvertUnits,
+    InsertCrack,
     MergeStructures,
     OrientCrystal,
     Rattle,
@@ -169,6 +171,195 @@ class StrainDialog(_StepDialog):
         volume = np.linalg.det(np.asarray(s.cell, float) @ step.matrix())
         before = np.linalg.det(np.asarray(s.cell, float))
         return f"{step.describe()} · volume {volume / before - 1:+.3%}"
+
+
+class StressDialog(_StepDialog):
+    """Strain the cell by the amount a stress causes (B33): ε = C⁻¹·sigma."""
+
+    PRESETS = (("Custom", None), ("Pressure (hydrostatic)", "pressure"),
+               ("Uniaxial along x", "x"), ("Uniaxial along y", "y"),
+               ("Uniaxial along z", "z"), ("Biaxial in the xy plane", "xy"),
+               ("Shear in the xy plane", "shear"))  # fmt: skip
+    EXAMPLE = "176 121 121 0 0 0\n121 176 121 0 0 0\n121 121 176 0 0 0\n" \
+              "0 0 0 82 0 0\n0 0 0 0 82 0\n0 0 0 0 0 82"  # fmt: skip
+
+    def __init__(self, main):
+        super().__init__(main, "Apply Stress")
+        self.preset = QComboBox()
+        for label, key in self.PRESETS:
+            self.preset.addItem(label, key)
+        self.preset.setCurrentIndex(2)
+        self.amount = _spin(-500, 500, 1.0, 0.1, " GPa")
+        self.amount.setToolTip("Tension is positive; a pressure is entered as a positive "
+                               "number and compresses")  # fmt: skip
+        self.components = [_spin(-500, 500, 0.0, 0.1, " GPa") for _ in VOIGT]
+        self.matrix = QPlainTextEdit(self.EXAMPLE)
+        self.matrix.setMaximumHeight(120)
+        self.matrix.setToolTip("Elastic constants Cij in GPa: six rows of six, or the upper "
+                               "triangle, in the same axes as the structure. The numbers "
+                               "shown are an example (copper): replace them.")  # fmt: skip
+        self.fit = QPushButton("Use the Fit")
+        self.fit.setToolTip("The last fit of Electronic → Elastic Constants")
+        self.fit.clicked.connect(self.use_fit)
+        self.form.addRow("Stress", self.preset)
+        self.form.addRow("Amount", self.amount)
+        for label, w in zip(VOIGT, self.components, strict=True):
+            self.form.addRow(label.replace("ε", "Stress "), w)
+        self.form.addRow("Elastic constants", self.matrix)
+        self.form.addRow("", self.fit)
+        self.preset.currentIndexChanged.connect(self._preset_changed)
+        self.amount.valueChanged.connect(self._preset_changed)
+        for w in self.components:
+            w.valueChanged.connect(self._update)
+        self.matrix.textChanged.connect(self._update)
+        self._preset_changed()
+
+    def use_fit(self) -> bool:
+        window = getattr(self.main, "elastic_window", None)
+        result = getattr(window, "result", None) if window is not None else None
+        if result is None:
+            self.note.setText(
+                theme.span(
+                    "There is no fit yet: fit the elastic constants in "
+                    "Electronic → Elastic Constants first.",
+                    "error",
+                )
+            )
+            return False
+        self.matrix.setPlainText(
+            "\n".join(" ".join(f"{v:.3f}" for v in row) for row in np.asarray(result.matrix, float))
+        )
+        return True
+
+    def _preset_changed(self, *_):
+        key = self.preset.currentData()
+        self.amount.setEnabled(key is not None)
+        for w in self.components:
+            w.setEnabled(key is None)
+        if key is not None:
+            v = self.amount.value()
+            values = {"pressure": (-v, -v, -v, 0, 0, 0), "x": (v, 0, 0, 0, 0, 0),
+                      "y": (0, v, 0, 0, 0, 0), "z": (0, 0, v, 0, 0, 0),
+                      "xy": (v, v, 0, 0, 0, 0), "shear": (0, 0, 0, 0, 0, v)}[key]  # fmt: skip
+            for w, value in zip(self.components, values, strict=True):
+                w.blockSignals(True)
+                w.setValue(value)
+                w.blockSignals(False)
+        self._update()
+
+    def report(self):
+        from lumacryst.analysis.elastic_surface import parse_matrix
+        from lumacryst.builders.crack import strain_for_stress
+
+        return strain_for_stress([w.value() for w in self.components],
+                                 parse_matrix(self.matrix.toPlainText()))  # fmt: skip
+
+    def step(self) -> Strain:
+        return Strain(tuple(round(v, 10) for v in self.report().strain), True)
+
+    def preview(self, step: Strain) -> str:
+        s = self.structure
+        if s is None or not s.has_cell:
+            raise StepError("applying a stress needs a unit cell")
+        return self.report().summary()
+
+
+class CrackDialog(_StepDialog):
+    """Put the displacement field of a crack tip into the crystal (B32)."""
+
+    def __init__(self, main):
+        super().__init__(main, "Crack")
+        self.mode = QComboBox()
+        for label, key in (("I: opening", "I"), ("II: sliding (in-plane shear)", "II"),
+                           ("III: tearing (out-of-plane shear)", "III")):  # fmt: skip
+            self.mode.addItem(label, key)
+        self.k = _spin(0.0, 50.0, 0.5, 0.05, " MPa·√m")
+        self.mu = _spin(0.1, 1000.0, 50.0, 1.0, " GPa", 2)
+        self.nu = _spin(-0.9, 0.49, 0.30, 0.01, "", 3)
+        self.front = QComboBox()
+        self.normal = QComboBox()
+        for axis in "xyz":
+            self.front.addItem(axis, axis)
+            self.normal.addItem(axis, axis)
+        self.front.setCurrentIndex(2)
+        self.normal.setCurrentIndex(1)
+        self.tip = [_spin(0.0, 1.0, 0.5, 0.05, "", 3) for _ in range(3)]
+        tip_row = QHBoxLayout()
+        for w in self.tip:
+            tip_row.addWidget(w)
+        self.plane_stress = QCheckBox("Plane stress (a thin sheet)")
+        self.vacuum = _spin(0.0, 100.0, 10.0, 1.0, " Å", 1)
+        self.gamma = _spin(0.01, 20.0, 1.5, 0.1, " J/m²", 2)
+        griffith = QPushButton("Set K to Griffith's")
+        griffith.setToolTip("K = √(2·gamma·E'): where a brittle crack can just grow")
+        griffith.clicked.connect(self.use_griffith)
+        fit = QPushButton("Moduli from the Fit")
+        fit.setToolTip("Shear modulus and Poisson's ratio (Hill averages) from the last fit "
+                       "of Electronic → Elastic Constants")  # fmt: skip
+        fit.clicked.connect(self.use_fit)
+        self.form.addRow("Mode", self.mode)
+        self.form.addRow("Stress intensity K", self.k)
+        self.form.addRow("Shear modulus", self.mu)
+        self.form.addRow("Poisson's ratio", self.nu)
+        self.form.addRow("", fit)
+        self.form.addRow("Surface energy", self.gamma)
+        self.form.addRow("", griffith)
+        self.form.addRow("Crack front along", self.front)
+        self.form.addRow("Crack plane normal", self.normal)
+        self.form.addRow("Tip at (fractional)", tip_row)
+        self.form.addRow("", self.plane_stress)
+        self.form.addRow("Vacuum across the crack", self.vacuum)
+        for w in (self.k, self.mu, self.nu, self.vacuum, *self.tip):
+            w.valueChanged.connect(self._update)
+        for w in (self.mode, self.front, self.normal):
+            w.currentIndexChanged.connect(self._update)
+        self.plane_stress.toggled.connect(self._update)
+        self._update()
+
+    def use_griffith(self) -> None:
+        from lumacryst.builders.crack import griffith_k
+
+        young = 2 * self.mu.value() * (1 + self.nu.value())
+        self.k.setValue(griffith_k(self.gamma.value(), young, self.nu.value(),
+                                   self.plane_stress.isChecked()))  # fmt: skip
+
+    def use_fit(self) -> bool:
+        from lumacryst.builders.crack import isotropic_moduli
+
+        window = getattr(self.main, "elastic_window", None)
+        result = getattr(window, "result", None) if window is not None else None
+        if result is None:
+            self.note.setText(
+                theme.span(
+                    "There is no fit yet: fit the elastic constants in "
+                    "Electronic → Elastic Constants first.",
+                    "error",
+                )
+            )
+            return False
+        mu, nu, _young = isotropic_moduli(result.matrix)
+        self.mu.setValue(mu)
+        self.nu.setValue(nu)
+        return True
+
+    def step(self) -> InsertCrack:
+        return InsertCrack(self.mode.currentData(), self.k.value(), self.mu.value(),
+                           self.nu.value(), tuple(w.value() for w in self.tip),
+                           self.front.currentData(), self.normal.currentData(),
+                           self.plane_stress.isChecked(), self.vacuum.value())  # fmt: skip
+
+    def preview(self, step: InsertCrack) -> str:
+        from lumacryst.builders.crack import CrackError, insert_crack
+
+        s = self.structure
+        if s is None:
+            raise StepError("open a structure first")
+        if len(s) > 200_000:
+            return step.describe()
+        try:
+            return insert_crack(s.to_ase(), **step._arguments())[1].summary()
+        except CrackError as e:
+            raise StepError(str(e)) from e
 
 
 class CleanDialog(_StepDialog):
