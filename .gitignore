@@ -19,3 +19,4 @@ Thumbs.db
 # local test outputs
 tests/_output/
 site/
+examples/output/

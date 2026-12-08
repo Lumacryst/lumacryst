@@ -234,6 +234,7 @@ def convert_files(paths, format: str, directory: str | Path | None = None,
             data = read_structure(source, bonds=False)
             if format in NEEDS_CELL and not data.structure.has_cell:
                 raise WriteError(f"{format} needs a cell and this file has none")
+            target.parent.mkdir(parents=True, exist_ok=True)  # a new output folder
             written = write_structure(data, target, format)
         except (ReadError, WriteError, OSError, ValueError) as e:
             out.append(Converted(source, None, str(e)))
