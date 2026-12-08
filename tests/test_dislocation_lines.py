@@ -125,7 +125,9 @@ def test_errors():
     with pytest.raises(DislocationError):
         find_dislocations(bulk("Cu", "fcc", a=A, cubic=True).repeat(4), max_atoms=100)
     with pytest.raises(DislocationError):
-        find_dislocations(bulk("Mg", "hcp", a=3.21, c=5.21).repeat((5, 5, 4)))
+        find_dislocations(bulk("Cu", "fcc", a=A, cubic=True).repeat(4), lattice="sc")
+    whole = find_dislocations(bulk("Mg", "hcp", a=3.21, c=5.21).repeat((5, 5, 4)))
+    assert whole.lattice == "hcp" and not whole.lines
 
 
 @pytest.fixture(scope="module")
@@ -231,3 +233,121 @@ def test_a_dislocation_split_into_partials_is_two_lines():
     whole = find_dislocations(atoms, partials=False)
     assert [x.family for x in whole.lines] == ["½<110>"] and whole.lines[0].name == "perfect"
     assert "one perfect dislocation" in " ".join(whole.notes)
+
+
+# ------------------------------------------------------------------ hcp and diamond
+def _validation():
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "validation"))
+    import dislocation_lines as checks
+
+    return checks
+
+
+def test_hexagonal_names_and_vectors():
+    from lumacryst.analysis.dislocation_lines import (
+        NAMES,
+        _allowed,
+        family_hexagonal,
+        nearest_hexagonal_vector,
+    )
+
+    assert family_hexagonal((1, 0, 0)) == "⅓<11-20>" == family_hexagonal((-1, -1, 0))
+    assert family_hexagonal((0, 0, 1)) == "<0001>" and family_hexagonal((1, 0, 1)) == "⅓<11-23>"
+    assert family_hexagonal((2 / 3, 1 / 3, 0)) == "⅓<10-10>" and family_hexagonal((0, 0, 0)) == "0"
+    assert NAMES["hcp"]["⅓<10-10>"] == "Shockley partial"
+    a, c = 3.2, 5.2
+    lattice = np.array([[a, 0.0, 0.0], [a / 2, a * np.sqrt(3) / 2, c]])  # a1, and a1 + a2 + c
+    across = np.array([[0.0, a / np.sqrt(3), c / 2]])  # to the other sublattice
+    none = np.zeros(2, bool)
+    assert nearest_hexagonal_vector(lattice + 0.05, a, c, none).tolist() == [[6, 0, 0], [6, 6, 6]]
+    found = nearest_hexagonal_vector(across, a, c, np.zeros(1, bool))
+    assert found.tolist() == [[2, 4, 3]]
+    # told the two ends are on one sublattice, it must be a lattice vector
+    same = nearest_hexagonal_vector(across, a, c, np.zeros(1, bool), np.array([0]))
+    assert (same % 6 == 0).all()
+    assert _allowed((6, 0, 0), False, "hcp", 0) and not _allowed((2, 4, 3), False, "hcp", 0)
+    assert _allowed((2, 4, 3), False, "hcp", 1, 1) and not _allowed((2, 4, 3), False, "hcp", 2, 1)
+    assert _allowed((2, 4, 0), True, "hcp") and not _allowed((2, 4, 0), False, "hcp")
+    assert not _allowed((1, 0, 0), True, "hcp")  # not a vector between sites at all
+
+
+def test_diamond_vectors():
+    from lumacryst.analysis.dislocation_lines import _allowed, nearest_diamond_vector
+
+    quarters = np.array([[2.1, 1.9, 0.1], [0.9, 1.1, 1.0], [-1.1, -0.9, 1.05]])
+    found = nearest_diamond_vector(quarters, np.zeros(3, bool))
+    assert found.tolist() == [[6, 6, 0], [3, 3, 3], [-3, -3, 3]]
+    # a bond that must go the other way round takes the nearest vector that does
+    forced = nearest_diamond_vector(quarters[1:2], np.zeros(1, bool), np.array([2]), first=3)
+    assert int(forced.sum() // 3) % 4 == 1
+    assert _allowed((6, 6, 0), False, "diamond", 0) and not _allowed((3, 3, 3), False, "diamond", 0)
+    assert _allowed((3, 3, 3), False, "diamond", 1, 3) and not _allowed(
+        (3, 3, 3), False, "diamond", 2, 3
+    )
+    assert _allowed((8, 8, -4), True, "diamond") and not _allowed((8, 8, -4), False, "diamond")
+
+
+def test_template_matching_tells_the_sublattices_apart():
+    from lumacryst.analysis import ptm
+
+    assert ptm.own_symmetry("fcc").all() and int(ptm.own_symmetry("hcp").sum()) == 6
+    assert int(ptm.own_symmetry("cubic diamond").sum()) == 12
+    crystal = bulk("Si", "diamond", a=5.43, cubic=True) * (3, 3, 3)
+    report = ptm.classify(crystal, kinds=("cubic diamond", "hex diamond"), orientations=True)
+    assert np.bincount(report.variant).tolist() == [108, 108]
+    # every bond of diamond joins the two
+    from ase.neighborlist import neighbor_list
+
+    i, j = neighbor_list("ij", crystal, 2.6)
+    assert (report.variant[i] != report.variant[j]).all()
+    plain = ptm.classify(crystal, kinds=("cubic diamond",), orientations=False)
+    assert len(plain.variant) == 0  # it comes with the orientations
+
+
+def test_hcp_dislocations_whole_and_split():
+    from ase.lattice.hexagonal import HexagonalClosedPacked
+
+    checks = _validation()
+    a, c = 3.21, 5.21
+    basal = HexagonalClosedPacked(
+        directions=[[2, -1, -1, 0], [0, 0, 0, 1], [0, -1, 1, 0]],
+        size=(16, 8, 3),
+        symbol="Mg",
+        latticeconstant={"a": a, "c": c},
+        pbc=(False, False, True),
+    )
+    x0, y0 = basal.cell.lengths()[0] / 2 + 0.31, checks.gap_between_layers(basal)
+    whole = find_dislocations(checks.volterra(basal, [(x0, (a, 0, 0))], y0))
+    assert whole.lattice == "hcp" and whole.c / whole.a == pytest.approx(c / a, abs=0.02)
+    assert [(x.family, x.name) for x in whole.lines] == [("⅓<11-20>", "perfect, a")]
+    assert whole.lines[0].burgers_lab == pytest.approx([a, 0, 0], abs=0.05) or whole.lines[
+        0
+    ].burgers_lab == pytest.approx([-a, 0, 0], abs=0.05)
+    assert "c/a" in whole.summary()
+    q = a / (2 * np.sqrt(3))
+    found = []
+    for order in (1, -1):
+        split = checks.volterra(basal, [(x0 + 12, (a / 2, 0, order * q)),
+                                        (x0 - 12, (a / 2, 0, -order * q))], y0)  # fmt: skip
+        found.append(sorted(x.family for x in find_dislocations(split).lines))
+    # one order of the partials leaves a fault and is two partials; the other has no
+    # fault for them to bound and is the whole dislocation
+    assert sorted(found) == [["⅓<10-10>", "⅓<10-10>"], ["⅓<11-20>"]]
+
+
+def test_diamond_dislocation():
+    from ase.lattice.cubic import Diamond
+
+    checks = _validation()
+    a = 5.431
+    block = Diamond(directions=[[1, -1, 0], [1, 1, 1], [-1, -1, 2]], size=(12, 6, 2),
+                    symbol="Si", latticeconstant=a, pbc=(False, False, True))  # fmt: skip
+    x0 = block.cell.lengths()[0] / 2 + 0.31
+    cut = checks.gap_between_layers(block, widest=True)
+    r = find_dislocations(checks.volterra(block, [(x0, (a / np.sqrt(2), 0, 0))], cut))
+    assert r.lattice == "diamond"  # found without being told
+    assert [(x.family, x.name, x.kind) for x in r.lines] == [("½<110>", "perfect", "periodic")]
+    assert not find_dislocations(bulk("Si", "diamond", a=a, cubic=True) * (3, 3, 3)).lines

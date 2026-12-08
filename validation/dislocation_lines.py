@@ -20,7 +20,13 @@ were put there, none of them by the code under test:
   the number of atoms in the fault; the same with thermal noise; the builder's whole
   dislocation relaxed with EMT, which splits by itself; a fault right
   across the crystal, which has no edge and so no dislocation; and the vectors an
-  edge at a fault may take.
+  edge at a fault may take;
+* hcp magnesium (two atoms per lattice point, c/a measured): the a, c and c + a
+  dislocations built with the Volterra field, a basal dislocation built whole and
+  built split into its two Shockley partials;
+* diamond-cubic silicon: a perfect ½<110> edge dislocation with the cut in the
+  shuffle set and in the glide set, and one built split into Shockley partials with
+  the stacking fault (hexagonal diamond) between them.
 
 Run:  python validation/dislocation_lines.py
 """
@@ -502,6 +508,275 @@ def partial_checks() -> bool:
     return ok
 
 
+def volterra(atoms, parts, y0, noise: float = 0.0):
+    """``atoms`` (line along z, glide plane normal y) with straight dislocations put in:
+    ``parts`` is a list of (x position, Burgers vector)."""
+    from lumacryst.builders.dislocation import displacement
+
+    pos = atoms.positions.copy()
+    moved = np.zeros_like(pos)
+    for x0, burgers in parts:
+        moved += displacement(np.c_[pos[:, 0] - x0, pos[:, 1] - y0, pos[:, 2]],
+                              np.asarray(burgers, float), nu=0.3)  # fmt: skip
+    out = atoms.copy()
+    out.positions = pos + moved
+    if noise:
+        out.positions += np.random.default_rng(6).normal(0, noise, pos.shape)
+    return out
+
+
+def gap_between_layers(atoms, widest: bool = True) -> float:
+    """A height midway between two layers near the middle of the block: across the
+    widest gap there, or the narrowest (diamond has both)."""
+    heights = np.unique(np.round(atoms.positions[:, 1], 3))
+    gaps = np.diff(heights)
+    middle = range(len(heights) // 2 - 3, len(heights) // 2 + 3)
+    k = max(middle, key=lambda i: gaps[i]) if widest else min(middle, key=lambda i: gaps[i])
+    return float((heights[k] + heights[k + 1]) / 2)
+
+
+def describe(result) -> str:
+    return f"{len(result.lines)} line(s): " + ", ".join(
+        f"{x.family} {x.name}" for x in result.lines
+    )
+
+
+def hcp_checks() -> bool:
+    from ase.build import bulk as ase_bulk
+    from ase.lattice.hexagonal import HexagonalClosedPacked
+
+    from lumacryst.analysis import ptm
+    from lumacryst.analysis.dislocation_lines import family_hexagonal, find_dislocations
+
+    a, c = 3.21, 5.21
+    ok = True
+    names = [
+        family_hexagonal(v)
+        for v in (
+            (1, 0, 0),
+            (1, 1, 0),
+            (0, 0, 1),
+            (1, 0, 1),
+            (2 / 3, 1 / 3, 0),
+            (1 / 3, 2 / 3, 0.5),
+            (0, 0, 0.5),
+        )
+    ]
+    wanted = ["⅓<11-20>", "⅓<11-20>", "<0001>", "⅓<11-23>", "⅓<10-10>", "⅙<20-23>", "½<0001>"]
+    ok &= check("hcp: Miller–Bravais names of Burgers vectors", " ".join(wanted),
+                " ".join(names), names == wanted)  # fmt: skip
+    crystal = ase_bulk("Mg", "hcp", a=a, c=c) * (6, 6, 4)
+    report = ptm.classify(crystal, kinds=("fcc", "hcp", "bcc"), orientations=True)
+    tags = np.array([k % 2 for k in range(len(crystal))])  # ASE lists the two sublattices in turn
+    same = report.variant == tags
+    ok &= check(
+        "hcp: the template matching tells the two sublattices apart",
+        f"{len(crystal) // 2} atoms on each, as built",
+        f"{int(np.bincount(report.variant)[0])} and {int(np.bincount(report.variant)[1])}",
+        bool(same.all() or (~same).all()),
+    )
+    r = find_dislocations(crystal)
+    ok &= check(
+        "hcp Mg, perfect: no dislocation; a and c/a measured",
+        f"0 lines, a = {a:.3f} Å, c/a = {c / a:.3f}",
+        f"{len(r.lines)} line(s), a = {r.a:.3f} Å, c/a = {r.c / r.a:.3f}",
+        not r.lines
+        and r.lattice == "hcp"
+        and abs(r.a - a) < 0.01
+        and abs(r.c / r.a - c / a) < 0.01,
+    )
+
+    prism = HexagonalClosedPacked(
+        directions=[[2, -1, -1, 0], [0, 1, -1, 0], [0, 0, 0, 1]],
+        size=(18, 10, 3),
+        symbol="Mg",
+        latticeconstant={"a": a, "c": c},
+        pbc=(False, False, True),
+    )
+    x0 = prism.cell.lengths()[0] / 2 + 0.31
+    y0 = gap_between_layers(prism)
+    length = prism.cell.lengths()[2]
+    for label, burgers, family, name, angle in (
+        ("edge, b = a on the prism plane", (a, 0, 0), "⅓<11-20>", "perfect, a", 90.0),
+        ("screw, b = c", (0, 0, c), "<0001>", "perfect, c", 0.0),
+        ("mixed, b = c + a", (a, 0, c), "⅓<11-23>", "perfect, c + a", np.degrees(np.arctan2(a, c))),
+    ):
+        for noise in (0.0, 0.08):
+            r = find_dislocations(volterra(prism, [(x0, burgers)], y0, noise))
+            line = r.lines[0] if r.lines else None
+            hot = f", atoms moved {noise} Å" if noise else ""
+            ok &= check(
+                f"hcp {label}{hot}",
+                f"1 line, {family} ({name}), ["
+                + " ".join(f"{v:.2f}" for v in burgers)
+                + f"] Å, {length:.1f} Å long, {angle:.0f}°",
+                "none"
+                if line is None
+                else f"{len(r.lines)} line(s), {line.family} ({line.name}), ["
+                + " ".join(f"{v:.2f}" for v in line.burgers_lab)
+                + f"] Å, {line.length:.1f} Å, {line.angle:.0f}°",
+                line is not None
+                and len(r.lines) == 1
+                and line.family == family
+                and line.name == name
+                and close_vector(line.burgers_lab, burgers, 0.05)
+                and abs(line.length / length - 1) < 0.03
+                and abs(line.angle - angle) < 6,
+            )
+
+    basal = HexagonalClosedPacked(
+        directions=[[2, -1, -1, 0], [0, 0, 0, 1], [0, -1, 1, 0]],
+        size=(18, 8, 3),
+        symbol="Mg",
+        latticeconstant={"a": a, "c": c},
+        pbc=(False, False, True),
+    )
+    x0 = basal.cell.lengths()[0] / 2 + 0.31
+    y0 = gap_between_layers(basal)
+    r = find_dislocations(volterra(basal, [(x0, (a, 0, 0))], y0))
+    ok &= check(
+        "hcp edge, b = a on the basal plane, built whole",
+        "1 line: ⅓<11-20> perfect, a",
+        describe(r),
+        len(r.lines) == 1 and r.lines[0].family == "⅓<11-20>",
+    )
+    width, q = 28.0, a / (2 * np.sqrt(3))
+    best = None
+    for order in (1, -1):  # one order of the partials leaves a true fault between them
+        split = volterra(basal, [(x0 + width / 2, (a / 2, 0, order * q)),
+                                 (x0 - width / 2, (a / 2, 0, -order * q))], y0)  # fmt: skip
+        fcc = int(
+            (ptm.classify(split, kinds=("fcc", "hcp", "bcc")).names().astype(str) == "fcc").sum()
+        )
+        if best is None or fcc > best[0]:
+            best = (fcc, order)
+    for noise in (0.0, 0.08):
+        split = volterra(
+            basal,
+            [(x0 + width / 2, (a / 2, 0, best[1] * q)), (x0 - width / 2, (a / 2, 0, -best[1] * q))],
+            y0,
+            noise,
+        )
+        r = find_dislocations(split)
+        partials = [x for x in r.lines if x.family == "⅓<10-10>"]
+        gap = (
+            abs(np.diff([x.points[:, 0].mean() for x in partials]))[0] if len(partials) == 2 else 0
+        )
+        hot = f", atoms moved {noise} Å" if noise else ""
+        ok &= check(
+            f"... built as two Shockley partials {width:g} Å apart{hot}",
+            f"2 lines of ⅓<10-10>, {width:g} Å ± 3 apart, 60° ± 5",
+            describe(r) + f"; {gap:.1f} Å apart",
+            len(r.lines) == 2
+            and len(partials) == 2
+            and abs(gap - width) < 3
+            and all(abs(x.angle - 60) < 5 and x.name == "Shockley partial" for x in partials),
+        )
+        if len(partials) == 2 and not noise:
+            one, two = partials
+            sense = np.sign(one.points[-1, 2] - one.points[0, 2]) * np.sign(
+                two.points[-1, 2] - two.points[0, 2]
+            )
+            together = one.burgers_lab + sense * two.burgers_lab
+            per_atom = np.sqrt(3) / 2 * a**2
+            expected = 2 * width * basal.cell.lengths()[2] / per_atom
+            ok &= check(
+                "... the two add up to a; atoms of the fault (fcc) between them",
+                f"±[{a:.3f} 0 0] Å ± 0.03; {expected:.0f} ± 15 %",
+                "[" + " ".join(f"{v:.3f}" for v in together) + f"] Å; {best[0]}",
+                close_vector(together, [a, 0, 0]) and abs(best[0] / expected - 1) < 0.15,
+            )
+    return ok
+
+
+def diamond_checks() -> bool:
+    from ase.build import bulk as ase_bulk
+    from ase.lattice.cubic import Diamond
+
+    from lumacryst.analysis import ptm
+    from lumacryst.analysis.dislocation_lines import find_dislocations
+
+    a = 5.431
+    ok = True
+    crystal = ase_bulk("Si", "diamond", a=a, cubic=True) * (4, 4, 4)
+    r = find_dislocations(crystal)
+    ok &= check(
+        "diamond Si, perfect: found to be diamond, no dislocation",
+        f"diamond, 0 lines, a = {a:.3f} Å",
+        f"{r.lattice}, {len(r.lines)} line(s), a = {r.a:.3f} Å",
+        r.lattice == "diamond" and not r.lines and abs(r.a - a) < 0.02,
+    )
+    rattled = crystal.copy()
+    rattled.positions += np.random.default_rng(8).normal(0, 0.08, rattled.positions.shape)
+    r = find_dislocations(rattled)
+    ok &= check("... atoms moved 0.08 Å at random", "no dislocation",
+                f"{len(r.lines)} line(s)", not r.lines)  # fmt: skip
+
+    block = Diamond(directions=[[1, -1, 0], [1, 1, 1], [-1, -1, 2]], size=(14, 7, 2),
+                    symbol="Si", latticeconstant=a, pbc=(False, False, True))  # fmt: skip
+    x0 = block.cell.lengths()[0] / 2 + 0.31
+    length = block.cell.lengths()[2]
+    b = a / np.sqrt(2)
+    for label, widest in (("shuffle set (between the widely spaced layers)", True),
+                          ("glide set (between the closely spaced layers)", False)):  # fmt: skip
+        cut = gap_between_layers(block, widest)
+        r = find_dislocations(volterra(block, [(x0, (b, 0, 0))], cut))
+        line = r.lines[0] if r.lines else None
+        ok &= check(
+            f"diamond edge ½<110>, cut in the {label}",
+            f"1 line, ½<110>, ±[{b:.3f} 0 0] Å ± 0.05, {length:.1f} Å ± 3 %",
+            "none"
+            if line is None
+            else f"{len(r.lines)} line(s), {line.family}, ["
+            + " ".join(f"{v:.3f}" for v in line.burgers_lab)
+            + f"] Å, {line.length:.1f} Å",
+            line is not None
+            and len(r.lines) == 1
+            and line.family == "½<110>"
+            and close_vector(line.burgers_lab, [b, 0, 0], 0.05)
+            and abs(line.length / length - 1) < 0.03,
+        )
+    width = 28.0
+    p, q = a / (2 * np.sqrt(2)), a / (2 * np.sqrt(6))
+    y0 = gap_between_layers(block, widest=False)
+    best = None
+    for order in (1, -1):
+        split = volterra(block, [(x0 + width / 2, (p, 0, order * q)),
+                                 (x0 - width / 2, (p, 0, -order * q))], y0)  # fmt: skip
+        kinds = ptm.classify(split, kinds=("cubic diamond", "hex diamond")).names().astype(str)
+        fault = int((kinds == "hex diamond").sum())
+        if best is None or fault > best[0]:
+            best = (fault, order)
+    for noise in (0.0, 0.06):
+        split = volterra(block, [(x0 + width / 2, (p, 0, best[1] * q)),
+                                 (x0 - width / 2, (p, 0, -best[1] * q))], y0, noise)  # fmt: skip
+        r = find_dislocations(split)
+        partials = [x for x in r.lines if x.family == "⅙<112>"]
+        gap = (
+            abs(np.diff([x.points[:, 0].mean() for x in partials]))[0] if len(partials) == 2 else 0
+        )
+        hot = f", atoms moved {noise} Å" if noise else ""
+        ok &= check(
+            f"... built as two Shockley partials {width:g} Å apart in the glide set{hot}",
+            f"2 lines of ⅙<112>, {width:g} Å ± 3 apart; a fault of hexagonal diamond",
+            describe(r) + f"; {gap:.1f} Å apart; {best[0]} fault atoms",
+            len(r.lines) == 2 and len(partials) == 2 and abs(gap - width) < 3 and best[0] > 40,
+        )
+        if len(partials) == 2 and not noise:
+            one, two = partials
+            sense = np.sign(one.points[-1, 2] - one.points[0, 2]) * np.sign(
+                two.points[-1, 2] - two.points[0, 2]
+            )
+            together = one.burgers_lab + sense * two.burgers_lab
+            ok &= check(
+                "... and the two add up to the perfect ½<110>",
+                f"±[{b:.3f} 0 0] Å ± 0.05",
+                "[" + " ".join(f"{v:.3f}" for v in together) + "] Å",
+                close_vector(together, [b, 0, 0], 0.05),
+            )
+    return ok
+
+
 def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -511,6 +786,8 @@ def main() -> int:
     ok &= loop_checks()
     ok &= boundary_checks()
     ok &= partial_checks()
+    ok &= hcp_checks()
+    ok &= diamond_checks()
     w = max(len(r[0]) for r in rows)
     for name, reference, ours, good in rows:
         print(f"{name:<{w}}  {reference:<34}  {ours:<40}  {'ok' if good else 'FAIL'}")

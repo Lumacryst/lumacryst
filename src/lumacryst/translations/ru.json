@@ -1099,7 +1099,6 @@
  "Take one now": "Сделать сейчас",
  "Task": "Задача",
  "Tell neighbours of different elements apart": "Различать соседей разных элементов",
- "Tell partial dislocations apart (fcc)": "Различать частичные дислокации (ГЦК)",
  "Temperature": "Температура",
  "Termination": "Терминация",
  "Tetrahedral order q": "Тетраэдрический порядок q",
@@ -1269,5 +1268,6 @@
  "vasp/6.4.3, intel-oneapi-mpi": "vasp/6.4.3, intel-oneapi-mpi",
  "vdW Stack": "vdW-стопка",
  "your own key from materialsproject.org": "ваш ключ с materialsproject.org",
- "Σ up to": "Σ до"
+ "Σ up to": "Σ до",
+ "Tell partial dislocations apart": "Различать частичные дислокации"
 }

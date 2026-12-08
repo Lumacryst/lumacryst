@@ -1099,7 +1099,6 @@
  "Take one now": "Ta en nu",
  "Task": "Uppgift",
  "Tell neighbours of different elements apart": "Skilj på grannar av olika grundämnen",
- "Tell partial dislocations apart (fcc)": "Skilj på partiella dislokationer (fcc)",
  "Temperature": "Temperatur",
  "Termination": "Terminering",
  "Tetrahedral order q": "Tetraedrisk ordning q",
@@ -1269,5 +1268,6 @@
  "vasp/6.4.3, intel-oneapi-mpi": "vasp/6.4.3, intel-oneapi-mpi",
  "vdW Stack": "vdW-stapel",
  "your own key from materialsproject.org": "din egen nyckel från materialsproject.org",
- "Σ up to": "Σ upp till"
+ "Σ up to": "Σ upp till",
+ "Tell partial dislocations apart": "Skilj på partiella dislokationer"
 }

@@ -518,7 +518,10 @@ FAMILY_COLOURS = {"½<110>": "#2a6fdb", "½<111>": "#2a9d4a", "<100>": "#d6336c"
                   "<110>": "#e8890c", "½<112>": "#8e5bb5", "<111>": "#b8860b",
                   # fcc partials: Shockley, Frank, stair-rod, Hirth
                   "⅙<112>": "#1a9e77", "⅓<111>": "#00a6d6", "⅙<110>": "#d95f9c",
-                  "⅓<100>": "#e6ab02"}  # fmt: skip
+                  "⅓<100>": "#e6ab02",
+                  # hcp: a, c, c + a; Shockley, Frank–Shockley, Frank
+                  "⅓<11-20>": "#2a6fdb", "<0001>": "#d6336c", "⅓<11-23>": "#e8890c",
+                  "⅓<10-10>": "#1a9e77", "⅙<20-23>": "#d95f9c", "½<0001>": "#00a6d6"}  # fmt: skip
 
 
 def family_colour(name: str) -> tuple[float, float, float, float]:
@@ -536,7 +539,8 @@ class DislocationsWindow(_ReportWindow):
         super().__init__(main)
         self.resize(680, 600)
         self.lattice = QComboBox()
-        for label, value in (("Automatic", None), ("fcc", "fcc"), ("bcc", "bcc")):
+        for label, value in (("Automatic", None), ("fcc", "fcc"), ("bcc", "bcc"),
+                             ("hcp", "hcp"), ("diamond", "diamond")):  # fmt: skip
             self.lattice.addItem(label, value)
         self.constant = _spin(0.0, 20.0, 0.0, 0.01, " Å", 3)
         self.constant.setSpecialValueText("Automatic")
@@ -565,11 +569,11 @@ class DislocationsWindow(_ReportWindow):
                                  "lines inside the crystal can be seen")  # fmt: skip
         self.hide_box.toggled.connect(lambda _on: self.hide_crystal())
         self.form.addRow("", self.hide_box)
-        self.partials = QCheckBox("Tell partial dislocations apart (fcc)")
+        self.partials = QCheckBox("Tell partial dislocations apart")
         self.partials.setChecked(True)
-        self.partials.setToolTip("Shockley, Frank and stair-rod partials at stacking faults "
-                                 "are found as lines of their own. Off: each dissociated "
-                                 "dislocation is one perfect dislocation")  # fmt: skip
+        self.partials.setToolTip("In fcc, hcp and diamond crystals the partials at stacking "
+                                 "faults are found as lines of their own. Off: each "
+                                 "dissociated dislocation is one perfect dislocation")  # fmt: skip
         self.form.addRow("", self.partials)
         self._hid: set[int] = set()
         self.button("Export Lines…", self.export_dialog)
@@ -581,10 +585,11 @@ class DislocationsWindow(_ReportWindow):
         self.table.horizontalHeader().setStretchLastSection(True)
         self.body.addWidget(self.table, 2)
         self.finish("A Burgers circuit round every triangle of a triangulation of the atoms, "
-                    "in fcc and bcc crystals. Burgers vectors are in units of the lattice "
-                    "constant, in the crystal's axes. In fcc a dissociated dislocation is "
-                    "drawn as its two partials with the stacking fault between them. Make "
-                    "the atoms small or translucent to see the lines.")  # fmt: skip
+                    "in fcc, bcc, hcp and diamond crystals. Burgers vectors are in units of "
+                    "the lattice constant, in the crystal's axes (hcp: along a1, a2 and c). "
+                    "A dissociated dislocation is drawn as its two partials with the "
+                    "stacking fault between them. Make the atoms small or translucent to "
+                    "see the lines.")  # fmt: skip
 
     def _compute(self, s):
         from lumacryst.analysis.dislocation_lines import find_dislocations
