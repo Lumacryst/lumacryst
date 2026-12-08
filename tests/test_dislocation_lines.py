@@ -67,7 +67,7 @@ def test_family_names():
     assert family((0.5, -0.5, 0)) == "½<110>"
     assert family((-0.5, 0.5, 0.5)) == "½<111>"
     assert family((0, 0, -1)) == "<100>"
-    assert family((1, 0.5, 0.5)) == "½<211>"
+    assert family((1, 0.5, 0.5)) == "½<112>"
     assert family((0, 2, 0)) == "2<100>"
     assert family((0, 0, 0)) == "0"
 
@@ -187,3 +187,47 @@ def test_window_draws_lists_and_exports(window, tmp_path):
     w.show_box.setChecked(True)
     w.close()
     assert window._dislocations is None and not window.hidden
+
+
+# ------------------------------------------------------------------ partials (fcc)
+def test_family_names_of_partials_and_what_they_are_called():
+    from lumacryst.analysis.dislocation_lines import NAMES, family
+
+    assert family((1 / 6, -1 / 3, 1 / 6)) == "⅙<112>"
+    assert family((1 / 3, 1 / 3, 1 / 3)) == "⅓<111>"
+    assert family((1 / 6, 1 / 6, 0)) == "⅙<110>" and family((1 / 3, 0, 0)) == "⅓<100>"
+    assert NAMES["fcc"]["⅙<112>"] == "Shockley partial"
+    assert NAMES["bcc"]["½<111>"] == "perfect"
+
+
+def test_fault_vectors_and_what_an_edge_may_take():
+    from lumacryst.analysis.dislocation_lines import admissible, nearest_fault_vector
+
+    # in units of a/2: a lattice vector, and one shifted by ⅙[11-2]
+    found = nearest_fault_vector(np.array([[1.02, 0.97, 0.03], [1.36, 1.30, -0.70]]))
+    assert found.tolist() == [[3, 3, 0], [4, 4, -2]]
+    assert admissible((3, 3, 0), False) and admissible((4, 4, -2), True)
+    assert not admissible((4, 4, -2), False) and not admissible((1, 1, 0), True)
+
+
+def test_a_dislocation_split_into_partials_is_two_lines():
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "validation"))
+    from dislocation_lines import with_fault
+
+    from lumacryst.analysis.dislocation_lines import find_dislocations
+
+    atoms, _total, hcp = with_fault("edge", 30.0)
+    assert hcp > 100
+    r = find_dislocations(atoms)
+    assert [(x.family, x.name, x.kind) for x in r.lines] == [
+        ("⅙<112>", "Shockley partial", "periodic")
+    ] * 2
+    assert "Shockley partial" in r.summary()
+    gap = abs(r.lines[0].points[:, 0].mean() - r.lines[1].points[:, 0].mean())
+    assert gap == pytest.approx(30.0, abs=3.0)
+    whole = find_dislocations(atoms, partials=False)
+    assert [x.family for x in whole.lines] == ["½<110>"] and whole.lines[0].name == "perfect"
+    assert "one perfect dislocation" in " ".join(whole.notes)

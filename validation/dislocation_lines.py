@@ -12,7 +12,15 @@ were put there, none of them by the code under test:
   formula): one closed loop, its Burgers vector, circumference and radius;
 * a 3° tilt boundary, which is a wall of edge dislocations: their spacing against
   Frank's formula b / (2 sin θ/2);
-* a 12° tilt boundary: two grains, and no dislocation inside either.
+* a 12° tilt boundary: two grains, and no dislocation inside either;
+* partial dislocations: an edge and a screw dislocation of fcc copper built already
+  split into their two Shockley partials (two Volterra fields a known distance
+  apart, with the stacking fault between them): two lines of ⅙<112>, that distance
+  apart, at 60° and 30° to their Burgers vectors, adding up to the perfect ½<110>;
+  the number of atoms in the fault; the same with thermal noise; the builder's whole
+  dislocation relaxed with EMT, which splits by itself; a fault right
+  across the crystal, which has no edge and so no dislocation; and the vectors an
+  edge at a fault may take.
 
 Run:  python validation/dislocation_lines.py
 """
@@ -60,7 +68,7 @@ def rounding_checks() -> bool:
                     "20000 of 20000", f"{20000 - wrong} of 20000", wrong == 0)  # fmt: skip
     names = [family(v) for v in ((0.5, -0.5, 0), (0.5, 0.5, -0.5), (0, 1, 0), (-1, 1, 0),
                                  (0.5, 1.0, -0.5), (1, 1, 1))]  # fmt: skip
-    wanted = ["½<110>", "½<111>", "<100>", "<110>", "½<211>", "<111>"]
+    wanted = ["½<110>", "½<111>", "<100>", "<110>", "½<112>", "<111>"]
     ok &= check("names of Burgers vector families", " ".join(wanted), " ".join(names),
                 names == wanted)  # fmt: skip
     return ok
@@ -258,12 +266,251 @@ def boundary_checks() -> bool:
     return ok
 
 
+def split_dislocation(kind: str, width: float, noise: float = 0.0, order: int = 1):
+    """fcc copper with a dislocation of Burgers vector ½[1-10] on (111), already split
+    into Shockley partials ``width`` Å apart. ``kind``: "edge" (line along [-1-12]) or
+    "screw" (line along [1-10]). ``order`` ±1 is which partial leads: one order leaves
+    a stacking fault between them, the other an unphysical one (atoms on top of
+    atoms), and the caller keeps the one that has the fault."""
+    from ase.lattice.cubic import FaceCenteredCubic
+
+    from lumacryst.builders.dislocation import displacement
+
+    if kind == "edge":
+        directions = [[1, -1, 0], [1, 1, 1], [-1, -1, 2]]
+        first = np.array([1 / (2 * np.sqrt(2)), 0.0, order / (2 * np.sqrt(6))]) * A_CU
+        size = (28, 14, 3)
+    else:
+        directions = [[1, 1, -2], [1, 1, 1], [1, -1, 0]]
+        first = np.array([order / (2 * np.sqrt(6)), 0.0, 1 / (2 * np.sqrt(2))]) * A_CU
+        size = (16, 14, 5)
+    second = first * np.array([1.0, 1.0, -1.0]) if kind == "edge" else first * [-1.0, 1.0, 1.0]
+    atoms = FaceCenteredCubic(directions=directions, size=size, symbol="Cu",
+                              latticeconstant=A_CU, pbc=(False, False, True))  # fmt: skip
+    pos = atoms.positions.copy()
+    heights = np.unique(np.round(pos[:, 1], 3))
+    y0 = heights[len(heights) // 2] + A_CU / np.sqrt(3) / 2  # between two (111) layers
+    x0 = atoms.cell.lengths()[0] / 2 + 0.37
+
+    def from_line(x):
+        return np.c_[pos[:, 0] - x, pos[:, 1] - y0, pos[:, 2]]
+
+    moved = displacement(from_line(x0 + width / 2), first, nu=0.34)
+    moved += displacement(from_line(x0 - width / 2), second, nu=0.34)
+    atoms.positions = pos + moved
+    if noise:
+        atoms.positions += np.random.default_rng(4).normal(0, noise, pos.shape)
+    return atoms, first + second
+
+
+def with_fault(kind: str, width: float, noise: float = 0.0):
+    from lumacryst.analysis import ptm
+
+    best = None
+    for order in (1, -1):
+        atoms, total = split_dislocation(kind, width, 0.0, order)
+        hcp = int((ptm.classify(atoms, kinds=("fcc", "hcp")).names().astype(str) == "hcp").sum())
+        if best is None or hcp > best[0]:
+            best = (hcp, order)
+    atoms, total = split_dislocation(kind, width, noise, best[1])
+    return atoms, total, best[0]
+
+
+def partial_checks() -> bool:
+    from ase.lattice.cubic import FaceCenteredCubic
+
+    from lumacryst.analysis.dislocation_lines import (
+        admissible,
+        find_dislocations,
+        nearest_fault_vector,
+    )
+
+    ok = True
+    width = 30.0
+    for kind, angle in (("edge", 60.0), ("screw", 30.0)):
+        atoms, total, hcp = with_fault(kind, width)
+        r = find_dislocations(atoms)
+        partials = [line for line in r.lines if line.family == "⅙<112>"]
+        name = f"fcc {kind} ½<110> built as two Shockley partials {width:g} Å apart"
+        ok &= check(
+            name,
+            "2 lines, ⅙<112>, Shockley",
+            f"{len(r.lines)} line(s): " + ", ".join(f"{x.family} {x.name}" for x in r.lines),
+            len(r.lines) == 2
+            and len(partials) == 2
+            and all(x.name == "Shockley partial" for x in partials),
+        )
+        if len(partials) != 2:
+            continue
+        one, two = partials
+        gap = abs(one.points[:, 0].mean() - two.points[:, 0].mean())
+        ok &= check(
+            "... how far apart, and both in the glide plane",
+            f"{width:g} Å ± 3; the same height ± 1.5 Å",
+            f"{gap:.1f} Å; heights {one.points[:, 1].mean():.1f}, {two.points[:, 1].mean():.1f}",
+            abs(gap - width) < 3.0 and abs(one.points[:, 1].mean() - two.points[:, 1].mean()) < 1.5,
+        )
+        # followed the same way along the line, the two add up to the perfect vector
+        sense = np.sign(one.points[-1, 2] - one.points[0, 2]) * np.sign(
+            two.points[-1, 2] - two.points[0, 2]
+        )
+        together = one.burgers_lab + sense * two.burgers_lab
+        ok &= check(
+            "... the two Burgers vectors add up to the perfect ½<110> that was built",
+            "±[" + " ".join(f"{v:.3f}" for v in total) + "] Å ± 0.03",
+            "[" + " ".join(f"{v:.3f}" for v in together) + "] Å",
+            close_vector(together, total),
+        )
+        length = atoms.cell.lengths()[2]
+        ok &= check(
+            "... each as long as the cell, at the angle of that partial to its line",
+            f"{length:.2f} Å ± 2 %, {angle:g}° ± 4",
+            ", ".join(f"{x.length:.2f} Å {x.angle:.0f}°" for x in partials),
+            all(abs(x.length / length - 1) < 0.02 and abs(x.angle - angle) < 4 for x in partials)
+            and all(x.kind == "periodic" for x in partials),
+        )
+        per_atom = np.sqrt(3) / 4 * A_CU**2
+        expected = 2 * width * length / per_atom
+        ok &= check(
+            "... atoms in the fault: two layers of the ribbon",
+            f"{expected:.0f} ± 15 %",
+            f"{hcp}",
+            abs(hcp / expected - 1) < 0.15,
+        )
+        whole = find_dislocations(atoms, partials=False)
+        ok &= check(
+            "... with partials switched off: the one perfect dislocation, as before",
+            "1 line, ½<110>",
+            f"{len(whole.lines)} line(s), " + ", ".join(x.family for x in whole.lines),
+            len(whole.lines) == 1 and whole.lines[0].family == "½<110>",
+        )
+        hot, _total, _hcp = with_fault(kind, width, noise=0.08)
+        r = find_dislocations(hot)
+        ok &= check(
+            "... atoms moved 0.08 Å at random",
+            "2 lines, ⅙<112>",
+            f"{len(r.lines)} line(s): " + ", ".join(x.family for x in r.lines),
+            len(r.lines) == 2 and all(x.family == "⅙<112>" for x in r.lines),
+        )
+
+    # not built split, but left to split by itself: the builder's undissociated edge
+    # dislocation, relaxed with the EMT potential, in which copper's dislocations
+    # dissociate as they do in the metal
+    from ase.calculators.emt import EMT
+    from ase.optimize import FIRE
+
+    from lumacryst.builders.dislocation import build_dislocation
+
+    built, _report = build_dislocation(bulk("Cu", a=A_CU, cubic=True), (1, 1, -2), (1, 1, 1),
+                                       (-0.5, 0.5, 0.0), radius=28.0, nu=0.34,
+                                       fixed_shell=5.0)  # fmt: skip
+    before = find_dislocations(built)
+    built.calc = EMT()
+    FIRE(built, logfile=None).run(fmax=0.03, steps=250)
+    built.calc = None
+    r = find_dislocations(built)
+    partials = [x for x in r.lines if x.family == "⅙<112>"]
+    gap = abs(np.diff([x.points[:, 0].mean() for x in partials]))[0] if len(partials) == 2 else 0
+    ok &= check(
+        "the builder's edge dislocation, as built and after relaxing with EMT",
+        "1 perfect ½<110>, then 2 Shockley partials at 60°, 8 to 30 Å apart",
+        f"{len(before.lines)} {before.lines[0].family if before.lines else ''}, then "
+        f"{len(r.lines)} line(s) "
+        + ", ".join(f"{x.family} {x.angle:.0f}°" for x in r.lines)
+        + f", {gap:.1f} Å apart",
+        len(before.lines) == 1
+        and before.lines[0].family == "½<110>"
+        and len(r.lines) == 2
+        and len(partials) == 2
+        and all(abs(x.angle - 60) < 5 for x in partials)
+        and 8 < gap < 30,
+    )
+    if len(partials) == 2:
+        one, two = partials
+        sense = np.sign(one.points[-1, 2] - one.points[0, 2]) * np.sign(
+            two.points[-1, 2] - two.points[0, 2]
+        )
+        together = one.burgers_lab + sense * two.burgers_lab
+        ok &= check(
+            "... and the two still add up to the Burgers vector that was built",
+            f"±[{A_CU / np.sqrt(2):.3f} 0 0] Å ± 0.03",
+            "[" + " ".join(f"{v:.3f}" for v in together) + "] Å",
+            close_vector(together, [A_CU / np.sqrt(2), 0, 0]),
+        )
+
+    # a fault right across a periodic crystal has no edge: nothing bounds it
+    slab = FaceCenteredCubic(
+        directions=[[1, -1, 0], [1, 1, -2], [1, 1, 1]],
+        size=(8, 5, 6),
+        symbol="Cu",
+        latticeconstant=A_CU,
+        pbc=(True, True, False),
+    )
+    top = slab.positions[:, 2] > slab.positions[:, 2].mean()
+    for sign in (1.0, -1.0):
+        faulted = slab.copy()
+        faulted.positions[top] += sign * np.array([0.0, A_CU / np.sqrt(6), 0.0])
+        r = find_dislocations(faulted)
+        from lumacryst.analysis import ptm
+
+        hcp = int((ptm.classify(faulted, kinds=("fcc", "hcp")).names().astype(str) == "hcp").sum())
+        if hcp:
+            break
+    ok &= check(
+        "a stacking fault right across the crystal",
+        "two hcp layers (160 atoms), no dislocation",
+        f"{hcp} hcp atoms, {len(r.lines)} line(s)",
+        hcp == 160 and len(r.lines) == 0,
+    )
+
+    # the vectors an edge may take, in units of a/6
+    rng = np.random.default_rng(2)
+    lattice = np.array([(i, j, k) for i in range(-2, 3) for j in range(-2, 3)
+                        for k in range(-2, 3) if (i + j + k) % 2 == 0])  # fmt: skip
+    shifts = np.array([(s1, s2, -2 * s3) for s1 in (1, -1) for s2 in (1, -1) for s3 in (1, -1)])
+    truth = np.concatenate([3 * lattice] + [3 * lattice + s for s in shifts])
+    truth = np.unique(truth, axis=0)
+    noisy = truth / 3.0 + rng.uniform(-0.12, 0.12, truth.shape)  # in units of a/2
+    found = nearest_fault_vector(noisy)
+    ok &= check(
+        "lattice vectors and lattice + fault shifts, moved by up to 0.12 (a/2), recovered",
+        f"{len(truth)} of {len(truth)}",
+        f"{int((found == truth).all(axis=1).sum())} of {len(truth)}",
+        bool((found == truth).all()),
+    )
+    spacing = min(np.linalg.norm(a - b) for k, a in enumerate(truth[:400])
+                  for b in truth[k + 1:400])  # fmt: skip
+    ok &= check(
+        "... the closest two such vectors are a stair-rod apart, ⅙<110>",
+        f"{np.sqrt(2):.4f} (a/6)",
+        f"{spacing:.4f} (a/6)",
+        abs(spacing - np.sqrt(2)) < 1e-9,
+    )
+    plain = [(1, 1, -2), (2, 2, 2), (1, 1, 0)]
+    ok &= check(
+        "a fault shift is refused on an edge that touches no fault, a stair-rod always",
+        "⅙[11-2] and ⅓[111] at a fault only; ⅙[110] never; ½[110] always",
+        " ".join(f"{admissible(v, True)}/{admissible(v, False)}" for v in plain)
+        + f" {admissible((3, 3, 0), False)}",
+        admissible((1, 1, -2), True)
+        and not admissible((1, 1, -2), False)
+        and admissible((2, 2, 2), True)
+        and not admissible((2, 2, 2), False)
+        and not admissible((1, 1, 0), True)
+        and admissible((3, 3, 0), False),
+    )
+    return ok
+
+
 def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ok = rounding_checks()
     ok &= perfect_checks()
     ok &= straight_checks()
     ok &= loop_checks()
     ok &= boundary_checks()
+    ok &= partial_checks()
     w = max(len(r[0]) for r in rows)
     for name, reference, ours, good in rows:
         print(f"{name:<{w}}  {reference:<34}  {ours:<40}  {'ok' if good else 'FAIL'}")
