@@ -40,11 +40,12 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 #: Version of *this surface*, not of the application. See the module docstring.
-API_VERSION = "1.0"
+API_VERSION = "1.1"
 
 # What a plugin builds with. These are re-exports on purpose: a plugin importing
 # `lumacryst.api` gets a promise, where one importing `lumacryst.pipeline.steps`
 # gets whatever that module happens to look like today.
+from lumacryst.commands.registry import Command  # noqa: E402  (since 1.1)
 from lumacryst.core.data import (  # noqa: E402
     Bonds,
     DataCollection,
@@ -58,6 +59,7 @@ __all__ = [
     "API_VERSION",
     "EXTENSION_POINTS",
     "Bonds",
+    "Command",
     "DataCollection",
     "Extensions",
     "PluginInfo",
@@ -179,7 +181,8 @@ class Extensions:
     def add_command(self, command, handler: Callable[..., Any] | None = None) -> None:
         """Add a tool to the ribbon and the command palette.
 
-        ``command`` is a :class:`~lumacryst.commands.registry.Command`. The handler
+        ``command`` is a :class:`Command` (``Command(id, title, tab, group, icon,
+        shortcut, tooltip)``; exported here since API 1.1). The handler
         is called with the main window. Nothing here imports Qt, so a plugin that
         only adds a step or a reader works headless.
         """

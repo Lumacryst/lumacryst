@@ -1,0 +1,19 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "lumacryst-boltztrap"
+version = "0.1.0"
+description = "Boltzmann transport coefficients in LumaCryst, with BoltzTraP2"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = ["lumacryst>=0.1.0", "BoltzTraP2>=24.1", "matplotlib"]
+
+[project.entry-points."lumacryst.plugins"]
+boltztrap = "lumacryst_boltztrap"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/lumacryst_boltztrap"]

@@ -220,3 +220,7 @@ system_runtime_requires = [
 flatpak_runtime = "org.kde.Platform"
 flatpak_runtime_version = "6.8"
 flatpak_sdk = "org.kde.Sdk"
+
+[tool.ruff.lint.per-file-ignores]
+# conductivity is written with its Greek letter in the transport plugin
+"plugins/lumacryst-boltztrap/**" = ["RUF001", "RUF002"]
