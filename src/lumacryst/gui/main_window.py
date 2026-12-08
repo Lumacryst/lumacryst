@@ -942,8 +942,10 @@ class MainWindow(QMainWindow):
         self.canvas.request_draw()
 
     def _show_scene_warnings(self, rs) -> None:
-        """Say when a part of the scene could not be drawn — isosurfaces, when the
-        installed scikit-image does not match the installed NumPy.
+        """Say when a part of the scene could not be drawn. Every note goes to the
+        status bar; only one that needs reading and acting on (isosurfaces, when the
+        installed scikit-image does not match the installed NumPy: it carries the
+        command that fixes it) also gets a message box.
 
         Once *per document*, not once per session. It used to be per session, and
         the result was a worse bug than the warning: a user opened a CHGCAR and
@@ -955,6 +957,11 @@ class MainWindow(QMainWindow):
             first = text.splitlines()[0]
             # The status bar says it every time, since it costs the user nothing.
             self.statusBar().showMessage(first, 20000)
+            if "\n" not in text:
+                # A one-line note (no polyhedra in this structure, a field with one
+                # value) is not worth stopping for: with the Polyhedral style
+                # remembered between sessions it came up on every file opened.
+                continue
             if text in self._warned:
                 continue
             self._warned.add(text)
