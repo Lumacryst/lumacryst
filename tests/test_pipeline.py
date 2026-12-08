@@ -27,6 +27,7 @@ from lumacryst.pipeline.steps import (
     FixLayers,
     GrainBoundary,
     IdentifyStructure,
+    InsertCrack,
     InsertDislocation,
     MergeStructures,
     OrientCrystal,
@@ -199,6 +200,7 @@ def test_every_step_type_roundtrips():
         "tidy_cell": TidyCell("reduce", "minkowski", False, 10.0, False),
         "roll": Roll(0, 2, 360.0, 12.0, 0.0),
         "twist": Twist(2, 180.0),
+        "insert_crack": InsertCrack("II", 0.4, 40.0, 0.28, (0.5, 0.4, 0.5), "z", "x", True, 8.0),
         "insert_dislocation": InsertDislocation(
             (1, 1, -2), (1, 1, 1), (-0.5, 0.5, 0.0), 20.0, 0.0, 0.3, (168.4, 121.4, 75.4), 4.0
         ),

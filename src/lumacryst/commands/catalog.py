@@ -279,7 +279,9 @@ def standard_commands() -> list[Command]:
           "the isotropic or anisotropic elastic field (B19)", BULK),
         C("build.polycrystal", "Polycrystal", "Build", "Defects", "component",
           "Fill a box with randomly oriented grains, by Voronoi tessellation (B26)", CELL),
-        P("build.crack", "Crack", "Build", "Defects", "zap", "Mode I/II/III cracks", "B32", CELL),
+        C("build.crack", "Crack", "Build", "Defects", "zap",
+          "The displacement field of a mode I, II or III crack tip at a chosen stress "
+          "intensity (B32)", CELL, size="small"),
         C("build.sqs", "SQS", "Build", "Alloys", "shuffle",
           "A special quasirandom structure on this lattice, annealed towards the "
           "random correlations (B09)",
@@ -297,6 +299,9 @@ def standard_commands() -> list[Command]:
           "Move, rotate or mirror the selected atoms", SEL, size="small"),
         C("build.strain", "Strain", "Build", "Edit", "move-diagonal",
           "Stretch, compress or shear the cell", CELL, size="small"),
+        C("build.stress", "Apply Stress", "Build", "Edit", "gauge",
+          "Strain the cell by what a stress or pressure causes, through the elastic "
+          "constants (B33)", CELL, size="small"),
         C("build.merge", "Merge", "Build", "Edit", "combine",
           "Stack another structure on this one, or merge it in", S, size="small"),
         C("build.constrain", "Constraints", "Build", "Edit", "cable",

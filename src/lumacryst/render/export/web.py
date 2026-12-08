@@ -114,9 +114,8 @@ def _scene_data(scene) -> dict:
     }
 
 
-def write(path: str | Path, scene, title: str = "Structure", caption: str = "") -> WebReport:
-    """Write ``scene`` as one self-contained interactive page (G18)."""
-    path = Path(path)
+def page(scene, title: str = "Structure", caption: str = "") -> tuple[str, int, int]:
+    """The page as text, with the number of atoms and bonds in it."""
     data = _scene_data(scene)
     n_atoms = len(data["atoms"]["centers"])
     n_bonds = len(data["bonds"]["p0"])
@@ -133,15 +132,21 @@ def write(path: str | Path, scene, title: str = "Structure", caption: str = "") 
     radius = float(np.linalg.norm(centers - centre, axis=1).max()) + 2.0
     background = [float(c) for c in (getattr(scene, "background", (1, 1, 1)) or (1, 1, 1))[:3]]
 
-    page = _TEMPLATE.replace("__TITLE__", _escape(title))
-    page = page.replace("__CAPTION__", _escape(caption))
-    page = page.replace("__DATA__", json.dumps(data, separators=(",", ":")))
-    page = page.replace("__CENTRE__", json.dumps([round(float(x), 4) for x in centre]))
-    page = page.replace("__RADIUS__", json.dumps(round(radius, 4)))
-    page = page.replace("__BACKGROUND__", json.dumps(background))
-    page = page.replace("__SIDES__", str(BOND_SIDES))
+    text = _TEMPLATE.replace("__TITLE__", _escape(title))
+    text = text.replace("__CAPTION__", _escape(caption))
+    text = text.replace("__DATA__", json.dumps(data, separators=(",", ":")))
+    text = text.replace("__CENTRE__", json.dumps([round(float(x), 4) for x in centre]))
+    text = text.replace("__RADIUS__", json.dumps(round(radius, 4)))
+    text = text.replace("__BACKGROUND__", json.dumps(background))
+    text = text.replace("__SIDES__", str(BOND_SIDES))
+    return text, n_atoms, n_bonds
 
-    path.write_text(page, encoding="utf-8")
+
+def write(path: str | Path, scene, title: str = "Structure", caption: str = "") -> WebReport:
+    """Write ``scene`` as one self-contained interactive page (G18)."""
+    path = Path(path)
+    text, n_atoms, n_bonds = page(scene, title, caption)
+    path.write_text(text, encoding="utf-8")
     report = WebReport(
         atoms=n_atoms,
         bonds=n_bonds,

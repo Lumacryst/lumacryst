@@ -549,6 +549,53 @@ class Roll(Step):
 
 @register_step
 @dataclass(frozen=True)
+class InsertCrack(Step):
+    """Apply the displacement field of a crack tip (B32): mode I, II or III, for a
+    stress intensity ``k`` (MPa·√m) in an isotropic solid of shear modulus ``mu``
+    (GPa) and Poisson's ratio ``nu``. ``tip`` is fractional; ``front`` and ``normal``
+    are Cartesian axes; ``vacuum`` (Å) is added across the crack."""
+
+    type_name: ClassVar[str] = "insert_crack"
+    mode: str = "I"
+    k: float = 1.0
+    mu: float = 50.0
+    nu: float = 0.3
+    tip: tuple[float, float, float] = (0.5, 0.5, 0.5)
+    front: str = "z"
+    normal: str = "y"
+    plane_stress: bool = False
+    vacuum: float = 0.0
+
+    def __post_init__(self):
+        object.__setattr__(self, "tip", tuple(float(v) for v in self.tip))
+
+    def _arguments(self) -> dict:
+        return dict(mode=self.mode, k=float(self.k), mu=float(self.mu), nu=float(self.nu),
+                    tip=self.tip, front=self.front, normal=self.normal,
+                    plane_stress=bool(self.plane_stress), vacuum=float(self.vacuum))  # fmt: skip
+
+    def apply(self, data):
+        from lumacryst.builders.crack import CrackError, insert_crack
+
+        s = _structure(data)
+        try:
+            out, report = insert_crack(s.to_ase(), **self._arguments())
+        except CrackError as error:
+            raise StepError(str(error)) from error
+        built = _rebuild(data, out)
+        return built.replace(metadata={**built.metadata, "crack": report.summary()})
+
+    def python(self):
+        arguments = ", ".join(f"{k}={v!r}" for k, v in self._arguments().items())
+        return ["from lumacryst.builders.crack import insert_crack",
+                f"atoms, report = insert_crack(atoms, {arguments})"]  # fmt: skip
+
+    def describe(self):
+        return f"Crack, mode {self.mode}, K = {float(self.k):g} MPa·√m"
+
+
+@register_step
+@dataclass(frozen=True)
 class InsertDislocation(Step):
     """Cut the bulk crystal to a cylinder round a dislocation line and insert a
     straight dislocation with its elastic displacement field (B19)."""

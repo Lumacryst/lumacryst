@@ -148,16 +148,16 @@ def test_tools_enable_with_context(window, h2o_file, tmp_path):
     assert window.actions["view.along_c"].isEnabled()
     window.actions["view.along_c"].trigger()  # top view, must not raise
     # A tool that is not built yet keeps its place but cannot be clicked, and its
-    # tooltip names the feature it belongs to.
-    # (whichever tool this names has to be one that is still planned: when it gets
-    # built, this test is the reminder to point it at another one)
-    planned = window.actions["build.crack"]
-    assert not planned.isEnabled()
-    assert "future version" in planned.toolTip() and "B32" in planned.toolTip()
-    assert planned.isVisible() or True  # still in the ribbon, just greyed out
+    # reason names the feature it belongs to. Every tool in the catalogue is built
+    # now, so this is checked on a command made for the purpose.
+    from lumacryst.commands.catalog import P
 
-    window.open_file(h2o_file)  # with a structure open it is still not built
-    assert not planned.isEnabled()
+    planned = P("build.someday", "Someday", "Build", "Edit", "zap", "Not yet", "Z99")
+    enabled, reason = planned.availability(None)  # decided before the context is looked at
+    assert not enabled and "future version" in reason and "Z99" in reason
+    assert not [c.id for c in window.registry if c.handler is None]
+
+    window.open_file(h2o_file)
     built = window.actions["surface.sites"]  # built, and needs a slab or cluster
     assert not built.isEnabled() and "slab or cluster" in built.toolTip()
 
@@ -2097,9 +2097,12 @@ def test_dark_canvas_and_command_palette(window, h2o_file):
     assert "unit cell" in unavailable[0].reason
     # and a tool that is not built yet says that instead. Picked from the registry
     # rather than named, so this keeps testing the behaviour as features land.
-    planned = next(c for c in window.registry if c.planned)
-    match = next(m for m in palette.search(planned.title) if m.command.id == planned.id)
-    assert not match.available and "future version" in match.reason
+    # (every tool is built at the time of writing, so there may be none to pick)
+    planned = next((c for c in window.registry if c.planned), None)
+    if planned is not None:
+        match = next(m for m in palette.search(planned.title) if m.command.id == planned.id)
+        assert not match.available and "future version" in match.reason
+    palette.search("xrd")
     assert palette.run(palette.list.item(0)) is None  # an unavailable tool does not run
 
     palette = CommandPalette(window)
