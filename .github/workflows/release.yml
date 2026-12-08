@@ -53,6 +53,7 @@ jobs:
             platform: windows
             format: app
             artifact: dist/*.msi
+            id: windows
           # One macOS job per run: this account gets a single macOS runner at a
           # time (decision log, 2 Dec 2026).
           - name: macOS dmg (arm64)
@@ -60,11 +61,24 @@ jobs:
             platform: macOS
             format: app
             artifact: dist/*.dmg
-          - name: Linux deb
+            id: macOS
+          # A .deb is tied to the Ubuntu release it was built on: it depends on
+          # that release's Python and C library, and will not install on an
+          # older one ("Dependency is not satisfiable: libc6 (>= 2.43)"). So one
+          # is built per supported release. 24.04 is the oldest whose system
+          # Python (3.12) LumaCryst runs on.
+          - name: Linux deb (Ubuntu 24.04)
+            runs-on: ubuntu-24.04
+            platform: linux
+            format: system
+            artifact: dist/*.deb
+            id: linux-ubuntu-24.04
+          - name: Linux deb (Ubuntu 26.04)
             runs-on: ubuntu-latest
             platform: linux
             format: system
             artifact: dist/*.deb
+            id: linux-ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -125,7 +139,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.platform }}-installer
+          name: ${{ matrix.id }}-installer
           path: ${{ matrix.artifact }}
           if-no-files-found: error
 

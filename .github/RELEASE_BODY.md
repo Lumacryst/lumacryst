@@ -6,7 +6,9 @@ The first release of LumaCryst: a free program for building, viewing and analysi
 |---|---|---|
 | Windows 10/11 (x64) | `.msi` | Windows SmartScreen will warn. See below. |
 | macOS 12 or newer (Apple silicon) | `.dmg` | macOS will warn. See below. |
-| Linux, Debian or Ubuntu (x86-64) | `.deb` | `sudo apt install ./lumacryst_*.deb` |
+| Ubuntu 24.04 (x86-64) | the `.deb` with `noble` in its name | `sudo apt install ./lumacryst_*noble*.deb` |
+| Ubuntu 26.04 (x86-64) | the `.deb` with `resolute` in its name | `sudo apt install ./lumacryst_*resolute*.deb` |
+| Other Linux, or an older Ubuntu | the `.whl`, as in the last row | `lumacryst` |
 | Any, with Python ≥ 3.12 | the `.whl` below: `pip install "lumacryst-0.1.0-py3-none-any.whl[gui,pathtrace]"` | `lumacryst` |
 
 LumaCryst is not on PyPI yet; the wheel attached to this release installs with pip.
