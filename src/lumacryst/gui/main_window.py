@@ -48,6 +48,7 @@ from lumacryst.commands.catalog import build_registry
 from lumacryst.commands.context import context_for
 from lumacryst.core.data import DataCollection
 from lumacryst.core.diagnostics import collect, format_markdown
+from lumacryst.core.i18n import tr
 from lumacryst.core.paths import log_dir, redact_home
 from lumacryst.gui import iconset, theme
 from lumacryst.gui.adsorption_panel import AdsorptionPanel
@@ -1152,13 +1153,17 @@ class MainWindow(QMainWindow):
             return
         picked = names[labels.index(chosen)]
         language.set_language(picked)
-        if picked not in language.available_translations() and picked != "system":
-            QMessageBox.information(
-                self, "Language",
-                f"{language.LANGUAGES[picked]} is remembered, and Qt's own text — "
-                "standard buttons, file dialogs — will use it. LumaCryst's own labels "
-                "are not translated yet, so they stay in English for now.",
-            )  # fmt: skip
+        from lumacryst.core import i18n
+
+        QMessageBox.information(
+            self, "Language",
+            f"{language.LANGUAGES[picked]}: windows opened from now on use it; the ribbon and "
+            "the menus change when LumaCryst is started again. Names of tools, labels and "
+            "buttons are translated; longer explanations, messages and reports are still "
+            "in English."
+            + ("" if i18n.active() or i18n.current() == "en" else
+               " There is no translation for this language yet."),
+        )  # fmt: skip
 
     def toggle_scene(self, on: bool | None = None) -> None:
         """Show or hide the Scene panel (E18): what is in the view, with tick boxes."""
@@ -4998,7 +5003,7 @@ class MainWindow(QMainWindow):
         self.actions: dict[str, QAction] = {}
         exclusive: dict[str, QActionGroup] = {}
         for cmd in self.registry:
-            a = QAction(iconset.icon(cmd.icon), cmd.title, self)
+            a = QAction(iconset.icon(cmd.icon), tr(cmd.title), self)
             if cmd.shortcut:
                 a.setShortcut(QKeySequence(cmd.shortcut))
             a.setCheckable(cmd.checkable)
@@ -5045,9 +5050,9 @@ class MainWindow(QMainWindow):
             shortcut = (
                 f" <span style='color:{c.muted}'>({cmd.shortcut})</span>" if cmd.shortcut else ""
             )
-            tip = f"<b>{cmd.title.replace('&&', '&amp;')}</b>{shortcut}<br>{cmd.tooltip}"
+            tip = f"<b>{tr(cmd.title).replace('&&', '&amp;')}</b>{shortcut}<br>{tr(cmd.tooltip)}"
             if not ok:
-                tip += f"<br><i style='color:{c.error}'>{reason}</i>"
+                tip += f"<br><i style='color:{c.error}'>{tr(reason)}</i>"
             elif cmd.planned:
                 tip += f"<br><i style='color:{c.muted}'>Coming soon (feature {cmd.planned})</i>"
             if cid == "edit.undo" and ok:
@@ -5055,7 +5060,7 @@ class MainWindow(QMainWindow):
             if cid == "edit.redo" and ok:
                 tip += f"<br>{doc.redo_label}"
             a.setToolTip(tip)
-            a.setStatusTip(reason or cmd.tooltip)
+            a.setStatusTip(tr(reason) if reason else tr(cmd.tooltip))
         self._sync_checks()
 
     def _sync_checks(self) -> None:
