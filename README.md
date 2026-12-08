@@ -4,25 +4,28 @@
 
 > LumaCryst 0.1 is a first release. Its results are checked against known answers (see `validation/`), but it has had few users yet: please report what you find with **Home → Report a Bug**.
 
-LumaCryst brings together structure building, visualization, calculation setup and post-processing in one application for Windows, Linux and macOS. It is built on [ASE](https://wiki.fysik.dtu.dk/ase/), [pymatgen](https://pymatgen.org) and [ACAT](https://gitlab.com/asm-dtu/acat).
+LumaCryst brings structure building, visualization, calculation setup and post-processing together in one application for Windows, Linux and macOS. It is built on [ASE](https://wiki.fysik.dtu.dk/ase/), [pymatgen](https://pymatgen.org) and [spglib](https://spglib.readthedocs.io), which do the science they already do well; LumaCryst adds the window, the renderers and the analyses they lack.
 
-## Highlights
+![The LumaCryst window: CO on a Pt(111) slab](src/lumacryst/help/images/window.png)
 
-- **Beautiful by default.** A GPU viewport for millions of atoms, plus a one-click path tracer (Mitsuba 3) for cover-quality figures.
-- **Build anything.** Bulk crystals, slabs, adsorbates, nanoparticles, nanowires, moiré bilayers, defects, grain boundaries, polycrystals.
-- **From input to paper.** VASP (and other code) inputs, band structures, DOS, charge densities, elastic and optical properties, MD analysis.
-- **Reproducible.** Every action is a recorded step you can undo, edit, save, replay headless or export as Python.
-- **Everything else is a line of Python away.** A live console with ASE, pymatgen and ACAT ready to use.
+## What it does
 
-**The user guide** is inside the app (**Home → User Guide**, F1) and in [`src/lumacryst/help/`](src/lumacryst/help/index.md); `mkdocs serve` shows it as a website. See [`docs/design/`](docs/design/) for the feature inventory and the architecture.
+- **Build.** Crystals from prototypes or a space group; slabs with terminations, stepped and kinked surfaces; adsorbates placed on sites with a live preview; nanoparticles, wires, tubes and ribbons; moiré bilayers, interfaces and van der Waals stacks; point defects, grain boundaries, dislocations, cracks and polycrystals; alloys, molten salts and solvents.
+- **Look.** A GPU view that handles millions of atoms, with five drawing styles, coordination polyhedra, isosurfaces and volume clouds, slices, vectors and labels. One click re-renders the view with a path tracer (Mitsuba 3) for cover-quality figures.
+- **Set up and read calculations.** VASP inputs with your own POTCARs, inputs for fifteen other codes, job scripts; band structures, DOS, charge densities, work functions, Bader charges, COHP, phonons, Fermi surfaces, elastic and optical properties, equations of state.
+- **Analyse simulations.** Trajectories of any size with RDF, MSD, vibrational spectra and structure factors; structure identification by template matching, grains, dislocation lines, rings, pores and short-range order.
+- **Surfaces and catalysis.** Adsorption sites on any slab or particle, coverage patterns, surface energies, ab initio thermodynamics, the computational hydrogen electrode, Pourbaix diagrams and volcano plots.
+- **Stay reproducible.** Every change is a step you can undo, switch off, edit, save in a project, replay without a window or write out as a Python script.
 
-![LumaCryst Phase 0 viewer: CO on Pt(111)](docs/images/phase0-viewer.png)
+The ribbon holds 243 tools on eight tabs; a tool that does not apply to the open structure is greyed out and says why. **Ctrl+K** finds any tool by name. The window is available in English, French, Spanish, German, Korean, Swedish, Chinese and Russian.
+
+| Polyhedra and styles | The steps behind a structure | Adsorption sites |
+| --- | --- | --- |
+| ![SrTiO3 drawn as polyhedra](src/lumacryst/help/images/polyhedra.png) | ![The pipeline panel](src/lumacryst/help/images/pipeline.png) | ![Adsorption sites on Pt(111)](src/lumacryst/help/images/adsorption.png) |
 
 ### Path-traced figures
 
-**Render → Path Trace** (or `lumacryst render --pathtrace`) re-renders the current view with
-[Mitsuba 3](https://www.mitsuba-renderer.org) and Intel Open Image Denoise: soft shadows,
-glossy, matte or metallic materials, studio lighting and transparent backgrounds.
+**Render → Path Trace** (or `lumacryst render --pathtrace`) re-renders the current view with [Mitsuba 3](https://www.mitsuba-renderer.org) and Intel Open Image Denoise: soft shadows, glossy, matte, metallic or glass materials, studio or environment lighting, depth of field and transparent backgrounds.
 
 | CO and O on Pt(111) | C<sub>60</sub> |
 | --- | --- |
@@ -30,13 +33,32 @@ glossy, matte or metallic materials, studio lighting and transparent backgrounds
 
 <sub>1200 × 900, 256 samples per pixel, about two minutes each on a two-core CPU.</sub>
 
-## Installation (developers)
+## Getting it
+
+**Installers** for Windows (`.msi`), macOS on Apple silicon (`.dmg`) and Ubuntu 24.04 / 26.04 (`.deb`) are on the [Releases](https://github.com/Lumacryst/lumacryst/releases) page. They are not code-signed yet, so the system warns on first run; the release notes say what to click.
+
+**With Python 3.12 or newer**, on any system, install the wheel from the same page:
+
+```bash
+pip install "lumacryst-0.1.0-py3-none-any.whl[gui,pathtrace]"
+lumacryst
+```
+
+## Learning it
+
+- **The user guide** is inside the app (**Home → User Guide**, or F1) and in [`src/lumacryst/help/`](src/lumacryst/help/index.md); `mkdocs serve` shows it as a website.
+- **Help → Examples** opens thirteen ready-made structures and five short tutorials.
+- [`examples/`](examples/) has the same structures as files and short scripts that use LumaCryst from Python and from a terminal.
+- [`docs/design/`](docs/design/) holds the feature inventory and the architecture, for contributors.
+
+## Installing from source (developers)
 
 ```bash
 git clone https://github.com/Lumacryst/lumacryst
 cd lumacryst
-pip install -e ".[gui,dev]"
-pip install -e ".[gui,pathtrace,dev]"   # with the publication path tracer
+pip install -e ".[all,dev]"     # everything, with the test tools
+pytest                          # the tests
+ruff check . && ruff format --check .
 ```
 
 ## Usage
@@ -50,16 +72,17 @@ lumacryst render in.cif -o fig.png --size 3200x2400 --style space-filling --tran
 lumacryst render in.cif -o fig.png --pathtrace --quality publication --lighting studio
 lumacryst CHGCAR                  # charge density with isosurfaces (also LOCPOT, ELFCAR, PARCHG, cube)
 lumacryst render CHGCAR -o spin.png --iso-channel magnetization --iso-level 0.02
-lumacryst vasprun.xml              # structure + Electronic Structure window (bands, DOS, gap)
+lumacryst vasprun.xml             # structure; bands, DOS and gap under Electronic
 lumacryst electronic bands/vasprun.xml --dos-file scf/vasprun.xml -o bands.pdf --project "Fe d,O p"
 lumacryst electronic bands/vasprun.xml --masses   # band gap and effective masses
 lumacryst vasp-inputs POSCAR -o relax --task relax   # INCAR, KPOINTS, POSCAR, POTCAR
 lumacryst info                    # system diagnostics
-lumacryst --safe-mode             # software-safe GPU settings, if the viewer fails to start
+lumacryst in.cif --duplicate 2 2 1 --vacuum c 15 -o slab.vasp   # edit without a window
+lumacryst gui --safe-mode         # if the window will not start (or hold Shift while starting)
 ```
 
-In the viewer: drag to rotate, right-drag to pan, scroll to zoom, **R** resets the view,
-**O** toggles orthographic projection, **Ctrl+E** exports a high-resolution image.
+In the viewer: drag to rotate, right-drag to pan, scroll to zoom, **Ctrl+K** finds a tool,
+**F1** opens the guide. The guide's reference pages list every shortcut and command.
 
 Requires Python 3.12 or newer.
 
@@ -69,7 +92,7 @@ Requires Python 3.12 or newer.
 
 ## Reporting bugs
 
-Use **Help → Report a Bug** (or the toolbar button) inside the app, or run `lumacryst report-bug`. Both open a pre-filled GitHub issue that you can review before submitting; LumaCryst never sends data on its own.
+Use **Home → Report a Bug** inside the app, or run `lumacryst report-bug`. Both open a pre-filled GitHub issue that you can review before submitting; LumaCryst never sends data on its own.
 
 ## License
 
