@@ -234,14 +234,16 @@ def build_mitsuba_scene(
     sensor["sampler"] = {"type": "multijitter", "sample_count": 16}  # stratified
 
     backdrop = bool(settings.environment and settings.show_environment)
+    clouds = structure and bool(getattr(rs, "volumes", None))
     scene: dict = {
         "type": "scene",
         # Colour plus albedo and normal guide images for the denoiser.
         "integrator": {
             "type": "aov",
             "aovs": "albedo:albedo,nn:sh_normal",
-            "inner": {"type": "path", "max_depth": int(settings.max_depth),
-                      "hide_emitters": not backdrop},
+            # a cloud is a participating medium, which only the volumetric tracer follows
+            "inner": {"type": "volpath" if clouds else "path",
+                      "max_depth": int(settings.max_depth), "hide_emitters": not backdrop},
         },
         "sensor": sensor,
     }  # fmt: skip
@@ -333,6 +335,9 @@ def build_mitsuba_scene(
         if len(m):
             scene[f"m{j}"] = _mesh(mi, m, library.for_role(settings.materials or rs.materials,
                                                            m.role))  # fmt: skip
+    # ---- fields drawn as clouds (F07): one box of scattering medium per copy
+    for j, cloud in enumerate(getattr(rs, "volumes", None) or []):
+        scene.update(_cloud(mi, cloud, f"v{j}"))
     # ---- unit-cell lines as thin dark cylinders
     line_r = max(0.012 * radius / 4, 0.02)
     for ls in rs.lines:
@@ -462,6 +467,59 @@ def _environment(mi, settings: PathTraceSettings, f, u, r) -> dict:
     return {"type": "envmap", "bitmap": mi.Bitmap(np.ascontiguousarray(image)),
             "scale": float(settings.environment_strength),
             "to_world": T(frame.tolist()) @ turn}  # fmt: skip
+
+
+def cloud_medium(cloud) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """What a :class:`VolumeCloud` is as a participating medium: the extinction per Å
+    on its grid, the colour that survives a scattering (the albedo, linear RGB), and
+    the 4×4 matrix taking the unit cube to the box the grid fills.
+
+    The transfer function gives an opacity a per voxel length, so the extinction is
+    −ln(1 − a) / voxel. As in the viewport, each grid point is the middle of a voxel,
+    so the box reaches half a voxel beyond the first and last points."""
+    values = np.asarray(cloud.values, float)
+    table = np.asarray(cloud.table, float)
+    index = np.clip(np.rint(values * (len(table) - 1)).astype(int), 0, len(table) - 1)
+    shape = np.array(values.shape)
+    edges = np.linalg.norm(cloud.cell, axis=1)
+    voxel = float(np.mean(edges / (shape - 1)))
+    alpha = np.clip(table[:, 3], 0.0, 0.999999)
+    sigma = (-np.log1p(-alpha) / voxel)[index]
+    albedo = np.clip(_srgb_to_linear(table[:, :3]), 0.0, 0.98)[index]
+    grow = shape / (shape - 1.0)
+    box = np.eye(4)
+    box[:3, :3] = (cloud.cell * grow[:, None]).T  # columns: the box's edges
+    box[:3, 3] = cloud.origin - (0.5 / (shape - 1.0)) @ cloud.cell
+    return sigma.astype(np.float32), albedo.astype(np.float32), box
+
+
+def _cloud(mi, cloud, name: str) -> dict:
+    """Scene entries for one cloud: a box with no surface, filled with the medium."""
+    T = mi.ScalarTransform4f
+    sigma, albedo, box = cloud_medium(cloud)
+    if not float(sigma.max()) > 0:
+        return {}
+    # Mitsuba's grids are indexed (z, y, x, channel)
+    density = mi.VolumeGrid(np.ascontiguousarray(sigma.transpose(2, 1, 0)[..., None]))
+    colour = mi.VolumeGrid(np.ascontiguousarray(albedo.transpose(2, 1, 0, 3)))
+    out = {}
+    for k, shift in enumerate(np.asarray(cloud.shifts, float)):
+        placed = box.copy()
+        placed[:3, 3] += shift
+        to_world = T(placed)
+        out[f"{name}_{k}"] = {
+            "type": "cube",
+            # the cube shape spans −1…1: bring it to 0…1 first
+            "to_world": to_world @ T().translate([0.5, 0.5, 0.5]).scale(0.5),
+            "bsdf": {"type": "null"},
+            "interior": {
+                "type": "heterogeneous",
+                "sigma_t": {"type": "gridvolume", "grid": density, "to_world": to_world},
+                "albedo": {"type": "gridvolume", "grid": colour, "to_world": to_world},
+                "scale": 1.0,
+            },
+        }
+    return out
 
 
 def _mesh(mi, m, material=None):

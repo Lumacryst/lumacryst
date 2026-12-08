@@ -162,7 +162,13 @@ def draw_band_surfaces(figure, surfaces, spin: int = 0) -> None:
 
 # ------------------------------------------------------------------ J08
 def draw_cohp(
-    figure, cohp, bonds=None, emin: float = -10.0, emax: float = 5.0, total: bool = False
+    figure,
+    cohp,
+    bonds=None,
+    emin: float = -10.0,
+    emax: float = 5.0,
+    total: bool = False,
+    limit: int = 6,
 ) -> None:
     """−COHP (or COOP, COBI) against energy, energy upwards as is usual: bonding to
     the right, antibonding to the left."""
@@ -177,7 +183,7 @@ def draw_cohp(
     curves = (
         [("sum of the chosen bonds", cohp.total(chosen))]
         if total
-        else [(f"{b.name} ({b.length:.2f} Å)", b.values) for b in chosen[:6]]
+        else [(f"{b.name} ({b.length:.2f} Å)", b.values) for b in chosen[:limit]]
     )
     for number, (label, values) in enumerate(curves):
         for s in range(cohp.nspin):

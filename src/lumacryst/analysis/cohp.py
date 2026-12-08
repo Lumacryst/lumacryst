@@ -33,10 +33,39 @@ class Bond:
     length: float  # Å
     values: np.ndarray  # (nspin, n) COHP (or COOP, COBI) per energy
     integrated: np.ndarray  # (nspin, n) its running integral
+    parts: list[Bond] = field(default_factory=list)  # its orbital pairs, if the file has them
+    orbitals: str = ""  # e.g. "3s–2p_y", for a part
+    count: int = 1  # how many bonds this row stands for (a group of equivalent ones)
+    members: list[Bond] = field(default_factory=list)  # those bonds
 
     @property
     def name(self) -> str:
-        return f"{self.atoms[0]}–{self.atoms[1]}"
+        pair = f"{self.atoms[0]}–{self.atoms[1]}"
+        if self.count > 1:
+            pair = f"{self.count} × {pair}"
+        return f"{pair} {self.orbitals}" if self.orbitals else pair
+
+    def by_shell(self) -> list[Bond]:
+        """The orbital pairs added up over orientation: 3s–2p instead of 3s–2p_x,
+        3s–2p_y, 3s–2p_z. This is the split that does not depend on how the axes
+        were chosen."""
+        merged: dict[str, Bond] = {}
+        for part in self.parts:
+            key = "–".join(side.split("_")[0] for side in part.orbitals.split("–"))
+            if key in merged:
+                merged[key].values = merged[key].values + part.values
+                merged[key].integrated = merged[key].integrated + part.integrated
+            else:
+                merged[key] = Bond(
+                    self.label,
+                    self.atoms,
+                    self.length,
+                    part.values.copy(),
+                    part.integrated.copy(),
+                    orbitals=key,
+                    count=self.count,
+                )
+        return list(merged.values())
 
 
 @dataclass
@@ -78,10 +107,66 @@ class Cohp:
         chosen = self.bonds if bonds is None else bonds
         return np.sum([b.values for b in chosen], axis=0)
 
-    def table(self) -> list[tuple[Bond, float, float]]:
+    def table(self, bonds=None) -> list[tuple[Bond, float, float]]:
         """(bond, integral at E_F, antibonding share), strongest first."""
-        rows = [(b, self.at_fermi(b), self.antibonding_below_fermi(b)) for b in self.bonds]
+        chosen = self.bonds if bonds is None else bonds
+        rows = [(b, self.at_fermi(b), self.antibonding_below_fermi(b)) for b in chosen]
         return sorted(rows, key=lambda r: -self.sign * r[1])
+
+    def groups(self, tolerance: float = 0.005) -> list[Bond]:
+        """Bonds that are the same bond in different places (the same two elements at
+        the same length, within ``tolerance`` Å) as one row each. The row's curve is
+        the *average* over its bonds, so its ICOHP is per bond; ``count`` says how
+        many there are. Orbital parts are averaged by shell only, since p_x of one
+        bond is not p_x of another that points elsewhere."""
+        rows: list[tuple[tuple[str, str], float, list[Bond]]] = []
+        for bond in sorted(self.bonds, key=lambda b: b.length):
+            pair = tuple(sorted(element_of(a) for a in bond.atoms))
+            for elements, length, members in rows:
+                if elements == pair and abs(length - bond.length) <= tolerance:
+                    members.append(bond)
+                    break
+            else:
+                rows.append((pair, bond.length, [bond]))
+        out = []
+        for number, (_sorted, _length, members) in enumerate(rows, 1):
+            n = len(members)
+            # named in the order the file names its first such bond (Na–Cl, not Cl–Na)
+            first = min(members, key=lambda b: self.bonds.index(b))
+            elements = tuple(element_of(a) for a in first.atoms)
+            group = Bond(
+                f"g{number}",
+                elements,
+                float(np.mean([b.length for b in members])),
+                np.mean([b.values for b in members], axis=0),
+                np.mean([b.integrated for b in members], axis=0),
+                count=n,
+                members=members,
+            )
+            shells: dict[str, list[Bond]] = {}
+            for bond in members:
+                for part in bond.by_shell():
+                    # the same shell pair whichever atom LOBSTER listed first
+                    key = part.orbitals
+                    if elements[0] == elements[1]:
+                        key = "–".join(sorted(key.split("–"), reverse=True))
+                    elif tuple(element_of(a) for a in bond.atoms) != elements:
+                        key = "–".join(reversed(key.split("–")))
+                    shells.setdefault(key, []).append(part)
+            for key, parts in shells.items():
+                group.parts.append(
+                    Bond(
+                        group.label,
+                        elements,
+                        group.length,
+                        np.sum([p.values for p in parts], axis=0) / n,
+                        np.sum([p.integrated for p in parts], axis=0) / n,
+                        orbitals=key,
+                        count=n,
+                    )
+                )
+            out.append(group)
+        return out
 
     def summary(self) -> str:
         name = KINDS[self.kind]
@@ -152,22 +237,48 @@ def read(path, kind: str | None = None) -> Cohp:
             continue
         sites = data.get("sites", (0, 0))
         names = _site_names(label, header, sites)
-        bonds.append(
-            Bond(
-                str(label),
-                names,
-                float(data.get("length", 0.0)),
-                np.array([data["COHP"][s] for s in spins], float),
-                np.array([data["ICOHP"][s] for s in spins], float),
-            )
+        bond = Bond(
+            str(label),
+            names,
+            float(data.get("length", 0.0)),
+            np.array([data["COHP"][s] for s in spins], float),
+            np.array([data["ICOHP"][s] for s in spins], float),
         )
+        for pair, entry in (getattr(parsed, "orb_res_cohp", None) or {}).get(label, {}).items():
+            bond.parts.append(
+                Bond(
+                    bond.label,
+                    names,
+                    bond.length,
+                    np.array([entry["COHP"][s] for s in spins], float),
+                    np.array([entry["ICOHP"][s] for s in spins], float),
+                    orbitals=_orbital_name(pair),
+                )
+            )
+        bonds.append(bond)
     if not bonds:
         raise CohpError(f"{path.name} lists no bonds")
     average = np.array([parsed.cohp_data["average"]["COHP"][s] for s in spins], float)
     notes = []
-    if getattr(parsed, "orb_res_cohp", None):
-        notes.append("The file also has orbital-resolved entries; the totals per bond are shown.")
+    if any(b.parts for b in bonds):
+        notes.append("The file has orbital-resolved entries: choose By shell or By orbital "
+                     "to see what a bond is made of.")  # fmt: skip
     return Cohp(kind, energies, float(parsed.efermi), bonds, average, notes)
+
+
+def element_of(site: str) -> str:
+    """ "Fe12" → "Fe"."""
+    return site.rstrip("0123456789") or site
+
+
+def _orbital_name(pair: str) -> str:
+    """pymatgen's "3s-2py" as "3s–2p_y"; d and f orbitals keep their own names."""
+    sides = []
+    for side in str(pair).split("-"):
+        head = side[:2]  # principal number and the letter
+        rest = side[2:]
+        sides.append(f"{head}_{rest}" if rest else head)
+    return "–".join(sides)
 
 
 def _header_names(path: Path) -> dict[str, tuple[str, str]]:

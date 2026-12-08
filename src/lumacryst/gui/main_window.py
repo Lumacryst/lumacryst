@@ -647,20 +647,55 @@ class MainWindow(QMainWindow):
         BaderWindow(self.data.structure, self).exec()
         self.note_use("F08")
 
-    def wavefunction_grid_window(self) -> None:
+    def wavefunction_grid_window(self, wavecar=None):
         """One state of a WAVECAR, put on the structure as a grid (F10)."""
         from lumacryst.gui.electronic_extras import WavefunctionWindow
 
         if self.data is None or self.data.structure is None:
-            return
+            return None
         window = WavefunctionWindow(self.data.structure, self)
         folder = self._input_folder()
-        if folder is not None and (folder / "WAVECAR").is_file():
+        if wavecar is not None:
+            window.wavecar.setText(str(wavecar))
+            window._inspect()  # say what is in it straight away
+        elif folder is not None and (folder / "WAVECAR").is_file():
             window.wavecar.setText(str(folder / "WAVECAR"))  # the one beside the structure
         window.exec()
         if window.grid is not None:
             self.show_grid(window.grid)
             self.note_use("F10")
+        return window
+
+    def open_wavecar(self, path) -> bool:
+        """A WAVECAR has no atoms in it: open the structure of the same run, then the
+        Wavefunction Grid dialog on this file (F10)."""
+        from lumacryst.io.readers import structure_beside
+
+        path = Path(path).expanduser()
+        if not path.is_file():
+            QMessageBox.warning(self, "WAVECAR", f"File not found: {path}")
+            return False
+        folder = self._input_folder()
+        same_run = (folder is not None and self.data is not None
+                    and folder.resolve() == path.parent.resolve())  # fmt: skip
+        if not same_run:
+            beside = structure_beside(path)
+            if beside is None:
+                QMessageBox.information(
+                    self, "WAVECAR",
+                    f"{path.name} holds wavefunctions but no atoms, and there is no CONTCAR, "
+                    "POSCAR, vasprun.xml or OUTCAR beside it. Open the structure of that "
+                    "run first, then Electronic → Wavefunction Grid.",
+                )  # fmt: skip
+                return False
+            if not self.open_file(beside):
+                return False
+        self.statusBar().showMessage(
+            f"{path.name}: choose a band and k-point to draw (Electronic → Wavefunction Grid)",
+            8000,
+        )
+        self.wavefunction_grid_window(path)
+        return True
 
     def piezo_window(self) -> None:
         """Piezoelectric tensors from a LEPSILON run (K08)."""
@@ -1008,7 +1043,10 @@ class MainWindow(QMainWindow):
         if is_project(path):
             return self.open_project(path)
         from lumacryst.analysis import cohp
+        from lumacryst.io.readers import is_wavecar
 
+        if is_wavecar(path):
+            return self.open_wavecar(path)
         if cohp.is_lobster_file(path):
             # not a structure: LOBSTER's bond curves go to the window that reads them
             window = self.show_cohp()

@@ -314,7 +314,9 @@ class CohpWindow(_FigureWindow):
     title = "COHP / COOP"
     button = "Open File…"
     note = ("COHPCAR.lobster, COOPCAR.lobster or COBICAR.lobster from LOBSTER. Select "
-            "bonds in the list to draw them; ICOHP is the integral up to E_F.")  # fmt: skip
+            "bonds in the list to draw them; ICOHP is the integral up to E_F. Equivalent "
+            "bonds are shown as one row with the value per bond; By shell splits a bond "
+            "into its orbital pairs.")  # fmt: skip
 
     def __init__(self, main=None):
         super().__init__(main)
@@ -325,10 +327,24 @@ class CohpWindow(_FigureWindow):
         self.emin = _spin(-60.0, 0.0, -10.0, 1.0, " eV")
         self.emax = _spin(0.0, 60.0, 5.0, 1.0, " eV")
         self.total = QCheckBox("Sum the selected bonds")
+        self.grouped = QCheckBox("Group equivalent bonds")
+        self.grouped.setChecked(True)
+        self.grouped.setToolTip("The same two elements at the same length are one row, "
+                                "with the average curve and the ICOHP per bond")  # fmt: skip
+        self.grouped.toggled.connect(lambda _on: self._fill())
+        self.split = QComboBox()
+        self.split.addItem("Whole bonds", "bond")
+        self.split.addItem("By shell (3s–2p …)", "shell")
+        self.split.addItem("By orbital (3s–2p_x …)", "orbital")
+        self.split.setToolTip("What the first selected bond is made of, when the file has "
+                              "orbital-resolved entries")  # fmt: skip
+        self.split.currentIndexChanged.connect(lambda _i: self._redraw())
         for w in (self.emin, self.emax):
             w.valueChanged.connect(lambda _v: self._redraw())
         self.total.toggled.connect(lambda _on: self._redraw())
         self.form.addRow("Bonds", self.list)
+        self.form.addRow("", self.grouped)
+        self.form.addRow("Show", self.split)
         self.form.addRow("From", self.emin)
         self.form.addRow("To", self.emax)
         self.form.addRow("", self.total)
@@ -347,29 +363,76 @@ class CohpWindow(_FigureWindow):
         from lumacryst.analysis import cohp
 
         result = cohp.read(self.path)
+        self._fill(result)
+        return result
+
+    def rows(self, result=None):
+        """The rows of the list: groups of equivalent bonds, or every bond."""
+        result = result or self.result
+        groups = result.groups() if self.grouped.isChecked() else result.bonds
+        return [bond for bond, _v, _a in result.table(groups)]
+
+    def _fill(self, result=None) -> None:
+        result = result or self.result
+        if result is None:
+            return
+        self._order = self.rows(result)
         self.list.blockSignals(True)
         self.list.clear()
-        for bond, value, _anti in result.table():
-            self.list.addItem(f"{bond.label}: {bond.name}  {bond.length:.3f} Å  "
-                              f"({value:+.3f})")  # fmt: skip
+        for bond in self._order:
+            label = "" if bond.count > 1 else f"{bond.label}: "
+            self.list.addItem(f"{label}{bond.name}  {bond.length:.3f} Å  "
+                              f"({result.at_fermi(bond):+.3f})")  # fmt: skip
         for row in range(min(3, self.list.count())):
             self.list.item(row).setSelected(True)
         self.list.blockSignals(False)
-        self._order = [bond for bond, _v, _a in result.table()]
-        return result
+        if self.result is not None:
+            self.summary.setPlainText(self._text())
+            self._redraw()
+
+    def _text(self) -> str:
+        text = self.result.summary()
+        if self.grouped.isChecked() and len(self._order) < len(self.result.bonds):
+            lines = [f"{len(self.result.bonds)} bonds in {len(self._order)} groups of "
+                     "equivalent ones (value per bond):"]  # fmt: skip
+            for group in self._order[:12]:
+                lines.append(f"  {group.name:<14} {group.length:6.3f} Å   "
+                             f"{self.result.at_fermi(group):+.4f}")  # fmt: skip
+            text = "\n".join(lines) + "\n\n" + text
+        parts = self.parts()
+        if parts:
+            how = "shell" if self.split.currentData() == "shell" else "orbital"
+            lines = [f"{parts[0].name.rsplit(' ', 1)[0]} by {how}:"]
+            for part in sorted(parts, key=lambda p: -abs(self.result.at_fermi(p))):
+                lines.append(f"  {part.orbitals:<12} {self.result.at_fermi(part):+.4f}")
+            text = "\n".join(lines) + "\n\n" + text
+        return text
 
     def chosen(self):
         rows = sorted({i.row() for i in self.list.selectedIndexes()})
         return [self._order[r] for r in rows] or self._order[:3]
 
+    def parts(self):
+        """The orbital pairs of the first selected bond, when that is what is shown."""
+        how = self.split.currentData()
+        if how == "bond" or self.result is None or not self._order:
+            return []
+        bond = self.chosen()[0]
+        if how == "shell" or bond.count > 1:  # a group has no common p_x
+            return bond.by_shell() if bond.count == 1 else list(bond.parts)
+        return list(bond.parts)
+
     def _redraw(self) -> None:
         if self.result is not None:
+            self.summary.setPlainText(self._text())
             self._draw()
             self.canvas.draw_idle()
 
     def _draw(self) -> None:
-        plots.draw_cohp(self.figure, self.result, self.chosen(), self.emin.value(),
-                        self.emax.value(), self.total.isChecked())  # fmt: skip
+        parts = self.parts()
+        plots.draw_cohp(self.figure, self.result, parts or self.chosen(), self.emin.value(),
+                        self.emax.value(), self.total.isChecked() and not parts,
+                        limit=12 if parts else 6)  # fmt: skip
 
     def export_data(self, path):
         """Energy and each chosen bond's curve and running integral, as CSV."""
