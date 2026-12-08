@@ -1,13 +1,17 @@
+The first release of LumaCryst: a free program for building, viewing and analysing crystal structures, with publication rendering built in. What it does is in the [changelog](https://github.com/Lumacryst/lumacryst/blob/v0.1.0/CHANGELOG.md); how to use it is in the user guide, inside the app under **Home → User Guide** (F1).
+
 ## Installing
 
 | Your machine | Download | First run |
 |---|---|---|
 | Windows 10/11 (x64) | `.msi` | Windows SmartScreen will warn. See below. |
-| macOS (Apple silicon) | `.dmg` | macOS will warn. See below. |
-| Linux (x86-64) | `.AppImage` | `chmod +x` it, then run it. |
-| Any, with Python ≥ 3.12 | `pip install lumacryst[all]` | `lumacryst` |
+| macOS 12 or newer (Apple silicon) | `.dmg` | macOS will warn. See below. |
+| Linux, Debian or Ubuntu (x86-64) | `.deb` | `sudo apt install ./lumacryst_*.deb` |
+| Any, with Python ≥ 3.12 | the `.whl` below: `pip install "lumacryst-0.1.0-py3-none-any.whl[gui,pathtrace]"` | `lumacryst` |
 
-**Intel Macs:** there is no `.dmg` for them. Mitsuba and Open Image Denoise publish no Intel-Mac wheels, so the path tracer cannot run there; `pip install lumacryst[gui]` works and gives everything except path tracing.
+LumaCryst is not on PyPI yet; the wheel attached to this release installs with pip.
+
+**Intel Macs:** there is no `.dmg` for them. Mitsuba and Open Image Denoise publish no Intel-Mac wheels, so the path tracer cannot run there; installing the wheel with `[gui]` gives everything except path tracing.
 
 ## The security warning is expected
 
@@ -16,20 +20,25 @@ These installers are **not code-signed**. Signing needs an Apple Developer membe
 - **Windows** shows "Windows protected your PC". Choose *More info* → *Run anyway*.
 - **macOS** says the app "cannot be opened because the developer cannot be verified". Right-click the app → *Open*, then confirm; or *System Settings* → *Privacy & Security* → *Open Anyway*.
 
-The warning means the installer is unsigned, not that it is damaged or that anything is wrong with the download. Every build is produced by the GitHub Actions workflow in this repository, from the tagged source, and you can read the log of the run that made it. If you would rather not click through a warning, install from PyPI instead.
+The warning means the installer is unsigned, not that it is damaged. Every build is produced by the GitHub Actions workflow in this repository, from the tagged source, and you can read the log of the run that made it.
 
 ## What is not in the installers
 
-- **VASP POTCARs.** Never bundled — they are licensed to you, not to us. Point LumaCryst at your own library once, in the VASP Inputs window.
-- **ffmpeg**, so MP4 export appears only if your machine already has one. ffmpeg is GPL in most builds and LumaCryst is BSD-3; GIF and PNG-sequence export need nothing extra.
-- **ACAT** (catalysis reference) and **icet** (SQS and ordering enumeration). Both work on a pip install — `pip install lumacryst[catalysis,alloys]` — but are left out of the standalone builds.
+- **VASP POTCARs.** Never bundled: they are licensed to you, not to us. Point LumaCryst at your own library once, in the VASP Inputs window.
+- **ffmpeg**, so MP4 export appears only if your machine already has one. GIF and PNG-sequence export need nothing extra.
+- **ACAT**, **icet** (SQS and ordering enumeration) and **phonopy** (phonons). They work on a pip install with the extras `catalysis`, `alloys` and `phonons`.
+- **The two GPL plugins** (TEM/STEM simulation with abTEM, Boltzmann transport with BoltzTraP2). They are separate packages in the `plugins/` folder of the source.
 
 ## If it will not start
 
-Start it once in **safe mode**, which uses software rendering instead of the GPU. Any of these does it:
+Start it once in **safe mode**, which draws without relying on the graphics driver. Any of these does it:
 
-- Hold **Shift** while launching it, which is the one to try first from an installer — there is no command line to pass a flag to.
+- Hold **Shift** while launching it: the one to try first from an installer.
 - Set `LUMACRYST_SAFE_MODE=1` in the environment.
 - From a pip install: `lumacryst gui --safe-mode`.
 
-If it starts that way, the problem is the graphics driver rather than your structure. *Help → Diagnostics* then has the adapter and driver details, and *Help → Report a Bug* fills in an issue with them; nothing is sent anywhere until you press the button.
+If it starts that way, the problem is the graphics driver rather than your structure. *Help → Copy System Information* has the adapter and driver details, and **Home → Report a Bug** fills in an issue with them; nothing is sent anywhere until you press Submit.
+
+## Please read before relying on a number
+
+This is a first release with very few users so far. Results are checked against reference codes and closed forms in the repository's `validation/` folder, but a few readers have only seen files written in the documented layout, not real output, and the translations have not been checked by native speakers. The changelog lists these under *Known limitations*.

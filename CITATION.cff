@@ -6,8 +6,8 @@ authors:
   - name: "The LumaCryst Developers"
 license: BSD-3-Clause
 repository-code: "https://github.com/Lumacryst/lumacryst"
-version: "0.0.1"
-date-released: "2026-12-02"
+version: "0.1.0"
+date-released: "2026-12-08"
 keywords:
   - crystallography
   - materials science
