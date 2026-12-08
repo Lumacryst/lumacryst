@@ -119,6 +119,9 @@ far only seen files written in the documented layout rather than real output
 
 ### Known limitations
 - **The installers are unsigned**, so Windows and macOS warn on first run.
+- **The Linux packages are for Ubuntu 24.04 and 26.04 only**, one `.deb` each; a
+  `.deb` does not install on a release older than the one it was built on. On
+  other distributions, install the wheel with pip.
 - **No Intel-Mac installer**: Mitsuba and Open Image Denoise publish no wheels
   for it. `pip install lumacryst[gui]` works there, without path tracing.
 - **Not yet tried on real files:** the readers for a Wannier90 `_hr.dat`, for the

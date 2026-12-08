@@ -9,7 +9,8 @@ your computer from the project's Releases page on GitHub.
 |---|---|---|
 | Windows 10 or 11 (64-bit) | `.msi` | Double-click and follow the steps |
 | macOS 12 or newer, Apple silicon | `.dmg` | Open it and drag LumaCryst to Applications |
-| Linux (Debian, Ubuntu) | `.deb` | `sudo apt install ./lumacryst_*.deb` |
+| Ubuntu 24.04 or 26.04 | the `.deb` named for your release (`noble` is 24.04, `resolute` is 26.04) | `sudo apt install ./lumacryst_*.deb` |
+| Other Linux, or an older Ubuntu | none: use pip, below | |
 
 The installers are not yet signed, so the system may warn you the first time:
 
