@@ -3704,3 +3704,24 @@ def test_salt_window_runs_each_analysis(window, tmp_path):
     salt.cutoff.setValue(0.6)
     assert salt.result is not None  # an odd choice is answered, not a crash
     salt.close()
+
+
+def test_a_one_line_scene_note_goes_to_the_status_bar_not_a_box(window, monkeypatch):
+    """With the Polyhedral style remembered, every file opened put up "No coordination
+    polyhedra here" in a message box; only a warning that carries a fix gets one."""
+    from PySide6.QtWidgets import QMessageBox
+
+    from lumacryst.visual.isosurface import _HELP
+    from lumacryst.visual.scene import RenderScene
+
+    shown = []
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: shown.append(self.text()))
+    scene = RenderScene()
+    scene.warnings.append("No coordination polyhedra here: showing bonds instead.")
+    window._warned.clear()
+    window._show_scene_warnings(scene)
+    assert shown == [] and "No coordination polyhedra" in window.statusBar().currentMessage()
+    scene.warnings.append(_HELP)
+    window._show_scene_warnings(scene)
+    window._show_scene_warnings(scene)  # once per document
+    assert shown == [_HELP]
