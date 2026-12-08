@@ -1,9 +1,6 @@
-"""Language and locale groundwork (O11, part).
-
-The app's own strings are not translated yet, so what is tested is the plumbing: the
-choice is remembered, Qt's translators load, and numbers are written the way the
-chosen locale writes them.
-"""
+"""Language and locale (O11): the choice is remembered, Qt's translators load, and
+numbers are written the way the chosen locale writes them. The app's own text is
+tested in test_translations.py."""
 
 from __future__ import annotations
 
@@ -81,10 +78,10 @@ def test_every_language_offered_has_a_name() -> None:
     assert language.LANGUAGES["de"] == "Deutsch"
 
 
-def test_we_ship_no_translations_yet_and_say_so(app) -> None:
-    """When a .qm file appears this test is the reminder to say so in the UI."""
-    assert language.available_translations() == ()
-    assert "none yet" in language.describe()
+def test_the_translations_we_ship_are_named(app) -> None:
+    assert language.available_translations() == ("en", "fr", "es", "de", "ko", "sv", "zh_CN", "ru")
+    assert "translations: fr, es, de" in language.describe()
+    assert "shown in en" in language.describe()  # tests read the window in English
 
 
 def test_the_choice_works_without_a_window() -> None:

@@ -1,16 +1,9 @@
-"""Language and locale (O11, part): the groundwork for translating the app.
+"""Language and locale (O11): the user's choice of language and what follows from it.
 
-This module is the plumbing, not the translations. It holds the user's language
-choice, loads the Qt translators for it (the app's own ``.qm`` files and Qt's own,
-so standard buttons and file dialogs come out translated even before a single
-LumaCryst string has been), and gives the rest of the GUI one place to ask how to
+It holds the choice, loads Qt's own translations for it (standard buttons, file
+dialogs) and the app's catalogue (``lumacryst.core.i18n``, put onto widgets by
+``lumacryst.gui.translate``), and gives the rest of the GUI one place to ask how to
 write a number in the user's locale.
-
-**What is deliberately not here.** Wrapping every user-visible string in ``tr()``
-is a separate, mechanical job across every dialog, and doing it halfway is worse
-than not starting: a window with half its labels translated reads as broken rather
-than as unfinished. So the strings are still English, this module is ready for them,
-and the language menu says plainly that only Qt's own text changes so far.
 
 **Numbers are a translation too**, and a less obvious one: a German reader writes
 5,43 Å where an English one writes 5.43 Å. Qt's ``QLocale`` knows this, and
@@ -25,25 +18,13 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from lumacryst.core import i18n as _i18n
+
 log = logging.getLogger(__name__)
 
-#: The languages the app offers. "system" follows the desktop; the rest are the
-#: locales a ``.qm`` file may exist for. A language with no translation file still
-#: works — Qt's own strings change, ours stay English — which is why they are listed
-#: before the translations are written.
-LANGUAGES: dict[str, str] = {
-    "system": "Same as the system",
-    "en": "English",
-    "de": "Deutsch",
-    "fr": "Français",
-    "es": "Español",
-    "it": "Italiano",
-    "pt": "Português",
-    "ja": "日本語",
-    "zh_CN": "简体中文",
-    "ko": "한국어",
-    "ru": "Русский",
-}
+#: The languages the app offers: "system" follows the desktop, the rest are the
+#: catalogues of ``lumacryst.core.i18n``.
+LANGUAGES: dict[str, str] = {"system": "Same as the system", **_i18n.LANGUAGES}
 SETTING = "language"
 #: Where the app's own ``.qm`` files live when there are any.
 TRANSLATION_DIR = Path(__file__).parent / "translations"
@@ -89,13 +70,8 @@ def locale(value: str | None = None):
 
 
 def available_translations() -> tuple[str, ...]:
-    """Languages the app itself has a translation file for (none, so far)."""
-    if not TRANSLATION_DIR.is_dir():
-        return ()
-    found = []
-    for path in sorted(TRANSLATION_DIR.glob("lumacryst_*.qm")):
-        found.append(path.stem.removeprefix("lumacryst_"))
-    return tuple(found)
+    """Languages the app itself has a catalogue for."""
+    return _i18n.available()
 
 
 def apply_language(value: str | None = None) -> str:
@@ -125,6 +101,9 @@ def apply_language(value: str | None = None) -> str:
             _LOADED.append(translator)
             log.info("loaded %s translations for %s", prefix, name)
     QLocale.setDefault(QLocale(name))
+    from lumacryst.gui import translate
+
+    translate.install(name)  # the app's own text
     return value
 
 
@@ -151,6 +130,7 @@ def decimal_point() -> str:
 def describe() -> str:
     """One line for the diagnostics report."""
     chosen = language()
-    have = available_translations()
-    translated = ", ".join(have) if have else "none yet"
-    return f"language: {chosen} (locale {locale_name()}); app translations: {translated}"
+    have = [code for code in available_translations() if code != "en"]
+    translated = ", ".join(have) if have else "none"
+    return (f"language: {chosen} (locale {locale_name()}); shown in {_i18n.current()}; "
+            f"translations: {translated}")  # fmt: skip

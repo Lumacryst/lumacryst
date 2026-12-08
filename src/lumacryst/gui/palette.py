@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from lumacryst.core.i18n import tr
 from lumacryst.gui import iconset, theme
 
 MAX_SHOWN = 40
@@ -45,6 +46,14 @@ def score(query: str, command) -> float:
     title = command.title.replace("&&", "&").lower()
     if not q:
         return 0.5
+    shown = tr(command.title).replace("&&", "&").lower()
+    if shown != title:  # in another language, a tool answers to both its names
+        if shown == q:
+            return 10.0
+        if shown.startswith(q):
+            return 8.0 - 0.001 * len(shown)
+        if q in shown:
+            return 6.0 - 0.001 * len(shown)
     if title == q:
         return 10.0
     if title.startswith(q):
@@ -117,7 +126,7 @@ class CommandPalette(QDialog):
         for m in found:
             command = m.command
             keys = QKeySequence(command.shortcut).toString() if command.shortcut else ""
-            title = command.title.replace("&&", "&") + (f"   {keys}" if keys else "")
+            title = tr(command.title).replace("&&", "&") + (f"   {keys}" if keys else "")
             item = QListWidgetItem(iconset.icon(command.icon), title)
             item.setToolTip(f"{m.where} — {command.tooltip if m.available else m.reason}")
             item.setData(Qt.ItemDataRole.UserRole, command.id)

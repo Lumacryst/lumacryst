@@ -13,6 +13,8 @@ def isolated_settings(tmp_path_factory, monkeypatch):
     """Tests never read or write the user's real settings (POTCAR folder, ...)."""
     monkeypatch.setenv("LUMACRYST_CONFIG_DIR", str(tmp_path_factory.mktemp("config")))
     monkeypatch.setenv("LUMACRYST_CACHE_DIR", str(tmp_path_factory.mktemp("cache")))
+    # and they read the window in English whatever language the machine speaks
+    monkeypatch.setenv("LUMACRYST_LANGUAGE", "en")
 
 
 @pytest.fixture(autouse=True)

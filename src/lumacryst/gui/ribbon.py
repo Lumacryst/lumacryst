@@ -21,6 +21,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from lumacryst.core.i18n import tr
+
 LARGE_ICON = QSize(28, 28)
 SMALL_ICON = QSize(16, 16)
 #: Small buttons stacked in one column before a new column is started.
@@ -99,7 +101,7 @@ class RibbonGroup(QWidget):
         self._grid = QGridLayout(self._holder)
         self._grid.setContentsMargins(0, 0, 0, 0)
         self._grid.setSpacing(2)
-        self.title = title.replace("&&", "&")
+        self.title = tr(title).replace("&&", "&")
         label = QLabel(self.title)
         label.setObjectName("RibbonGroupTitle")
         label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
@@ -279,7 +281,8 @@ class Ribbon(QWidget):
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setFixedHeight(GRID_HEIGHT if self._labels == "grid" else RIBBON_HEIGHT)
         self.pages.addWidget(scroll)
-        self.tabs.addTab(name)
+        index = self.tabs.addTab(tr(name))
+        self.tabs.setTabData(index, name)  # tabs are looked up by their English name
 
     def group(self, tab: str, title: str) -> RibbonGroup:
         key = (tab, title)
@@ -357,11 +360,11 @@ class Ribbon(QWidget):
         self.collapsedChanged.emit(collapsed)
 
     def current_tab(self) -> str:
-        return self.tabs.tabText(self.tabs.currentIndex())
+        return self.tabs.tabData(self.tabs.currentIndex())
 
     def select_tab(self, name: str) -> None:
         for i in range(self.tabs.count()):
-            if self.tabs.tabText(i) == name:
+            if self.tabs.tabData(i) == name:
                 self.tabs.setCurrentIndex(i)
                 return
         raise KeyError(name)
