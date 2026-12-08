@@ -130,3 +130,23 @@ def test_a_launch_honours_the_three_ways_of_asking_for_safe_mode(monkeypatch):
     for not_asked in ("0", "false", "no", ""):
         monkeypatch.setenv("LUMACRYST_TEST_SAFE", not_asked)
         assert app.safe_mode_asked_for() is False, not_asked
+
+
+def test_the_guide_ships_and_the_gpl_plugins_do_not():
+    """The user guide is package data (the app shows it offline). The two GPL
+    plugins are separate packages and must stay out of what `lumacryst` ships."""
+    import tomllib
+
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    build = config["tool"]["hatch"]["build"]["targets"]
+    assert build["wheel"]["packages"] == ["src/lumacryst"]
+    assert "/plugins" in build["sdist"]["exclude"]
+    help_folder = ROOT / "src" / "lumacryst" / "help"
+    assert (help_folder / "index.md").is_file() and list((help_folder / "images").glob("*.png"))
+    assert (ROOT / "plugins" / "lumacryst-abtem" / "LICENSE").is_file()
+    notes = (ROOT / ".github" / "RELEASE_BODY.md").read_text()
+    assert ".deb" in notes and "AppImage" not in notes  # what the workflow really builds
+    changelog = (ROOT / "CHANGELOG.md").read_text()
+    assert f"## [{lumacryst.__version__}]" in changelog
+    citation = (ROOT / "CITATION.cff").read_text()
+    assert f'version: "{lumacryst.__version__}"' in citation

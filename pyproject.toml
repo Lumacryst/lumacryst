@@ -92,6 +92,11 @@ path = "src/lumacryst/__init__.py"
 [tool.hatch.build.targets.wheel]
 packages = ["src/lumacryst"]
 
+# The source distribution is LumaCryst alone. The two GPL plugins are packages of
+# their own, with their own licence: they are not part of what `lumacryst` ships.
+[tool.hatch.build.targets.sdist]
+exclude = ["/plugins", "/site", "/.github"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
