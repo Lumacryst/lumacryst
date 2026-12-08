@@ -50,6 +50,11 @@ def write(folder: Path) -> list[Path]:
     return written
 
 
+def _text(path: Path) -> bytes:
+    """The file with one kind of line ending: Windows writes and checks out another."""
+    return path.read_bytes().replace(b"\r\n", b"\n")
+
+
 def main(argv: list[str]) -> int:
     if "--check" not in argv:
         for path in write(OUT):
@@ -59,8 +64,7 @@ def main(argv: list[str]) -> int:
         stale = [
             path.name
             for path in write(Path(scratch))
-            if not (OUT / path.name).is_file()
-            or (OUT / path.name).read_bytes() != path.read_bytes()
+            if not (OUT / path.name).is_file() or _text(OUT / path.name) != _text(path)
         ]
     if stale:
         print("out of date, run `python tools/examples.py`: " + ", ".join(sorted(stale)))
