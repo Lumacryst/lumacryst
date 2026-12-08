@@ -1455,7 +1455,7 @@
   "Fill the cell, the vacuum above a slab, or a range with atoms or molecules at a number or a density, e.g. water (B37)",
   "Find a structure in the Materials Project, OPTIMADE, or a local ASE database (P01, P02, P03)",
   "Find the atoms whose surroundings are like those of the selected atom (N12)",
-  "Find the dislocation lines in an fcc or bcc crystal, with their Burgers vectors, lengths and the dislocation density (N08)",
+  "Find the dislocation lines in an fcc, bcc, hcp or diamond crystal, with their Burgers vectors, their partials, lengths and the dislocation density (N08)",
   "Find which sites a relaxed structure's adsorbates occupy",
   "Fit the structure in view",
   "Fix bottom layers (selective dynamics)",
