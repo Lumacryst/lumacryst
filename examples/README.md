@@ -17,6 +17,7 @@ python 01_slab_and_adsorbate.py   # results go to examples/output/
 | `04_nanoparticle_sites.py` | A 147-atom gold icosahedron and its sites by vertex, edge and facet |
 | `05_trajectory_rdf.py` | The radial distribution function of a short run |
 | `06_web_page.py` | A structure as one web page that turns with the mouse (also the notebook view) |
+| `08_particle_through_nanotube.py` | A lithium atom travelling down a carbon nanotube, as a trajectory to play |
 | `07_command_line.sh` | The command line: edit, convert, compare and draw without a window |
 
 A script takes the folder to write to as its only argument:
