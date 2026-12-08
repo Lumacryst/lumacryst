@@ -150,6 +150,9 @@ This document lists every feature we intend to cover, where the idea comes from 
 | D16 | Free-energy corrections (ZPE, TS, Cp) for adsorbates and gases ✅ | VASPKIT | `ASE HarmonicThermo, IdealGasThermo, Vibrations` | Calculator panel | P3 | H |
 | D17 | Work function and planar-averaged potential ✅ | VASPKIT | pmg `Locpot.get_average_along_axis` | **Write** vacuum-level detection + plot | P3 | H |
 | D18 | Free-energy / reaction-pathway diagrams ✅ | — | — | **Write** | P4 | L |
+| D19 | Surface energy from slab and bulk energies, with the thickness-converged (fitted) route ✅ | — | — | **Write** | P4 | M |
+| D20 | Adsorption energy against coverage: average and differential, with free-energy corrections ✅ | — | uses D16 | **Write** | P4 | M |
+| D21 | Surface phase diagram by ab initio atomistic thermodynamics (stable coverage against Δμ, and against T and p of O2, H2, N2, CO, H2O) ✅ | — | `ASE IdealGasThermo` | **Write** | P4 | M |
 
 ## E. Structure visualization
 
@@ -316,6 +319,9 @@ This document lists every feature we intend to cover, where the idea comes from 
 | N08 | Dislocation analysis: lines, Burgers vectors, density ✅ | OVITO (DXA) | — | **Written** from the DXA papers: Burgers circuits on a Delaunay triangulation; fcc and bcc; perfect dislocations only (partials are not told apart) | Later | L |
 | N09 | Grain segmentation ✅ | OVITO | — | **Write** | Later | L |
 | N10 | Ring statistics ✅ | OVITO Pro | `dep: NetworkX` | **Write** | P4 | L |
+| N11 | Chemical short-range order: Warren–Cowley parameters per neighbour shell, with the scatter of a random alloy ✅ | — | — | **Write** | P4 | M |
+| N12 | Environment similarity: atoms whose surroundings are like a chosen atom's (rotation-invariant fingerprint) ✅ | — | — | **Write** | P4 | L |
+| N13 | Angular order: tetrahedral order q, planar bond-orientational order ψ3, ψ4, ψ6 ✅ | — | — | **Write** | P4 | L |
 
 ## O. Scripting, workflow and extensibility
 
@@ -359,7 +365,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 
 | | Count |
 |---|---|
-| Total features | 215 |
+| Total features | 221 |
 | Backbone does the science; we add GUI only | 95 (45 %) |
 | Backbone helps, but we write significant code on top | 38 (18 %) |
 | No backbone; we write from scratch | 77 (37 %) — mostly rendering, interaction, MD/structure-ID analysis, nanostructure builders |
@@ -454,6 +460,7 @@ The heaviest original work is in **E/F/G (rendering)**, **O (pipeline + console)
 | 7 Dec 2026 | **LOBSTER files open like any other file (J08).** Opening or dropping a COHPCAR.lobster, COOPCAR.lobster or COBICAR.lobster used to fail with "Could not read COHPCAR.lobster: lobster", because File → Open only knew structures; it now opens the file in Electronic → COHP. Another LOBSTER output is answered with what LumaCryst does read. The reader was checked on the owner's real NaCl file (50 bonds, 800 orbital pairs): every curve and every integrated value equals a direct parse of the file. Still open: the orbital-resolved pairs are not shown, and equivalent bonds are listed one by one. |
 | 7 Dec 2026 | **A note is not a message box (E01, E05).** With the Polyhedral style chosen once, it is remembered between sessions, and every file opened without coordination polyhedra (a metal, a POSCAR of an alloy, a CHGCAR) put up "No coordination polyhedra here: showing bonds instead" in a box to dismiss. One-line notes about the picture now go to the status bar only; a box is kept for a warning that carries a fix to copy (isosurfaces that cannot be drawn because scikit-image does not match NumPy). |
 | 7 Dec 2026 | **Help → Restore Defaults (O11).** The remembered settings can be put back from the app instead of by deleting a file: either only how things look (drawing style, colours, canvas, legend and scale bar, theme, ribbon labels, language) or everything (also the POTCAR folder, the Materials Project key, recent files, crash reporting, disabled plugins). The settings as they were are kept as `settings.backup.json`; open structures and projects are not changed. |
+| 7 Dec 2026 | **Two new ribbon groups: Surface → Energetics and Analyze → Local Order (D19–D21, N11–N13).** **D19** Surface Energy: type the slabs' energies and how many bulk units each holds; the area comes from the open slab. With three or more thicknesses the bulk energy is taken from the slabs themselves, which does not drift with thickness, and the window says by how much a separate bulk run disagrees. **D20** Adsorption Energy: per adsorbate against coverage, the average and the differential (what the next adsorbate gains, which turns positive when a layer is full), with an optional free-energy correction per adsorbate. **D21** Surface Phase Diagram: which coverage is stable against the chemical potential of the adsorbate, with the pressure it corresponds to at a chosen temperature, or as a map against temperature and pressure of O2, H2, N2, CO or H2O. **N11** Short-Range Order: Warren–Cowley parameters of every pair of elements, shell by shell (shells found from the distances, or typed for a liquid), each with the scatter a random alloy of that size would show, and read in words (random, ordering, clustering); atoms can be coloured by their share of unlike neighbours. **N12** Environment Similarity: select an atom and every atom gets a number for how alike its surroundings are, whatever the orientation; select the alike ones or colour by it. **N13** Angular Order: tetrahedral order q, and planar |ψ3|, |ψ4|, |ψ6| in an atom's own layer; colour or select by a threshold. Validation `validation/energetics_order.py`, 32 checks: slabs of known surface energy and a bulk energy deliberately off; EMT Cu(111); a lattice gas; the O chemical potential against Reuter & Scheffler's table (to 0.006 eV) and the standard entropies of O2, H2, N2 and CO against NIST (to 0.35 J/mol/K); phase transitions by hand and by brute force; B2 and L1₂ exactly; the sum rule; 40 random alloys; a vacancy's twelve neighbours and a stacking fault's two planes; diamond, random points, and the square, triangular and honeycomb nets. Not done: more than one adsorbing species in a phase diagram; vibrations of the surface; reading the energies from run folders (they are typed). |
 
 ## Decision log
 

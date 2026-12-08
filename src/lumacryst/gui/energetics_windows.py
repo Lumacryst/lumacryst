@@ -1,0 +1,423 @@
+"""Windows for surface energetics (D19-D21) and local order (N11-N13): a form, what
+was found in words, and a figure to save."""
+
+from __future__ import annotations
+
+import itertools
+
+import numpy as np
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+    QPushButton,
+)
+
+from lumacryst.gui import theme
+from lumacryst.gui.dft_post_windows import _FigureWindow, _spin, _whole
+from lumacryst.visual import energetics as plots
+
+
+def _number(field: QLineEdit, what: str, optional: bool = False) -> float | None:
+    text = field.text().strip().replace(",", ".")
+    if not text:
+        if optional:
+            return None
+        raise ValueError(f"Give {what}.")
+    try:
+        return float(text)
+    except ValueError:
+        raise ValueError(f"{what.capitalize()} is not a number: {text!r}") from None
+
+
+def _text_box(example: str, height: int = 150) -> QPlainTextEdit:
+    box = QPlainTextEdit(example)
+    box.setFixedHeight(height)
+    return box
+
+
+class _CellWindow(_FigureWindow):
+    """One that takes the area of the face from the open slab."""
+
+    def __init__(self, main=None):
+        super().__init__(main)
+        self.area = _spin(0.01, 1e6, 10.0, 1.0, " Å²", 4)
+        self.area.setToolTip("Area of one face of the slab's cell")
+        self.cell_note = QLabel("")
+        self.cell_note.setWordWrap(True)
+
+    def set_data(self, data) -> None:
+        from lumacryst.analysis.surface_energetics import face_area
+
+        s = getattr(data, "structure", None)
+        if s is None or not s.has_cell:
+            self.cell_note.setText("")
+            return
+        area = face_area(s.cell)
+        self.area.setValue(area)
+        self.cell_note.setText(
+            theme.span(f"From the open structure: {len(s)} atoms, a×b face {area:.3f} Å².")
+        )
+
+
+# ======================================================================== D19
+SLAB_EXAMPLE = """# bulk units in the slab   energy (eV)
+5    -18.2931
+7    -25.7463
+9    -33.1994
+11   -40.6527
+"""
+
+
+class SurfaceEnergyWindow(_CellWindow):
+    title = "Surface Energy"
+    button = "Calculate"
+    note = (
+        "Surface energy = (E_slab − N·E_bulk) / 2A for a slab with two equal faces. With three or "
+        "more thicknesses the bulk energy is taken from the slabs themselves, which "
+        "does not drift with thickness."
+    )
+
+    def __init__(self, main=None):
+        super().__init__(main)
+        self.text = _text_box(SLAB_EXAMPLE)
+        self.bulk = QLineEdit("-3.7266")
+        self.bulk.setPlaceholderText("leave empty to take it from the slabs")
+        self.form.addRow("Slabs", self.text)
+        self.form.addRow("Bulk energy per unit (eV)", self.bulk)
+        self.form.addRow("Area of one face", self.area)
+        self.form.addRow(self.cell_note)
+
+    def _compute(self):
+        from lumacryst.analysis import surface_energetics as se
+
+        units, energies = se.parse_slabs(self.text.toPlainText())
+        return se.surface_energy(
+            units, energies, self.area.value(), _number(self.bulk, "the bulk energy", optional=True)
+        )
+
+    def _draw(self) -> None:
+        plots.draw_surface_energy(self.figure, self.result)
+
+
+# ======================================================================== D20
+ADSORPTION_EXAMPLE = """# label   adsorbates in the cell   total energy (eV)
+0.25 ML   1   -106.530
+0.50 ML   2   -112.760
+0.75 ML   3   -118.390
+1.00 ML   4   -123.120
+"""
+
+
+class AdsorptionEnergyWindow(_FigureWindow):
+    title = "Adsorption Energy"
+    button = "Calculate"
+    note = (
+        "E_ads = (E − E_clean − n·E_ref) / n. The reference is the energy of one "
+        "adsorbate where it comes from: half of E(O₂) for an O atom. Negative binds."
+    )
+
+    def __init__(self, main=None):
+        super().__init__(main)
+        self.text = _text_box(ADSORPTION_EXAMPLE)
+        self.clean = QLineEdit("-100.000")
+        self.reference = QLineEdit("-4.930")
+        self.sites = QLineEdit("4")
+        self.sites.setPlaceholderText("optional: gives the coverage")
+        self.correction = _spin(-5.0, 5.0, 0.0, 0.01, " eV", 3)
+        self.correction.setToolTip(
+            "Added per adsorbate: a free-energy correction from "
+            "Surface → Free-Energy Corrections, for ΔG instead of ΔE"
+        )
+        self.form.addRow("Covered slabs", self.text)
+        self.form.addRow("Clean slab energy (eV)", self.clean)
+        self.form.addRow("Reference per adsorbate (eV)", self.reference)
+        self.form.addRow("Sites in the cell", self.sites)
+        self.form.addRow("Correction per adsorbate", self.correction)
+
+    def _compute(self):
+        from lumacryst.analysis import surface_energetics as se
+
+        return se.adsorption(
+            se.parse_adsorption(self.text.toPlainText()),
+            _number(self.clean, "the clean slab's energy"),
+            _number(self.reference, "the reference energy"),
+            _number(self.sites, "the number of sites", optional=True),
+            self.correction.value(),
+        )
+
+    def _draw(self) -> None:
+        plots.draw_adsorption(self.figure, self.result)
+
+
+# ======================================================================== D21
+class SurfacePhaseWindow(_CellWindow):
+    title = "Surface Phase Diagram"
+    button = "Draw"
+    note = (
+        "Ab initio thermodynamics (Reuter & Scheffler 2001): the phase with the lowest "
+        "surface free energy (E − E_clean − n·E_ref − n·Δμ) / A is stable. Δμ comes from "
+        "the gas as "
+        "an ideal gas; vibrations of the surface are left out. For a slab covered on "
+        "both faces give twice the area."
+    )
+
+    def __init__(self, main=None):
+        super().__init__(main)
+        from lumacryst.analysis.surface_energetics import GASES
+
+        self.text = _text_box(ADSORPTION_EXAMPLE)
+        self.clean = QLineEdit("-100.000")
+        self.reference = QLineEdit("-4.930")
+        self.gas = QComboBox()
+        for name, gas in GASES.items():
+            self.gas.addItem(f"{name}  (supplies {gas.adsorbate})", name)
+        self.temperature = _spin(1.0, 3000.0, 600.0, 50.0, " K", 0)
+        self.view = QComboBox()
+        self.view.addItem("Surface free energy against the chemical potential", "lines")
+        self.view.addItem("Stable phase against temperature and pressure", "map")
+        self.form.addRow("Phases", self.text)
+        self.form.addRow("Clean slab energy (eV)", self.clean)
+        self.form.addRow("Reference per adsorbate (eV)", self.reference)
+        self.form.addRow("Area", self.area)
+        self.form.addRow(self.cell_note)
+        self.form.addRow("Gas", self.gas)
+        self.form.addRow("Pressure axis at", self.temperature)
+        self.form.addRow("Show", self.view)
+        self.view.currentIndexChanged.connect(lambda _i: self._redraw())
+        self.temperature.valueChanged.connect(lambda _v: self._redraw())
+
+    def _compute(self):
+        from lumacryst.analysis import surface_energetics as se
+
+        return se.surface_phases(
+            se.parse_adsorption(self.text.toPlainText()),
+            _number(self.clean, "the clean slab's energy"),
+            _number(self.reference, "the reference energy"),
+            self.area.value(),
+        )
+
+    def _text(self) -> str:
+        from lumacryst.analysis import surface_energetics as se
+
+        gas, t = self.gas.currentData(), self.temperature.value()
+        lines = [
+            self.result.summary(),
+            "",
+            f"At {t:.0f} K, Δμ = {float(se.delta_mu(gas, t)):+.3f} eV at 1 bar of {gas}.",
+        ]
+        for at, before, after in self.result.transitions:
+            lines.append(
+                f"  {self.result.phases[before].label} → "
+                f"{self.result.phases[after].label}: Δμ = {at:+.3f} eV, "
+                f"p = {se.pressure_at(gas, at, t):.2e} bar"
+            )
+        return "\n".join(lines)
+
+    def _redraw(self) -> None:
+        if self.result is not None:
+            self.summary.setPlainText(self._text())
+            self._draw()
+            self.canvas.draw_idle()
+
+    def _draw(self) -> None:
+        gas = self.gas.currentData()
+        if self.view.currentData() == "map":
+            plots.draw_phase_map(
+                self.figure, self.result, gas, np.linspace(200, 1400, 121), np.logspace(-15, 3, 91)
+            )
+        else:
+            plots.draw_surface_phases(
+                self.figure, self.result, gas=gas, temperature=self.temperature.value()
+            )
+
+
+# ======================================================================== local order
+class _AtomsWindow(_FigureWindow):
+    """One that works on the open structure and can colour or select by its result."""
+
+    property_name = ""
+
+    def __init__(self, main=None):
+        super().__init__(main)
+        self.colour_button = QPushButton("Colour Atoms")
+        self.colour_button.clicked.connect(lambda: self.colour())
+        self.buttons.addWidget(self.colour_button)
+
+    def atoms(self):
+        data = getattr(self.main, "data", None)
+        if data is None or data.structure is None:
+            raise ValueError("Open a structure first.")
+        return data.structure.to_ase()
+
+    def per_atom(self) -> np.ndarray:
+        raise NotImplementedError
+
+    def colour(self) -> bool:
+        from lumacryst.gui.strain_cluster_windows import _store
+
+        if self.result is None and self.compute() is None:
+            return False
+        return _store(self.main, self.property_name, self.per_atom())
+
+    def set_data(self, data) -> None:
+        self.result = None
+
+
+class ShortRangeOrderWindow(_AtomsWindow):
+    title = "Short-Range Order"
+    button = "Calculate"
+    property_name = "short_range_order"
+    note = (
+        "Warren–Cowley parameter 1 − P(j | i) / c_j per neighbour shell: 0 for a random "
+        "alloy, negative when the pair is found more often than chance. Colour Atoms "
+        "shows, for the first shell, each atom's share of unlike neighbours minus the "
+        "random share."
+    )
+
+    def __init__(self, main=None):
+        super().__init__(main)
+        self.count = _whole(1, 6, 2)
+        self.radii = QLineEdit("")
+        self.radii.setPlaceholderText("found from the distances; or e.g. 2.9 3.6 4.4")
+        self.radii.setToolTip(
+            "Outer radius of each shell in Å, for a liquid or a glass "
+            "where the shells are not separated by gaps"
+        )
+        self.form.addRow("Neighbour shells", self.count)
+        self.form.addRow("Shell radii (Å)", self.radii)
+
+    def _compute(self):
+        from lumacryst.analysis import local_order as lo
+
+        shells = None
+        text = self.radii.text().replace(",", " ").split()
+        if text:
+            try:
+                edges = [0.0, *[float(x) for x in text]]
+            except ValueError:
+                raise ValueError("The shell radii are numbers in Å, such as: 2.9 3.6") from None
+            shells = list(itertools.pairwise(edges))
+        return lo.short_range_order(self.atoms(), shells, self.count.value())
+
+    def per_atom(self) -> np.ndarray:
+        return self.result.per_atom[0]
+
+    def _draw(self) -> None:
+        plots.draw_short_range_order(self.figure, self.result)
+
+
+class SimilarityWindow(_AtomsWindow):
+    title = "Environment Similarity"
+    button = "Compare"
+    property_name = "similarity"
+    note = (
+        "Select one atom (or a few of one kind) and compare: every atom gets a number "
+        "from 0 to 1 for how alike its surroundings are, whatever the orientation. "
+        "One missing nearest neighbour lowers it by about 0.06."
+    )
+
+    def __init__(self, main=None):
+        super().__init__(main)
+        self.cutoff = _spin(1.5, 12.0, 5.0, 0.5, " Å", 1)
+        self.by_element = QCheckBox("Tell neighbours of different elements apart")
+        self.threshold = _spin(0.5, 1.0, 0.98, 0.01, "", 3)
+        select = QPushButton("Select Alike")
+        select.clicked.connect(lambda: self.select())
+        self.buttons.addWidget(select)
+        self.form.addRow("Look as far as", self.cutoff)
+        self.form.addRow("", self.by_element)
+        self.form.addRow("Alike means at least", self.threshold)
+
+    def _compute(self):
+        from lumacryst.analysis import local_order as lo
+
+        chosen = sorted(getattr(self.main, "selection", ()) or ())
+        if not chosen:
+            raise ValueError(
+                "Select the atom whose surroundings to compare with, then press Compare."
+            )
+        settings = lo.FingerprintSettings(
+            cutoff=self.cutoff.value(), by_element=self.by_element.isChecked()
+        )
+        return lo.similarity(self.atoms(), chosen, settings)
+
+    def per_atom(self) -> np.ndarray:
+        return self.result.values
+
+    def select(self) -> list[int]:
+        if self.result is None and self.compute() is None:
+            return []
+        atoms = [int(k) for k in self.result.alike(self.threshold.value())]
+        self.main.set_selection(atoms)
+        return atoms
+
+    def _draw(self) -> None:
+        plots.draw_distribution(
+            self.figure, self.result.values, "Similarity", self.threshold.value()
+        )
+
+
+class AngularOrderWindow(_AtomsWindow):
+    title = "Angular Order"
+    button = "Calculate"
+    property_name = "angular_order"
+    note = (
+        "Tetrahedral order q from the four nearest neighbours: 1 for diamond or ice, "
+        "0 on average for random directions. Planar order |ψₙ| over the neighbours in "
+        "an atom's own layer (perpendicular to c): 1 for a perfect n-fold arrangement."
+    )
+
+    def __init__(self, main=None):
+        super().__init__(main)
+        self.kind = QComboBox()
+        self.kind.addItem("Tetrahedral order q", "tetrahedral")
+        self.kind.addItem("Planar 6-fold |ψ6| (close-packed layer)", "psi6")
+        self.kind.addItem("Planar 4-fold |ψ4| (square layer)", "psi4")
+        self.kind.addItem("Planar 3-fold |ψ3| (honeycomb)", "psi3")
+        self.threshold = _spin(0.0, 1.0, 0.85, 0.05, "", 2)
+        self.below = QCheckBox("Select the atoms below it instead (the disordered ones)")
+        select = QPushButton("Select")
+        select.clicked.connect(lambda: self.select())
+        self.buttons.addWidget(select)
+        self.form.addRow("Measure", self.kind)
+        self.form.addRow("Threshold", self.threshold)
+        self.form.addRow("", self.below)
+
+    def _compute(self):
+        from lumacryst.analysis import local_order as lo
+
+        atoms = self.atoms()
+        kind = self.kind.currentData()
+        if kind == "tetrahedral":
+            return lo.angular_order(atoms, kind)
+        normal = atoms.cell[2] if atoms.cell.rank == 3 else (0, 0, 1)
+        return lo.angular_order(
+            atoms,
+            kind,
+            normal=np.cross(atoms.cell[0], atoms.cell[1]) if atoms.cell.rank == 3 else normal,
+        )
+
+    def per_atom(self) -> np.ndarray:
+        return self.result.values
+
+    def select(self) -> list[int]:
+        if self.result is None and self.compute() is None:
+            return []
+        v = np.nan_to_num(self.result.values, nan=-1.0)
+        at = self.threshold.value()
+        chosen = np.nonzero((v < at) if self.below.isChecked() else (v >= at))[0]
+        atoms = [int(k) for k in chosen]
+        self.main.set_selection(atoms)
+        return atoms
+
+    def _draw(self) -> None:
+        plots.draw_distribution(
+            self.figure,
+            self.result.values,
+            self.result.label,
+            self.threshold.value(),
+            span=(-3.0 if self.result.kind == "tetrahedral" else 0.0, 1.0),
+        )

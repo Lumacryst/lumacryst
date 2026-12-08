@@ -3244,6 +3244,47 @@ class MainWindow(QMainWindow):
             self.note_use(feature)
         return window
 
+    def _energetics_window(self, attribute: str, name: str, feature: str = ""):
+        """One of the surface-energetics or local-order windows, made once."""
+        from lumacryst.gui import energetics_windows
+
+        window = getattr(self, attribute, None)
+        if window is None:
+            window = getattr(energetics_windows, name)(self)
+            setattr(self, attribute, window)
+        window.set_data(self.data)
+        window.show()
+        window.raise_()
+        if feature:
+            self.note_use(feature)
+        return window
+
+    def show_surface_energy(self):
+        """Surface energy from slab energies (D19)."""
+        return self._energetics_window("surface_energy_window", "SurfaceEnergyWindow")
+
+    def show_adsorption_energy(self):
+        """Adsorption energy against coverage (D20)."""
+        return self._energetics_window("adsorption_energy_window", "AdsorptionEnergyWindow")
+
+    def show_surface_phases(self):
+        """Surface phase diagram by ab initio thermodynamics (D21)."""
+        return self._energetics_window("surface_phase_window", "SurfacePhaseWindow",
+                                       "surface_phases")  # fmt: skip
+
+    def show_short_range_order(self):
+        """Warren-Cowley short-range order (N11)."""
+        return self._energetics_window("sro_window", "ShortRangeOrderWindow", "sro")
+
+    def show_similarity(self):
+        """Environment similarity (N12)."""
+        return self._energetics_window("similarity_window", "SimilarityWindow")
+
+    def show_angular_order(self):
+        """Tetrahedral and planar angular order (N13)."""
+        return self._energetics_window("angular_order_window", "AngularOrderWindow",
+                                       "angular_order")  # fmt: skip
+
     def show_reaction_diagram(self):
         """Reaction and free-energy diagrams (D18)."""
         return self._post_window("reaction_window", "ReactionWindow")
@@ -4590,6 +4631,12 @@ class MainWindow(QMainWindow):
         r.bind("view.tool_labels", self.tool_labels_dialog)
         r.bind("help.palette", self.show_palette)
         r.bind("help.restore_defaults", lambda: self.restore_defaults())
+        r.bind("surface.surface_energy", self.show_surface_energy)
+        r.bind("surface.adsorption_energy", self.show_adsorption_energy)
+        r.bind("surface.phase_diagram", self.show_surface_phases)
+        r.bind("analyze.sro", self.show_short_range_order)
+        r.bind("analyze.similarity", self.show_similarity)
+        r.bind("analyze.angular_order", self.show_angular_order)
         r.bind("file.export_python", self.code_dialog)
         r.bind("view.slice", self.cut_dialog)
         r.bind("build.resolve_disorder", self.resolve_disorder)
