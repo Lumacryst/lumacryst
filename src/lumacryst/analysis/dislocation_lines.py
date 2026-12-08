@@ -18,11 +18,21 @@ papers, not from OVITO's implementation, and is simpler than it:
    where the crystal does (a surface, a grain boundary).
 4. The lines are followed from tetrahedron to tetrahedron and smoothed.
 
-What it does not do, which OVITO's DXA does: tell the partial dislocations of a
-dissociated dislocation apart. Lattice vectors are the only Burgers vectors it
-knows, so a pair of Shockley partials and the stacking fault between them are
-reported as the one perfect dislocation they add up to, somewhere in the ribbon.
-It knows fcc and bcc lattices.
+**Partial dislocations (fcc).** Across a stacking fault the crystal is shifted by a
+vector that is not a lattice vector: one of the Shockley vectors ⅙<112> lying in the
+fault's {111} plane (three of them differ by lattice vectors, so each plane has one
+shift and its opposite). An edge that touches an atom of the fault (one the template
+matching calls hcp) may therefore take a lattice vector *plus one of those eight
+shifts*, whichever is nearest; every other edge still takes a lattice vector. A
+circuit through perfect crystal, or one that crosses the same fault twice, still adds
+up to nothing; a circuit round the edge of a fault adds up to the Burgers vector of
+the partial that bounds it: ⅙<112> for a Shockley partial, ⅓<111> for a Frank
+partial (the same shift, seen with a different lattice vector), ⅙<110> for a
+stair-rod where two faults meet. A dissociated dislocation is then two lines with
+the fault between them, not one.
+
+It knows fcc and bcc lattices. Partials in bcc and hcp crystals are not looked for,
+and a twin boundary is a grain boundary here, not a fault.
 """
 
 from __future__ import annotations
@@ -33,6 +43,21 @@ from math import gcd
 import numpy as np
 
 LATTICES = ("fcc", "bcc")
+
+#: Edge and Burgers vectors are whole numbers in units of a / _SCALE: sixths for fcc,
+#: so that lattice vectors (multiples of ½) and Shockley shifts (⅙<112>) both fit.
+_SCALE = {"fcc": 6, "bcc": 2}
+
+#: The eight stacking-fault shifts of fcc in units of a/6: (s1, s2, −2·s3) lies in the
+#: plane (s1 s2 s3), and the three ⅙<112> of a plane differ by lattice vectors.
+_SHIFTS = np.array([(s1, s2, -2 * s3) for s1 in (1, -1) for s2 in (1, -1) for s3 in (1, -1)])
+
+#: What a Burgers vector of each family is called.
+NAMES = {
+    "fcc": {"½<110>": "perfect", "⅙<112>": "Shockley partial", "⅓<111>": "Frank partial",
+            "⅙<110>": "stair-rod", "⅓<100>": "Hirth"},
+    "bcc": {"½<111>": "perfect", "<100>": "perfect"},
+}  # fmt: skip
 
 #: Nearest-neighbour distance in units of the cubic lattice constant.
 _NEAREST = {"fcc": 1.0 / np.sqrt(2.0), "bcc": np.sqrt(3.0) / 2.0}
@@ -53,6 +78,12 @@ class DislocationLine:
     kind: str  # "open" (ends at junctions or where the crystal ends), "loop", "periodic"
     grain: int
     n_faces: int
+    lattice: str = ""
+
+    @property
+    def name(self) -> str:
+        """What this kind of dislocation is called (perfect, Shockley partial …)."""
+        return NAMES.get(self.lattice, {}).get(self.family, "other")
 
     @property
     def length(self) -> float:
@@ -119,22 +150,60 @@ class DislocationResult:
                  f"({self.lattice}, a = {self.a:.3f} Å, {self.n_grains} grain(s))"]  # fmt: skip
         if self.volume > 0:
             lines.append(f"dislocation density {self.density:.3e} m⁻²")
+        called = NAMES.get(self.lattice, {})
         for name, (count, length) in self.by_family().items():
-            lines.append(f"  {name}: {count} line(s), {length:.1f} Å")
+            what = f" ({called[name]})" if name in called else ""
+            lines.append(f"  {name}{what}: {count} line(s), {length:.1f} Å")
         return "\n".join(lines + self.notes)
 
 
 def family(burgers) -> str:
-    """Name of a Burgers vector's family, e.g. ``½<110>`` for (0.5, −0.5, 0)."""
-    doubled = np.rint(2.0 * np.abs(np.asarray(burgers, float))).astype(int)
-    doubled = np.sort(doubled)[::-1]
-    if not doubled.any():
+    """Name of a Burgers vector's family, e.g. ``½<110>`` for (0.5, −0.5, 0) and
+    ``⅙<112>`` for (1/6, −1/3, 1/6). ``burgers`` is in units of the lattice constant."""
+    from fractions import Fraction
+
+    sixths = np.rint(6.0 * np.abs(np.asarray(burgers, float))).astype(int)
+    if not sixths.any():
         return "0"
-    common = gcd(*(int(x) for x in doubled))
-    digits = "".join(str(int(x // common)) for x in doubled)
-    if common % 2 == 0:
-        return (f"{common // 2}" if common > 2 else "") + f"<{digits}>"
-    return ("½" if common == 1 else f"{common}/2") + f"<{digits}>"
+    # as families are written: the digits rising, zeros last (<112>, <110>, <100>)
+    sixths = np.array(sorted(sixths, key=lambda x: (x == 0, x)))
+    common = gcd(*(int(x) for x in sixths))
+    digits = "".join(str(int(x // common)) for x in sixths)
+    size = Fraction(common, 6)
+    glyphs = {Fraction(1, 6): "⅙", Fraction(1, 3): "⅓", Fraction(1, 2): "½",
+              Fraction(2, 3): "⅔", Fraction(1): ""}  # fmt: skip
+    head = glyphs.get(size, str(size))
+    return f"{head}<{digits}>"
+
+
+def _is_lattice(sixths: np.ndarray) -> np.ndarray:
+    """Rows of fcc vectors in units of a/6 that are lattice vectors."""
+    v = np.asarray(sixths, np.int64)
+    return (v % 3 == 0).all(axis=-1) & ((v.sum(axis=-1) // 3) % 2 == 0)
+
+
+def admissible(sixths, fault: bool) -> bool:
+    """May an fcc edge have this vector (units of a/6)? A lattice vector always; a
+    lattice vector plus a stacking-fault shift when the edge touches a fault."""
+    v = np.asarray(sixths, np.int64)
+    if bool(_is_lattice(v)):
+        return True
+    return bool(fault and _is_lattice(v[None, :] - _SHIFTS).any())
+
+
+def nearest_fault_vector(doubled: np.ndarray) -> np.ndarray:
+    """For fcc edges at a stacking fault: the nearest of the lattice vectors and the
+    lattice vectors plus a fault shift. ``doubled`` is in units of a/2 (as for
+    :func:`nearest_lattice_vector`); the answer is in units of a/6."""
+    v = np.asarray(doubled, float)
+    best = 3 * nearest_lattice_vector(v, "fcc")
+    error = ((3.0 * v - best) ** 2).sum(axis=1)
+    for shift in _SHIFTS:
+        trial = 3 * nearest_lattice_vector(v - shift / 3.0, "fcc") + shift
+        e = ((3.0 * v - trial) ** 2).sum(axis=1)
+        better = e < error - 1e-9
+        best[better], error[better] = trial[better], e[better]
+    return best
 
 
 # ---------------------------------------------------------------------------
@@ -205,7 +274,7 @@ def smooth_line(points: np.ndarray, kind: str, passes: int = 12) -> np.ndarray:
 def find_dislocations(
     atoms, *, lattice: str | None = None, a: float | None = None, threshold: float = 4.0,
     min_grain: int = 50, min_faces: int = 12, smooth: int = 12, max_atoms: int = 300_000,
-    progress=None, cancelled=None,
+    partials: bool = True, progress=None, cancelled=None,
 ) -> DislocationResult:  # fmt: skip
     """Find the dislocation lines in ``atoms`` (an ASE Atoms or LumaCryst Structure).
 
@@ -214,6 +283,9 @@ def find_dislocations(
     ``threshold`` (degrees) and ``min_grain`` (atoms) define the grains, as in grain
     segmentation. Loops and stubs of fewer than ``min_faces`` triangles are noise
     from the cores and are dropped. ``smooth`` is the number of smoothing passes.
+    ``partials`` (fcc): let edges at a stacking fault carry the fault's shift, so that
+    partial dislocations are found as lines of their own; without it a dissociated
+    dislocation is reported as the one perfect dislocation it adds up to.
     """
     from lumacryst.analysis import grains, ptm
     from lumacryst.analysis.surface_mesh import (
@@ -252,11 +324,17 @@ def find_dislocations(
     good = names == lattice
     if good.sum() < 20:
         raise DislocationError(f"hardly any atom has the {lattice} structure")
-    n_hcp = int((names == "hcp").sum())
+    faulted = (names == "hcp") if lattice == "fcc" else np.zeros(n, bool)
+    n_hcp = int(faulted.sum())
     if lattice == "fcc" and n_hcp > max(10, n // 200):
         notes.append(
-            f"{n_hcp} atoms are hcp (stacking faults or twins). A dislocation split "
-            "into partials is reported as the one perfect dislocation it adds up to."
+            f"{n_hcp} atoms are hcp (stacking faults or twins)."
+            + (
+                ""
+                if partials
+                else " A dislocation split into partials is reported as "
+                "the one perfect dislocation it adds up to."
+            )
         )
     try:
         seg = grains.segment(atoms, report.orientation, good, threshold=threshold,
@@ -329,10 +407,18 @@ def find_dislocations(
     g0, g1 = grain[edges[:, 0]], grain[edges[:, 1]]
     valid = short & (g0 >= 0) & (g0 == g1)
     vectors = np.zeros((len(edges), 3), np.int64)
+    # edges that touch a stacking fault, which may carry its shift
+    fine = valid & (faulted[edges[:, 0]] | faulted[edges[:, 1]]) & bool(partials)
     if valid.any():
         mean_frame = 0.5 * (frames[edges[valid, 0]] + frames[edges[valid, 1]])
         in_crystal = np.einsum("eij,ej->ei", mean_frame, span[valid])
-        vectors[valid] = nearest_lattice_vector(2.0 * in_crystal / a, lattice)
+        scale = _SCALE[lattice]
+        vectors[valid] = (scale // 2) * nearest_lattice_vector(2.0 * in_crystal / a, lattice)
+        if fine.any():
+            at_fault = fine[valid]
+            found = vectors[valid]
+            found[at_fault] = nearest_fault_vector(2.0 * in_crystal[at_fault] / a)
+            vectors[valid] = found
 
     # 4. faces. Going anticlockwise round a face, seen from outside its tetrahedron,
     # the lattice vectors add up to minus the Burgers vector of the line leaving
@@ -381,7 +467,7 @@ def find_dislocations(
     # a small loop round itself. Changing one edge's vector by a lattice vector
     # changes no Burgers circuit that does not pass next to it, so each edge takes
     # the vector that leaves the fewest of its faces pierced.
-    _settle(vectors, burgers, f_edges, f_coef, f_valid, valid)
+    _settle(vectors, burgers, f_edges, f_coef, f_valid, valid, fine if lattice == "fcc" else None)
     if cancelled and cancelled():
         raise DislocationError("cancelled")
 
@@ -461,9 +547,10 @@ def find_dislocations(
             dropped += 1
             continue
         g = int(grain[own[origin, 0]])
-        vector = b / 2.0
+        vector = b / float(_SCALE[lattice])
         lab = a * (grain_frames[g].T @ vector) if g >= 0 else np.zeros(3)
-        lines.append(DislocationLine(smooth_line(path, kind, smooth), vector, lab, kind, g, faces))
+        lines.append(DislocationLine(smooth_line(path, kind, smooth), vector, lab, kind, g,
+                                     faces, lattice))  # fmt: skip
     lines.sort(key=lambda line: -line.length)
     volume = float(abs(np.linalg.det(cell))) if inv is not None else 0.0
     if volume and not pbc.all():
@@ -471,9 +558,11 @@ def find_dislocations(
     return DislocationResult(lines, lattice, a, volume, n, n_grains, dropped, good, notes)
 
 
-def _settle(vectors, burgers, f_edges, f_coef, f_valid, e_valid) -> int:
+def _settle(vectors, burgers, f_edges, f_coef, f_valid, e_valid, fine=None) -> int:
     """Change edge vectors, one at a time, wherever that leaves fewer faces pierced.
-    Updates ``vectors`` and ``burgers`` in place; returns the number of changes."""
+    Updates ``vectors`` and ``burgers`` in place; returns the number of changes.
+    ``fine`` (fcc, vectors in sixths): which edges touch a stacking fault; a change is
+    made only if the edge may have the new vector (see :func:`admissible`)."""
     faces = np.nonzero(f_valid)[0]
     entry_edge = f_edges[faces].reshape(-1)
     entry_face = np.repeat(faces, 3)
@@ -501,6 +590,8 @@ def _settle(vectors, burgers, f_edges, f_coef, f_valid, e_valid) -> int:
         if counts[best] <= idle:
             continue
         delta = -values[best]
+        if fine is not None and not admissible(vectors[e] + delta, bool(fine[e])):
+            continue
         vectors[e] += delta
         burgers[fs] += cs[:, None] * delta
         changes += 1

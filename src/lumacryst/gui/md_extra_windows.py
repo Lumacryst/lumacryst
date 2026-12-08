@@ -507,6 +507,7 @@ LINE_COLUMNS = (
     "#",
     "Burgers vector",
     "Family",
+    "Kind",
     "Length (Å)",
     "Character",
     "Angle (°)",
@@ -514,7 +515,10 @@ LINE_COLUMNS = (
     "b in space (Å)",
 )
 FAMILY_COLOURS = {"½<110>": "#2a6fdb", "½<111>": "#2a9d4a", "<100>": "#d6336c",
-                  "<110>": "#e8890c", "½<112>": "#8e5bb5", "<111>": "#b8860b"}  # fmt: skip
+                  "<110>": "#e8890c", "½<112>": "#8e5bb5", "<111>": "#b8860b",
+                  # fcc partials: Shockley, Frank, stair-rod, Hirth
+                  "⅙<112>": "#1a9e77", "⅓<111>": "#00a6d6", "⅙<110>": "#d95f9c",
+                  "⅓<100>": "#e6ab02"}  # fmt: skip
 
 
 def family_colour(name: str) -> tuple[float, float, float, float]:
@@ -561,6 +565,12 @@ class DislocationsWindow(_ReportWindow):
                                  "lines inside the crystal can be seen")  # fmt: skip
         self.hide_box.toggled.connect(lambda _on: self.hide_crystal())
         self.form.addRow("", self.hide_box)
+        self.partials = QCheckBox("Tell partial dislocations apart (fcc)")
+        self.partials.setChecked(True)
+        self.partials.setToolTip("Shockley, Frank and stair-rod partials at stacking faults "
+                                 "are found as lines of their own. Off: each dissociated "
+                                 "dislocation is one perfect dislocation")  # fmt: skip
+        self.form.addRow("", self.partials)
         self._hid: set[int] = set()
         self.button("Export Lines…", self.export_dialog)
         self.table = QTableWidget(0, len(LINE_COLUMNS))
@@ -572,9 +582,9 @@ class DislocationsWindow(_ReportWindow):
         self.body.addWidget(self.table, 2)
         self.finish("A Burgers circuit round every triangle of a triangulation of the atoms, "
                     "in fcc and bcc crystals. Burgers vectors are in units of the lattice "
-                    "constant, in the crystal's axes. Partial dislocations are not told "
-                    "apart: a dissociated dislocation is drawn as one line in its stacking "
-                    "fault. Make the atoms small or translucent to see the lines.")  # fmt: skip
+                    "constant, in the crystal's axes. In fcc a dissociated dislocation is "
+                    "drawn as its two partials with the stacking fault between them. Make "
+                    "the atoms small or translucent to see the lines.")  # fmt: skip
 
     def _compute(self, s):
         from lumacryst.analysis.dislocation_lines import find_dislocations
@@ -582,7 +592,7 @@ class DislocationsWindow(_ReportWindow):
         atoms = s.to_ase()
         args = {"lattice": self.lattice.currentData(), "a": self.constant.value() or None,
                 "threshold": self.threshold.value(), "min_faces": self.min_faces.value(),
-                "smooth": self.smooth.value()}  # fmt: skip
+                "smooth": self.smooth.value(), "partials": self.partials.isChecked()}  # fmt: skip
         if self.main is not None and len(atoms) > 2000:
             from lumacryst.gui import loader
 
@@ -636,8 +646,8 @@ class DislocationsWindow(_ReportWindow):
         for r, line in enumerate(lines):
             vector = " ".join(f"{v:+.3g}" for v in line.burgers)
             space = " ".join(f"{v:+.3f}" for v in line.burgers_lab)
-            row = (r + 1, f"[{vector}]", line.family, round(line.length, 2), line.character,
-                   round(line.angle, 1), shapes[line.kind], space)  # fmt: skip
+            row = (r + 1, f"[{vector}]", line.family, line.name, round(line.length, 2),
+                   line.character, round(line.angle, 1), shapes[line.kind], space)  # fmt: skip
             for c, value in enumerate(row):
                 item = QTableWidgetItem()
                 item.setData(Qt.ItemDataRole.DisplayRole, value)
