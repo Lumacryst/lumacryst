@@ -3446,6 +3446,20 @@ class MainWindow(QMainWindow):
         """Genetic-algorithm search for the best chemical ordering (D12)."""
         return self._post_window("genetic_window", "GeneticWindow", "genetic")
 
+    def show_adlayer_search(self):
+        """Genetic search for the best arrangement of adsorbates (D12)."""
+        return self._post_window("adlayer_search_window", "AdlayerSearchWindow", "genetic")
+
+    def show_exchange(self):
+        """Exchange constants from the energies of magnetic arrangements (L04)."""
+        from lumacryst.gui.exchange_window import ExchangeWindow
+
+        if getattr(self, "exchange_window", None) is None:
+            self.exchange_window = ExchangeWindow(self)
+        self.exchange_window.show()
+        self.exchange_window.raise_()
+        return self.exchange_window
+
     def show_anisotropy(self):
         """Magnetic anisotropy energy from spin-orbit runs (L04)."""
         from lumacryst.gui.anisotropy_window import AnisotropyWindow
@@ -4861,6 +4875,8 @@ class MainWindow(QMainWindow):
         r.bind("elec.anisotropy", self.show_anisotropy)
         r.bind("surface.reaction", self.show_reaction_diagram)
         r.bind("surface.ga", self.show_genetic)
+        r.bind("surface.adlayer_search", self.show_adlayer_search)
+        r.bind("elec.exchange", self.show_exchange)
         r.bind("analyze.leed", self.show_leed)
         r.bind("elec.elastic_surface", self.show_elastic_surface)
         r.bind("elec.bands3d", self.show_band_surfaces)

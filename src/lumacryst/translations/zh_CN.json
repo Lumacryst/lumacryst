@@ -1294,5 +1294,17 @@
  "e.g. O or Ti O": "例如 O 或 Ti O",
  "e.g. c,a,b or a-b,a+b,c;0,0,1/4": "例如 c,a,b 或 a-b,a+b,c;0,0,1/4",
  "k-points each way": "每个方向的 k 点数",
- "k-points each way (model)": "每个方向的 k 点数（模型）"
+ "k-points each way (model)": "每个方向的 k 点数（模型）",
+ "Adlayer Search": "吸附层搜索",
+ "All sites": "所有位点",
+ "At least apart": "最小间距",
+ "Bridge sites": "桥位",
+ "Exchange Constants": "交换常数",
+ "Hollow and bridge sites": "空位和桥位",
+ "Hollow sites": "空位",
+ "OUTCAR.gz": "OUTCAR.gz",
+ "On-top sites": "顶位",
+ "Place the Best Arrangement": "放置最佳排布",
+ "Shells of neighbours": "近邻壳层数",
+ "Spin S (0: leave out)": "自旋 S（0：不计）"
 }

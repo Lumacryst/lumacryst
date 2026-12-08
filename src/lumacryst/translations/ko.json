@@ -1294,5 +1294,17 @@
  "e.g. O or Ti O": "예: O 또는 Ti O",
  "e.g. c,a,b or a-b,a+b,c;0,0,1/4": "예: c,a,b 또는 a-b,a+b,c;0,0,1/4",
  "k-points each way": "방향당 k점 수",
- "k-points each way (model)": "방향당 k점 수 (모형)"
+ "k-points each way (model)": "방향당 k점 수 (모형)",
+ "Adlayer Search": "흡착층 탐색",
+ "All sites": "모든 자리",
+ "At least apart": "최소 간격",
+ "Bridge sites": "브리지 자리",
+ "Exchange Constants": "교환 상수",
+ "Hollow and bridge sites": "할로 및 브리지 자리",
+ "Hollow sites": "할로 자리",
+ "OUTCAR.gz": "OUTCAR.gz",
+ "On-top sites": "온톱 자리",
+ "Place the Best Arrangement": "최적 배치 적용",
+ "Shells of neighbours": "이웃 껍질 수",
+ "Spin S (0: leave out)": "스핀 S (0: 생략)"
 }

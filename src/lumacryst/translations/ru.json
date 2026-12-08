@@ -1294,5 +1294,17 @@
  "e.g. O or Ti O": "напр. O или Ti O",
  "e.g. c,a,b or a-b,a+b,c;0,0,1/4": "напр. c,a,b или a-b,a+b,c;0,0,1/4",
  "k-points each way": "k-точек по каждому направлению",
- "k-points each way (model)": "k-точек по каждому направлению (модель)"
+ "k-points each way (model)": "k-точек по каждому направлению (модель)",
+ "Adlayer Search": "Поиск адсорбционного слоя",
+ "All sites": "Все позиции",
+ "At least apart": "Не ближе чем",
+ "Bridge sites": "Мостиковые позиции",
+ "Exchange Constants": "Обменные константы",
+ "Hollow and bridge sites": "Полостные и мостиковые позиции",
+ "Hollow sites": "Полостные позиции",
+ "OUTCAR.gz": "OUTCAR.gz",
+ "On-top sites": "Позиции над атомом",
+ "Place the Best Arrangement": "Разместить лучшее расположение",
+ "Shells of neighbours": "Оболочки соседей",
+ "Spin S (0: leave out)": "Спин S (0: не учитывать)"
 }

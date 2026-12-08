@@ -125,6 +125,8 @@ jobs:
         run: python validation/dislocation_lines.py
       - name: Core-shell models, space-group settings, Berry curvature and spin texture
         run: python validation/later_core.py
+      - name: Exchange constants vs a pair-by-pair Heisenberg sum; adlayer search vs every arrangement
+        run: python validation/exchange_adlayer.py
 
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})
