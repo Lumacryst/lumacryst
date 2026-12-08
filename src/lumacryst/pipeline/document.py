@@ -112,6 +112,17 @@ class BuildSource:
             return f"{'/'.join(str(n) for n in names)} stacked {p.get('stacking', 'AB')}"
         if self.builder == "moire":
             return f"{p.get('layer', 'graphene')} twisted {float(p.get('angle', 0)):.2f}°"
+        if self.builder == "stepped":
+            from lumacryst.builders import stepped
+
+            kind = p.get("kind", "miller")
+            if kind == "family":
+                hkl = stepped.stepped_miller(p["family"], int(p["n"]))
+            elif kind == "kinked":
+                hkl = stepped.kinked_miller(int(p["terrace"]), int(p["step"]), int(p["kink"]))
+            else:
+                hkl = tuple(p.get("hkl", (1, 1, 1)))
+            return f"{p.get('symbol', '')}({''.join(str(x) for x in hkl)})"
         if self.builder == "spacegroup":
             from lumacryst.builders.spacegroup import symbol
 
@@ -179,6 +190,12 @@ def _spacegroup(**p):
     return build_from_spacegroup(**p)
 
 
+def _stepped(**p):
+    from lumacryst.builders.stepped import build_from_params
+
+    return build_from_params(**p)
+
+
 def _sketch(**p):
     from lumacryst.builders.sketch import build_sketch
 
@@ -187,7 +204,8 @@ def _sketch(**p):
 
 BUILDERS = {"bulk": _bulk, "surface": _surface, "nanoparticle": _nanoparticle,
             "spacegroup": _spacegroup, "molecule": _molecule, "moire": _moire,
-            "lowdim": _lowdim, "stack": _stack, "sketch": _sketch}  # fmt: skip
+            "lowdim": _lowdim, "stack": _stack, "sketch": _sketch,
+            "stepped": _stepped}  # fmt: skip
 
 Source = FileSource | MemorySource | BuildSource
 

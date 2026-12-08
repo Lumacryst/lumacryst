@@ -3285,6 +3285,36 @@ class MainWindow(QMainWindow):
         return self._energetics_window("angular_order_window", "AngularOrderWindow",
                                        "angular_order")  # fmt: skip
 
+    def stepped_dialog(self, kind: str = "family"):
+        """Surface → Stepped / Kinked Surface (D22, D23)."""
+        from lumacryst.gui.steps_dialogs import SteppedSurfaceDialog
+
+        dlg = SteppedSurfaceDialog(self, kind)
+        if exec_modal(dlg):
+            self.build_new("stepped", **dlg.params())
+        return dlg
+
+    def reconstruct_dialog(self):
+        """Surface → Reconstruction (D24)."""
+        from lumacryst.gui.steps_dialogs import ReconstructDialog
+
+        dlg = ReconstructDialog(self)
+        if exec_modal(dlg):
+            self.apply_step(dlg.step())
+        return dlg
+
+    def show_pores(self, view: str = "sizes"):
+        """Analyze → Pores (N14, N15, N16): one window, three views."""
+        from lumacryst.gui.pores_window import PoresWindow
+
+        if getattr(self, "pores_window", None) is None:
+            self.pores_window = PoresWindow(self)
+        self.pores_window.set_data(self.data)
+        self.pores_window.show_view(view)
+        self.pores_window.show()
+        self.pores_window.raise_()
+        return self.pores_window
+
     def show_reaction_diagram(self):
         """Reaction and free-energy diagrams (D18)."""
         return self._post_window("reaction_window", "ReactionWindow")
@@ -4634,6 +4664,12 @@ class MainWindow(QMainWindow):
         r.bind("surface.surface_energy", self.show_surface_energy)
         r.bind("surface.adsorption_energy", self.show_adsorption_energy)
         r.bind("surface.phase_diagram", self.show_surface_phases)
+        r.bind("surface.stepped", lambda: self.stepped_dialog("family"))
+        r.bind("surface.kinked", lambda: self.stepped_dialog("kinked"))
+        r.bind("surface.reconstruct", self.reconstruct_dialog)
+        r.bind("analyze.pores", lambda: self.show_pores("sizes"))
+        r.bind("analyze.pore_volume", lambda: self.show_pores("access"))
+        r.bind("analyze.channels", lambda: self.show_pores("channels"))
         r.bind("analyze.sro", self.show_short_range_order)
         r.bind("analyze.similarity", self.show_similarity)
         r.bind("analyze.angular_order", self.show_angular_order)
