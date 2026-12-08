@@ -50,3 +50,32 @@ def set(key: str, value: Any) -> None:
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
     tmp.replace(path)  # atomic: a crash never leaves half a file
+
+
+#: Settings that are how the app looks, as opposed to things the user pointed it to
+#: (a POTCAR library, an API key) or told it (crash reporting, disabled plugins).
+APPEARANCE = ("style", "theme", "ribbon_labels", "language")
+BACKUP_NAME = "settings.backup.json"
+
+
+def reset(everything: bool = False) -> list[str]:
+    """Put settings back to their defaults; returns the names that were removed.
+
+    By default only the appearance goes (drawing style, canvas, colours, theme, ribbon
+    labels, language). ``everything`` also forgets the POTCAR folder, API keys, recent
+    files and the rest. The file as it was is kept beside it as
+    ``settings.backup.json``, so a reset can be taken back by hand.
+    """
+    data = load()
+    gone = sorted(data) if everything else sorted(k for k in data if k in APPEARANCE)
+    if not gone:
+        return []
+    path = settings_path()
+    path.with_name(BACKUP_NAME).write_text(
+        json.dumps(data, indent=2, sort_keys=True), encoding="utf-8"
+    )
+    kept = {k: v for k, v in data.items() if k not in gone}
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(kept, indent=2, sort_keys=True), encoding="utf-8")
+    tmp.replace(path)
+    return gone

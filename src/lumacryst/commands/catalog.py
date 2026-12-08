@@ -127,6 +127,8 @@ def standard_commands() -> list[Command]:
         C("help.plugins", "Plugins", "Home", "Help", "puzzle",
           "What plugins are loaded, what they add, and why one did not load (O04)",
           size="small"),
+        C("help.restore_defaults", "Restore Defaults", "Home", "Help", "history",
+          "Put the remembered settings back as they were when LumaCryst was installed"),
         C("help.palette", "Find Tool", "Home", "Help", "search",
           "Search every tool by name", shortcut="Ctrl+K", size="small"),
         # ================================================================ View

@@ -4320,6 +4320,57 @@ class MainWindow(QMainWindow):
         if any(k in REMEMBERED_FIELDS for k in changes):
             self.remember_style()
 
+    def restore_defaults(self, everything: bool | None = None) -> list[str]:
+        """Help → Restore Defaults: forget the remembered settings.
+
+        Asks which (``everything`` None): only how things look, or also what the app
+        was pointed to (POTCAR folder, API key, recent files). The open structures are
+        not touched; their look goes back to the defaults at once."""
+        from lumacryst.core import settings
+        from lumacryst.gui import ribbon as ribbon_module
+        from lumacryst.visual.build import Style
+
+        if everything is None:
+            box = QMessageBox(self)
+            box.setWindowTitle("Restore Defaults")
+            box.setIcon(QMessageBox.Icon.Question)
+            box.setText("Which settings should go back to their defaults?")
+            box.setInformativeText(
+                "Appearance: drawing style, colours, canvas, legend and scale bar, "
+                "theme, ribbon labels and language.\n\n"
+                "Everything: also the POTCAR folder, the Materials Project key, recent "
+                "files, crash reporting and disabled plugins.\n\n"
+                "Open structures and saved projects are not changed. The settings as "
+                f"they are now are kept in {settings.BACKUP_NAME} beside the settings file."
+            )
+            look = box.addButton("Appearance", QMessageBox.ButtonRole.AcceptRole)
+            whole = box.addButton("Everything", QMessageBox.ButtonRole.DestructiveRole)
+            box.addButton(QMessageBox.StandardButton.Cancel)
+            box.exec()
+            if box.clickedButton() not in (look, whole):
+                return []
+            everything = box.clickedButton() is whole
+        try:
+            gone = settings.reset(everything)
+        except OSError as e:
+            QMessageBox.warning(self, "Restore Defaults", f"The settings could not be written: {e}")
+            return []
+        fresh = Style()
+        self.style_ = replace(self.style_, **{f: getattr(fresh, f) for f in REMEMBERED_FIELDS})
+        theme.apply_mode("system")
+        self.ribbon.set_labels(ribbon_module.DEFAULT_LABELS, remember=False)
+        if everything:
+            self._fill_recent_menu()
+        if self.data is not None:
+            self.refresh()
+        else:
+            self._draw_empty()
+        self._sync_checks()
+        self.statusBar().showMessage(
+            "Settings restored to their defaults" if gone else "The settings were already "
+            "at their defaults", 8000)  # fmt: skip
+        return gone
+
     def remember_style(self) -> None:
         """Save how the user likes the canvas, so the next session opens that way."""
         from lumacryst.core import settings
@@ -4538,6 +4589,7 @@ class MainWindow(QMainWindow):
         r.bind("view.theme", self.set_dark_theme)
         r.bind("view.tool_labels", self.tool_labels_dialog)
         r.bind("help.palette", self.show_palette)
+        r.bind("help.restore_defaults", lambda: self.restore_defaults())
         r.bind("file.export_python", self.code_dialog)
         r.bind("view.slice", self.cut_dialog)
         r.bind("build.resolve_disorder", self.resolve_disorder)
