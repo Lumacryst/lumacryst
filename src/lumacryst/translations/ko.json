@@ -1769,5 +1769,10 @@
  "the reference structure, same atoms in the same order": "기준 구조, 같은 원자가 같은 순서로",
  "usually blank; for an oxide, e.g. Ti O": "보통 비워 둠; 산화물의 경우 예: Ti O",
  "z > 12 and element == 'O'": "z > 12 and element == 'O'",
- "ΔG_OOH − ΔG_OH, the scaling the volcano line is drawn with": "ΔG_OOH − ΔG_OH, 볼케이노 선을 그리는 데 쓰는 스케일링"
+ "ΔG_OOH − ΔG_OH, the scaling the volcano line is drawn with": "ΔG_OOH − ΔG_OH, 볼케이노 선을 그리는 데 쓰는 스케일링",
+ "Back": "뒤로",
+ "Search the guide": "가이드 검색",
+ "User Guide": "사용자 가이드",
+ "User Guide: search": "사용자 가이드: 검색",
+ "How to use LumaCryst: the guide, shown inside the app and searchable": "LumaCryst 사용법: 앱 안에서 보여 주고 검색할 수 있는 가이드"
 }

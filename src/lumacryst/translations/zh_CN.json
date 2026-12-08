@@ -1769,5 +1769,10 @@
  "the reference structure, same atoms in the same order": "参考结构，原子相同且顺序相同",
  "usually blank; for an oxide, e.g. Ti O": "通常留空；对氧化物，例如 Ti O",
  "z > 12 and element == 'O'": "z > 12 and element == 'O'",
- "ΔG_OOH − ΔG_OH, the scaling the volcano line is drawn with": "ΔG_OOH − ΔG_OH，绘制火山曲线所用的标度关系"
+ "ΔG_OOH − ΔG_OH, the scaling the volcano line is drawn with": "ΔG_OOH − ΔG_OH，绘制火山曲线所用的标度关系",
+ "Back": "返回",
+ "Search the guide": "搜索指南",
+ "User Guide": "用户指南",
+ "User Guide: search": "用户指南：搜索",
+ "How to use LumaCryst: the guide, shown inside the app and searchable": "LumaCryst 的使用方法：在应用内显示并可搜索的指南"
 }

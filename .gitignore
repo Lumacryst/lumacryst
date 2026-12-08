@@ -18,3 +18,4 @@ Thumbs.db
 *.swp
 # local test outputs
 tests/_output/
+site/

@@ -1,0 +1,85 @@
+# Electronic structure
+
+LumaCryst does not run density-functional calculations. It writes the inputs, and
+reads and analyses what comes back. The one exception is quick, approximate
+relaxation with a built-in or machine-learned potential.
+
+## Writing inputs
+
+**Electronic → VASP Inputs** is a wizard for the open structure:
+
+- the task: relaxation, static run, band structure (as two folders, SCF then
+  bands), DOS, hybrid-functional bands, partial charges;
+- functional and dispersion correction; spin, starting moments and +U, with
+  antiferromagnetic orders listed for you;
+- k-points from a spacing, one k-point along vacuum;
+- POTCARs assembled from **your own** POTCAR folder (chosen once, remembered). With
+  no folder set, a `POTCAR.spec` lists the symbols in order;
+- an INCAR in which every line carries a comment, which you can edit before writing.
+
+| Tool | Writes |
+|---|---|
+| **Electronic → k-Points** | Meshes and band paths |
+| **Electronic → MAGMOM / +U** | Moments and DFT+U settings |
+| **Electronic → Other Codes** | Quantum ESPRESSO, LAMMPS, CASTEP, ABINIT, FHI-aims and more, saying what each file does *not* contain |
+| **Electronic → Job Script** | A SLURM or PBS script |
+| **Electronic → Interpolate a Path** | NEB images between two structures, linear or IDPP |
+
+The same from a terminal: `lumacryst vasp-inputs POSCAR -o relax --task relax`.
+
+## Relaxing and vibrating in the app
+
+**Electronic → Quick Relax** pushes a structure downhill with EMT or, if you have
+installed one, a machine-learned potential. It is for settling a hand-built
+structure before writing inputs, not for energies you would quote.
+**Electronic → Vibrations** computes frequencies by finite differences and the
+thermochemistry from them.
+
+## Bands and densities of states
+
+Open a `vasprun.xml`. Then:
+
+| Tool | Shows |
+|---|---|
+| **Electronic → Band Structure**, **Electronic → DOS**, **Electronic → Band Gap** | Bands with projections (fat bands), total and projected DOS, the gap and its edges |
+| **Electronic → Effective Mass** | Parabolic fits at the band edges |
+| **Electronic → Brillouin Zone** | The zone with the k-path, to turn |
+| **Electronic → 3D Bands** | Bands of a 2D material as surfaces |
+| **Electronic → Fermi Surface** | Fermi-surface sheets from a uniform-mesh run |
+| **Electronic → Unfold Bands** | The primitive-cell bands of a supercell, from its WAVECAR |
+| **Electronic → COHP** | Bonding analysis from LOBSTER files |
+| **Electronic → Berry Curvature**, **Electronic → Spin Texture** | From a Wannier90 `_hr.dat` or a spin-orbit PROCAR |
+
+## Charge densities and potentials
+
+Open a CHGCAR, LOCPOT, ELFCAR, PARCHG or cube file.
+
+| Tool | Does |
+|---|---|
+| **Electronic → Isosurfaces** | Levels, colours, positive and negative lobes; or the whole field as a cloud |
+| **Electronic → Slices** | A 2D map through any (hkl) plane, with contours |
+| **Electronic → Density Difference** | AB − A − B, and the charge displaced across each plane |
+| **Electronic → Bader Charges** | Charges from your own `bader` program |
+| **Electronic → Wavefunction Grid**, **Electronic → Wavefunctions** | One state of a WAVECAR in real space; character and localisation of states |
+| **Electronic → Convert Grid** | CHGCAR, cube and XSF into one another |
+| **Electronic → Work Function** | Planar and macroscopic averages; the vacuum level and work function of a slab |
+| **Electronic → Potential Alignment** | Defect alignment and band offsets |
+
+## Properties
+
+| Tool | From | Gives |
+|---|---|---|
+| **Electronic → Equation of State** | Energies at several volumes | V₀, B₀, B₀′; also writes the strained inputs |
+| **Electronic → Elastic Constants** | Strained runs | Cᵢⱼ, moduli, Born stability; also writes the strained inputs |
+| **Electronic → Elastic Anisotropy** | Cᵢⱼ | Young's modulus and others in every direction, as 3D surfaces |
+| **Electronic → Phonons** | Forces from the app or DFT (needs the `phonons` extra) | Bands, DOS, thermal properties, animated modes |
+| **Electronic → Optical** | A run with the dielectric function | Absorption, refractive index, reflectivity |
+| **Electronic → Piezoelectric** | A LEPSILON run | e and d tensors |
+| **Electronic → Magnetism** | A spin-polarised OUTCAR | Site moments and the magnetic order |
+| **Electronic → Anisotropy** | Spin-orbit runs along several directions | Magnetic anisotropy energy |
+| **Electronic → Exchange Constants** | Runs of several magnetic arrangements | Heisenberg exchange constants |
+| **Electronic → Defect Energies** | Charged-defect energies | Formation energies and transition levels |
+| **Electronic → Phase Diagram** | Typed energies, or the Materials Project | Convex-hull and Pourbaix diagrams |
+
+Boltzmann transport (Seebeck coefficient, conductivity) is a separate plugin; see
+[Scripting → Plugins](scripting.md#plugins).

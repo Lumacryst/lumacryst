@@ -1769,5 +1769,10 @@
  "the reference structure, same atoms in the same order": "опорная структура, те же атомы в том же порядке",
  "usually blank; for an oxide, e.g. Ti O": "обычно пусто; для оксида, напр. Ti O",
  "z > 12 and element == 'O'": "z > 12 and element == 'O'",
- "ΔG_OOH − ΔG_OH, the scaling the volcano line is drawn with": "ΔG_OOH − ΔG_OH — масштабирование, по которому строится линия вулкана"
+ "ΔG_OOH − ΔG_OH, the scaling the volcano line is drawn with": "ΔG_OOH − ΔG_OH — масштабирование, по которому строится линия вулкана",
+ "Back": "Назад",
+ "Search the guide": "Поиск по руководству",
+ "User Guide": "Руководство пользователя",
+ "User Guide: search": "Руководство пользователя: поиск",
+ "How to use LumaCryst: the guide, shown inside the app and searchable": "Как пользоваться LumaCryst: руководство, показанное в приложении, с поиском"
 }

@@ -1,0 +1,93 @@
+# The window
+
+![The parts of the window](../images/window.png)
+
+From top to bottom: the menu bar, the **ribbon** with its tabs of tools, the **tabs**
+of open structures, the **view**, and the status bar. Panels dock at the sides when
+you open them.
+
+## The ribbon
+
+The ribbon has eight tabs. Each holds groups of tools for one kind of work.
+
+| Tab | For |
+|---|---|
+| **Home** | Files, undo, selecting, exporting, help |
+| **View** | How the structure is drawn; the camera; panels |
+| **Build** | Making and editing structures |
+| **Surface** | Slabs, adsorbates, surface thermodynamics, electrochemistry |
+| **Analyze** | Geometry, symmetry, structure identification, simulated experiments |
+| **Electronic** | Calculation inputs and results: bands, densities, properties |
+| **Dynamics** | Trajectories and molecular dynamics |
+| **Render** | Publication pictures |
+
+Tools are shown as icons. Rest the pointer on one to read its name, what it does and
+its shortcut; the same text appears in the status bar. If you prefer names beside
+the icons, choose **View → Tool Labels**. Double-click a tab to fold the ribbon away
+and give the view more room.
+
+### Greyed-out tools
+
+A tool that cannot work on what is open is greyed out rather than hidden, and its
+tooltip says why: *Needs a slab or cluster; the current structure looks like a
+bulk.* LumaCryst works out for itself whether a structure is a bulk crystal, a slab,
+a wire, a cluster or a molecule, from the vacuum around it, and whether it carries a
+trajectory, volumetric data or calculation results.
+
+### Find Tool
+
+**Home → Find Tool** (Ctrl+K) searches every tool by its name, its tab or what it
+does, in English or in the language you chose. Press Enter to run the highlighted
+one. Unavailable tools are listed too, with the reason.
+
+## Tabs of structures
+
+Every file you open and every structure you build gets a tab of its own, with its
+own undo history, selection, look and camera. A star on a tab marks unsaved changes.
+Ctrl+Tab and Ctrl+Shift+Tab move between tabs, Ctrl+W closes one, and the File menu
+has *New Window* (Ctrl+Shift+N) for a second window.
+
+A new file opens on the ribbon tab that fits it: a trajectory on **Dynamics**, a
+charge density or a `vasprun.xml` on **Electronic**, a slab on **Surface**.
+
+## Panels
+
+| Panel | Opens with | Shows |
+|---|---|---|
+| Pipeline | **View → Pipeline** | The steps behind the structure, and the undo history |
+| Scene | **View → Scene** | The cell, the bonds and each element, with a tick box to hide each |
+| Python Console | **View → Python Console** | A live Python prompt on the open structure |
+| Measure | **Analyze → Measure** | Distances, angles and dihedrals you clicked |
+| Adsorption | **Surface → Adsorption Sites** | The surface's sites and the adsorbate to place |
+| Identify Structure | **Analyze → Identify** | Structure types per atom, with colours |
+
+## Steps, undo and the pipeline
+
+Nothing you do to a structure is final. Each change (a supercell, a deleted atom, a
+strain) is a **step**, and the structure you see is the file or builder you started
+from with the steps applied in order.
+
+- **Home → Undo** (Ctrl+Z) and **Home → Redo** (Ctrl+Shift+Z) walk the history.
+- **View → Pipeline** lists the steps. Untick one to see the structure without it,
+  select one to change its numbers, move it up or down, or remove it. Order matters:
+  deleting an atom before a supercell leaves one hole, after it leaves a hole in
+  every copy.
+- **View → Snapshots** names a state so you can come back to it and see what changed
+  since.
+- **Home → Python Script** writes the steps as a script.
+
+Display choices (style, colours, what is hidden, the camera) are not steps: they
+change the picture, never the structure.
+
+## Making the window yours
+
+- **View → Dark Theme** follows your desktop by default; you can force light or dark.
+- **View → Dark Canvas** and **View → Background** set the colour behind the
+  structure, independently of the theme.
+- **View → Language** offers English, French, Spanish, German, Korean, Swedish,
+  Chinese and Russian. Names, labels, tooltips and notes are translated; summaries
+  and reports written at run time stay in English. The translations have not yet
+  been checked by native speakers: corrections are welcome.
+- **View → One View**, **View → Two Views** and **View → Four Views** split the view.
+- **Home → Restore Defaults** puts remembered settings back, either only the look or
+  everything.

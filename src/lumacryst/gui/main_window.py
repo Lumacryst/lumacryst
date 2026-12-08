@@ -1120,6 +1120,18 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"{example.name} — {example.description}", 10000)
         return True
 
+    def show_guide(self, page: str = "", anchor: str = ""):
+        """Home → User Guide (F1): the guide's pages, inside the app."""
+        from lumacryst.gui.help_window import HelpWindow
+
+        if getattr(self, "help_window", None) is None:
+            self.help_window = HelpWindow(self)
+        if page:
+            self.help_window.show_page(page, anchor)
+        self.help_window.show()
+        self.help_window.raise_()
+        return self.help_window
+
     def gallery_dialog(self) -> None:
         """Help → Examples: structures to open and short tutorials (O10)."""
         from lumacryst.gui.gallery_dialog import GalleryDialog
@@ -4832,6 +4844,7 @@ class MainWindow(QMainWindow):
         r.bind("view.vectors", self.vectors_dialog)
         r.bind("dyn.displacement", self.displacement_dialog)
         r.bind("surface.polarity", self.polarity_dialog)
+        r.bind("help.guide", lambda: self.show_guide())
         r.bind("help.feedback", self.feedback_dialog)
         r.bind("view.polyhedra", lambda on: self.set_style(show_polyhedra=on))
         r.bind("view.labels", lambda on: self.set_style(show_labels=on))
@@ -5198,6 +5211,9 @@ class MainWindow(QMainWindow):
                 sub.addActions([A[c.id] for c in cmds])
 
         h = mb.addMenu("&Help")
+        h.addAction(A["help.guide"])
+        h.addAction(A["help.tutorials"])
+        h.addSeparator()
         h.addAction(A["help.report_bug"])
         h.addAction(self._plain_action("Copy &System Information", self.copy_system_info))
         h.addAction(self._plain_action("Open &Log Folder", self.open_log_folder))

@@ -1769,5 +1769,10 @@
  "the reference structure, same atoms in the same order": "die Referenzstruktur, dieselben Atome in derselben Reihenfolge",
  "usually blank; for an oxide, e.g. Ti O": "meist leer; für ein Oxid z. B. Ti O",
  "z > 12 and element == 'O'": "z > 12 and element == 'O'",
- "ΔG_OOH − ΔG_OH, the scaling the volcano line is drawn with": "ΔG_OOH − ΔG_OH, die Skalierung, mit der die Vulkanlinie gezeichnet wird"
+ "ΔG_OOH − ΔG_OH, the scaling the volcano line is drawn with": "ΔG_OOH − ΔG_OH, die Skalierung, mit der die Vulkanlinie gezeichnet wird",
+ "Back": "Zurück",
+ "Search the guide": "Im Handbuch suchen",
+ "User Guide": "Benutzerhandbuch",
+ "User Guide: search": "Benutzerhandbuch: Suche",
+ "How to use LumaCryst: the guide, shown inside the app and searchable": "So wird LumaCryst benutzt: das Handbuch, in der Anwendung angezeigt und durchsuchbar"
 }
