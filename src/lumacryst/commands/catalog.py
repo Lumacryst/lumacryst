@@ -382,6 +382,14 @@ def standard_commands() -> list[Command]:
         C("surface.reconstruct", "Reconstruction", "Surface", "Steps", "rows-3",
           "Missing-row or dimer-row reconstruction of the open slab's top layer (D24)",
           SLAB),
+        C("surface.hydrogen_electrode", "Hydrogen Electrode", "Surface", "Electrochemistry", "zap",
+          "Adsorbate free energies against potential; the oxygen steps and overpotentials; "
+          "hydrogen adsorption (D25)", size="large"),
+        C("surface.pourbaix", "Surface Pourbaix", "Surface", "Electrochemistry", "droplets",
+          "Which surface coverage is stable against potential and pH (D26)"),
+        C("surface.volcano", "Volcano Plot", "Surface", "Electrochemistry", "tent",
+          "Activity against a descriptor for oxygen reduction, oxygen evolution or "
+          "hydrogen evolution, with your catalysts on it (D27)"),
         C("analyze.measure", "Measure", "Analyze", "Geometry", "ruler",
           "Click atoms to measure distances, angles and dihedrals", S, checkable=True,
           shortcut="M"),
@@ -471,6 +479,14 @@ def standard_commands() -> list[Command]:
         C("analyze.channels", "Channels", "Analyze", "Pores", "route",
           "The directions a probe can travel through the structure, against its size (N16)",
           CELL),
+        C("analyze.pdf", "Pair Distribution", "Analyze", "Spectra", "activity",
+          "G(r) as total scattering measures it, X-ray or neutron weighted, to lay over a "
+          "measured one (H12)", CELL, size="large"),
+        C("analyze.exafs", "EXAFS Shells", "Analyze", "Spectra", "radar",
+          "Neighbours, distances and spreads round an absorbing element, and the FEFF "
+          "input for it (H13)", S),
+        C("analyze.infrared", "Infrared Spectrum", "Analyze", "Spectra", "audio-waveform",
+          "Infrared intensities of the modes of a VASP run with Born effective charges (H14)"),
         P("elec.vasp_inputs", "VASP Inputs", "Electronic", "Setup", "file-cog",
           "INCAR, KPOINTS and POTCAR wizard", "I01", S, size="large"),
         P("elec.kpoints", "k-Points", "Electronic", "Setup", "grid-3x3",

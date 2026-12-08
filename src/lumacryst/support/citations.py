@@ -536,6 +536,21 @@ REFERENCES: dict[str, Reference] = {
         "tetrahedral order was measured with the orientational order parameter q",
         doi="10.1038/35053024",
     ),
+    "norskov2004": _ref(
+        "norskov2004",
+        "Origin of the overpotential for oxygen reduction at a fuel-cell cathode",
+        """
+@article{norskov2004,
+  title = {Origin of the overpotential for oxygen reduction at a fuel-cell cathode},
+  author = {N{\\o}rskov, J. K. and Rossmeisl, J. and Logadottir, A. and Lindqvist, L. and
+            Kitchin, J. R. and Bligaard, T. and J{\'o}nsson, H.},
+  journal = {The Journal of Physical Chemistry B},
+  volume = {108}, number = {46}, pages = {17886--17892}, year = {2004},
+  doi = {10.1021/jp047349j}
+}""",
+        "electrochemical free energies used the computational hydrogen electrode",
+        doi="10.1021/jp047349j",
+    ),
     "alpha_shapes": _ref(
         "edelsbrunner1994",
         "Three-dimensional alpha shapes",
@@ -689,6 +704,7 @@ BY_FEATURE: dict[str, tuple[str, ...]] = {
     "cohp": ("lobster", "pymatgen"),
     "surface_phases": ("reuter_scheffler", "ase"),
     "sro": ("cowley",),
+    "che": ("norskov2004",),
     "angular_order": ("errington_debenedetti",),
     "genetic": ("ase",),
     "unfolding": ("popescu_zunger",),
