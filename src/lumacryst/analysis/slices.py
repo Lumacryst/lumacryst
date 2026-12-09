@@ -202,3 +202,73 @@ def plane_quad(cell: np.ndarray, plane: SlicePlane, repeat=(1, 1)) -> np.ndarray
     origin, _e1, _e2, _n, u, v, _d = plane_frame(cell, plane)
     ru, rv = repeat
     return origin + np.array([np.zeros(3), ru * u, ru * u + rv * v, rv * v])
+
+
+@dataclass(frozen=True)
+class FittedPlane:
+    """The lattice plane closest to the best plane through some atoms."""
+
+    plane: SlicePlane
+    angle: float  # degrees between the lattice plane and the best-fit plane
+    farthest: float  # Å: the atom furthest from the lattice plane that was chosen
+    spread: float  # Å: the atom furthest from the best-fit plane (0 for three atoms)
+
+    @property
+    def text(self) -> str:
+        h, k, l_ = self.plane.hkl
+        note = f"({h} {k} {l_}) at {self.plane.position:.3f} d"
+        if self.angle > 0.05:
+            note += f", {self.angle:.1f}° from the plane through the atoms"
+        return note + f"; the farthest of them is {self.farthest:.2f} Å from it"
+
+
+def plane_through(structure: Structure, indices, max_index: int = 9) -> FittedPlane:
+    """The lattice plane that best passes through the chosen atoms (three or more).
+
+    A slice is a lattice plane, (h k l) at a position, so that the picture is periodic.
+    The plane of best fit through the atoms (least squares) has some normal n; the
+    Miller indices whose plane is closest to it are the integers nearest in direction
+    to (n·a, n·b, n·c), and of those within a quarter of a degree of the best, the
+    smallest are taken, so four atoms of a (1 1 0) plane give (1 1 0) and not
+    (9 9 0). Atoms are taken at the periodic images nearest the first one.
+    """
+    from ase.geometry import find_mic
+
+    chosen = [int(i) for i in indices]
+    if len(set(chosen)) < 3:
+        raise ValueError("select three or more atoms: two only fix a line")
+    if not structure.has_cell:
+        raise ValueError("a slice needs a unit cell")
+    cell = np.asarray(structure.cell, float)
+    positions = np.asarray(structure.positions, float)[chosen]
+    steps, _ = find_mic(positions - positions[0], cell, pbc=True)
+    points = positions[0] + steps
+    centre = points.mean(axis=0)
+    _u, weights, vt = np.linalg.svd(points - centre)
+    if weights[1] < 1e-6 * max(weights[0], 1e-12):
+        raise ValueError("the selected atoms lie on one line, which fixes no plane")
+    normal = vt[2]
+    spread = float(np.abs((points - centre) @ normal).max())
+    reciprocal = np.linalg.inv(cell).T  # rows a*, b*, c* (without 2 pi)
+    span = range(-max_index, max_index + 1)
+    hkls = np.array([(h, k, l_) for h in span for k in span for l_ in span
+                     if (h, k, l_) != (0, 0, 0)])  # fmt: skip
+    g = hkls @ reciprocal
+    cosines = np.abs(g @ normal) / np.linalg.norm(g, axis=1)
+    angles = np.degrees(np.arccos(np.clip(cosines, 0.0, 1.0)))
+    near = np.flatnonzero(angles <= angles.min() + 0.25)
+    size = np.abs(hkls[near]).sum(axis=1)
+    best = hkls[near[np.argmin(size + 1e-3 * angles[near])]]
+    lead = best[np.flatnonzero(best)[0]]
+    if lead < 0:  # (h k l) and (-h -k -l) are the same plane: show the positive one
+        best = -best
+    fractional = points @ np.linalg.inv(cell)
+    levels = fractional @ best  # h·f for every atom: equal when they share the plane
+    level = float(levels.mean())
+    d_hkl = 1.0 / float(np.linalg.norm(best @ reciprocal))
+    return FittedPlane(
+        SlicePlane(tuple(int(x) for x in best), round(level % 1.0, 4) % 1.0),
+        float(angles[np.all(hkls == best, axis=1) | np.all(hkls == -best, axis=1)].min()),
+        float(np.abs(levels - level).max() * d_hkl),
+        spread,
+    )

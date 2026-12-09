@@ -10,6 +10,7 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolb
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDoubleSpinBox,
     QFileDialog,
@@ -90,6 +91,13 @@ class ElectronicWindow(QWidget):
         form.addRow("Window", energy)
         form.addRow("Spin", self.spin)
         form.addRow("DOS broadening", self.broadening)
+        self.total_dos = QCheckBox("Total DOS")
+        self.total_dos.setChecked(True)
+        self.total_dos.setToolTip(
+            "Draw the total density of states. Untick it to see only the projections "
+            "ticked below, on their own scale."
+        )
+        form.addRow("", self.total_dos)
         form.addRow(QLabel("Projections (fat bands, PDOS)"))
         form.addRow(self.projections)
 
@@ -136,6 +144,7 @@ class ElectronicWindow(QWidget):
         for w in (self.emin, self.emax, self.broadening):
             w.valueChanged.connect(self.redraw)
         self.projections.itemChanged.connect(self.redraw)
+        self.total_dos.toggled.connect(self.redraw)
         self.load_dos_button.clicked.connect(self.load_dos_dialog)
         self.masses_button.clicked.connect(self.show_masses)
         self.export_figure_button.clicked.connect(self.export_figure_dialog)
@@ -231,6 +240,7 @@ class ElectronicWindow(QWidget):
             spins=self.spin.currentData() if self.spin.isEnabled() else "both",
             projections=keys,
             dos_smearing=self.broadening.value(),
+            show_total_dos=self.total_dos.isChecked(),
         )
 
     def kind_shown(self) -> str:

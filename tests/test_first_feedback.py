@@ -288,3 +288,96 @@ def test_vacuum_can_put_the_slab_at_the_bottom(window, tmp_path):
     assert window.actions["surface.vacuum"].isEnabled()
     window.vacuum_dialog(VacuumDialog(15.0, "bottom", window))
     assert window.data.structure.to_ase().positions[:, 2].max() == pytest.approx(0.0, abs=1e-9)
+
+
+def test_clear_adsorbates_leaves_the_surface(window, tmp_path):
+    from ase.build import add_adsorbate
+
+    slab = fcc111("Pt", size=(3, 3, 3), vacuum=10.0)
+    add_adsorbate(slab, "O", 1.2, "fcc")
+    add_adsorbate(slab, "H", 1.0, "ontop", offset=(1, 1))
+    path = tmp_path / "covered.vasp"
+    write(path, slab, format="vasp")
+    window.open_file(path)
+    window.show_adsorption_panel()
+    assert window.clear_adsorbates() == 2
+    assert set(window.data.structure.symbols) == {"Pt"} and len(window.data.structure) == 27
+    assert window.clear_adsorbates() == 0  # nothing left: says so, changes nothing
+    window.undo()
+    assert len(window.data.structure) == 29
+    if window.adsorption is not None:
+        assert window.adsorption.clear_button.text() == "Clear Adsorbates"
+
+
+def test_the_total_dos_can_be_switched_off():
+    from lumacryst.gui.electronic_window import ElectronicWindow
+
+    panel = ElectronicWindow()
+    assert panel.total_dos.isChecked() and panel.settings().show_total_dos
+    panel.total_dos.setChecked(False)
+    assert panel.settings().show_total_dos is False
+
+
+def test_the_lattice_plane_through_chosen_atoms():
+    """Three or more atoms give the plane: the user knows the atoms, not the indices."""
+    from lumacryst.analysis.slices import plane_through
+    from lumacryst.core.data import Structure
+
+    nacl = bulk("NaCl", "rocksalt", a=5.64, cubic=True).repeat((2, 2, 2))
+    s = Structure.from_ase(nacl)
+    f = nacl.get_scaled_positions()
+
+    def on(condition):
+        return [i for i, x in enumerate(f) if condition(x)]
+
+    flat = plane_through(s, on(lambda x: abs(x[2] - 0.25) < 1e-6)[:5])
+    assert flat.plane.hkl == (0, 0, 1) and flat.plane.position == pytest.approx(0.25)
+    assert flat.angle < 1e-6 and flat.farthest < 1e-6
+    diagonal = plane_through(s, on(lambda x: abs((x[0] - x[1]) % 1.0) < 1e-6)[:6])
+    assert diagonal.plane.hkl == (1, -1, 0) and diagonal.farthest < 1e-6
+    body = plane_through(s, on(lambda x: abs((x[0] + x[1] + x[2]) - 0.75) < 1e-6))
+    assert body.plane.hkl == (1, 1, 1) and body.plane.position == pytest.approx(0.75)
+    # atoms a little off a plane still give that plane, and say how far off they are
+    rattled = nacl.copy()
+    rattled.rattle(0.03, seed=3)
+    near = plane_through(Structure.from_ase(rattled), on(lambda x: abs(x[2] - 0.25) < 1e-6)[:6])
+    assert near.plane.hkl == (0, 0, 1) and 0.0 < near.farthest < 0.12
+    assert "(0 0 1)" in near.text
+    # across the periodic boundary the nearest images are used, not the far ones
+    edge = plane_through(s, on(lambda x: abs(x[2]) < 1e-6 and (x[0] < 0.2 or x[0] > 0.7))[:6])
+    assert edge.plane.hkl == (0, 0, 1) and edge.plane.position == pytest.approx(0.0)
+    with pytest.raises(ValueError, match="three or more"):
+        plane_through(s, [0, 1])
+    with pytest.raises(ValueError, match="one line"):
+        plane_through(s, on(lambda x: abs(x[1]) < 1e-6 and abs(x[2]) < 1e-6))
+    # a hexagonal cell: Miller indices come from the reciprocal lattice, not from x, y, z
+    mg = bulk("Mg", "hcp", a=3.21, c=5.21).repeat((3, 3, 2))
+    basal = [i for i, x in enumerate(mg.get_scaled_positions()) if abs(x[2] - 0.25) < 1e-6]
+    assert plane_through(Structure.from_ase(mg), basal[:5]).plane.hkl == (0, 0, 1)
+
+
+def test_slices_take_the_plane_from_the_selection_and_a_label_size(window, tmp_path):
+    from lumacryst.core.data import VolumetricGrid
+    from lumacryst.gui.slices_window import SlicesWindow
+
+    atoms = bulk("NaCl", "rocksalt", a=5.64, cubic=True)
+    path = tmp_path / "NaCl.cube"
+    grid = np.random.default_rng(0).random((12, 12, 12))
+    write(path, atoms, format="cube", data=grid)
+    window.open_file(path)
+    assert isinstance(window.data.volumetric, VolumetricGrid)
+    panel = SlicesWindow(window)
+    panel.set_data(window.data)
+    f = atoms.get_scaled_positions()
+    window.selection = {i for i, x in enumerate(f) if abs((x[0] - x[1]) % 1.0) < 1e-6}
+    assert len(window.selection) >= 3 and panel.through_selection()
+    assert (panel.h.value(), panel.k.value(), panel.l.value()) == (1, -1, 0)
+    assert "(1 -1 0)" in panel.through_note.text()
+    window.selection = {0, 1}
+    assert not panel.through_selection() and "three or more" in panel.through_note.text().lower()
+    panel.label_size.setValue(14.0)
+    assert panel.style().label_size == 14.0
+    panel.recompute()
+    sizes = {t.get_fontsize() for ax in panel.figure.axes for t in ax.texts}
+    assert 14.0 in sizes
+    window.selection = set()

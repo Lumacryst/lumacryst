@@ -3732,6 +3732,7 @@ class MainWindow(QMainWindow):
             self._follow_dock(self.adsorption, "surface.sites")
             self.adsorption.changed.connect(self.refresh)
             self.adsorption.place_requested.connect(self.place_previewed)
+            self.adsorption.clear_requested.connect(self.clear_adsorbates)
             self.adsorption.visibilityChanged.connect(lambda _v: self.refresh())
         if self.interstitial is not None:
             self.interstitial.hide()  # one live session at a time
@@ -4485,6 +4486,31 @@ class MainWindow(QMainWindow):
         dlg = PathDialog(self.data.structure, self)
         exec_modal(dlg)
         return dlg
+
+    def clear_adsorbates(self) -> int:
+        """Remove every adsorbate, leaving the surface (the Adsorption panel's button).
+
+        What counts as an adsorbate is what the site finder already decides, with the
+        panel's own choice of surface elements, so the two cannot disagree."""
+        from lumacryst.builders.adsorption import SiteError, substrate_mask
+
+        if self.data is None or self.data.structure is None:
+            return 0
+        surface = None
+        if self.adsorption is not None and hasattr(self.adsorption, "substrate_elements"):
+            surface = self.adsorption.substrate_elements() or None
+        try:
+            mask = substrate_mask(self.data.structure, substrate=surface)
+        except SiteError as e:
+            self.statusBar().showMessage(str(e), 6000)
+            return 0
+        extra = [int(i) for i in np.flatnonzero(~mask)]
+        if not extra:
+            self.statusBar().showMessage("There are no adsorbates on this surface.", 5000)
+            return 0
+        self.apply_step(DeleteAtoms(tuple(extra)))
+        self.statusBar().showMessage(f"Removed {len(extra)} adsorbate atoms.", 5000)
+        return len(extra)
 
     def vacuum_dialog(self, dialog=None) -> None:
         """Surface → Vacuum: the gap along c, and the slab at the centre or the bottom."""

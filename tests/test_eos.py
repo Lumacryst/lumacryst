@@ -66,7 +66,9 @@ def test_checks_and_normalisation(tmp_path):
         fit([*pts[:4], nacl])
     tri = Structure.from_ase(bulk("Cu", "fcc", a=3.6))
     out = scaled_reference(tri, 12.0, "atom")
-    assert "a0" not in out and out["scale"] ** 3 == pytest.approx(12.0 / tri.to_ase().get_volume())
+    assert out["scale"] ** 3 == pytest.approx(12.0 / tri.to_ase().get_volume())
+    # the primitive fcc cell: a0 is the conventional cell's, (4 V0)^(1/3), not its own edge
+    assert out["a0"] == pytest.approx(48.0 ** (1 / 3)) and "Fm-3m" in out["a0_of"]
 
 
 def test_tables_and_runs(tmp_path):

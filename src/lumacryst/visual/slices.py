@@ -27,6 +27,7 @@ class SliceStyle:
     atom_tolerance: float = 0.5  # Å from the plane
     show_cell: bool = True
     repeat: tuple[int, int] = (1, 1)
+    label_size: float = 6.5  # points: the element symbols on the atoms in the plane
 
 
 def color_range(values: np.ndarray, style: SliceStyle) -> tuple[float, float, bool]:
@@ -103,11 +104,13 @@ def _draw_atoms(ax, sl: Slice, structure: Structure, style: SliceStyle) -> None:
     numbers = np.array([atomic_numbers[s] for s, _p, _d in atoms])
     rgba = element_colors(numbers)
     xy = np.array([p for _s, p, _d in atoms])
-    ax.scatter(xy[:, 0], xy[:, 1], s=150, c=rgba[:, :3], edgecolors="k", linewidths=0.8,
-               zorder=4, clip_on=True)  # fmt: skip
-    halo = [pe.withStroke(linewidth=2.2, foreground="white")]
+    size = float(np.clip(style.label_size, 3.0, 40.0))
+    grow = size / 6.5  # the discs grow with their labels, so a symbol still fits its atom
+    ax.scatter(xy[:, 0], xy[:, 1], s=150 * grow**2, c=rgba[:, :3], edgecolors="k",
+               linewidths=0.8, zorder=4, clip_on=True)  # fmt: skip
+    halo = [pe.withStroke(linewidth=2.2 * max(1.0, grow**0.5), foreground="white")]
     for sym, p, _d in atoms:
-        ax.text(p[0], p[1], sym, ha="center", va="center", fontsize=6.5, zorder=5,
+        ax.text(p[0], p[1], sym, ha="center", va="center", fontsize=size, zorder=5,
                 path_effects=halo, clip_on=True)  # fmt: skip
 
 
