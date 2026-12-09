@@ -28,10 +28,12 @@ The warning means the installer is unsigned, not that it is damaged. Every build
 
 - **VASP POTCARs.** Never bundled: they are licensed to you, not to us. Point LumaCryst at your own library once, in the VASP Inputs window.
 - **ffmpeg**, so MP4 export appears only if your machine already has one. GIF and PNG-sequence export need nothing extra.
-- **ACAT**, **icet** (SQS and ordering enumeration) and **phonopy** (phonons). They work on a pip install with the extras `catalysis`, `alloys` and `phonons`.
+- **MACE**, **CHGNet**, **icet** (SQS and ordering enumeration) and **RDKit**. **Help → Add-ons** installs them into the app when you ask; MACE and CHGNet bring PyTorch (2 GB or more), and icet is built on your machine, which needs a C++ compiler. The installed app has its own Python, so a package in your own Python or conda environment is not seen by it.
 - **The two GPL plugins** (TEM/STEM simulation with abTEM, Boltzmann transport with BoltzTraP2). They are separate packages in the `plugins/` folder of the source.
 
 ## If it will not start
+
+The first start takes several seconds longer than later ones, while the app prepares its files; a small LumaCryst picture shows that it is working.
 
 Start it once in **safe mode**, which draws without relying on the graphics driver. Any of these does it:
 

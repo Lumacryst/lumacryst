@@ -285,9 +285,11 @@ def remember_spacegroup_label(s: Structure, label: str, symprec: float = 1e-3) -
 
 
 def _can_spawn() -> bool:
-    """Whether a child interpreter can be started. In a frozen application
+    """Whether a child interpreter can be started with a script. In a packaged app
     ``sys.executable`` is the application itself, which would open a second window."""
-    return not getattr(sys, "frozen", False)
+    from lumacryst.core import child
+
+    return child.launcher() is None and not getattr(sys, "frozen", False)
 
 
 def spacegroup_label_within(s: Structure, symprec: float = 1e-3,

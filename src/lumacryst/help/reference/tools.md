@@ -2,7 +2,7 @@
 
 # Every tool
 
-All 243 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
+All 244 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
 
 Tools that cannot be used on what is open are greyed out; their tooltip says what they need. **Ctrl+K** (Find Tool) searches all of them by name.
 
@@ -72,6 +72,7 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 | **Check for Updates** | Ask GitHub whether there is a newer release. Nothing is sent until you press the button, and nothing is ever installed (O12) |  |
 | **Crash Reporting** | Send crashes to the developers, or do not: off unless you turn it on (Q06) |  |
 | **Plugins** | What plugins are loaded, what they add, and why one did not load (O04) |  |
+| **Add-ons** | Install optional packages into LumaCryst: machine-learned potentials (MACE, CHGNet), icet, RDKit and others. Nothing is downloaded until you confirm |  |
 | **Restore Defaults** | Put the remembered settings back as they were when LumaCryst was installed |  |
 | **Find Tool** | Search every tool by name | Ctrl+K |
 

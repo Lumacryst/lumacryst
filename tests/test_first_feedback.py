@@ -1,0 +1,419 @@
+"""Faults and requests from the first two users of the 0.1.0 installers (9 Dec 2026)."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+from ase.build import bulk, fcc111
+from ase.io import write
+
+pytest.importorskip("PySide6")
+from PySide6.QtCore import Qt
+
+UNCHECKED = Qt.CheckState.Unchecked
+
+
+@pytest.fixture(scope="module")
+def window():
+    from lumacryst.gui.app import create_window
+
+    app, win = create_window()
+    win.confirm_discard = False  # no "save changes?" boxes between tests
+    win.resize(900, 650)
+    win.show()
+    app.processEvents()
+    yield win
+    win.close()
+
+
+def test_a_view_with_nothing_in_it_still_draws(window, tmp_path):
+    """Scene panel: untick every element, the cell and the bonds. `build_scene`
+    unpacked the bounds of an empty scene (None) and raised a TypeError."""
+    path = tmp_path / "NaCl.vasp"
+    write(path, bulk("NaCl", "rocksalt", a=5.64, cubic=True), format="vasp")
+    window.open_file(path)
+    window.toggle_scene(True)
+    panel = window.scene_panel
+    for key in ("el:Na", "el:Cl", "cell"):
+        panel.row(key).setCheckState(0, UNCHECKED)
+    assert len(window.hidden) == 8 and window.style_.show_cell is False
+    window.refresh()  # a slot swallows its exception; this call does not
+    panel.row("bonds").setCheckState(0, UNCHECKED)
+    panel.row("bonds").setCheckState(0, Qt.CheckState.Checked)
+    window.show_all()
+    assert not window.hidden
+
+
+def test_an_empty_scene_has_an_extent():
+    from lumacryst.visual.scene import RenderScene
+
+    scene = RenderScene()
+    assert scene.bounds() is None
+    lo, hi = scene.extent()
+    assert np.all(hi > lo)
+
+
+def test_the_sketch_zooms_moves_and_turns(window):
+    """Wheel zoom, zoom buttons, Fit and Turn; a click still lands where it is drawn."""
+    from PySide6.QtCore import QPointF
+
+    from lumacryst.gui.sketch_dialog import SketchDialog
+
+    dialog = SketchDialog(window)
+    canvas = dialog.canvas
+    canvas.resize(520, 380)
+    canvas.add_ring(6, True)
+    before = np.array([a[1:] for a in canvas.atoms], float)
+    spot = QPointF(100.0, 80.0)
+    fixed = canvas._model(spot)
+    canvas.zoom_by(2.0, spot)
+    assert canvas._zoom == pytest.approx(2.0)
+    after = canvas._model(spot)
+    assert (after.x(), after.y()) == pytest.approx((fixed.x(), fixed.y()))  # stays put
+    assert np.allclose(before, [a[1:] for a in canvas.atoms])  # a zoom moves no atom
+    # the atom under the pointer is still found once the view is zoomed and moved
+    x, y = canvas.atoms[0][1:]
+    on_screen = QPointF(
+        x * canvas._zoom + canvas._offset.x(), y * canvas._zoom + canvas._offset.y()
+    )
+    assert canvas.atom_at(canvas._model(on_screen)) == 0
+    canvas.rotate(90.0)
+    turned = np.array([a[1:] for a in canvas.atoms], float)
+    assert not np.allclose(turned, before)
+    spans = lambda xy: np.sort(np.linalg.norm(xy - xy.mean(axis=0), axis=1))  # noqa: E731
+    assert np.allclose(spans(turned), spans(before))  # a rigid turn
+    canvas.undo()
+    assert np.allclose(before, [a[1:] for a in canvas.atoms])
+    canvas.fit()
+    xy = before * canvas._zoom + [canvas._offset.x(), canvas._offset.y()]
+    assert xy.min() >= 0 and xy[:, 0].max() <= 520 and xy[:, 1].max() <= 380
+    assert dialog.params()["atoms"]
+
+
+def test_split_views_turn_about_the_structure_and_one_view_keeps_the_active_pane(window, tmp_path):
+    """The panes looked at the origin, not at the structure, so turning one swung the
+    structure out of sight; and One View always went back to the first pane."""
+    path = tmp_path / "slab.vasp"
+    write(path, fcc111("Pt", size=(3, 3, 4), vacuum=12.0), format="vasp")
+    window.open_file(path)
+    centre = window._view_centre()
+    assert np.linalg.norm(centre) > 3.0  # the slab is nowhere near the origin
+    window.set_layout("four")
+    distances = []
+    for (_viewport, controller), camera in zip(window._pane_controls, window.pane_cameras,
+                                               strict=False):  # fmt: skip
+        assert np.allclose(controller.target, centre, atol=1e-3)
+        eye = np.asarray(camera.local.position, float)
+        distances.append(np.linalg.norm(eye - centre))
+        forward = np.asarray(camera.local.forward, float)
+        assert np.allclose(forward, (centre - eye) / distances[-1], atol=1e-3)  # looks at it
+    assert np.allclose(distances, distances[0], rtol=1e-3)
+    # the panes sit where the pointer reports them, whatever the screen's scaling
+    boxes = window._pane_boxes()
+    width, height = window.canvas.get_logical_size()
+    assert boxes[3][0] + boxes[3][2] <= width and boxes[3][1] + boxes[3][3] <= height
+    window._activate_pane_at(boxes[3][0] + 5, boxes[3][1] + 5)
+    assert window.active_pane == 3
+    window.canvas.force_draw()  # four panes and the outline of the active one
+    kept = np.array(window.pane_cameras[3].local.position, float)
+    rotation = np.array(window.pane_cameras[3].local.rotation, float)
+    assert not np.allclose(kept, window.camera.local.position)
+    window.set_layout("single")
+    assert np.allclose(window.camera.local.position, kept)
+    assert np.allclose(window.camera.local.rotation, rotation)
+
+
+# ------------------------------------------------------------------ add-ons
+def test_a_packaged_app_installs_add_ons_into_its_own_folder(monkeypatch):
+    """The installed app has a private Python: a package in the user's environment is
+    invisible to it, and "pip install ..." was advice that could not work."""
+    import json
+    import sys
+
+    from lumacryst.core import addons, child
+
+    monkeypatch.setenv(child.COMMAND_ENV, json.dumps([sys.executable, "-m", "lumacryst"]))
+    assert addons.into_app()
+    command = addons.install_command("mace")
+    assert command[:5] == [sys.executable, "-m", "lumacryst", child.CHILD_FLAG, "pip"]
+    assert "--target" in command and str(addons.folder()) in command
+    assert "--constraint" in command and command[-1] == "mace-torch"
+    from pathlib import Path
+
+    limits = Path(command[command.index("--constraint") + 1]).read_text(encoding="utf-8")
+    assert "numpy==" in limits.lower()  # the add-on is held to the NumPy the app has
+    assert "Help → Add-ons" in addons.hint("icet") and "pip install" not in addons.hint("icet")
+    monkeypatch.delenv(child.COMMAND_ENV)
+    assert not addons.into_app()
+    assert addons.install_command("icet")[:4] == [sys.executable, "-m", "pip", "install"]
+    assert "--target" not in addons.install_command("icet")
+    assert "pip install icet" in addons.hint("icet")
+
+
+def test_add_ons_are_found_after_the_app_s_own_packages(monkeypatch, tmp_path):
+    import sys
+
+    from lumacryst.core import addons
+
+    assert not addons.activate()  # nothing installed: the import path is left alone
+    package = addons.folder() / "lumacryst_addon_probe"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("VALUE = 7\n", encoding="utf-8")
+    (addons.folder() / "numpy.py").write_text("raise RuntimeError('shadowed')\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    assert addons.activate() and sys.path[-1] == str(addons.folder())
+    import lumacryst_addon_probe
+
+    assert lumacryst_addon_probe.VALUE == 7
+    assert np.__name__ == "numpy" and "addons" not in np.__file__  # never shadowed
+    probe = addons.Addon("probe", "Probe", ("x",), "lumacryst_addon_probe", "")
+    assert addons.installed(probe)
+    assert addons.remove_all() and not addons.folder().exists()
+
+
+def test_the_add_ons_window_lists_what_is_there_and_asks_before_installing(window, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from lumacryst.core import addons
+    from lumacryst.gui.addons_dialog import AddonsDialog
+
+    assert "help.addons" in window.actions
+    dialog = AddonsDialog(window)
+    titles = [dialog.table.item(r, 0).text() for r in range(dialog.table.rowCount())]
+    assert titles == [a.title for a in addons.ADDONS] and "MACE-MP" in titles
+    for row, addon in enumerate(addons.ADDONS):
+        want = "Installed" if addons.installed(addon) else "Not installed"
+        assert dialog.table.item(row, 1).text() == want
+    started = []
+    monkeypatch.setattr(dialog, "start", started.append)
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Cancel)
+    dialog.table.selectRow(titles.index("MACE-MP"))
+    dialog.install_selected()
+    assert started == []  # Cancel: nothing is downloaded
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Ok)
+    dialog.install_selected()
+    assert [a.key for a in started] == ["mace"]
+    dialog.reject()
+
+
+def test_tools_that_need_an_add_on_say_where_to_get_it():
+    from lumacryst.analysis import calculators
+    from lumacryst.gui.calculate_dialogs import _calculator_box
+
+    box = _calculator_box()
+    for row in range(box.count()):
+        key = box.itemData(row)
+        if not calculators.installed(key):
+            assert "Add-ons" in box.itemText(row)
+            assert "Add-ons" in box.model().item(row).toolTip()
+
+
+# ------------------------------------------------------------------ small requests
+def _copper_points(atoms):
+    from ase.calculators.emt import EMT
+
+    from lumacryst.analysis.eos import EosPoint
+
+    points = []
+    for f in np.linspace(0.94, 1.06, 7):
+        cell = atoms.copy()
+        cell.set_cell(atoms.cell[:] * f ** (1 / 3), scale_atoms=True)
+        cell.calc = EMT()
+        points.append(EosPoint(cell.get_volume(), cell.get_potential_energy(), len(cell)))
+    return points
+
+
+def test_the_equation_of_state_leads_with_a0_whatever_cell_was_fitted():
+    """a0 was only given when the open cell was the cubic one: a fit of the primitive
+    fcc cell (the usual one for DFT) reported the 2.55 A edge of that cell instead."""
+    from lumacryst.analysis.eos import fit
+    from lumacryst.core.data import Structure
+
+    cubic, primitive = bulk("Cu", cubic=True), bulk("Cu")
+    for atoms in (cubic, primitive):
+        result = fit(_copper_points(atoms), "birch_murnaghan", "atom", Structure.from_ase(atoms))
+        assert result.lattice["a0"] == pytest.approx(3.590, abs=0.004)  # EMT copper
+        assert result.text.splitlines()[0].startswith("a0 = 3.5")
+    assert "conventional cell, Fm-3m" in result.text
+    hexagonal = bulk("Mg", "hcp", a=3.2, c=5.2)
+    points = _copper_points(bulk("Cu"))  # any curve: only the cell's shape matters here
+    shaped = fit(points, "birch_murnaghan", "atom", Structure.from_ase(hexagonal))
+    assert "a0" not in shaped.lattice and "c0 = " in shaped.text.splitlines()[0]
+    assert "For a0, fit with the structure open" in fit(points, "birch_murnaghan", "atom").text
+
+
+def test_static_inputs_carry_no_relaxation_tags():
+    """An equation of state is a set of single-point runs: no ISIF, no IBRION."""
+    from lumacryst.core.data import Structure
+    from lumacryst.io.vasp_inputs import VaspSettings, prepare
+
+    files = prepare(Structure.from_ase(bulk("Cu")), VaspSettings(task="static"), None)
+    incar = str(files[0].incar)
+    assert "NSW = 0" in incar and "ISIF" not in incar and "IBRION" not in incar
+    relaxed = str(prepare(Structure.from_ase(bulk("Cu")), VaspSettings(task="relax_ions"),
+                          None)[0].incar)  # fmt: skip
+    assert "IBRION = 2" in relaxed and "ISIF = 2" in relaxed  # asked for: still there
+
+
+def test_vacuum_can_put_the_slab_at_the_bottom(window, tmp_path):
+    from lumacryst.gui.structure_dialogs import VacuumDialog
+    from lumacryst.pipeline.steps import SetVacuum, Step
+
+    path = tmp_path / "slab.vasp"
+    write(path, fcc111("Pt", size=(2, 2, 3), vacuum=8.0), format="vasp")
+    window.open_file(path)
+    dialog = VacuumDialog(16.0, "centre", window)
+    assert dialog.params() == {"vacuum": 16.0, "position": "centre"}
+    dialog.position.setCurrentIndex(dialog.position.findData("bottom"))
+    dialog.vacuum.setValue(20.0)
+    window.vacuum_dialog(dialog)
+    atoms = window.data.structure.to_ase()
+    z = atoms.positions[:, 2]
+    assert z.min() == pytest.approx(0.0, abs=1e-9)
+    assert atoms.cell[2, 2] - z.max() == pytest.approx(20.0, abs=1e-6)  # all of it above
+    assert "at the bottom" in window.document.state.steps[-1].describe()
+    window.undo()
+    window.vacuum_dialog(VacuumDialog(20.0, "centre", window))
+    z = window.data.structure.to_ase().positions[:, 2]
+    assert z.min() == pytest.approx(10.0, abs=1e-6)  # split above and below
+    # a step saved before the position existed reads back as it was
+    old = Step.from_dict({"type": "set_vacuum", "vacuum": 12.0})
+    assert old == SetVacuum(12.0) and old.position == "centre"
+    # a graphene sheet is a slab too
+    from ase.build import graphene
+
+    sheet = tmp_path / "graphene.vasp"
+    write(sheet, graphene(vacuum=6.0), format="vasp")
+    window.open_file(sheet)
+    assert window.actions["surface.vacuum"].isEnabled()
+    window.vacuum_dialog(VacuumDialog(15.0, "bottom", window))
+    assert window.data.structure.to_ase().positions[:, 2].max() == pytest.approx(0.0, abs=1e-9)
+
+
+def test_clear_adsorbates_leaves_the_surface(window, tmp_path):
+    from ase.build import add_adsorbate
+
+    slab = fcc111("Pt", size=(3, 3, 3), vacuum=10.0)
+    add_adsorbate(slab, "O", 1.2, "fcc")
+    add_adsorbate(slab, "H", 1.0, "ontop", offset=(1, 1))
+    path = tmp_path / "covered.vasp"
+    write(path, slab, format="vasp")
+    window.open_file(path)
+    window.show_adsorption_panel()
+    assert window.clear_adsorbates() == 2
+    assert set(window.data.structure.symbols) == {"Pt"} and len(window.data.structure) == 27
+    assert window.clear_adsorbates() == 0  # nothing left: says so, changes nothing
+    window.undo()
+    assert len(window.data.structure) == 29
+    if window.adsorption is not None:
+        assert window.adsorption.clear_button.text() == "Clear Adsorbates"
+
+
+def test_the_total_dos_can_be_switched_off():
+    from lumacryst.gui.electronic_window import ElectronicWindow
+
+    panel = ElectronicWindow()
+    assert panel.total_dos.isChecked() and panel.settings().show_total_dos
+    panel.total_dos.setChecked(False)
+    assert panel.settings().show_total_dos is False
+
+
+def test_the_lattice_plane_through_chosen_atoms():
+    """Three or more atoms give the plane: the user knows the atoms, not the indices."""
+    from lumacryst.analysis.slices import plane_through
+    from lumacryst.core.data import Structure
+
+    nacl = bulk("NaCl", "rocksalt", a=5.64, cubic=True).repeat((2, 2, 2))
+    s = Structure.from_ase(nacl)
+    f = nacl.get_scaled_positions()
+
+    def on(condition):
+        return [i for i, x in enumerate(f) if condition(x)]
+
+    flat = plane_through(s, on(lambda x: abs(x[2] - 0.25) < 1e-6)[:5])
+    assert flat.plane.hkl == (0, 0, 1) and flat.plane.position == pytest.approx(0.25)
+    assert flat.angle < 1e-6 and flat.farthest < 1e-6
+    diagonal = plane_through(s, on(lambda x: abs((x[0] - x[1]) % 1.0) < 1e-6)[:6])
+    assert diagonal.plane.hkl == (1, -1, 0) and diagonal.farthest < 1e-6
+    body = plane_through(s, on(lambda x: abs((x[0] + x[1] + x[2]) - 0.75) < 1e-6))
+    assert body.plane.hkl == (1, 1, 1) and body.plane.position == pytest.approx(0.75)
+    # atoms a little off a plane still give that plane, and say how far off they are
+    rattled = nacl.copy()
+    rattled.rattle(0.03, seed=3)
+    near = plane_through(Structure.from_ase(rattled), on(lambda x: abs(x[2] - 0.25) < 1e-6)[:6])
+    assert near.plane.hkl == (0, 0, 1) and 0.0 < near.farthest < 0.12
+    assert "(0 0 1)" in near.text
+    # across the periodic boundary the nearest images are used, not the far ones
+    edge = plane_through(s, on(lambda x: abs(x[2]) < 1e-6 and (x[0] < 0.2 or x[0] > 0.7))[:6])
+    assert edge.plane.hkl == (0, 0, 1) and edge.plane.position == pytest.approx(0.0)
+    with pytest.raises(ValueError, match="three or more"):
+        plane_through(s, [0, 1])
+    with pytest.raises(ValueError, match="one line"):
+        plane_through(s, on(lambda x: abs(x[1]) < 1e-6 and abs(x[2]) < 1e-6))
+    # a hexagonal cell: Miller indices come from the reciprocal lattice, not from x, y, z
+    mg = bulk("Mg", "hcp", a=3.21, c=5.21).repeat((3, 3, 2))
+    basal = [i for i, x in enumerate(mg.get_scaled_positions()) if abs(x[2] - 0.25) < 1e-6]
+    assert plane_through(Structure.from_ase(mg), basal[:5]).plane.hkl == (0, 0, 1)
+
+
+def test_slices_take_the_plane_from_the_selection_and_a_label_size(window, tmp_path):
+    from lumacryst.core.data import VolumetricGrid
+    from lumacryst.gui.slices_window import SlicesWindow
+
+    atoms = bulk("NaCl", "rocksalt", a=5.64, cubic=True)
+    path = tmp_path / "NaCl.cube"
+    grid = np.random.default_rng(0).random((12, 12, 12))
+    write(path, atoms, format="cube", data=grid)
+    window.open_file(path)
+    assert isinstance(window.data.volumetric, VolumetricGrid)
+    panel = SlicesWindow(window)
+    panel.set_data(window.data)
+    f = atoms.get_scaled_positions()
+    window.selection = {i for i, x in enumerate(f) if abs((x[0] - x[1]) % 1.0) < 1e-6}
+    assert len(window.selection) >= 3 and panel.through_selection()
+    assert (panel.h.value(), panel.k.value(), panel.l.value()) == (1, -1, 0)
+    assert "(1 -1 0)" in panel.through_note.text()
+    window.selection = {0, 1}
+    assert not panel.through_selection() and "three or more" in panel.through_note.text().lower()
+    panel.label_size.setValue(14.0)
+    assert panel.style().label_size == 14.0
+    panel.recompute()
+    sizes = {t.get_fontsize() for ax in panel.figure.axes for t in ax.texts}
+    assert 14.0 in sizes
+    window.selection = set()
+
+
+# ------------------------------------------------------------------ start-up
+def test_opening_the_window_does_not_load_matplotlib():
+    """Start-up was 6.5 to 9 s for the first users. The plotting library is only needed
+    when a plot is opened, so the window must not import it."""
+    import subprocess
+    import sys
+
+    code = (
+        "import sys, lumacryst.gui.main_window\n"
+        "loaded = [m for m in sys.modules if m.split('.')[0] == 'matplotlib']\n"
+        "assert not loaded, loaded[:5]\n"
+    )
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                          timeout=300)  # fmt: skip
+    assert done.returncode == 0, done.stderr[-600:]
+
+
+def test_a_start_shows_a_splash_and_a_packaged_app_caches_its_bytecode(window, monkeypatch):
+    import sys
+
+    from PySide6.QtWidgets import QApplication
+
+    import lumacryst.__main__ as entry
+    from lumacryst.gui.app import _splash
+
+    splash = _splash(QApplication.instance())
+    assert splash is not None and splash.pixmap().width() == 256
+    splash.close()
+    monkeypatch.setattr(sys, "pycache_prefix", None)
+    entry._cache_bytecode()
+    assert sys.pycache_prefix is None  # an ordinary install is left alone
+    monkeypatch.setattr(sys, "executable", "/usr/bin/lumacryst")
+    entry._cache_bytecode()
+    assert sys.pycache_prefix and "bytecode" in sys.pycache_prefix

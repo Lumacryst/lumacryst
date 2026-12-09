@@ -165,6 +165,11 @@ requires = [
     "rendercanvas>=3.0",
     "qtconsole>=5.6",
     "ipykernel>=6.29",
+    # Pure Python and small, so phonons work in the installed app without an add-on.
+    "phonopy>=2.20",
+    # So the app can install add-ons into its own folder (Help -> Add-ons): a packaged
+    # app's private Python cannot be reached by the user's pip.
+    "pip>=24",
 ]
 test_requires = ["pytest>=8", "pyyaml>=6"]
 

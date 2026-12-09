@@ -71,6 +71,7 @@ class AdsorptionPanel(QDockWidget):
 
     changed = Signal()  # filters, settings or the chosen site changed: redraw
     place_requested = Signal()  # Place pressed: the main window applies step_for()
+    clear_requested = Signal()  # Clear Adsorbates pressed
 
     def __init__(self, parent=None):
         super().__init__("Adsorption Sites", parent)
@@ -175,11 +176,18 @@ class AdsorptionPanel(QDockWidget):
         buttons.addWidget(self.place_button, 1)
         buttons.addWidget(self.done_button)
         pform.addRow(buttons)
+        self.clear_button = QPushButton("Clear Adsorbates")
+        self.clear_button.setToolTip(
+            "Remove every adsorbate from the surface, leaving the slab or particle "
+            "(one step, which Undo takes back)"
+        )
+        pform.addRow(self.clear_button)
         lay.addWidget(place)
 
         self.previous.clicked.connect(lambda: self.step(-1))
         self.next.clicked.connect(lambda: self.step(+1))
         self.place_button.clicked.connect(self.place_requested.emit)
+        self.clear_button.clicked.connect(self.clear_requested.emit)
         self.done_button.clicked.connect(self.close)
         for box in (self.adsorbate, self.target):
             box.currentIndexChanged.connect(lambda _i: self._settings_changed())

@@ -129,10 +129,11 @@ def make(key: str, structure=None):
         ok, why = calculator.covers(structure.symbols)
         if not ok:
             raise CalculatorError(why)
+    from lumacryst.core import addons
+
     if not installed(key):
         raise CalculatorError(
-            f"{calculator.name} is not installed. {calculator.install} installs it; "
-            "it is a large download and is deliberately not part of LumaCryst."
+            f"{addons.hint(key)} It is a large download and is deliberately not part of LumaCryst."
         )
     if key == "emt":
         from ase.calculators.emt import EMT

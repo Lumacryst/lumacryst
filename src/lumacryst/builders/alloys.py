@@ -44,13 +44,14 @@ class AlloyError(ValueError):
 
 
 def _icet():
+    from lumacryst.core import addons
+
     try:
         import icet  # noqa: F401
     except ImportError as e:
         raise AlloyError(
-            "special quasirandom structures and ordering enumeration need icet, "
-            "which is not installed. Install it with `pip install icet` (or "
-            "`pip install lumacryst[alloys]`); it is MPL-2.0."
+            "Special quasirandom structures and ordering enumeration need icet. "
+            + addons.hint("icet")
         ) from e
     return True
 

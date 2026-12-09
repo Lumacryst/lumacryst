@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from lumacryst.analysis.slices import Slice, SlicePlane, compute_slice
 from lumacryst.core.data import DataCollection
+from lumacryst.gui import theme
 from lumacryst.visual import slices as slice_plots
 from lumacryst.visual.slices import DIVERGING, SEQUENTIAL, SliceStyle
 
@@ -100,6 +101,20 @@ class SlicesWindow(QWidget):
         atoms = QHBoxLayout()
         atoms.addWidget(self.show_atoms)
         atoms.addWidget(self.tolerance)
+        self.label_size = QDoubleSpinBox()
+        self.label_size.setRange(4.0, 30.0)
+        self.label_size.setSingleStep(1.0)
+        self.label_size.setDecimals(1)
+        self.label_size.setValue(6.5)
+        self.label_size.setSuffix(" pt")
+        self.label_size.setToolTip("Size of the element symbols on the atoms in the plane")
+        self.through_button = QPushButton("Through Selected Atoms")
+        self.through_button.setToolTip(
+            "Set the plane to the lattice plane that best passes through the atoms "
+            "selected in the view (three or more)"
+        )
+        self.through_note = QLabel("")
+        self.through_note.setWordWrap(True)
         self.show_cell = QCheckBox("2D cell outline")
         self.show_cell.setChecked(True)
         self.show_in_3d = QCheckBox("Show the plane in the 3D view")
@@ -108,6 +123,8 @@ class SlicesWindow(QWidget):
         form = QFormLayout()
         form.addRow("Data", self.channel)
         form.addRow("Plane (hkl)", hkl)
+        form.addRow("", self.through_button)
+        form.addRow("", self.through_note)
         form.addRow("Position", pos)
         form.addRow("Repeat", rep)
         form.addRow("Colours", self.colormap)
@@ -116,6 +133,7 @@ class SlicesWindow(QWidget):
         form.addRow("Range", rng)
         form.addRow("Contour lines", self.contours)
         form.addRow("", atoms)
+        form.addRow("Atom labels", self.label_size)
         form.addRow("", self.show_cell)
         form.addRow("", self.show_in_3d)
         self.info = QLabel("")
@@ -155,6 +173,8 @@ class SlicesWindow(QWidget):
         self.auto_range.toggled.connect(self._auto_range_toggled)
         self.position_slider.valueChanged.connect(self._slider_moved)
         self.position.valueChanged.connect(self._position_typed)
+        self.label_size.valueChanged.connect(self._changed)
+        self.through_button.clicked.connect(lambda: self.through_selection())
         self.export_button.clicked.connect(self.export_dialog)
         self.csv_button.clicked.connect(self.csv_dialog)
 
@@ -193,7 +213,37 @@ class SlicesWindow(QWidget):
             atom_tolerance=self.tolerance.value(),
             show_cell=self.show_cell.isChecked(),
             repeat=self.repeat(),
+            label_size=self.label_size.value(),
         )
+
+    def selected_atoms(self) -> list[int]:
+        """The atoms selected in the main window this one belongs to."""
+        return sorted(getattr(self.parent(), "selection", ()) or ())
+
+    def through_selection(self, indices=None) -> bool:
+        """Set (h k l) and the position to the plane through the selected atoms."""
+        from lumacryst.analysis.slices import plane_through
+
+        data = self.data
+        if data is None or data.structure is None:
+            return False
+        chosen = self.selected_atoms() if indices is None else list(indices)
+        try:
+            found = plane_through(data.structure, chosen)
+        except ValueError as e:
+            self.through_note.setText(theme.span(str(e).capitalize() + ".", "error"))
+            return False
+        boxes = (self.h, self.k, self.l, self.position)
+        for box in boxes:
+            box.blockSignals(True)
+        for box, value in zip((self.h, self.k, self.l), found.plane.hkl, strict=True):
+            box.setValue(int(value))
+        self.position.setValue(min(float(found.plane.position), 0.999))
+        for box in boxes:
+            box.blockSignals(False)
+        self._position_typed(self.position.value())
+        self.through_note.setText(theme.span(found.text))
+        return True
 
     def plane_for_3d(self):
         """(plane, repeat) to draw in the viewport, or None."""

@@ -1081,26 +1081,39 @@ class CleaveSlab(Step):
 @register_step
 @dataclass(frozen=True)
 class SetVacuum(Step):
-    """Set the vacuum gap along c (B14)."""
+    """Set the vacuum gap along c, and where the slab sits in it (B14)."""
 
     type_name: ClassVar[str] = "set_vacuum"
     vacuum: float = 15.0
+    #: "centre" (the vacuum split above and below) or "bottom" (the lowest atom at
+    #: height 0 and all the vacuum above). Last, with a default, so steps saved
+    #: before it existed read back as they were.
+    position: str = "centre"
 
     def apply(self, data):
+        from lumacryst.builders.crystals import place_slab
+
         s = _structure(data)
         if not s.has_cell:
             raise StepError("vacuum needs a unit cell")
         if not 0 <= self.vacuum <= 200:
             raise StepError("vacuum must be between 0 and 200 Å")
+        if self.position not in ("centre", "bottom"):
+            raise StepError('the slab goes at the "centre" or the "bottom" of the cell')
         atoms = s.to_ase()
         atoms.center(vacuum=self.vacuum / 2, axis=2)
+        if self.position == "bottom":
+            atoms = place_slab(atoms, "bottom")
         return _rebuild(data, atoms)
 
     def python(self):  # the gap is split between the two sides, as in apply()
+        if self.position != "centre":
+            return None  # moving the slab to the bottom is the step's own code
         return [f"atoms.center(vacuum={float(self.vacuum) / 2!r}, axis=2)"]
 
     def describe(self):
-        return f"Set vacuum to {self.vacuum:g} Å"
+        where = ", slab at the bottom" if self.position == "bottom" else ""
+        return f"Set vacuum to {self.vacuum:g} Å{where}"
 
 
 @register_step

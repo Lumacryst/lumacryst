@@ -1446,6 +1446,9 @@ SUBCOMMANDS = (
 
 def main(argv: list[str] | None = None) -> int:
     setup_logging()
+    from lumacryst.core import addons
+
+    addons.activate()  # packages added from Help -> Add-ons
     as_program = argv is None
     argv = list(sys.argv[1:] if argv is None else argv)
     # `lumacryst` and `lumacryst file.cif` open the GUI; the same file followed by

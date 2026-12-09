@@ -57,7 +57,7 @@ class PhononWindow(QWidget):
         self.calculator = QComboBox()
         for c in calculators.CALCULATORS.values():
             there = calculators.installed(c.key)
-            self.calculator.addItem(c.name if there else f"{c.name} (not installed)", c.key)
+            self.calculator.addItem(c.name if there else f"{c.name} (Help → Add-ons)", c.key)
             self.calculator.model().item(self.calculator.count() - 1).setEnabled(there)
         form = QFormLayout()
         form.addRow("Supercell", cells)
@@ -133,8 +133,10 @@ class PhononWindow(QWidget):
                               strict=True):  # fmt: skip
                 box.setValue(n)
         if not ph.available():
+            from lumacryst.core import addons
+
             self.summary.setText(
-                theme.span("Phonons need phonopy: pip install lumacryst[phonons]", "error")
+                theme.span("Phonons need phonopy. " + addons.hint("phonopy"), "error")
             )
 
     def _setup(self):

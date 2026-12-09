@@ -130,6 +130,10 @@ def standard_commands() -> list[Command]:
         C("help.plugins", "Plugins", "Home", "Help", "puzzle",
           "What plugins are loaded, what they add, and why one did not load (O04)",
           size="small"),
+        C("help.addons", "Add-ons", "Home", "Help", "package-plus",
+          "Install optional packages into LumaCryst: machine-learned potentials (MACE, "
+          "CHGNet), icet, RDKit and others. Nothing is downloaded until you confirm",
+          size="small"),
         C("help.restore_defaults", "Restore Defaults", "Home", "Help", "history",
           "Put the remembered settings back as they were when LumaCryst was installed"),
         C("help.palette", "Find Tool", "Home", "Help", "search",

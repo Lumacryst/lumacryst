@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import platform
 import subprocess
-import sys
 from dataclasses import asdict, dataclass, field
 from importlib import metadata
 
@@ -29,22 +28,6 @@ TRACKED_PACKAGES = (
     "mitsuba",
     "oidn",
 )
-
-_GPU_PROBE = """
-import json
-try:
-    import wgpu
-    infos = []
-    for a in wgpu.gpu.enumerate_adapters_sync():
-        i = dict(a.info)
-        infos.append({k: i.get(k, "") for k in
-                      ("device", "description", "vendor", "adapter_type", "backend_type")})
-    print(json.dumps({"ok": True, "adapters": infos}))
-except ImportError:
-    print(json.dumps({"ok": False, "error": "wgpu not installed"}))
-except Exception as e:
-    print(json.dumps({"ok": False, "error": f"{type(e).__name__}: {e}"}))
-"""
 
 
 @dataclass
@@ -75,26 +58,35 @@ def package_versions(names: tuple[str, ...] = TRACKED_PACKAGES) -> dict[str, str
 
 
 def probe_gpu(timeout: float = 15.0) -> dict:
-    """List GPU adapters via wgpu in a subprocess. Never raises."""
-    try:
-        proc = subprocess.run(
-            [sys.executable, "-c", _GPU_PROBE],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
-    except subprocess.TimeoutExpired:
-        return {"ok": False, "error": f"GPU probe timed out after {timeout:.0f} s"}
-    except OSError as e:
-        return {"ok": False, "error": f"could not start GPU probe: {e}"}
-    if proc.returncode != 0:
-        return {"ok": False, "error": f"GPU probe exited with code {proc.returncode}"}
-    for line in reversed(proc.stdout.strip().splitlines()):
+    """List GPU adapters via wgpu in a process of its own. Never raises.
+
+    A separate process, because a broken graphics driver can crash the interpreter
+    that asks it; the answer comes back through a file (see ``core.child``)."""
+    import tempfile
+    from pathlib import Path
+
+    from lumacryst.core import child
+
+    with tempfile.TemporaryDirectory(prefix="lumacryst-gpu-") as folder:
+        result = Path(folder) / "gpu.json"
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
-            return json.loads(line)
-        except json.JSONDecodeError:
-            continue
-    return {"ok": False, "error": "GPU probe produced no result"}
+            proc = subprocess.run(
+                child.command("lumacryst.core.gpu_probe", str(result)),
+                capture_output=True,
+                timeout=timeout,
+                creationflags=flags,
+            )
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "error": f"GPU probe timed out after {timeout:.0f} s"}
+        except OSError as e:
+            return {"ok": False, "error": f"could not start GPU probe: {e}"}
+        if proc.returncode != 0:
+            return {"ok": False, "error": f"GPU probe exited with code {proc.returncode}"}
+        try:
+            return json.loads(result.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {"ok": False, "error": "GPU probe produced no result"}
 
 
 #: Compiled packages worth checking: mixing conda and pip can leave one of them built

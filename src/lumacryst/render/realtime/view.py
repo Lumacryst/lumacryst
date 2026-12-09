@@ -52,6 +52,7 @@ class SceneGraph:
         #: Outline of a box or lasso being dragged (in logical pixels, y down), drawn
         #: over everything by :meth:`render_region`; None when nothing is dragged.
         self.region = gfx.Scene()
+        self.frame = gfx.Scene()  # the outline of the active pane
         self.region_camera = gfx.OrthographicCamera(100, 100)
         self.region_camera.local.position = (0, 0, 10)
         self.region_points: np.ndarray | None = None
@@ -206,6 +207,27 @@ class SceneGraph:
             line = gfx.Line(gfx.Geometry(positions=xyz), material)
             line.render_order = order
             self.region.add(line)
+
+    def render_frame(self, renderer, rect, color=(0.12, 0.45, 0.95, 1.0),
+                     flush: bool = True) -> None:  # fmt: skip
+        """Outline ``rect`` (x, y, width, height in logical pixels): the active pane
+        of a split view (G09)."""
+        x, y, w, h = (float(v) for v in rect)
+        inset = 1.5
+        corners = np.array([[x + inset, y + inset], [x + w - inset, y + inset],
+                            [x + w - inset, y + h - inset], [x + inset, y + h - inset],
+                            [x + inset, y + inset]], np.float32)  # fmt: skip
+        xyz = np.zeros((5, 3), np.float32)
+        xyz[:, 0], xyz[:, 1] = corners[:, 0], -corners[:, 1]
+        self.frame.clear()
+        material = gfx.LineMaterial(thickness=3.0, color=color, aa=True, depth_test=False)
+        self.frame.add(gfx.Line(gfx.Geometry(positions=xyz), material))
+        width, height = (int(v) for v in renderer.logical_size)
+        self.region_camera.width = max(width, 1)
+        self.region_camera.height = max(height, 1)
+        self.region_camera.local.position = (width / 2, -height / 2, 10)
+        renderer.render(self.frame, self.region_camera, rect=(0, 0, width, height),
+                        clear=False, flush=flush)  # fmt: skip
 
     def render_region(self, renderer) -> None:
         """Draw the region outline over what was just rendered."""

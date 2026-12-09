@@ -68,12 +68,20 @@ class EosFit:
             f"B0 = {self.b0:.2f} GPa, B0' = {self.b1:.3f}, RMS {self.rms:.3f} meV/{unit}",
         ]
         if "a0" in self.lattice:
-            lines.append(f"a0 = {self.lattice['a0']:.5f} Å (cubic cell)")
-        elif "scale" in self.lattice:
+            # the number most people fit an equation of state for: it goes first
+            lines.insert(0, f"a0 = {self.lattice['a0']:.5f} Å  ({self.lattice['a0_of']})")
+        elif "conventional" in self.lattice:
+            a, b, c = self.lattice["conventional"]
+            lines.insert(0, f"a0 = {a:.5f} Å, b0 = {b:.5f} Å, c0 = {c:.5f} Å  "
+                            f"({self.lattice['a0_of']}, shape kept)")  # fmt: skip
+        if "scale" in self.lattice:
             abc = ", ".join(f"{x:.4f}" for x in self.lattice["abc"])
             lines.append(
                 f"Reference cell scaled by {self.lattice['scale']:.5f} (a, b, c = {abc} Å)"
             )
+        elif not self.lattice:
+            lines.append("For a0, fit with the structure open (Scale the current structure "
+                         "to V0).")  # fmt: skip
         lines += [f"Warning: {w}" for w in self.warnings]
         return "\n".join(lines)
 
@@ -144,8 +152,38 @@ def scaled_reference(structure, v0: float, per: str) -> dict:
     angles = [np.degrees(np.arccos(np.clip(unit[i] @ unit[j], -1, 1)))
               for i, j in ((1, 2), (0, 2), (0, 1))]  # fmt: skip
     if np.allclose(abc, abc[0], rtol=1e-4) and np.allclose(angles, 90.0, atol=1e-3):
-        out["a0"] = float(abc[0])
+        out["a0"], out["a0_of"] = float(abc[0]), "cubic cell"
+        return out
+    # The cell that was fitted is often the primitive one (fcc: 60 degree angles), whose
+    # edge is not the lattice parameter anyone quotes. Report the conventional cell's.
+    out.update(_conventional_lattice(structure, scale))
     return out
+
+
+def _conventional_lattice(structure, scale: float) -> dict:
+    """a0 (cubic) or a, b, c of the conventional cell, scaled like the reference."""
+    try:
+        import spglib
+
+        atoms = structure.to_ase() if hasattr(structure, "to_ase") else structure
+        found = spglib.standardize_cell(
+            (np.asarray(atoms.cell, float), atoms.get_scaled_positions(), atoms.numbers),
+            to_primitive=False, no_idealize=False, symprec=1e-3,
+        )  # fmt: skip
+        data = spglib.get_symmetry_dataset(
+            (np.asarray(atoms.cell, float), atoms.get_scaled_positions(), atoms.numbers),
+            symprec=1e-3,
+        )
+    except Exception:  # no symmetry to be found: nothing to add
+        return {}
+    if found is None or data is None:
+        return {}
+    lengths = np.linalg.norm(np.asarray(found[0], float), axis=1) * scale
+    number = int(data.number)
+    name = f"conventional cell, {data.international}"
+    if number >= 195:  # cubic space groups
+        return {"a0": float(lengths.mean()), "a0_of": name}
+    return {"conventional": tuple(float(x) for x in lengths), "a0_of": name}
 
 
 def strained_volumes(points: int = 7, span: float = 0.06) -> np.ndarray:
