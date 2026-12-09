@@ -51,8 +51,9 @@ def available() -> bool:
 
 def _need() -> None:
     if not available():
-        raise PhononError("phonons need phonopy: pip install lumacryst[phonons] (or "
-                          "pip install phonopy); it is BSD-licensed")  # fmt: skip
+        from lumacryst.core import addons
+
+        raise PhononError("Phonons need phonopy. " + addons.hint("phonopy"))
 
 
 def _to_phonopy(atoms):

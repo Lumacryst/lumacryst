@@ -1194,6 +1194,14 @@ class MainWindow(QMainWindow):
 
         PluginDialog(self).exec()
 
+    def addons_dialog(self) -> None:
+        """Help → Add-ons: optional packages, installed on request."""
+        from lumacryst.gui.addons_dialog import AddonsDialog
+
+        dialog = AddonsDialog(self)
+        dialog.exec()
+        self.update_commands()
+
     def language_dialog(self) -> None:
         """Choose the language of the window (O11)."""
         from lumacryst.gui import language
@@ -5014,6 +5022,7 @@ class MainWindow(QMainWindow):
         r.bind("view.pipeline", self.toggle_pipeline)
         r.bind("view.scene", self.toggle_scene)
         r.bind("help.plugins", self.plugins_dialog)
+        r.bind("help.addons", self.addons_dialog)
         r.bind("help.tutorials", self.gallery_dialog)
         r.bind("help.updates", self.updates_dialog)
         r.bind("view.language", self.language_dialog)

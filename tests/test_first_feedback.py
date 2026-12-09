@@ -121,3 +121,88 @@ def test_split_views_turn_about_the_structure_and_one_view_keeps_the_active_pane
     window.set_layout("single")
     assert np.allclose(window.camera.local.position, kept)
     assert np.allclose(window.camera.local.rotation, rotation)
+
+
+# ------------------------------------------------------------------ add-ons
+def test_a_packaged_app_installs_add_ons_into_its_own_folder(monkeypatch):
+    """The installed app has a private Python: a package in the user's environment is
+    invisible to it, and "pip install ..." was advice that could not work."""
+    import json
+    import sys
+
+    from lumacryst.core import addons, child
+
+    monkeypatch.setenv(child.COMMAND_ENV, json.dumps([sys.executable, "-m", "lumacryst"]))
+    assert addons.into_app()
+    command = addons.install_command("mace")
+    assert command[:5] == [sys.executable, "-m", "lumacryst", child.CHILD_FLAG, "pip"]
+    assert "--target" in command and str(addons.folder()) in command
+    assert "--constraint" in command and command[-1] == "mace-torch"
+    from pathlib import Path
+
+    limits = Path(command[command.index("--constraint") + 1]).read_text(encoding="utf-8")
+    assert "numpy==" in limits.lower()  # the add-on is held to the NumPy the app has
+    assert "Help → Add-ons" in addons.hint("icet") and "pip install" not in addons.hint("icet")
+    monkeypatch.delenv(child.COMMAND_ENV)
+    assert not addons.into_app()
+    assert addons.install_command("icet")[:4] == [sys.executable, "-m", "pip", "install"]
+    assert "--target" not in addons.install_command("icet")
+    assert "pip install icet" in addons.hint("icet")
+
+
+def test_add_ons_are_found_after_the_app_s_own_packages(monkeypatch, tmp_path):
+    import sys
+
+    from lumacryst.core import addons
+
+    assert not addons.activate()  # nothing installed: the import path is left alone
+    package = addons.folder() / "lumacryst_addon_probe"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("VALUE = 7\n", encoding="utf-8")
+    (addons.folder() / "numpy.py").write_text("raise RuntimeError('shadowed')\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    assert addons.activate() and sys.path[-1] == str(addons.folder())
+    import lumacryst_addon_probe
+
+    assert lumacryst_addon_probe.VALUE == 7
+    assert np.__name__ == "numpy" and "addons" not in np.__file__  # never shadowed
+    probe = addons.Addon("probe", "Probe", ("x",), "lumacryst_addon_probe", "")
+    assert addons.installed(probe)
+    assert addons.remove_all() and not addons.folder().exists()
+
+
+def test_the_add_ons_window_lists_what_is_there_and_asks_before_installing(window, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from lumacryst.core import addons
+    from lumacryst.gui.addons_dialog import AddonsDialog
+
+    assert "help.addons" in window.actions
+    dialog = AddonsDialog(window)
+    titles = [dialog.table.item(r, 0).text() for r in range(dialog.table.rowCount())]
+    assert titles == [a.title for a in addons.ADDONS] and "MACE-MP" in titles
+    for row, addon in enumerate(addons.ADDONS):
+        want = "Installed" if addons.installed(addon) else "Not installed"
+        assert dialog.table.item(row, 1).text() == want
+    started = []
+    monkeypatch.setattr(dialog, "start", started.append)
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Cancel)
+    dialog.table.selectRow(titles.index("MACE-MP"))
+    dialog.install_selected()
+    assert started == []  # Cancel: nothing is downloaded
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Ok)
+    dialog.install_selected()
+    assert [a.key for a in started] == ["mace"]
+    dialog.reject()
+
+
+def test_tools_that_need_an_add_on_say_where_to_get_it():
+    from lumacryst.analysis import calculators
+    from lumacryst.gui.calculate_dialogs import _calculator_box
+
+    box = _calculator_box()
+    for row in range(box.count()):
+        key = box.itemData(row)
+        if not calculators.installed(key):
+            assert "Add-ons" in box.itemText(row)
+            assert "Add-ons" in box.model().item(row).toolTip()
