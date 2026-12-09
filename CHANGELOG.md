@@ -98,6 +98,7 @@ far only seen files written in the documented layout rather than real output
   search (Ctrl+K); a Python console on the open structure; snapshots.
 - **A user guide** inside the app (Home → User Guide, F1) and as a website built
   from the same pages.
+- **Add-ons** (Help → Add-ons): optional packages installed into the app on request.
 - The window in eight languages: English, French, Spanish, German, Korean,
   Swedish, Chinese and Russian (names, labels, tooltips and notes).
 - A command line for everything that needs no window, a chainable form
@@ -135,9 +136,13 @@ far only seen files written in the documented layout rather than real output
   the user guide.
 - `pymatgen-core` is pinned below 2026.12: its 2026.12.3 release cannot build a
   coherent interface in any workable time.
-- MP4 export appears only where the machine already has ffmpeg. ACAT, icet and
-  phonopy are not in the standalone installers; `pip install
-  "lumacryst[catalysis,alloys,phonons]"` adds them.
+- MP4 export appears only where the machine already has ffmpeg.
+- MACE, CHGNet, icet and RDKit are not in the installers (MACE and CHGNet bring
+  gigabytes of PyTorch). **Help → Add-ons** installs them into the app; icet is
+  built on your machine and needs a C++ compiler. Add-ons has been tried on a pip
+  install and through the packaged start-up route, not yet inside a real installer.
+- The first start of an installed app is slow (several seconds) while it compiles
+  its Python modules into a cache; later starts are quicker.
 
 [Unreleased]: https://github.com/Lumacryst/lumacryst/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/Lumacryst/lumacryst/releases/tag/v0.1.0
