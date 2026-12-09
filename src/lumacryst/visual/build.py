@@ -637,7 +637,7 @@ def build_scene(
     if style.slice_plane is not None and s.has_cell:
         scene.meshes.append(_plane_mesh(s.cell, style.slice_plane, style.slice_repeat))
 
-    lo, hi = scene.bounds()
+    lo, hi = scene.extent()
     center = (lo + hi) / 2
     radius = float(np.linalg.norm(hi - lo) / 2) or 1.0
     scene.camera = CameraSpec(

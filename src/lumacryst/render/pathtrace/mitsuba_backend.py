@@ -203,7 +203,7 @@ def build_mitsuba_scene(
 
     T = mi.ScalarTransform4f
     w, h = settings.size
-    lo, hi = rs.bounds()
+    lo, hi = rs.extent()
     centre = (lo + hi) / 2
     radius = float(np.linalg.norm(hi - lo) / 2) or 1.0
     f, u, r = _orthonormal(cam.forward, cam.up)
@@ -366,7 +366,7 @@ def ground_height(rs: RenderScene, normal) -> float:
             if b.role == "atom" and len(b)]  # fmt: skip
     if lows:
         return min(lows)
-    lo, hi = rs.bounds()
+    lo, hi = rs.extent()
     corners = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1])
                         for z in (lo[2], hi[2])])  # fmt: skip
     return float((corners @ normal).min())

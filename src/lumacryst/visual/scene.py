@@ -292,3 +292,8 @@ class RenderScene:
             return None
         allp = np.concatenate(pts)
         return allp.min(axis=0), allp.max(axis=0)
+
+    def extent(self) -> tuple[np.ndarray, np.ndarray]:
+        """The bounds, or a small box at the origin when nothing is drawn (every
+        atom hidden with the cell and bonds off): a view still needs a camera."""
+        return self.bounds() or (np.full(3, -1.0), np.full(3, 1.0))
