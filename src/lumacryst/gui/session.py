@@ -29,6 +29,9 @@ class Session:
     camera: dict[str, Any] | None = None
     ribbon_tab: str | None = None
     layout: str = "single"  # one, two or four views (G09): each tab has its own
+    #: (camera state, projection) of each pane of a split view, and the active pane
+    panes: list = field(default_factory=list)
+    active_pane: int = 0
     used: set[str] = field(default_factory=set)  # features used, for citations (O08)
     #: Named states of this tab (O09). Per tab, because a snapshot of one
     #: structure means nothing in another.

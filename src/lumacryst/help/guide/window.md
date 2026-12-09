@@ -89,5 +89,9 @@ change the picture, never the structure.
   and reports written at run time stay in English. The translations have not yet
   been checked by native speakers: corrections are welcome.
 - **View → One View**, **View → Two Views** and **View → Four Views** split the view.
+  Each pane is its own camera on the same structure and turns on its own. Click a
+  pane to make it the active one (blue outline): Reset View, the **Along a / b / c**
+  buttons and **Orthographic** then change that pane only, a saved picture shows
+  its view, and **One View** keeps it. Each tab remembers its own panes.
 - **Home → Restore Defaults** puts remembered settings back, either only the look or
   everything.

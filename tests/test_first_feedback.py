@@ -173,6 +173,91 @@ def test_every_pane_of_a_split_view_shows_the_structure(window, tmp_path, projec
     window.set_style(projection="perspective")
 
 
+def _views(window):
+    return [(np.array(c.local.rotation), float(c.fov)) for c in window.pane_cameras]
+
+
+def _changed(before, window):
+    return [not (np.allclose(r, c.local.rotation) and f == c.fov)
+            for (r, f), c in zip(before, window.pane_cameras, strict=True)]  # fmt: skip
+
+
+@pytest.mark.parametrize("projection", ["orthographic", "perspective"])
+def test_view_commands_act_on_the_active_pane_only(window, tmp_path, projection):
+    """A split view is several cameras on one structure. Reset View, the Along a/b/c
+    buttons and Orthographic belong to the pane outlined in blue; before, they moved
+    the first pane whichever was active, and Reset View reset them all."""
+    window.close_all_tabs()
+    window.set_style(projection=projection)
+    slab, salt = tmp_path / "slab.vasp", tmp_path / "salt.vasp"
+    write(slab, fcc111("Pt", size=(3, 3, 4), vacuum=12.0), format="vasp")
+    write(salt, bulk("NaCl", "rocksalt", a=5.64, cubic=True), format="vasp")
+    window.open_file(slab)
+    window.set_layout("four")
+    for _viewport, controller in window._pane_controls[:4]:  # every pane off its start
+        for _ in range(5):
+            controller.rotate((0.3, 0.25), (0, 0, 400, 300))
+    for active in (2, 0, 3):
+        window.set_active_pane(active)
+        only = [k == active for k in range(4)]
+        # look along a lattice vector
+        before = _views(window)
+        window.actions["view.along_b"].trigger()
+        assert _changed(before, window) == only
+        # reset: back to the direction this pane started with, the others untouched
+        for _ in range(5):
+            window._pane_controls[active][1].rotate((0.2, 0.3), (0, 0, 400, 300))
+        before = _views(window)
+        window.actions["view.reset"].trigger()
+        assert _changed(before, window) == only
+        start = window._pane_spec(active)
+        forward = -np.asarray(window.pane_cameras[active].world.matrix)[:3, 2]
+        assert np.allclose(forward, np.asarray(start.view_dir) / np.linalg.norm(start.view_dir),
+                           atol=1e-5)  # fmt: skip
+        assert min(_drawn(window)) > 0.005
+    # the other projection for one pane only; the button shows the active pane's
+    window.set_active_pane(1)
+    other = "perspective" if projection == "orthographic" else "orthographic"
+    window.set_projection(other)
+    kinds = ["orthographic" if c.fov == 0 else "perspective" for c in window.pane_cameras]
+    assert kinds == [other if k == 1 else projection for k in range(4)]
+    assert window.actions["view.ortho"].isChecked() == (other == "orthographic")
+    window.set_active_pane(0)
+    assert window.actions["view.ortho"].isChecked() == (projection == "orthographic")
+    shares = _drawn(window)
+    assert min(shares) > 0.005 and max(shares) < 0.4
+    # a change to the structure leaves every pane's view and projection alone
+    from lumacryst.pipeline.steps import Supercell
+
+    before = _views(window)
+    window.apply_step(Supercell((1, 1, 1)))
+    window.refresh()
+    assert not any(_changed(before, window))
+    # the picture that is saved is the active pane's view
+    window.set_active_pane(1)
+    assert np.allclose(window.camera_state()["rotation"], window.pane_cameras[1].local.rotation)
+    # another tab and back: every pane as it was left, and the same pane active
+    before = _views(window)
+    window.open_file(salt)
+    assert window.layout_name == "single" and window.style_.projection == projection
+    window.doc_tabs.setCurrentIndex(0)
+    assert window.layout_name == "four" and window.active_pane == 1
+    assert not any(_changed(before, window)) and min(_drawn(window)) > 0.005
+    # One View keeps the active pane: its view and its projection
+    kept = np.array(window.pane_cameras[1].local.rotation)
+    window.set_layout("single")
+    assert np.allclose(window.camera.local.rotation, kept)
+    assert window.style_.projection == other and (window.camera.fov == 0) == (
+        other == "orthographic")  # fmt: skip
+    assert _drawn(window)[0] > 0.01
+    # in a single view the commands are what they always were
+    window.actions["view.along_a"].trigger()
+    window.actions["view.reset"].trigger()
+    assert _drawn(window)[0] > 0.01
+    window.close_all_tabs()
+    window.set_style(projection="perspective")
+
+
 # ------------------------------------------------------------------ add-ons
 def test_a_packaged_app_installs_add_ons_into_its_own_folder(monkeypatch):
     """The installed app has a private Python: a package in the user's environment is
