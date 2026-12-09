@@ -79,7 +79,7 @@ ADDONS: tuple[Addon, ...] = (
                     "github.com/jhaens/ilmlip-models"),
     Addon("icet", "icet", ("icet",), "icet",
           "Special quasirandom structures (SQS) and enumeration of orderings",
-          "MPL-2.0. Already inside the installers. With pip it is built from source on "
+          "MPL-2.0. Inside the installers already. With pip it is built from source on "
           "your machine and needs a C++ compiler (conda install -c conda-forge icet "
           "does not)."),
     Addon("rdkit", "RDKit", ("rdkit",), "rdkit",

@@ -150,3 +150,30 @@ def test_the_guide_ships_and_the_gpl_plugins_do_not():
     assert f"## [{lumacryst.__version__}]" in changelog
     citation = (ROOT / "CITATION.cff").read_text()
     assert f'version: "{lumacryst.__version__}"' in citation
+
+
+def test_the_installer_build_can_use_or_drop_a_local_icet(tmp_path):
+    """Briefcase on Windows and macOS takes ready-built packages only, and icet has
+    none on PyPI: the 9 Dec build failed there with "No matching distribution"."""
+    import importlib.util
+    import tomllib
+
+    spec = importlib.util.spec_from_file_location("bundle_icet", ROOT / "tools" / "bundle_icet.py")
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+
+    def requires(source):
+        return tomllib.loads(source)["tool"]["briefcase"]["app"]["lumacryst"]["requires"]
+
+    assert any(r.startswith("icet") for r in requires(text))
+    wheel = tmp_path / "icet-4.0-cp313-cp313-win_amd64.whl"
+    wheel.write_bytes(b"")
+    pointed = requires(tool.rewrite(text, wheel))
+    (line,) = [r for r in pointed if r.startswith("icet")]
+    assert line == f"icet @ {wheel.resolve().as_uri()}" and len(pointed) == len(requires(text))
+    dropped = requires(tool.rewrite(text, None))
+    assert (
+        not any(r.startswith("icet") for r in dropped) and len(dropped) == len(requires(text)) - 1
+    )
+    assert "phonopy>=2.20" in dropped and "pip>=24" in dropped  # nothing else is touched
