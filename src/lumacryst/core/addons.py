@@ -44,7 +44,19 @@ class Addon:
     #: itself at first use, so that the download is part of what the user confirmed.
     then: tuple[tuple[str, ...], ...] = ()
     then_says: str = ""  # what those runs do, for the confirmation
+    #: Packages installed without their own requirements, after ``packages``. A
+    #: LumaCryst plugin requires ``lumacryst``, which a packaged app *is* and has no
+    #: need to download a second copy of: its library goes in ``packages`` and the
+    #: plugin itself here.
+    no_deps: tuple[str, ...] = ()
+    plugin: bool = False  # a LumaCryst plugin (adds tools), not a library
 
+
+#: Whether the two GPL plugins are on the Python package index. They are published
+#: when the repository is made public (``docs/publishing.md``); until then pip
+#: could not find them, so the Add-ons window does not offer them. Set this to True
+#: in the release that follows their publication.
+PLUGINS_ON_PYPI = False
 
 ADDONS: tuple[Addon, ...] = (
     Addon("phonopy", "phonopy", ("phonopy>=2.20",), "phonopy",
@@ -73,6 +85,17 @@ ADDONS: tuple[Addon, ...] = (
     Addon("rdkit", "RDKit", ("rdkit",), "rdkit",
           "Molecules from SMILES and 3D geometries for sketched molecules",
           "BSD-3. About 40 MB."),
+    Addon("plugin-abtem", "TEM / STEM plugin", ("abtem>=1.0.8",), "lumacryst_abtem",
+          "A plugin: Analyze → TEM / STEM Image, multislice image simulation with abTEM",
+          "GPL-3.0-or-later (the plugin and abTEM). Restart LumaCryst after installing.",
+          no_deps=("lumacryst-abtem",), plugin=True),
+    Addon("plugin-boltztrap", "Transport plugin", ("BoltzTraP2>=24.1",),
+          "lumacryst_boltztrap",
+          "A plugin: Electronic → Transport, Boltzmann transport coefficients (Seebeck, "
+          "conductivity, electronic thermal conductivity) with BoltzTraP2",
+          "GPL-3.0-or-later (the plugin and BoltzTraP2). BoltzTraP2 is built from source "
+          "on your machine and needs a C++ compiler. Restart LumaCryst after installing.",
+          no_deps=("lumacryst-boltztrap",), plugin=True),
     Addon("mp-api", "Materials Project client", ("mp-api",), "mp_api",
           "Searching the Materials Project, and its Pourbaix data (needs your API key)",
           "BSD-3-style licence. Small."),
@@ -84,6 +107,11 @@ def by_key(key: str) -> Addon:
         if addon.key == key:
             return addon
     raise KeyError(key)
+
+
+def listed() -> tuple[Addon, ...]:
+    """The add-ons to offer now: the plugins only once they can be downloaded."""
+    return tuple(a for a in ADDONS if PLUGINS_ON_PYPI or not a.plugin)
 
 
 def folder() -> Path:
@@ -138,10 +166,8 @@ def constraints() -> str:
     return "\n".join(sorted(seen.values())) + "\n"
 
 
-def install_command(addon: Addon | str, log: Path | None = None) -> list[str]:
-    """The command that installs an add-on. Running it is the caller's decision."""
-    addon = by_key(addon) if isinstance(addon, str) else addon
-    args = ["install", "--disable-pip-version-check", "--no-input"]
+def _pip(packages, log: Path | None, extra=()) -> list[str]:
+    args = ["install", "--disable-pip-version-check", "--no-input", *extra]
     if log is not None:
         args += ["--log", str(log)]
     if into_app():
@@ -150,7 +176,27 @@ def install_command(addon: Addon | str, log: Path | None = None) -> list[str]:
         limits = Path(tempfile.gettempdir()) / "lumacryst-addon-constraints.txt"
         limits.write_text(constraints(), encoding="utf-8")
         args += ["--target", str(target), "--upgrade", "--constraint", str(limits)]
-    return child.command("pip", *args, *addon.packages)
+    return child.command("pip", *args, *packages)
+
+
+def install_commands(addon: Addon | str, log: Path | None = None) -> list[list[str]]:
+    """The pip commands that install an add-on, in order. Running them is the
+    caller's decision.
+
+    In a packaged app a plugin is installed without its requirements, after the
+    library it wraps: its one other requirement is LumaCryst itself, which is the
+    app. With a pip install everything goes in one command and pip sorts it out."""
+    addon = by_key(addon) if isinstance(addon, str) else addon
+    if not addon.no_deps:
+        return [_pip(addon.packages, log)]
+    if not into_app():
+        return [_pip((*addon.packages, *addon.no_deps), log)]
+    return [_pip(addon.packages, log), _pip(addon.no_deps, log, extra=("--no-deps",))]
+
+
+def install_command(addon: Addon | str, log: Path | None = None) -> list[str]:
+    """The first (for most add-ons the only) pip command of :func:`install_commands`."""
+    return install_commands(addon, log)[0]
 
 
 def after_commands(addon: Addon | str) -> list[list[str]]:
@@ -163,7 +209,7 @@ def shown_command(addon: Addon | str) -> str:
     """The command as a user would type it, for the confirmation."""
     addon = by_key(addon) if isinstance(addon, str) else addon
     where = f' --target "{folder()}"' if into_app() else ""
-    text = f"pip install{where} {' '.join(addon.packages)}"
+    text = f"pip install{where} {' '.join((*addon.packages, *addon.no_deps))}"
     return f"{text}\n{addon.then_says}" if addon.then_says else text
 
 

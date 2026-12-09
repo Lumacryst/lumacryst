@@ -180,8 +180,8 @@ def test_the_add_ons_window_lists_what_is_there_and_asks_before_installing(windo
     assert "help.addons" in window.actions
     dialog = AddonsDialog(window)
     titles = [dialog.table.item(r, 0).text() for r in range(dialog.table.rowCount())]
-    assert titles == [a.title for a in addons.ADDONS] and "MACE-MP" in titles
-    for row, addon in enumerate(addons.ADDONS):
+    assert titles == [a.title for a in addons.listed()] and "MACE-MP" in titles
+    for row, addon in enumerate(addons.listed()):
         want = "Installed" if addons.installed(addon) else "Not installed"
         assert dialog.table.item(row, 1).text() == want
     started = []
@@ -504,3 +504,59 @@ def test_ilmlip_is_cited_when_it_was_used():
     from lumacryst.support import citations
 
     assert "2611.33538" in citations.REFERENCES["ilmlip"].bibtex
+
+
+# ------------------------------------------------------------------ plugins as add-ons
+def test_the_gpl_plugins_are_offered_only_once_they_are_published(monkeypatch):
+    """They are not on PyPI until the repository is public; an entry pip cannot find
+    would be a button that always fails."""
+    from lumacryst.core import addons
+
+    assert addons.PLUGINS_ON_PYPI is False
+    assert not any(a.plugin for a in addons.listed())
+    monkeypatch.setattr(addons, "PLUGINS_ON_PYPI", True)
+    offered = {a.key: a for a in addons.listed() if a.plugin}
+    assert set(offered) == {"plugin-abtem", "plugin-boltztrap"}
+    assert all("GPL-3.0-or-later" in a.note for a in offered.values())
+    assert "compiler" in offered["plugin-boltztrap"].note
+
+
+def test_a_plugin_goes_into_the_app_without_a_second_lumacryst(monkeypatch):
+    import json
+    import sys
+
+    from lumacryst.core import addons, child
+
+    monkeypatch.setenv(child.COMMAND_ENV, json.dumps([sys.executable, "-m", "lumacryst"]))
+    library, plugin = addons.install_commands("plugin-abtem")
+    assert library[-1] == "abtem>=1.0.8" and "--no-deps" not in library
+    assert plugin[-1] == "lumacryst-abtem" and "--no-deps" in plugin
+    assert "--target" in plugin and str(addons.folder()) in plugin
+    monkeypatch.delenv(child.COMMAND_ENV)
+    (together,) = addons.install_commands("plugin-abtem")  # pip sorts it out itself
+    assert together[-2:] == ["abtem>=1.0.8", "lumacryst-abtem"] and "--no-deps" not in together
+
+
+def test_the_plugins_are_packaged_as_they_will_be_published():
+    """Name, licence and entry point of each plugin, and the workflow that publishes."""
+    import tomllib
+    from pathlib import Path
+
+    import yaml
+
+    from lumacryst.core import addons
+
+    root = Path(__file__).resolve().parents[1]
+    for key in ("plugin-abtem", "plugin-boltztrap"):
+        addon = addons.by_key(key)
+        (name,) = addon.no_deps
+        project = tomllib.loads((root / "plugins" / name / "pyproject.toml").read_text())["project"]
+        assert project["name"] == name and project["license"] == "GPL-3.0-or-later"
+        assert addon.module in project["entry-points"]["lumacryst.plugins"].values()
+        assert any(d.startswith("lumacryst>=") for d in project["dependencies"])
+        assert (root / "plugins" / name / "LICENSE").is_file()
+    workflow = yaml.safe_load((root / ".github" / "workflows" / "publish.yml").read_text())
+    triggers = workflow.get("on", workflow.get(True))
+    assert list(triggers) == ["workflow_dispatch"]  # never by itself
+    for job in workflow["jobs"].values():
+        assert "inputs.confirm == 'publish'" in job["if"] and job["environment"] == "pypi"

@@ -1,0 +1,73 @@
+# Publishing to the Python package index (PyPI). Never runs by itself: someone has to
+# press "Run workflow" and choose what to publish. An upload to PyPI is public and
+# cannot be taken back, and a version number can never be used twice.
+#
+# It uses PyPI's "trusted publishing": no password or token is stored anywhere. Each
+# project on PyPI is told once that this workflow in this repository may publish it.
+# docs/publishing.md has the steps.
+name: Publish to PyPI
+
+on:
+  workflow_dispatch:
+    inputs:
+      what:
+        description: What to publish
+        required: true
+        type: choice
+        options:
+          - plugins (lumacryst-abtem, lumacryst-boltztrap)
+          - lumacryst
+      confirm:
+        description: Type "publish" to confirm. This is public and permanent.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  lumacryst:
+    name: lumacryst
+    if: inputs.confirm == 'publish' && inputs.what == 'lumacryst'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Only a tagged release is published
+        run: |
+          version="$(python -c "import re,pathlib; print(re.search(r'__version__ = \"(.+?)\"', pathlib.Path('src/lumacryst/__init__.py').read_text()).group(1))")"
+          git fetch --tags --quiet
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "v${version}^{commit}")" \
+            || { echo "::error::Run this on the tag v${version}, not on ${GITHUB_REF_NAME}."; exit 1; }
+      - run: python -m pip install build twine
+      - run: python -m build
+      - run: python -m twine check --strict dist/*
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  plugins:
+    name: ${{ matrix.plugin }}
+    if: inputs.confirm == 'publish' && startsWith(inputs.what, 'plugins')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: pypi
+    permissions:
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        plugin: [lumacryst-abtem, lumacryst-boltztrap]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install build twine
+      - run: python -m build plugins/${{ matrix.plugin }} --outdir dist
+      - run: python -m twine check --strict dist/*
+      - uses: pypa/gh-action-pypi-publish@release/v1
