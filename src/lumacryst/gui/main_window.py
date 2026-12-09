@@ -248,6 +248,8 @@ class MainWindow(QMainWindow):
         #: (viewport, controller) per pane, made once and reused (see _pane_control).
         self._pane_controls: list = []
         self.active_pane = 0
+        #: Projection of each pane; a pane can have its own (Orthographic acts on one).
+        self.pane_projection: list[str] = []
         self._pathtrace = None
         #: The active document tab (None when no structure is open).
         self._session: Session | None = None
@@ -376,13 +378,18 @@ class MainWindow(QMainWindow):
 
         if name not in viewports.LAYOUTS:
             return
+        kept = self.active_projection()
         if self.pane_cameras and 0 < self.active_pane < len(self.pane_cameras):
             # the single view carries on from the pane the user was working in
             self.camera.set_state(self.pane_cameras[self.active_pane].get_state())
         self.layout_name = name
         self._show_layout_choice()
         self.active_pane = 0
+        if kept != self.style_.projection:  # the pane kept had its own projection
+            self.style_ = replace(self.style_, projection=kept)
+            self.remember_style()
         self._build_panes()
+        self._sync_checks()
         self.canvas.update()
         self.canvas.request_draw()
         if name != "single":
@@ -400,7 +407,7 @@ class MainWindow(QMainWindow):
         """
         from lumacryst.gui import viewports
 
-        self.pane_cameras = []
+        self.pane_cameras, self.pane_projection = [], []
         for _viewport, controller in self._pane_controls:
             _detach_cameras(controller)
             controller.enabled = False
@@ -408,25 +415,79 @@ class MainWindow(QMainWindow):
             self.controller.enabled = self.region_mode is None
             return
         self.controller.enabled = False  # the panes' own controllers take over
-        cell = None
-        if self.data is not None and self.data.structure is not None:
-            structure = self.data.structure
-            cell = structure.cell if structure.has_cell else None
-        scene = self.graph.render_scene
-        spec = scene.camera if scene is not None else None
         boxes = self._pane_boxes()
-        for index, pane in enumerate(viewports.panes_for(self.layout_name, cell)):
+        for index in range(len(viewports.panes_for(self.layout_name, self._cell()))):
             camera = self.camera if index == 0 else _copy_camera(self.camera)
-            where = viewports.direction_for(pane.down, cell)
-            if index > 0 and where is not None and spec is not None:
-                fit_camera(camera, replace(spec, view_dir=tuple(float(x) for x in where[0]),
-                                           up=tuple(float(x) for x in where[1])))  # fmt: skip
+            spec = self._pane_spec(index) if index > 0 else None
+            if spec is not None:
+                fit_camera(camera, spec)
             self.pane_cameras.append(camera)
+            self.pane_projection.append(self.style_.projection)
             _viewport, controller = self._pane_control(index, boxes[index])
             controller.target = None  # the camera's own: the point fit_camera framed
             controller.add_camera(camera)
             controller.enabled = self.region_mode is None
         self.active_pane = min(self.active_pane, len(self.pane_cameras) - 1)
+
+    def _cell(self):
+        if self.data is None or self.data.structure is None:
+            return None
+        structure = self.data.structure
+        return structure.cell if structure.has_cell else None
+
+    def _pane_spec(self, index: int, projection: str | None = None):
+        """How pane ``index`` is framed to begin with: the first like the single view,
+        the others down the lattice vectors. None when there is nothing to frame."""
+        from lumacryst.gui import viewports
+
+        scene = self.graph.render_scene
+        spec = scene.camera if scene is not None else None
+        if spec is None:
+            return None
+        if projection is not None:
+            spec = replace(spec, projection=projection)
+        panes = viewports.panes_for(self.layout_name, self._cell())
+        if index <= 0 or index >= len(panes):
+            return spec
+        where = viewports.direction_for(panes[index].down, self._cell())
+        if where is None:
+            return spec
+        return replace(spec, view_dir=tuple(float(x) for x in where[0]),
+                       up=tuple(float(x) for x in where[1]))  # fmt: skip
+
+    @property
+    def active_camera(self):
+        """The camera the view commands act on: the active pane's in a split view
+        (the one outlined in blue), the only one otherwise."""
+        if self.pane_cameras and 0 <= self.active_pane < len(self.pane_cameras):
+            return self.pane_cameras[self.active_pane]
+        return self.camera
+
+    def active_projection(self) -> str:
+        """ "orthographic" or "perspective": the active pane's own in a split view."""
+        if self.pane_cameras and 0 <= self.active_pane < len(self.pane_projection):
+            return self.pane_projection[self.active_pane]
+        return self.style_.projection
+
+    def set_projection(self, projection: str) -> None:
+        """Orthographic or perspective. In a split view only the active pane changes;
+        the other panes keep theirs."""
+        if not self.pane_cameras or self.layout_name == "single":
+            self.set_style(projection=projection)
+            return
+        self.pane_projection[self.active_pane] = projection
+        self.refresh()
+        self._sync_checks()
+
+    def _active_size(self) -> tuple[float, float]:
+        """Logical size of what the active camera draws into: its pane, or the view."""
+        if self.pane_cameras and self.layout_name != "single":
+            boxes = self._pane_boxes()
+            if 0 <= self.active_pane < len(boxes):
+                _x, _y, w, h = boxes[self.active_pane]
+                return float(w), float(h)
+        w, h = self.canvas.get_logical_size()
+        return float(w), float(h)
 
     def _pane_boxes(self) -> list[tuple[int, int, int, int]]:
         """Where the panes are, in the logical pixels pointer events come in."""
@@ -459,6 +520,7 @@ class MainWindow(QMainWindow):
         if index == self.active_pane:
             return
         self.active_pane = index
+        self._sync_checks()  # Orthographic shows the active pane's projection
         self.canvas.request_draw()
 
     def go_to_state(self, state, label: str) -> bool:
@@ -1028,8 +1090,10 @@ class MainWindow(QMainWindow):
             if self.layout_name != "single":  # another structure: frame every pane again
                 self._build_panes()
         elif rs.camera:
-            fov = rs.camera.fov if self.style_.projection == "perspective" else 0
-            for camera in {id(c): c for c in (self.camera, *self.pane_cameras)}.values():
+            cameras = self.pane_cameras or [self.camera]
+            wanted = self.pane_projection or [self.style_.projection]
+            for camera, projection in zip(cameras, wanted, strict=False):
+                fov = rs.camera.fov if projection == "perspective" else 0
                 if (camera.fov == 0) != (fov == 0):
                     # Between orthographic and perspective the camera has to be
                     # placed again: an orthographic one sits at the structure's
@@ -1084,7 +1148,16 @@ class MainWindow(QMainWindow):
         self.canvas.request_draw()
 
     def reset_view(self) -> None:
-        self.refresh(reset_camera=True)
+        """Frame the structure again. In a split view only the active pane goes back
+        to the direction it started with; the other panes stay as they are."""
+        if self.layout_name == "single" or not self.pane_cameras:
+            self.refresh(reset_camera=True)
+            return
+        self.refresh()
+        spec = self._pane_spec(self.active_pane, self.active_projection())
+        if spec is not None:
+            fit_camera(self.active_camera, spec)
+        self.canvas.request_draw()
 
     # ------------------------------------------------------------------ files
     def open_dialog(self) -> None:
@@ -1808,15 +1881,15 @@ class MainWindow(QMainWindow):
         onto the camera and changes as it moves) and safe to write to a file."""
         from lumacryst.visual.build import json_ready
 
-        return json_ready(dict(self.camera.get_state()))
+        return json_ready(dict(self.active_camera.get_state()))
 
     def restore_camera(self, state) -> bool:
         """Put the camera back where a project or a recipe says."""
         import numpy as np
 
         try:
-            self.camera.set_state({k: np.asarray(v) if isinstance(v, list) else v
-                                   for k, v in dict(state).items()})  # fmt: skip
+            self.active_camera.set_state({k: np.asarray(v) if isinstance(v, list) else v
+                                          for k, v in dict(state).items()})  # fmt: skip
         except (TypeError, ValueError, KeyError):
             log.warning("could not restore the camera")
             return False
@@ -2649,7 +2722,8 @@ class MainWindow(QMainWindow):
             style = replace(style, background=(1.0, 1.0, 1.0, 1.0), background_mode="white",
                             background_top_mode="none")  # fmt: skip
         rs = build_scene(self.data, style)
-        return render_image(rs, size=size, camera_state=self.camera.get_state(), style=style)
+        return render_image(rs, size=size, camera_state=self.active_camera.get_state(),
+                            style=style)  # fmt: skip
 
     def _dark_canvas(self) -> bool:
         from lumacryst.visual.build import is_dark
@@ -2707,7 +2781,7 @@ class MainWindow(QMainWindow):
             if not warnings:
                 self.statusBar().showMessage(f"Saved {path.name} as vector art", 6000)
             return path
-        img = render_image(rs, size=size, camera_state=self.camera.get_state(),
+        img = render_image(rs, size=size, camera_state=self.active_camera.get_state(),
                            transparent=transparent, style=style)  # fmt: skip
         if crop is not None:
             from lumacryst.visual.region import crop_image
@@ -2727,7 +2801,7 @@ class MainWindow(QMainWindow):
         """
         import numpy as np
 
-        state = self.camera.get_state()
+        state = self.active_camera.get_state()
         spec = rs.camera
         if spec is None or not state:
             return spec
@@ -3892,8 +3966,8 @@ class MainWindow(QMainWindow):
         if m is None:
             return
         m["dx"], m["dy"] = float(dx), float(dy)
-        w, h = self.canvas.get_logical_size()
-        cam = view_camera(self.camera, (max(1, int(w)), max(1, int(h))))
+        w, h = self._active_size()
+        cam = view_camera(self.active_camera, (max(1, int(w)), max(1, int(h))))
         if m["mode"] == "move":
             if cam.ortho_height is not None:
                 visible = float(cam.ortho_height)
@@ -4105,10 +4179,16 @@ class MainWindow(QMainWindow):
         s.hidden = set(self.hidden)
         s.ribbon_tab = self.ribbon.current_tab()
         s.layout = self.layout_name
+        from lumacryst.visual.build import json_ready
+
         try:
-            s.camera = self.camera_state()
+            s.camera = json_ready(dict(self.camera.get_state()))
+            # every pane's own view and projection, and which pane was active
+            s.panes = [(json_ready(dict(c.get_state())), projection) for c, projection
+                       in zip(self.pane_cameras, self.pane_projection, strict=False)]  # fmt: skip
+            s.active_pane = self.active_pane
         except Exception:  # pygfx camera state is best effort
-            s.camera = None
+            s.camera, s.panes = None, []
 
     def _switch_to(self, index: int) -> None:
         """Show tab ``index``: its structure, selection, style, camera and ribbon tab."""
@@ -4144,6 +4224,7 @@ class MainWindow(QMainWindow):
             self.active_pane = 0
             self.pane_cameras = []  # they framed the other tab's structure
             self.set_layout(session.layout)
+            self._restore_panes(session)
         if session.ribbon_tab:
             self.ribbon.select_tab(session.ribbon_tab)
         self._update_title()
@@ -4152,6 +4233,24 @@ class MainWindow(QMainWindow):
         self.update_commands()
         self._sync_electronic()
         self._sync_data_windows()
+
+    def _restore_panes(self, session) -> None:
+        """Give a split tab its panes back as they were left: each one's view and
+        projection, and the pane that was active."""
+        if not session.panes or len(session.panes) != len(self.pane_cameras):
+            return
+        try:
+            for camera, (state, _projection) in zip(self.pane_cameras, session.panes, strict=True):
+                camera.set_state({k: np.asarray(v) if isinstance(v, list) else v
+                                  for k, v in state.items()})  # fmt: skip
+        except (TypeError, ValueError, KeyError):
+            log.warning("could not restore the views of %s", session.title)
+            self._build_panes()
+            return
+        self.pane_projection = [projection for _state, projection in session.panes]
+        self.active_pane = min(max(0, session.active_pane), len(self.pane_cameras) - 1)
+        self._sync_checks()
+        self.canvas.request_draw()
 
     def _show_nothing(self) -> None:
         """No tab left: an empty view and tools that need a structure greyed out."""
@@ -4621,6 +4720,8 @@ class MainWindow(QMainWindow):
     def set_style(self, **changes) -> None:
         fields = {**self.style_.__dict__, **changes}
         self.style_ = Style(**fields)
+        if "projection" in changes:  # chosen for the tab as a whole: every pane
+            self.pane_projection = [self.style_.projection] * len(self.pane_cameras)
         self.refresh()
         self._sync_checks()
         if any(k in REMEMBERED_FIELDS for k in changes):
@@ -4720,7 +4821,7 @@ class MainWindow(QMainWindow):
         rs = build_scene(self.data, self.style_)
         spec = replace(rs.camera, view_dir=tuple(-direction),
                        up=tuple(up / np.linalg.norm(up)))  # fmt: skip
-        fit_camera(self.camera, spec)
+        fit_camera(self.active_camera, replace(spec, projection=self.active_projection()))
         self.canvas.request_draw()
         return True
 
@@ -4863,7 +4964,7 @@ class MainWindow(QMainWindow):
         r.bind("view.bonds", lambda on: self.set_style(show_bonds=on))
         r.bind(
             "view.ortho",
-            lambda on: self.set_style(projection="orthographic" if on else "perspective"),
+            lambda on: self.set_projection("orthographic" if on else "perspective"),
         )
         for i, name in enumerate("abc"):
             r.bind(f"view.along_{name}", lambda i=i: self.view_along(i))
@@ -5240,7 +5341,7 @@ class MainWindow(QMainWindow):
         if "view.theme" in self.actions:
             self.actions["view.theme"].setChecked(theme.is_dark())
         self.actions["view.bonds"].setChecked(st.show_bonds)
-        self.actions["view.ortho"].setChecked(st.projection == "orthographic")
+        self.actions["view.ortho"].setChecked(self.active_projection() == "orthographic")
         self.actions["view.boundary"].setChecked(st.boundary)
         complete = st.complete_bonds
         if complete is None:
