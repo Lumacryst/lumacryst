@@ -341,8 +341,9 @@ def build_incar(structure: Structure, s: VaspSettings, potcars: list[PotcarInfo]
         inc.set("LCHARG", False)
         inc.set("LWAVE", False)
     else:
-        inc.set("NSW", 0, "no ionic steps")
-        inc.set("IBRION", -1)
+        # A single-point run. IBRION is left out: -1 is what VASP takes when NSW = 0,
+        # and a relaxation tag in a static INCAR reads as if something were relaxed.
+        inc.set("NSW", 0, "no ionic steps: a single static run")
         hybrid = s.functional == "HSE06"
         if task in ("bands", "dos") and hybrid:
             # ICHARG = 11 is not available for hybrids: this run is self-consistent, and

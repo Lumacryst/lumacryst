@@ -4486,18 +4486,17 @@ class MainWindow(QMainWindow):
         exec_modal(dlg)
         return dlg
 
-    def vacuum_dialog(self) -> None:
+    def vacuum_dialog(self, dialog=None) -> None:
+        """Surface → Vacuum: the gap along c, and the slab at the centre or the bottom."""
         if not self.data:
             return
         from lumacryst.commands.context import vacuum_gaps
+        from lumacryst.gui.structure_dialogs import VacuumDialog
 
         current = float(vacuum_gaps(self.data.structure)[2])
-        value, ok = QInputDialog.getDouble(
-            self, "Vacuum", "Vacuum gap between periodic images (Å):", round(current, 2), 0.0,
-            200.0, 2,
-        )  # fmt: skip
-        if ok:
-            self.apply_step(SetVacuum(value))
+        dlg = dialog or VacuumDialog(current, _slab_position(self.data.structure), self)
+        if dialog is not None or exec_modal(dlg):
+            self.apply_step(SetVacuum(**dlg.params()))
 
     def fix_layers_dialog(self) -> None:
         if not self.data:
@@ -5367,3 +5366,18 @@ def _detach_cameras(controller) -> None:
     for existing in list(getattr(controller, "cameras", []) or []):
         with contextlib.suppress(Exception):  # one already detached is no problem
             controller.remove_camera(existing)
+
+
+def _slab_position(structure) -> str:
+    """Whether the slab sits at the bottom of its cell now, so the dialog starts there."""
+    import numpy as _np
+
+    atoms = structure.to_ase()
+    normal = _np.cross(atoms.cell[0], atoms.cell[1])
+    length = float(_np.linalg.norm(normal))
+    if length < 1e-9 or len(atoms) == 0:
+        return "centre"
+    heights = atoms.positions @ (normal / length)
+    span = abs(float(atoms.cell[2] @ (normal / length)))
+    below, above = float(heights.min()), span - float(heights.max())
+    return "bottom" if below < 0.3 and above > 2.0 else "centre"

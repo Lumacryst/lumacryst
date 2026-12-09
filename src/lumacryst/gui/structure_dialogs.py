@@ -1062,3 +1062,38 @@ class ConstraintDialog(_StepDialog):
         if step.kind == "plane":
             note += " The direction is the plane's normal."
         return note + " Shown as blue guides in the view; a relaxation here honours them."
+
+
+class VacuumDialog(QDialog):
+    """The vacuum gap along c and where the slab sits in it (B14)."""
+
+    def __init__(self, vacuum: float = 15.0, position: str = "centre", parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Vacuum")
+        self.vacuum = QDoubleSpinBox()
+        self.vacuum.setRange(0.0, 200.0)
+        self.vacuum.setDecimals(2)
+        self.vacuum.setSuffix(" Å")
+        self.vacuum.setValue(round(float(vacuum), 2))
+        self.position = QComboBox()
+        self.position.addItem("Centre of the cell", "centre")
+        self.position.addItem("Bottom of the cell", "bottom")
+        self.position.setCurrentIndex(max(self.position.findData(position), 0))
+        self.position.setToolTip(
+            "Centre: the vacuum is split above and below. Bottom: the lowest atom is at "
+            "height 0 and all the vacuum is above, as many DFT set-ups expect."
+        )
+        form = QFormLayout()
+        form.addRow("Vacuum gap between periodic images", self.vacuum)
+        form.addRow("Put the slab at the", self.position)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        lay = QVBoxLayout(self)
+        lay.addLayout(form)
+        lay.addWidget(buttons)
+
+    def params(self) -> dict:
+        return {"vacuum": float(self.vacuum.value()), "position": self.position.currentData()}

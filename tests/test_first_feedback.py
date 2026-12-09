@@ -206,3 +206,85 @@ def test_tools_that_need_an_add_on_say_where_to_get_it():
         if not calculators.installed(key):
             assert "Add-ons" in box.itemText(row)
             assert "Add-ons" in box.model().item(row).toolTip()
+
+
+# ------------------------------------------------------------------ small requests
+def _copper_points(atoms):
+    from ase.calculators.emt import EMT
+
+    from lumacryst.analysis.eos import EosPoint
+
+    points = []
+    for f in np.linspace(0.94, 1.06, 7):
+        cell = atoms.copy()
+        cell.set_cell(atoms.cell[:] * f ** (1 / 3), scale_atoms=True)
+        cell.calc = EMT()
+        points.append(EosPoint(cell.get_volume(), cell.get_potential_energy(), len(cell)))
+    return points
+
+
+def test_the_equation_of_state_leads_with_a0_whatever_cell_was_fitted():
+    """a0 was only given when the open cell was the cubic one: a fit of the primitive
+    fcc cell (the usual one for DFT) reported the 2.55 A edge of that cell instead."""
+    from lumacryst.analysis.eos import fit
+    from lumacryst.core.data import Structure
+
+    cubic, primitive = bulk("Cu", cubic=True), bulk("Cu")
+    for atoms in (cubic, primitive):
+        result = fit(_copper_points(atoms), "birch_murnaghan", "atom", Structure.from_ase(atoms))
+        assert result.lattice["a0"] == pytest.approx(3.590, abs=0.004)  # EMT copper
+        assert result.text.splitlines()[0].startswith("a0 = 3.5")
+    assert "conventional cell, Fm-3m" in result.text
+    hexagonal = bulk("Mg", "hcp", a=3.2, c=5.2)
+    points = _copper_points(bulk("Cu"))  # any curve: only the cell's shape matters here
+    shaped = fit(points, "birch_murnaghan", "atom", Structure.from_ase(hexagonal))
+    assert "a0" not in shaped.lattice and "c0 = " in shaped.text.splitlines()[0]
+    assert "For a0, fit with the structure open" in fit(points, "birch_murnaghan", "atom").text
+
+
+def test_static_inputs_carry_no_relaxation_tags():
+    """An equation of state is a set of single-point runs: no ISIF, no IBRION."""
+    from lumacryst.core.data import Structure
+    from lumacryst.io.vasp_inputs import VaspSettings, prepare
+
+    files = prepare(Structure.from_ase(bulk("Cu")), VaspSettings(task="static"), None)
+    incar = str(files[0].incar)
+    assert "NSW = 0" in incar and "ISIF" not in incar and "IBRION" not in incar
+    relaxed = str(prepare(Structure.from_ase(bulk("Cu")), VaspSettings(task="relax_ions"),
+                          None)[0].incar)  # fmt: skip
+    assert "IBRION = 2" in relaxed and "ISIF = 2" in relaxed  # asked for: still there
+
+
+def test_vacuum_can_put_the_slab_at_the_bottom(window, tmp_path):
+    from lumacryst.gui.structure_dialogs import VacuumDialog
+    from lumacryst.pipeline.steps import SetVacuum, Step
+
+    path = tmp_path / "slab.vasp"
+    write(path, fcc111("Pt", size=(2, 2, 3), vacuum=8.0), format="vasp")
+    window.open_file(path)
+    dialog = VacuumDialog(16.0, "centre", window)
+    assert dialog.params() == {"vacuum": 16.0, "position": "centre"}
+    dialog.position.setCurrentIndex(dialog.position.findData("bottom"))
+    dialog.vacuum.setValue(20.0)
+    window.vacuum_dialog(dialog)
+    atoms = window.data.structure.to_ase()
+    z = atoms.positions[:, 2]
+    assert z.min() == pytest.approx(0.0, abs=1e-9)
+    assert atoms.cell[2, 2] - z.max() == pytest.approx(20.0, abs=1e-6)  # all of it above
+    assert "at the bottom" in window.document.state.steps[-1].describe()
+    window.undo()
+    window.vacuum_dialog(VacuumDialog(20.0, "centre", window))
+    z = window.data.structure.to_ase().positions[:, 2]
+    assert z.min() == pytest.approx(10.0, abs=1e-6)  # split above and below
+    # a step saved before the position existed reads back as it was
+    old = Step.from_dict({"type": "set_vacuum", "vacuum": 12.0})
+    assert old == SetVacuum(12.0) and old.position == "centre"
+    # a graphene sheet is a slab too
+    from ase.build import graphene
+
+    sheet = tmp_path / "graphene.vasp"
+    write(sheet, graphene(vacuum=6.0), format="vasp")
+    window.open_file(sheet)
+    assert window.actions["surface.vacuum"].isEnabled()
+    window.vacuum_dialog(VacuumDialog(15.0, "bottom", window))
+    assert window.data.structure.to_ase().positions[:, 2].max() == pytest.approx(0.0, abs=1e-9)
