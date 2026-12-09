@@ -88,7 +88,40 @@ def run(files=(), safe_mode: bool = False) -> int:
     # The QApplication has to exist before the keyboard can be asked anything,
     # and the answer has to be in hand before create_window configures the GPU.
     # create_window reuses this instance rather than making a second one.
-    QApplication.instance() or QApplication(sys.argv[:1])
+    first = QApplication.instance() or QApplication(sys.argv[:1])
+    splash = _splash(first)
     app, window = create_window(files, safe_mode or safe_mode_asked_for())
     window.show()
+    if splash is not None:
+        splash.finish(window)
     return int(app.exec())
+
+
+def _splash(app):
+    """Something on screen at once: the libraries behind the window take seconds to
+    load, and until now a start looked like nothing had happened. Never a reason
+    not to start, so any failure simply means no splash."""
+    try:
+        from importlib import resources
+
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QPixmap
+        from PySide6.QtWidgets import QSplashScreen
+
+        import lumacryst
+
+        icon = resources.files("lumacryst.gui") / "icons" / "lumacryst-256.png"
+        pixmap = QPixmap(str(icon))
+        if pixmap.isNull():
+            return None
+        splash = QSplashScreen(pixmap, Qt.WindowType.WindowStaysOnTopHint)
+        splash.showMessage(
+            f"LumaCryst {lumacryst.__version__}",
+            int(Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter),
+        )
+        splash.show()
+        app.processEvents()
+        return splash
+    except Exception:
+        log.debug("no splash screen", exc_info=True)
+        return None

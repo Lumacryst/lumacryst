@@ -14,10 +14,34 @@ from __future__ import annotations
 import sys
 
 
+def _cache_bytecode() -> None:
+    """Keep compiled modules where they can be written, in a packaged app.
+
+    An installer puts the app where an ordinary user cannot write (Program Files,
+    /usr/lib), so Python could not save the compiled form of any module next to it
+    and compiled thousands of them again at every start. With a cache folder of the
+    user's own, the first start pays that once and later ones do not."""
+    from lumacryst.core import child
+
+    if not child.packaged() or sys.pycache_prefix:
+        return
+    try:
+        import lumacryst
+        from lumacryst.core.paths import cache_dir
+
+        version = f"{lumacryst.__version__}-py{sys.version_info.major}{sys.version_info.minor}"
+        folder = cache_dir() / "bytecode" / version
+        folder.mkdir(parents=True, exist_ok=True)
+        sys.pycache_prefix = str(folder)
+    except Exception:  # a cache is a convenience: never a reason not to start
+        return
+
+
 def main() -> int:
     """Open the window, with any files the launcher passed us."""
     # A helper process of ours (a render, the graphics probe) is this same program
     # started with a flag: run what it asks for and never open a window.
+    _cache_bytecode()
     from lumacryst.core import addons
     from lumacryst.core.child import dispatch
 

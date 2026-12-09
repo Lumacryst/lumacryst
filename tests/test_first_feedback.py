@@ -381,3 +381,39 @@ def test_slices_take_the_plane_from_the_selection_and_a_label_size(window, tmp_p
     sizes = {t.get_fontsize() for ax in panel.figure.axes for t in ax.texts}
     assert 14.0 in sizes
     window.selection = set()
+
+
+# ------------------------------------------------------------------ start-up
+def test_opening_the_window_does_not_load_matplotlib():
+    """Start-up was 6.5 to 9 s for the first users. The plotting library is only needed
+    when a plot is opened, so the window must not import it."""
+    import subprocess
+    import sys
+
+    code = (
+        "import sys, lumacryst.gui.main_window\n"
+        "loaded = [m for m in sys.modules if m.split('.')[0] == 'matplotlib']\n"
+        "assert not loaded, loaded[:5]\n"
+    )
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                          timeout=300)  # fmt: skip
+    assert done.returncode == 0, done.stderr[-600:]
+
+
+def test_a_start_shows_a_splash_and_a_packaged_app_caches_its_bytecode(window, monkeypatch):
+    import sys
+
+    from PySide6.QtWidgets import QApplication
+
+    import lumacryst.__main__ as entry
+    from lumacryst.gui.app import _splash
+
+    splash = _splash(QApplication.instance())
+    assert splash is not None and splash.pixmap().width() == 256
+    splash.close()
+    monkeypatch.setattr(sys, "pycache_prefix", None)
+    entry._cache_bytecode()
+    assert sys.pycache_prefix is None  # an ordinary install is left alone
+    monkeypatch.setattr(sys, "executable", "/usr/bin/lumacryst")
+    entry._cache_bytecode()
+    assert sys.pycache_prefix and "bytecode" in sys.pycache_prefix

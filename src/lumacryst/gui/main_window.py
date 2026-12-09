@@ -269,7 +269,7 @@ class MainWindow(QMainWindow):
         self.doc_tabs = self._build_doc_tabs(central)
         col.addWidget(self.doc_tabs)
         col.addWidget(self.canvas, 1)
-        from lumacryst.gui.md_windows import Timeline
+        from lumacryst.gui.timeline import Timeline
 
         self.timeline = Timeline(central)
         self.timeline.setVisible(False)
