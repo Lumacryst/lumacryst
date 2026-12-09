@@ -245,6 +245,8 @@ class MainWindow(QMainWindow):
         self.layout_name = "single"
         self.pane_cameras: list = []
         self._pane_rects: list = []
+        #: (viewport, controller) per pane, made once and reused (see _pane_control).
+        self._pane_controls: list = []
         self.active_pane = 0
         self._pathtrace = None
         #: The active document tab (None when no structure is open).
@@ -363,52 +365,95 @@ class MainWindow(QMainWindow):
     def set_layout(self, name: str) -> None:
         """One, two or four views of the same structure (G09).
 
-        The first pane keeps the camera the user was already working in, so
-        switching to four views never loses the view they had; the others look down
-        the lattice vectors. View state, like the selection: not undoable, not saved.
+        Each pane has a camera and a controller of its own, turning about the
+        structure's centre, so a pane is turned, moved and zoomed on its own like the
+        single view. The first pane starts as the view the user was already working
+        in and the others look down the lattice vectors. Going back to one view keeps
+        the view of the pane that was active. View state, like the selection: not
+        undoable, not saved.
         """
         from lumacryst.gui import viewports
 
         if name not in viewports.LAYOUTS:
             return
+        if self.pane_cameras and 0 < self.active_pane < len(self.pane_cameras):
+            # the single view carries on from the pane the user was working in
+            _copy_view(self.pane_cameras[self.active_pane], self.camera)
         self.layout_name = name
         self._show_layout_choice()
         self.pane_cameras = []
         self.active_pane = 0
+        for _viewport, controller in self._pane_controls:
+            _detach_cameras(controller)
+            controller.enabled = False
         if name == "single":
-            self._attach_controller(self.camera)
+            self.controller.enabled = self.region_mode is None
             self.canvas.update()
+            self.canvas.request_draw()
             return
+        self.controller.enabled = False  # the panes' own controllers take over
         cell = None
         if self.data is not None and self.data.structure is not None:
             structure = self.data.structure
             cell = structure.cell if structure.has_cell else None
+        centre = self._view_centre()
+        boxes = self._pane_boxes()
         for index, pane in enumerate(viewports.panes_for(name, cell)):
             camera = self.camera if index == 0 else _copy_camera(self.camera)
             where = viewports.direction_for(pane.down, cell)
             if where is not None:
-                _look_along(camera, where[0], where[1], self.camera)
+                _look_along(camera, where[0], where[1], self.camera, centre)
             self.pane_cameras.append(camera)
-        self._attach_controller(self.pane_cameras[0])
+            _viewport, controller = self._pane_control(index, boxes[index])
+            controller.add_camera(camera)
+            controller.target = centre
+            controller.enabled = self.region_mode is None
         self.canvas.update()
+        self.canvas.request_draw()
         self.note_use("G09")
 
-    def _attach_controller(self, camera) -> None:
-        """Point the orbit controller at one pane: the one the mouse will move."""
-        for existing in list(getattr(self.controller, "cameras", []) or []):
-            # a camera already detached is not a problem worth raising about
-            with contextlib.suppress(Exception):
-                self.controller.remove_camera(existing)
-        self.controller.add_camera(camera)
+    def _pane_boxes(self) -> list[tuple[int, int, int, int]]:
+        """Where the panes are, in the logical pixels pointer events come in."""
+        from lumacryst.gui import viewports
+
+        width, height = self.canvas.get_logical_size()
+        return viewports.rects(self.layout_name, int(width), int(height))
+
+    def _pane_control(self, index: int, box):
+        """The viewport and controller of pane ``index``, made once and reused.
+
+        pygfx cannot take a controller's event handlers off a renderer again, so
+        making new ones at every change of layout would leave the old ones
+        listening; at most four are ever made."""
+        import pygfx as gfx
+
+        while len(self._pane_controls) <= index:
+            viewport = gfx.Viewport(self.renderer, box)
+            controller = gfx.OrbitController(register_events=viewport)
+            self._pane_controls.append((viewport, controller))
+        viewport, controller = self._pane_controls[index]
+        viewport.rect = box
+        return viewport, controller
+
+    def _view_centre(self) -> np.ndarray:
+        """The point the views turn about: the middle of what is drawn."""
+        scene = self.graph.render_scene
+        if scene is not None and scene.camera is not None:
+            return np.asarray(scene.camera.center, float)
+        try:
+            return np.asarray(self.controller.target, float)
+        except Exception:  # no camera attached yet
+            return np.zeros(3)
 
     def set_active_pane(self, index: int) -> None:
-        """Make the pane under the pointer the one the controller turns."""
+        """Mark a pane as the one being worked in: it is outlined, and One View keeps
+        its view. Every pane answers to the mouse; this only says which is current."""
         if not self.pane_cameras or not 0 <= index < len(self.pane_cameras):
             return
         if index == self.active_pane:
             return
         self.active_pane = index
-        self._attach_controller(self.pane_cameras[index])
+        self.canvas.request_draw()
 
     def go_to_state(self, state, label: str) -> bool:
         """Put the document at ``state``, undoably (O09: going back to a snapshot)."""
@@ -891,19 +936,18 @@ class MainWindow(QMainWindow):
         scene here can be millions of atoms. The corner overlays are left to the
         single-pane view, where there is room for them.
         """
-        from lumacryst.gui import viewports
 
-        width, height = self.canvas.get_physical_size()
-        boxes = viewports.rects(self.layout_name, width, height)
+        boxes = self._pane_boxes()
         self._pane_rects = boxes
         self.graph.face(self.camera)
         region = self.graph.region_points is not None
         for index, (box, camera) in enumerate(zip(boxes, self.pane_cameras, strict=False)):
-            last = index == len(boxes) - 1
-            self.renderer.render(
-                self.graph.root, camera, rect=box, flush=last and not region,
-                clear=index == 0,
-            )  # fmt: skip
+            if index < len(self._pane_controls):
+                self._pane_controls[index][0].rect = box  # follows a resized window
+            self.renderer.render(self.graph.root, camera, rect=box, flush=False,
+                                 clear=index == 0)  # fmt: skip
+        if 0 <= self.active_pane < len(boxes):
+            self.graph.render_frame(self.renderer, boxes[self.active_pane], flush=not region)
         if region:
             self.graph.render_region(self.renderer)
 
@@ -2925,9 +2969,7 @@ class MainWindow(QMainWindow):
             return
         from lumacryst.gui import viewports
 
-        size = self.canvas.get_physical_size()
-        rects = viewports.rects(self.layout_name, int(size[0]), int(size[1]))
-        self.set_active_pane(viewports.which(rects, x, y))
+        self.set_active_pane(viewports.which(self._pane_boxes(), x, y))
 
     def click(self, x: float, y: float, button: int = 1, modifiers=()) -> None:
         """Handle a click in the viewport (also used by tests)."""
@@ -2974,7 +3016,10 @@ class MainWindow(QMainWindow):
         self.region_mode = mode
         self._region = None
         self.graph.set_region(None)
-        self.controller.enabled = mode is None
+        if self.layout_name == "single":
+            self.controller.enabled = mode is None
+        for _viewport, controller in self._pane_controls[: len(self.pane_cameras)]:
+            controller.enabled = mode is None
         for name in ("box", "lasso"):
             action = self.actions.get(f"select.{name}")
             if action is not None:
@@ -5286,14 +5331,30 @@ def _copy_camera(camera):
     return made
 
 
-def _look_along(camera, direction, up, like) -> None:
-    """Point a pane's camera down ``direction``, keeping the distance of ``like``."""
+def _look_along(camera, direction, up, like, centre=(0.0, 0.0, 0.0)) -> None:
+    """Point a pane's camera down ``direction`` at ``centre``, from as far away as
+    ``like`` is, so the structure fills the pane as it fills the view it came from."""
     import numpy as _np
 
-    centre = _np.asarray(getattr(like, "_lumacryst_target", (0.0, 0.0, 0.0)), float)
+    centre = _np.asarray(centre, float)
     distance = float(_np.linalg.norm(_np.asarray(like.local.position, float) - centre))
     if distance < 1e-6:
         distance = 10.0
+    camera.local.up = tuple(_np.asarray(up, float))
     camera.local.position = tuple(centre - _np.asarray(direction, float) * distance)
     camera.look_at(tuple(centre))
-    camera.local.up = tuple(_np.asarray(up, float))
+
+
+def _copy_view(source, target) -> None:
+    """Give ``target`` the view of ``source``: where it is, where it looks, its zoom."""
+    target.local.position = source.local.position
+    target.local.rotation = source.local.rotation
+    for name in ("width", "height", "zoom", "fov"):
+        if hasattr(source, name) and hasattr(target, name):
+            setattr(target, name, getattr(source, name))
+
+
+def _detach_cameras(controller) -> None:
+    for existing in list(getattr(controller, "cameras", []) or []):
+        with contextlib.suppress(Exception):  # one already detached is no problem
+            controller.remove_camera(existing)

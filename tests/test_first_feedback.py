@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from ase.build import bulk
+from ase.build import bulk, fcc111
 from ase.io import write
 
 pytest.importorskip("PySide6")
@@ -88,3 +88,36 @@ def test_the_sketch_zooms_moves_and_turns(window):
     xy = before * canvas._zoom + [canvas._offset.x(), canvas._offset.y()]
     assert xy.min() >= 0 and xy[:, 0].max() <= 520 and xy[:, 1].max() <= 380
     assert dialog.params()["atoms"]
+
+
+def test_split_views_turn_about_the_structure_and_one_view_keeps_the_active_pane(window, tmp_path):
+    """The panes looked at the origin, not at the structure, so turning one swung the
+    structure out of sight; and One View always went back to the first pane."""
+    path = tmp_path / "slab.vasp"
+    write(path, fcc111("Pt", size=(3, 3, 4), vacuum=12.0), format="vasp")
+    window.open_file(path)
+    centre = window._view_centre()
+    assert np.linalg.norm(centre) > 3.0  # the slab is nowhere near the origin
+    window.set_layout("four")
+    distances = []
+    for (_viewport, controller), camera in zip(window._pane_controls, window.pane_cameras,
+                                               strict=False):  # fmt: skip
+        assert np.allclose(controller.target, centre, atol=1e-3)
+        eye = np.asarray(camera.local.position, float)
+        distances.append(np.linalg.norm(eye - centre))
+        forward = np.asarray(camera.local.forward, float)
+        assert np.allclose(forward, (centre - eye) / distances[-1], atol=1e-3)  # looks at it
+    assert np.allclose(distances, distances[0], rtol=1e-3)
+    # the panes sit where the pointer reports them, whatever the screen's scaling
+    boxes = window._pane_boxes()
+    width, height = window.canvas.get_logical_size()
+    assert boxes[3][0] + boxes[3][2] <= width and boxes[3][1] + boxes[3][3] <= height
+    window._activate_pane_at(boxes[3][0] + 5, boxes[3][1] + 5)
+    assert window.active_pane == 3
+    window.canvas.force_draw()  # four panes and the outline of the active one
+    kept = np.array(window.pane_cameras[3].local.position, float)
+    rotation = np.array(window.pane_cameras[3].local.rotation, float)
+    assert not np.allclose(kept, window.camera.local.position)
+    window.set_layout("single")
+    assert np.allclose(window.camera.local.position, kept)
+    assert np.allclose(window.camera.local.rotation, rotation)

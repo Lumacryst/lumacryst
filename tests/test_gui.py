@@ -3245,7 +3245,9 @@ def test_switching_to_four_views_keeps_the_view_you_had(window, tmp_path):
     assert window.layout_name == "single" and window.pane_cameras == []
 
 
-def test_the_controller_follows_the_active_pane(window, tmp_path):
+def test_every_pane_has_its_own_controller(window, tmp_path):
+    """Each pane is turned by a controller of its own; the active pane is only the one
+    that is outlined and that One View keeps."""
     from ase.io import write as ase_write
 
     path = tmp_path / "cu.xyz"
@@ -3255,11 +3257,15 @@ def test_the_controller_follows_the_active_pane(window, tmp_path):
     assert window.active_pane == 0
     window.set_active_pane(2)
     assert window.active_pane == 2
-    # exactly one camera is attached, and it is that pane's
-    attached = list(window.controller.cameras)
-    assert len(attached) == 1 and attached[0] is window.pane_cameras[2]
+    controls = window._pane_controls[:4]
+    for (_viewport, controller), camera in zip(controls, window.pane_cameras, strict=True):
+        assert list(controller.cameras) == [camera] and controller.enabled
+    assert not window.controller.enabled  # the single view's controller stands down
     window.set_active_pane(9)  # out of range: left alone rather than crashing
     assert window.active_pane == 2
+    window.set_layout("single")
+    assert window.controller.enabled
+    assert all(not c.enabled and not list(c.cameras) for _v, c in window._pane_controls)
 
 
 def test_the_view_layouts_are_one_exclusive_choice(window, h2o_file):
