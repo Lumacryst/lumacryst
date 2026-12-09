@@ -26,6 +26,10 @@ import sys
 #: The launcher argument that means "run this module instead of opening the window".
 CHILD_FLAG = "--lumacryst-child"
 
+#: Modules other than our own that the launcher may be asked to run: the add-on
+#: installer, and the model downloader of an add-on (see ``core.addons``).
+ALLOWED = frozenset({"pip", "ilmlip.pretrained"})
+
 #: A JSON list to use as the launcher. Tests set it to ``[python, "-m", "lumacryst"]``
 #: so the packaged route is exercised without building an installer.
 COMMAND_ENV = "LUMACRYST_CHILD_COMMAND"
@@ -67,8 +71,8 @@ def dispatch(argv: list[str]) -> int | None:
     if at + 1 >= len(argv):
         return 2
     module = argv[at + 1]
-    if not module.startswith("lumacryst.") and module != "pip":
-        return 2  # only our own modules (and the add-on installer) run this way
+    if not module.startswith("lumacryst.") and module not in ALLOWED:
+        return 2  # only our own modules and what the add-on installer needs
     sys.argv = [module, *argv[at + 2 :]]
     try:
         runpy.run_module(module, run_name="__main__", alter_sys=True)

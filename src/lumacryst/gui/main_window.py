@@ -642,6 +642,8 @@ class MainWindow(QMainWindow):
         if step is not None:
             self.apply_step(step)
             self.note_use("I08")
+            if str(getattr(step, "calculator", "")).startswith("ilmlip"):
+                self.note_use("ilmlip")  # its paper, in Cite What I Used
 
     def _input_folder(self) -> Path | None:
         """The folder of the file the current tab came from, if it came from one."""

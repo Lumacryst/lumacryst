@@ -137,10 +137,11 @@ far only seen files written in the documented layout rather than real output
 - `pymatgen-core` is pinned below 2026.12: its 2026.12.3 release cannot build a
   coherent interface in any workable time.
 - MP4 export appears only where the machine already has ffmpeg.
-- MACE, CHGNet, icet and RDKit are not in the installers (MACE and CHGNet bring
-  gigabytes of PyTorch). **Help → Add-ons** installs them into the app; icet is
-  built on your machine and needs a C++ compiler. Add-ons has been tried on a pip
-  install and through the packaged start-up route, not yet inside a real installer.
+- MACE, CHGNet, ILMlip and RDKit are not in the installers (the potentials bring
+  gigabytes of PyTorch). **Help → Add-ons** installs them into the app. Add-ons has
+  been tried on a pip install and through the packaged start-up route, not yet
+  inside a real installer. ILMlip is free for noncommercial use only; it was run
+  here on a CPU, not on a GPU.
 - The first start of an installed app is slow (several seconds) while it compiles
   its Python modules into a cache; later starts are quicker.
 

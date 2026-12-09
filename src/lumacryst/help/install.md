@@ -58,11 +58,12 @@ package you install in your own Python or conda environment is invisible to it.
 | Add-on | For | To know |
 |---|---|---|
 | MACE-MP, CHGNet | Machine-learned potentials in Quick Relax, Vibrations and Run MD | Each brings PyTorch: 2 GB or more |
-| icet | **Build → SQS**, **Build → Orderings** | Built on your machine: needs a C++ compiler |
+| ILMlip | Fast machine-learned potentials (ILMlip-S, ILMlip-L) in the same tools | **Noncommercial use only** (PolyForm Noncommercial). Brings PyTorch; the install also downloads its two models (about 5 MB) |
 | RDKit | Molecules from SMILES, 3D geometry for sketches | About 40 MB |
 | Materials Project client | Database search, Pourbaix data | Needs your API key |
 
-phonopy is already inside the installers. Nothing is downloaded until you press
+phonopy and icet (**Build → SQS**, **Build → Orderings**) are already inside the
+installers. Nothing is downloaded until you press
 Install and confirm; the window shows the command it runs and what the installer
 reports. Add-ons go into a folder in your settings directory, after the app's own
 packages, so one can never replace something the app shipped with. *Remove All

@@ -417,3 +417,90 @@ def test_a_start_shows_a_splash_and_a_packaged_app_caches_its_bytecode(window, m
     monkeypatch.setattr(sys, "executable", "/usr/bin/lumacryst")
     entry._cache_bytecode()
     assert sys.pycache_prefix and "bytecode" in sys.pycache_prefix
+
+
+# ------------------------------------------------------------------ ILMlip
+@pytest.fixture
+def fake_ilmlip(monkeypatch, tmp_path):
+    """A stand-in for the ilmlip package: PyTorch is too large for the test machines.
+    It records what it was asked, and "downloading" would be an error."""
+    import sys
+    import types
+
+    asked = {"loaded": [], "fetched": []}
+    models = tmp_path / "models"
+    models.mkdir()
+    pretrained = types.ModuleType("ilmlip.pretrained")
+    pretrained.canonical = lambda name: {
+        "oam-s-omat": "OAM-S-omat",
+        "oam-l-omat": "OAM-L-omat",
+    }.get(str(name).lower())
+    pretrained.find = lambda name: next(iter(models.glob(f"{name}.pt")), None)
+
+    def fetch(name):
+        asked["fetched"].append(name)
+        raise AssertionError("a model was downloaded without being asked for")
+
+    pretrained.fetch = fetch
+    package = types.ModuleType("ilmlip")
+    package.__path__ = []
+    package.pretrained = pretrained
+
+    def load_calculator(model="OAM-S-omat", **options):
+        from ase.calculators.emt import EMT
+
+        if pretrained.find(pretrained.canonical(model)) is None:
+            fetch(model)
+        asked["loaded"].append(model)
+        return EMT()
+
+    package.load_calculator = load_calculator
+    monkeypatch.setitem(sys.modules, "ilmlip", package)
+    monkeypatch.setitem(sys.modules, "ilmlip.pretrained", pretrained)
+    import importlib.util
+
+    real = importlib.util.find_spec
+    monkeypatch.setattr(
+        importlib.util,
+        "find_spec",
+        lambda name, *a: object() if name == "ilmlip" else real(name, *a),
+    )
+    return asked, models
+
+
+def test_ilmlip_runs_only_with_a_model_that_is_already_here(fake_ilmlip):
+    """ilmlip downloads a missing model by itself at first use. LumaCryst makes no
+    network call nobody asked for, so a missing model is an error that says where to
+    get it, and the download belongs to the add-on install the user confirmed."""
+    from lumacryst.analysis import calculators
+    from lumacryst.core import addons
+
+    asked, models = fake_ilmlip
+    assert calculators.installed("ilmlip") and calculators.installed("ilmlip-l")
+    with pytest.raises(calculators.CalculatorError, match="not on this machine yet"):
+        calculators.make("ilmlip")
+    assert asked == {"loaded": [], "fetched": []}  # nothing was fetched behind our back
+    (models / "OAM-S-omat.pt").write_bytes(b"x")
+    assert calculators.make("ilmlip") is not None and asked["loaded"] == ["OAM-S-omat"]
+    with pytest.raises(calculators.CalculatorError, match="OAM-L-omat"):
+        calculators.make("ilmlip-l")
+    for key in ("ilmlip", "ilmlip-l"):
+        assert "noncommercial" in calculators.caveat(key).lower()
+    addon = addons.by_key("ilmlip")
+    assert "NONCOMMERCIAL" in addon.note
+    after = addons.after_commands(addon)
+    assert after[0][-3:] == ["ilmlip.pretrained", "OAM-S-omat", "OAM-L-omat"]
+    assert "ilmlip-models" in addons.shown_command(addon)  # the confirmation says so
+
+
+def test_the_launcher_runs_only_modules_it_knows():
+    from lumacryst.core import child
+
+    assert child.dispatch(["app", child.CHILD_FLAG, "ilmlip.evil"]) == 2
+    assert "ilmlip.pretrained" in child.ALLOWED and "pip" in child.ALLOWED
+
+
+def test_ilmlip_is_cited_when_it_was_used():
+    from lumacryst.support import citations
+
+    assert "2611.33538" in citations.REFERENCES["ilmlip"].bibtex
