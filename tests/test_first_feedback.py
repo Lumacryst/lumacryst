@@ -37,6 +37,7 @@ def test_a_view_with_nothing_in_it_still_draws(window, tmp_path):
     for key in ("el:Na", "el:Cl", "cell"):
         panel.row(key).setCheckState(0, UNCHECKED)
     assert len(window.hidden) == 8 and window.style_.show_cell is False
+    window.refresh()  # a slot swallows its exception; this call does not
     panel.row("bonds").setCheckState(0, UNCHECKED)
     panel.row("bonds").setCheckState(0, Qt.CheckState.Checked)
     window.show_all()
