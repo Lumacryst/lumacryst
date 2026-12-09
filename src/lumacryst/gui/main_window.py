@@ -365,12 +365,12 @@ class MainWindow(QMainWindow):
     def set_layout(self, name: str) -> None:
         """One, two or four views of the same structure (G09).
 
-        Each pane has a camera and a controller of its own, turning about the
-        structure's centre, so a pane is turned, moved and zoomed on its own like the
-        single view. The first pane starts as the view the user was already working
-        in and the others look down the lattice vectors. Going back to one view keeps
-        the view of the pane that was active. View state, like the selection: not
-        undoable, not saved.
+        Each pane has a camera and a controller of its own, so a pane is turned,
+        moved and zoomed on its own like the single view. The first pane is the view
+        the user was already working in and the others look down the lattice
+        vectors. Going back to one view keeps the view of the pane that was active.
+        The layout belongs to the tab: another tab has its own, and a new one starts
+        with a single view. View state, like the selection: not undoable, not saved.
         """
         from lumacryst.gui import viewports
 
@@ -378,39 +378,55 @@ class MainWindow(QMainWindow):
             return
         if self.pane_cameras and 0 < self.active_pane < len(self.pane_cameras):
             # the single view carries on from the pane the user was working in
-            _copy_view(self.pane_cameras[self.active_pane], self.camera)
+            self.camera.set_state(self.pane_cameras[self.active_pane].get_state())
         self.layout_name = name
         self._show_layout_choice()
-        self.pane_cameras = []
         self.active_pane = 0
+        self._build_panes()
+        self.canvas.update()
+        self.canvas.request_draw()
+        if name != "single":
+            self.note_use("G09")
+
+    def _build_panes(self) -> None:
+        """Make the cameras and controllers of the current layout.
+
+        Every pane is framed the way the single view is framed, by the scene's own
+        camera description (``fit_camera``): the same code for a perspective and an
+        orthographic view. An earlier version aimed the panes itself from the main
+        camera's distance to the structure, which is zero for an orthographic camera
+        (it sits at the centre), and blanked the first pane for good by asking a
+        camera to look at the point it stood on.
+        """
+        from lumacryst.gui import viewports
+
+        self.pane_cameras = []
         for _viewport, controller in self._pane_controls:
             _detach_cameras(controller)
             controller.enabled = False
-        if name == "single":
+        if self.layout_name == "single":
             self.controller.enabled = self.region_mode is None
-            self.canvas.update()
-            self.canvas.request_draw()
             return
         self.controller.enabled = False  # the panes' own controllers take over
         cell = None
         if self.data is not None and self.data.structure is not None:
             structure = self.data.structure
             cell = structure.cell if structure.has_cell else None
-        centre = self._view_centre()
+        scene = self.graph.render_scene
+        spec = scene.camera if scene is not None else None
         boxes = self._pane_boxes()
-        for index, pane in enumerate(viewports.panes_for(name, cell)):
+        for index, pane in enumerate(viewports.panes_for(self.layout_name, cell)):
             camera = self.camera if index == 0 else _copy_camera(self.camera)
             where = viewports.direction_for(pane.down, cell)
-            if where is not None:
-                _look_along(camera, where[0], where[1], self.camera, centre)
+            if index > 0 and where is not None and spec is not None:
+                fit_camera(camera, replace(spec, view_dir=tuple(float(x) for x in where[0]),
+                                           up=tuple(float(x) for x in where[1])))  # fmt: skip
             self.pane_cameras.append(camera)
             _viewport, controller = self._pane_control(index, boxes[index])
+            controller.target = None  # the camera's own: the point fit_camera framed
             controller.add_camera(camera)
-            controller.target = centre
             controller.enabled = self.region_mode is None
-        self.canvas.update()
-        self.canvas.request_draw()
-        self.note_use("G09")
+        self.active_pane = min(self.active_pane, len(self.pane_cameras) - 1)
 
     def _pane_boxes(self) -> list[tuple[int, int, int, int]]:
         """Where the panes are, in the logical pixels pointer events come in."""
@@ -434,16 +450,6 @@ class MainWindow(QMainWindow):
         viewport, controller = self._pane_controls[index]
         viewport.rect = box
         return viewport, controller
-
-    def _view_centre(self) -> np.ndarray:
-        """The point the views turn about: the middle of what is drawn."""
-        scene = self.graph.render_scene
-        if scene is not None and scene.camera is not None:
-            return np.asarray(scene.camera.center, float)
-        try:
-            return np.asarray(self.controller.target, float)
-        except Exception:  # no camera attached yet
-            return np.zeros(3)
 
     def set_active_pane(self, index: int) -> None:
         """Mark a pane as the one being worked in: it is outlined, and One View keeps
@@ -1019,8 +1025,18 @@ class MainWindow(QMainWindow):
         self.graph.set_scene(rs)
         if reset_camera and rs.camera:
             fit_camera(self.camera, rs.camera)
+            if self.layout_name != "single":  # another structure: frame every pane again
+                self._build_panes()
         elif rs.camera:
-            self.camera.fov = rs.camera.fov if self.style_.projection == "perspective" else 0
+            fov = rs.camera.fov if self.style_.projection == "perspective" else 0
+            for camera in {id(c): c for c in (self.camera, *self.pane_cameras)}.values():
+                if (camera.fov == 0) != (fov == 0):
+                    # Between orthographic and perspective the camera has to be
+                    # placed again: an orthographic one sits at the structure's
+                    # centre, which is inside it for a perspective view. The
+                    # direction it was looking in is kept.
+                    _refit_keeping_direction(camera, rs.camera)
+                camera.fov = fov
         self.canvas.request_draw()
 
     def _show_scene_warnings(self, rs) -> None:
@@ -3973,6 +3989,9 @@ class MainWindow(QMainWindow):
             self._store_session()
             session = Session(document, title)
             self._session = session
+            if self.layout_name != "single":  # a new tab starts with one view
+                self.pane_cameras, self.active_pane = [], 0
+                self.set_layout("single")
             self.doc_tabs.blockSignals(True)
             i = self.doc_tabs.addTab(title)
             self.doc_tabs.setTabData(i, session)
@@ -4085,6 +4104,7 @@ class MainWindow(QMainWindow):
         s.selection, s.selection_order = set(self.selection), list(self._selection_order)
         s.hidden = set(self.hidden)
         s.ribbon_tab = self.ribbon.current_tab()
+        s.layout = self.layout_name
         try:
             s.camera = self.camera_state()
         except Exception:  # pygfx camera state is best effort
@@ -4120,6 +4140,10 @@ class MainWindow(QMainWindow):
             except Exception:
                 self.refresh(reset_camera=True)
             self.canvas.request_draw()
+        if session.layout != self.layout_name or session.layout != "single":
+            self.active_pane = 0
+            self.pane_cameras = []  # they framed the other tab's structure
+            self.set_layout(session.layout)
         if session.ribbon_tab:
             self.ribbon.select_tab(session.ribbon_tab)
         self._update_title()
@@ -4137,6 +4161,8 @@ class MainWindow(QMainWindow):
         self._forget_picks()
         self._reset_panels()
         self._sync_timeline()
+        self.pane_cameras, self.active_pane = [], 0
+        self.set_layout("single")  # no structure, no split: the next one starts plain
         self._draw_empty()  # the canvas keeps the colour the user chose
         self.doc_tabs.setVisible(False)
         self._update_title()
@@ -5355,39 +5381,25 @@ def snapshot_widget(window: MainWindow) -> np.ndarray:
 
 
 def _copy_camera(camera):
-    """A camera with the same settings, for another pane."""
+    """A camera in the same state, for another pane."""
     import pygfx as gfx
 
-    made = gfx.PerspectiveCamera(getattr(camera, "fov", 50), getattr(camera, "aspect", 1.0))
-    made.local.position = camera.local.position
-    made.local.rotation = camera.local.rotation
-    made.width = getattr(camera, "width", 10.0)
-    made.height = getattr(camera, "height", 10.0)
-    made.zoom = getattr(camera, "zoom", 1.0)
+    made = gfx.PerspectiveCamera()
+    made.set_state(camera.get_state())
     return made
 
 
-def _look_along(camera, direction, up, like, centre=(0.0, 0.0, 0.0)) -> None:
-    """Point a pane's camera down ``direction`` at ``centre``, from as far away as
-    ``like`` is, so the structure fills the pane as it fills the view it came from."""
+def _refit_keeping_direction(camera, spec) -> None:
+    """Frame the scene again from the direction the camera is looking in now."""
     import numpy as _np
 
-    centre = _np.asarray(centre, float)
-    distance = float(_np.linalg.norm(_np.asarray(like.local.position, float) - centre))
-    if distance < 1e-6:
-        distance = 10.0
-    camera.local.up = tuple(_np.asarray(up, float))
-    camera.local.position = tuple(centre - _np.asarray(direction, float) * distance)
-    camera.look_at(tuple(centre))
-
-
-def _copy_view(source, target) -> None:
-    """Give ``target`` the view of ``source``: where it is, where it looks, its zoom."""
-    target.local.position = source.local.position
-    target.local.rotation = source.local.rotation
-    for name in ("width", "height", "zoom", "fov"):
-        if hasattr(source, name) and hasattr(target, name):
-            setattr(target, name, getattr(source, name))
+    world = _np.asarray(camera.world.matrix, float)
+    forward, up = -world[:3, 2], world[:3, 1]
+    if _np.linalg.norm(forward) < 1e-9 or _np.linalg.norm(up) < 1e-9:
+        fit_camera(camera, spec)
+        return
+    fit_camera(camera, replace(spec, view_dir=tuple(forward / _np.linalg.norm(forward)),
+                               up=tuple(up / _np.linalg.norm(up))))  # fmt: skip
 
 
 def _detach_cameras(controller) -> None:
