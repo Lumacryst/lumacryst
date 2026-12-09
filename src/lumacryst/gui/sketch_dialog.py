@@ -47,6 +47,9 @@ class SketchCanvas(QWidget):
         self._drag: tuple[int, QPointF] | None = None
         self._hover = QPointF()
         self._history: list[tuple[list, list]] = []
+        self._zoom = 1.0  # the view: screen = model * zoom + offset
+        self._offset = QPointF(0.0, 0.0)
+        self._pan: QPointF | None = None
 
     # ------------------------------------------------------------------ model
     def sketch(self) -> Sketch:
@@ -105,6 +108,53 @@ class SketchCanvas(QWidget):
         self.update()
         self.changed.emit()
 
+    # ------------------------------------------------------------------ view
+    def _model(self, p: QPointF) -> QPointF:
+        """A point of the widget in the drawing's own coordinates."""
+        return QPointF((p.x() - self._offset.x()) / self._zoom,
+                       (p.y() - self._offset.y()) / self._zoom)  # fmt: skip
+
+    def zoom_by(self, factor: float, about: QPointF | None = None) -> None:
+        """Zoom in or out, keeping the point ``about`` (the middle by default) still."""
+        about = about or QPointF(self.width() / 2, self.height() / 2)
+        new = float(np.clip(self._zoom * factor, 0.2, 8.0))
+        fixed = self._model(about)
+        self._zoom = new
+        self._offset = QPointF(about.x() - fixed.x() * new, about.y() - fixed.y() * new)
+        self.update()
+
+    def fit(self) -> None:
+        """Show the whole drawing, centred."""
+        if not self.atoms:
+            self._zoom, self._offset = 1.0, QPointF(0.0, 0.0)
+        else:
+            xy = np.array([a[1:] for a in self.atoms], float)
+            lo, hi = xy.min(axis=0) - BOND_PX, xy.max(axis=0) + BOND_PX
+            size = np.maximum(hi - lo, 1.0)
+            self._zoom = float(np.clip(min(self.width() / size[0], self.height() / size[1]),
+                                       0.2, 2.5))  # fmt: skip
+            mid = (lo + hi) / 2
+            self._offset = QPointF(self.width() / 2 - mid[0] * self._zoom,
+                                   self.height() / 2 - mid[1] * self._zoom)  # fmt: skip
+        self.update()
+
+    def rotate(self, degrees: float) -> None:
+        """Turn the drawing about its middle (the molecule itself, so it can be undone)."""
+        if not self.atoms:
+            return
+        self._remember()
+        xy = np.array([a[1:] for a in self.atoms], float)
+        mid = (xy.min(axis=0) + xy.max(axis=0)) / 2
+        c, s = np.cos(np.radians(degrees)), np.sin(np.radians(degrees))
+        turned = (xy - mid) @ np.array([[c, s], [-s, c]]) + mid
+        for atom, (x, y) in zip(self.atoms, turned, strict=True):
+            atom[1], atom[2] = float(x), float(y)
+        self.update()
+        self.changed.emit()
+
+    def wheelEvent(self, event) -> None:
+        self.zoom_by(1.15 if event.angleDelta().y() > 0 else 1 / 1.15, event.position())
+
     # ------------------------------------------------------------------ picking
     def atom_at(self, p: QPointF) -> int | None:
         best, best_d = None, PICK_PX
@@ -128,7 +178,10 @@ class SketchCanvas(QWidget):
 
     # ------------------------------------------------------------------ mouse
     def mousePressEvent(self, event) -> None:
-        p = event.position()
+        if event.button() == Qt.MouseButton.MiddleButton:
+            self._pan = event.position()  # drag with the wheel pressed to move the view
+            return
+        p = self._model(event.position())
         if event.button() == Qt.MouseButton.RightButton:
             k = self.atom_at(p)
             if k is not None:
@@ -158,16 +211,25 @@ class SketchCanvas(QWidget):
         self.changed.emit()
 
     def mouseMoveEvent(self, event) -> None:
-        self._hover = event.position()
+        if self._pan is not None:
+            step = event.position() - self._pan
+            self._pan = event.position()
+            self._offset = self._offset + step
+            self.update()
+            return
+        self._hover = self._model(event.position())
         if self._drag is not None:
             self.update()
 
     def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.MiddleButton:
+            self._pan = None
+            return
         if self._drag is None:
             return
         k, start = self._drag
         self._drag = None
-        p = event.position()
+        p = self._model(event.position())
         self._remember()
         if np.hypot(p.x() - start.x(), p.y() - start.y()) < 5:
             self.atoms[k][0] = self.element  # a click on an atom changes its element
@@ -191,6 +253,8 @@ class SketchCanvas(QWidget):
         dark = theme.is_dark()
         p.fillRect(self.rect(), QColor(40, 40, 44) if dark else QColor(255, 255, 255))
         ink = QColor(225, 225, 225) if dark else QColor(30, 30, 30)
+        p.translate(self._offset)
+        p.scale(self._zoom, self._zoom)
         for i, j, order in self.bonds:
             a = np.array(self.atoms[i][1:], float)
             b = np.array(self.atoms[j][1:], float)
@@ -265,7 +329,12 @@ class SketchDialog(QDialog):
         for text, fn in (("Benzene", lambda: self.canvas.add_ring(6, True)),
                          ("Ring (6)", lambda: self.canvas.add_ring(6, False)),
                          ("Ring (5)", lambda: self.canvas.add_ring(5, False)),
-                         ("Undo", self.canvas.undo), ("Clear", self.canvas.clear)):  # fmt: skip
+                         ("Undo", self.canvas.undo), ("Clear", self.canvas.clear),
+                         ("Zoom In", lambda: self.canvas.zoom_by(1.25)),
+                         ("Zoom Out", lambda: self.canvas.zoom_by(0.8)),
+                         ("Fit", self.canvas.fit),
+                         ("Turn Left", lambda: self.canvas.rotate(-15.0)),
+                         ("Turn Right", lambda: self.canvas.rotate(15.0))):  # fmt: skip
             b = QPushButton(text)
             b.clicked.connect(fn)
             tools.addWidget(b)
@@ -286,7 +355,8 @@ class SketchDialog(QDialog):
         hint = QLabel(
             theme.span(
                 "Click to place an atom; drag from an atom to bond a new one or join two; click "
-                "a bond to make it double or triple; right-click to delete."
+                "a bond to make it double or triple; right-click to delete. The wheel zooms; "
+                "drag with the wheel pressed to move the drawing."
             )
         )
         hint.setWordWrap(True)

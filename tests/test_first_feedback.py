@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from ase.build import bulk, fcc111
+from ase.build import bulk
 from ase.io import write
 
 pytest.importorskip("PySide6")
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import Qt
 
 UNCHECKED = Qt.CheckState.Unchecked
 
@@ -51,3 +51,40 @@ def test_an_empty_scene_has_an_extent():
     assert scene.bounds() is None
     lo, hi = scene.extent()
     assert np.all(hi > lo)
+
+
+def test_the_sketch_zooms_moves_and_turns(window):
+    """Wheel zoom, zoom buttons, Fit and Turn; a click still lands where it is drawn."""
+    from PySide6.QtCore import QPointF
+
+    from lumacryst.gui.sketch_dialog import SketchDialog
+
+    dialog = SketchDialog(window)
+    canvas = dialog.canvas
+    canvas.resize(520, 380)
+    canvas.add_ring(6, True)
+    before = np.array([a[1:] for a in canvas.atoms], float)
+    spot = QPointF(100.0, 80.0)
+    fixed = canvas._model(spot)
+    canvas.zoom_by(2.0, spot)
+    assert canvas._zoom == pytest.approx(2.0)
+    after = canvas._model(spot)
+    assert (after.x(), after.y()) == pytest.approx((fixed.x(), fixed.y()))  # stays put
+    assert np.allclose(before, [a[1:] for a in canvas.atoms])  # a zoom moves no atom
+    # the atom under the pointer is still found once the view is zoomed and moved
+    x, y = canvas.atoms[0][1:]
+    on_screen = QPointF(
+        x * canvas._zoom + canvas._offset.x(), y * canvas._zoom + canvas._offset.y()
+    )
+    assert canvas.atom_at(canvas._model(on_screen)) == 0
+    canvas.rotate(90.0)
+    turned = np.array([a[1:] for a in canvas.atoms], float)
+    assert not np.allclose(turned, before)
+    spans = lambda xy: np.sort(np.linalg.norm(xy - xy.mean(axis=0), axis=1))  # noqa: E731
+    assert np.allclose(spans(turned), spans(before))  # a rigid turn
+    canvas.undo()
+    assert np.allclose(before, [a[1:] for a in canvas.atoms])
+    canvas.fit()
+    xy = before * canvas._zoom + [canvas._offset.x(), canvas._offset.y()]
+    assert xy.min() >= 0 and xy[:, 0].max() <= 520 and xy[:, 1].max() <= 380
+    assert dialog.params()["atoms"]
