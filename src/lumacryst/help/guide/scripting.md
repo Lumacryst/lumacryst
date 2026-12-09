@@ -119,3 +119,6 @@ never depends on GPL code, so these are separate packages with their own licence
 pip install ./plugins/lumacryst-abtem
 pip install ./plugins/lumacryst-boltztrap
 ```
+
+That needs LumaCryst installed with pip. The app from an installer cannot take them
+yet: they will be offered under **Help → Add-ons** once they are published on PyPI.

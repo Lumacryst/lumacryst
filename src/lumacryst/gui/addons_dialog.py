@@ -67,6 +67,7 @@ class AddonsDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Add-ons")
         self.resize(760, 520)
+        self.addons = addons.listed()
         self._worker: _Install | None = None
         self._log: Path | None = None
         self._shown = 0
@@ -76,7 +77,7 @@ class AddonsDialog(QDialog):
             "Install and confirm."
         )
         intro.setWordWrap(True)
-        self.table = QTableWidget(len(addons.ADDONS), 4, self)
+        self.table = QTableWidget(len(self.addons), 4, self)
         self.table.setHorizontalHeaderLabels(["Add-on", "Status", "What it adds", "To know"])
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -124,7 +125,7 @@ class AddonsDialog(QDialog):
 
     # ------------------------------------------------------------------ table
     def fill(self) -> None:
-        for row, addon in enumerate(addons.ADDONS):
+        for row, addon in enumerate(self.addons):
             there = addons.installed(addon)
             cells = (addon.title, "Installed" if there else "Not installed", addon.gives,
                      addon.note)  # fmt: skip
@@ -135,7 +136,7 @@ class AddonsDialog(QDialog):
 
     def selected(self) -> addons.Addon | None:
         row = self.table.currentRow()
-        return addons.ADDONS[row] if 0 <= row < len(addons.ADDONS) else None
+        return self.addons[row] if 0 <= row < len(self.addons) else None
 
     def _selection_changed(self) -> None:
         addon = self.selected()
@@ -175,7 +176,7 @@ class AddonsDialog(QDialog):
         self._shown = 0
         self.output.clear()
         self.status.setText(f"Installing {addon.title}… this can take several minutes.")
-        commands = [addons.install_command(addon, self._log), *addons.after_commands(addon)]
+        commands = [*addons.install_commands(addon, self._log), *addons.after_commands(addon)]
         self._worker = _Install(commands, self)
         self._worker.finished_with.connect(lambda code, a=addon: self._done(a, code))
         self.install_button.setEnabled(False)
