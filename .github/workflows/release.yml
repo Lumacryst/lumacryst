@@ -123,6 +123,23 @@ jobs:
             python -m pip install briefcase
           fi
 
+      # icet (SQS, ordering enumeration) is on PyPI as source only. On Linux the
+      # installer build compiles it by itself. On Windows and macOS Briefcase accepts
+      # ready-built packages only ("No matching distribution found for icet"), so
+      # it is compiled here first and the installer is pointed at the result. If it
+      # cannot be compiled the installer is still built, without icet: the app then
+      # says where to get it, which is better than no installer.
+      - name: Build icet for the installer (Windows, macOS)
+        if: matrix.platform != 'linux'
+        shell: bash
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "12.0"
+        run: |
+          mkdir -p icet-wheel
+          python -m pip wheel "icet>=3.0" --no-deps --no-binary icet -w icet-wheel \
+            || echo "::warning::icet could not be compiled here; this installer is built without it"
+          python tools/bundle_icet.py icet-wheel
+
       - name: Build the installer
         run: |
           briefcase create ${{ matrix.platform }} ${{ matrix.format }} --no-input
