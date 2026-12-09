@@ -90,37 +90,87 @@ def test_the_sketch_zooms_moves_and_turns(window):
     assert dialog.params()["atoms"]
 
 
-def test_split_views_turn_about_the_structure_and_one_view_keeps_the_active_pane(window, tmp_path):
-    """The panes looked at the origin, not at the structure, so turning one swung the
-    structure out of sight; and One View always went back to the first pane."""
-    path = tmp_path / "slab.vasp"
-    write(path, fcc111("Pt", size=(3, 3, 4), vacuum=12.0), format="vasp")
-    window.open_file(path)
-    centre = window._view_centre()
-    assert np.linalg.norm(centre) > 3.0  # the slab is nowhere near the origin
-    window.set_layout("four")
-    distances = []
-    for (_viewport, controller), camera in zip(window._pane_controls, window.pane_cameras,
-                                               strict=False):  # fmt: skip
-        assert np.allclose(controller.target, centre, atol=1e-3)
-        eye = np.asarray(camera.local.position, float)
-        distances.append(np.linalg.norm(eye - centre))
-        forward = np.asarray(camera.local.forward, float)
-        assert np.allclose(forward, (centre - eye) / distances[-1], atol=1e-3)  # looks at it
-    assert np.allclose(distances, distances[0], rtol=1e-3)
-    # the panes sit where the pointer reports them, whatever the screen's scaling
+def _drawn(window):
+    """The share of each pane that holds something drawn (not canvas, not the outline)."""
+    from PySide6.QtWidgets import QApplication
+
+    for _ in range(3):
+        QApplication.processEvents()
+        window.canvas.force_draw()
+    image = np.asarray(window.renderer.snapshot())[..., :3].astype(int)
+    height, width = image.shape[:2]
+    outline = (image[..., 2] > 200) & (image[..., 0] < 80)
+    ink = (image.sum(-1) < 600) & ~outline
+    top, bottom = slice(0, height // 2 - 6), slice(height // 2 + 6, height)
+    left, right = slice(0, width // 2 - 6), slice(width // 2 + 6, width)
+    if window.layout_name == "single":
+        return [float(ink.mean())]
+    if window.layout_name == "two":
+        return [float(ink[:, left].mean()), float(ink[:, right].mean())]
+    return [float(ink[rows, cols].mean()) for rows in (top, bottom) for cols in (left, right)]
+
+
+@pytest.mark.parametrize("projection", ["orthographic", "perspective"])
+def test_every_pane_of_a_split_view_shows_the_structure(window, tmp_path, projection):
+    """With the orthographic projection remembered, the first pane of a split view was
+    blank, so was the single view afterwards, and two of four panes: an orthographic
+    camera sits at the structure's centre, and the panes were aimed from its distance
+    to that centre (zero), the first by asking it to look at the point it stood on."""
+    from lumacryst.pipeline.steps import Supercell
+
+    window.close_all_tabs()
+    window.set_style(projection=projection)
+    slab, salt = tmp_path / "slab.vasp", tmp_path / "salt.vasp"
+    write(slab, fcc111("Pt", size=(3, 3, 4), vacuum=12.0), format="vasp")
+    write(salt, bulk("NaCl", "rocksalt", a=5.64, cubic=True), format="vasp")
+    window.open_file(slab)
+    assert window.layout_name == "single" and min(_drawn(window)) > 0.01
+    for layout in ("two", "four"):
+        window.set_layout(layout)
+        assert min(_drawn(window)) > 0.005, f"{layout}: a pane is blank"
+    # each pane turns on its own, about the structure: it stays in view
+    for index, (_viewport, controller) in enumerate(window._pane_controls[:4]):
+        before = [np.array(c.local.rotation) for c in window.pane_cameras]
+        for _ in range(6):
+            controller.rotate((0.35, 0.2), (0, 0, 400, 300))
+        moved = [not np.allclose(a, c.local.rotation)
+                 for a, c in zip(before, window.pane_cameras, strict=True)]  # fmt: skip
+        assert moved == [k == index for k in range(4)]
+    assert min(_drawn(window)) > 0.005
+    # One View keeps the view of the pane that was active, and it is not blank
     boxes = window._pane_boxes()
-    width, height = window.canvas.get_logical_size()
-    assert boxes[3][0] + boxes[3][2] <= width and boxes[3][1] + boxes[3][3] <= height
     window._activate_pane_at(boxes[3][0] + 5, boxes[3][1] + 5)
     assert window.active_pane == 3
-    window.canvas.force_draw()  # four panes and the outline of the active one
-    kept = np.array(window.pane_cameras[3].local.position, float)
-    rotation = np.array(window.pane_cameras[3].local.rotation, float)
-    assert not np.allclose(kept, window.camera.local.position)
+    kept = np.array(window.pane_cameras[3].local.rotation)
     window.set_layout("single")
-    assert np.allclose(window.camera.local.position, kept)
-    assert np.allclose(window.camera.local.rotation, rotation)
+    assert np.allclose(window.camera.local.rotation, kept) and window.controller.enabled
+    assert _drawn(window)[0] > 0.01
+    for _ in range(4):
+        window.controller.rotate((0.3, 0.1), (0, 0, 800, 600))
+    assert _drawn(window)[0] > 0.01
+    # a new structure while split is framed in every pane
+    window.set_layout("four")
+    window.apply_step(Supercell((2, 2, 1)))
+    assert min(_drawn(window)) > 0.005
+    # the layout belongs to the tab: a new tab starts single, the old one keeps four
+    window.open_file(salt)
+    assert window.layout_name == "single" and _drawn(window)[0] > 0.01
+    window.set_layout("two")
+    window.doc_tabs.setCurrentIndex(0)
+    assert window.layout_name == "four" and min(_drawn(window)) > 0.005
+    window.doc_tabs.setCurrentIndex(1)
+    assert window.layout_name == "two" and min(_drawn(window)) > 0.005
+    # switching the projection while split leaves no pane blank or inside the atoms
+    other = "perspective" if projection == "orthographic" else "orthographic"
+    window.set_style(projection=other)
+    shares = _drawn(window)
+    assert min(shares) > 0.005 and max(shares) < 0.4
+    # with no tab left the view is single again, and the next file is seen
+    window.close_all_tabs()
+    assert window.layout_name == "single" and window.actions["view.viewports.single"].isChecked()
+    window.open_file(slab)
+    assert window.layout_name == "single" and _drawn(window)[0] > 0.01
+    window.set_style(projection="perspective")
 
 
 # ------------------------------------------------------------------ add-ons
