@@ -5,23 +5,31 @@ Windows, a native crash in the renderer would otherwise take the whole applicati
 unsaved work) with it, and terminating a process is the only way to stop a render in the
 middle of a pass. The child renders on its own main thread, exactly like the CLI.
 
-The child is ``python -m lumacryst.render.pathtrace.process``, not a ``multiprocessing``
-process: the ``spawn`` start method re-imports the parent's ``__main__``, which fails in
-Jupyter, for scripts read from stdin and in frozen apps. Parent and child exchange pickled
-messages over the child's stdin and stdout; the child moves its own stdout to stderr so
-that native libraries printing to it cannot corrupt the stream.
+The child is ``python -m lumacryst.render.pathtrace.process``, or in a packaged app
+the app's own launcher asked to run this module (``lumacryst.core.child``); it is not
+a ``multiprocessing`` process, whose ``spawn`` start method re-imports the parent's
+``__main__`` and fails in Jupyter, for scripts read from stdin and in packaged apps.
+
+Parent and child exchange pickled messages **as files in a temporary folder**: the
+request is ``request.pkl`` and the child answers with ``000000.msg``, ``000001.msg``
+and so on, each written under another name and renamed, so the parent never reads
+half a message. Standard input and output are not used: a windowed launcher on
+Windows may have neither, and native libraries print to them.
 """
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import pickle
-import queue as queue_mod
+import shutil
 import subprocess
 import sys
-import threading
+import tempfile
+import time
 from collections.abc import Callable
+from pathlib import Path
 
 import numpy as np
 
@@ -37,6 +45,9 @@ log = logging.getLogger(__name__)
 #: Set by tests to make a child using this variant abort, as Dr.Jit's LLVM backend does
 #: on Windows when it finds an incompatible system LLVM.
 TEST_ABORT_ENV = "LUMACRYST_TEST_ABORT_VARIANT"
+
+#: The file the parent writes its request to, in the folder it hands the child.
+REQUEST = "request.pkl"
 
 # After the LLVM backend crashed once, the rest of the session uses the scalar variant.
 _session = {"variant": None}
@@ -99,43 +110,42 @@ def _run(
     preview: Callable[[np.ndarray, float], None] | None = None,
     pass_spp: int | None = None,
 ) -> np.ndarray:
+    from lumacryst.core import child
+
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
     env = dict(os.environ)
     if variant:
         env[VARIANT_ENV] = variant
+    folder = Path(tempfile.mkdtemp(prefix="lumacryst-render-"))
+    options = {"preview": preview is not None, "pass_spp": pass_spp}
+    with open(folder / REQUEST, "wb") as f:
+        pickle.dump((scene, camera, settings, metal_mask, options), f)
     proc = subprocess.Popen(
-        [sys.executable, "-m", __name__],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
+        child.command(__name__, str(folder)),
+        stdin=subprocess.DEVNULL,
         creationflags=flags,
         env=env,
     )
     used = variant
-    messages: queue_mod.Queue = queue_mod.Queue()
-
-    def read() -> None:
-        try:
-            while True:
-                messages.put(pickle.load(proc.stdout))
-        except (EOFError, OSError, pickle.UnpicklingError, ValueError):
-            messages.put(("eof", None))
-
-    reader = threading.Thread(target=read, daemon=True)
-    reader.start()
+    serial = 0
     try:
-        try:
-            options = {"preview": preview is not None, "pass_spp": pass_spp}
-            pickle.dump((scene, camera, settings, metal_mask, options), proc.stdin)
-            proc.stdin.close()
-        except OSError:
-            pass  # the child already died; reported below
         while True:
             if cancelled is not None and cancelled():
                 raise RenderCancelled
-            try:
-                kind, value = messages.get(timeout=poll_s)
-            except queue_mod.Empty:
-                continue
+            message = _take(folder, serial)
+            if message is None:
+                if proc.poll() is None:
+                    time.sleep(poll_s)
+                    continue
+                message = _take(folder, serial)  # written just before it left
+                if message is None:
+                    raise RenderProcessError(
+                        f"the renderer stopped unexpectedly (exit code {proc.returncode})",
+                        crashed=True,
+                        variant=used,
+                    )
+            serial += 1
+            kind, value = message
             if kind == "progress":
                 if progress is not None:
                     progress(value)
@@ -148,36 +158,46 @@ def _run(
                 return value
             elif kind == "error":
                 raise RenderProcessError(value, variant=used)
-            else:  # stream closed without a result
-                code = proc.wait(10)
-                raise RenderProcessError(
-                    f"the renderer stopped unexpectedly (exit code {code})",
-                    crashed=True,
-                    variant=used,
-                )
     finally:
         if proc.poll() is None:
             proc.kill()
         proc.wait(10)
-        reader.join(5)
-        proc.stdout.close()
+        shutil.rmtree(folder, ignore_errors=True)
 
 
-def _child() -> int:
-    out = os.fdopen(os.dup(1), "wb")
-    os.dup2(2, 1)  # anything printed to stdout from here on goes to stderr
-    sys.stdout = sys.stderr
+def _take(folder: Path, serial: int):
+    """Message number ``serial`` from the child, or None if it is not there yet."""
+    path = folder / f"{serial:06d}.msg"
+    if not path.exists():
+        return None
+    try:
+        with open(path, "rb") as f:
+            message = pickle.load(f)
+    except (OSError, EOFError, pickle.UnpicklingError):
+        return None
+    with contextlib.suppress(OSError):  # Windows may hold it for a moment; the
+        path.unlink()  # folder is removed at the end anyway
+    return message
+
+
+def _child(folder: Path) -> int:
+    sent = 0
 
     def send(kind, value) -> None:
-        pickle.dump((kind, value), out)
-        out.flush()
+        nonlocal sent
+        part = folder / f"{sent:06d}.part"
+        with open(part, "wb") as f:
+            pickle.dump((kind, value), f)
+        os.replace(part, folder / f"{sent:06d}.msg")
+        sent += 1
 
     try:
-        scene, camera, settings, metal_mask, options = pickle.load(sys.stdin.buffer)
+        with open(folder / REQUEST, "rb") as f:
+            scene, camera, settings, metal_mask, options = pickle.load(f)
         from lumacryst.render.pathtrace.mitsuba_backend import render, select_variant
 
         variant = select_variant()
-        print(f"Mitsuba variant: {variant}", file=sys.stderr)
+        log.info("Mitsuba variant: %s", variant)
         send("variant", variant)
         if os.environ.get(TEST_ABORT_ENV) == variant:
             os.abort()
@@ -193,7 +213,6 @@ def _child() -> int:
         send("error", f"{type(e).__name__}: {e}")
         return 1
     send("done", img)
-    out.close()
     return 0
 
 
@@ -202,4 +221,4 @@ if __name__ == "__main__":
     # renderer libraries have been seen to fail during teardown on Windows.
     from lumacryst.core.exit import hard_exit
 
-    hard_exit(_child())
+    hard_exit(_child(Path(sys.argv[1])))

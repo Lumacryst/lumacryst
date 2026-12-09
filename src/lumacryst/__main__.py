@@ -16,6 +16,13 @@ import sys
 
 def main() -> int:
     """Open the window, with any files the launcher passed us."""
+    # A helper process of ours (a render, the graphics probe) is this same program
+    # started with a flag: run what it asks for and never open a window.
+    from lumacryst.core.child import dispatch
+
+    code = dispatch(sys.argv)
+    if code is not None:
+        return code
     # A file association or a drop hands the paths in argv; anything starting
     # with "-" belongs to the shell or the OS (macOS adds -psn_... when an app
     # is launched from Finder), so it is not a file and is left alone.
