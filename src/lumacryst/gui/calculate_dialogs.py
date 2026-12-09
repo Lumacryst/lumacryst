@@ -19,7 +19,6 @@ from PySide6.QtWidgets import (
 )
 
 from lumacryst.analysis import calculators, relax, vibrations
-from lumacryst.core import addons
 from lumacryst.gui.builder_dialogs import _ispin, _spin
 
 log = logging.getLogger(__name__)
@@ -34,7 +33,7 @@ def _calculator_box() -> QComboBox:
         item = box.model().item(box.count() - 1)
         item.setEnabled(there)
         if not there:  # say where to get it, on the entry that is greyed out
-            item.setToolTip(addons.hint(calculator.key))
+            item.setToolTip(calculators.hint(calculator.key))
     return box
 
 

@@ -31,24 +31,33 @@ class _Install(QThread):
 
     finished_with = Signal(int)
 
-    def __init__(self, command: list[str], parent=None):
+    def __init__(self, commands: list[list[str]], parent=None):
         super().__init__(parent)
-        self.command = command
+        self.commands = commands  # run in order; the first that fails ends it
         self.process: subprocess.Popen | None = None
+        self._stopped = False
 
     def run(self) -> None:
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        try:
-            self.process = subprocess.Popen(
-                self.command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, creationflags=flags,
-            )  # fmt: skip
-            code = self.process.wait()
-        except OSError:
-            code = -1
+        code = 0
+        for command in self.commands:
+            if self._stopped:
+                code = -1
+                break
+            try:
+                self.process = subprocess.Popen(
+                    command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL, creationflags=flags,
+                )  # fmt: skip
+                code = self.process.wait()
+            except OSError:
+                code = -1
+            if code != 0:
+                break
         self.finished_with.emit(int(code))
 
     def stop(self) -> None:
+        self._stopped = True
         if self.process is not None and self.process.poll() is None:
             self.process.kill()
 
@@ -166,7 +175,8 @@ class AddonsDialog(QDialog):
         self._shown = 0
         self.output.clear()
         self.status.setText(f"Installing {addon.title}… this can take several minutes.")
-        self._worker = _Install(addons.install_command(addon, self._log), self)
+        commands = [addons.install_command(addon, self._log), *addons.after_commands(addon)]
+        self._worker = _Install(commands, self)
         self._worker.finished_with.connect(lambda code, a=addon: self._done(a, code))
         self.install_button.setEnabled(False)
         self.stop_button.setEnabled(True)

@@ -90,14 +90,47 @@ CALCULATORS: dict[str, Calculator] = {
         ),
         install="pip install chgnet",
     ),
+    "ilmlip": Calculator(
+        key="ilmlip",
+        name="ILMlip-S",
+        caveat=(
+            "a small, fast machine-learned potential (ILMlip, model OAM-S-omat, trained on "
+            "PBE data without dispersion): built for speed, less accurate zero-shot than "
+            "the large potentials, and by its authors' own tests 11 to 18 % low on the "
+            "density of molten alkali chlorides. Free for noncommercial use only "
+            "(PolyForm Noncommercial 1.0.0)"
+        ),
+        install="pip install ilmlip",
+    ),
+    "ilmlip-l": Calculator(
+        key="ilmlip-l",
+        name="ILMlip-L",
+        caveat=(
+            "the larger ILMlip model OAM-L-omat (PBE data without dispersion): more "
+            "accurate than ILMlip-S and about a third slower, with the same weaknesses. "
+            "Free for noncommercial use only (PolyForm Noncommercial 1.0.0)"
+        ),
+        install="pip install ilmlip",
+    ),
 }
+
+#: The pretrained model behind each ILMlip entry.
+ILMLIP_MODELS = {"ilmlip": "OAM-S-omat", "ilmlip-l": "OAM-L-omat"}
+_MODULES = {"mace": "mace", "chgnet": "chgnet", "ilmlip": "ilmlip", "ilmlip-l": "ilmlip"}
+
+
+def hint(key: str) -> str:
+    """Where to get a calculator that is not installed (its add-on)."""
+    from lumacryst.core import addons
+
+    return addons.hint(_MODULES.get(str(key).lower(), key))
 
 
 def installed(key: str) -> bool:
     """Whether this calculator can actually be made here."""
     if key == "emt":
         return True
-    module = {"mace": "mace", "chgnet": "chgnet"}.get(key)
+    module = _MODULES.get(key)
     return bool(module) and importlib.util.find_spec(module) is not None
 
 
@@ -129,16 +162,16 @@ def make(key: str, structure=None):
         ok, why = calculator.covers(structure.symbols)
         if not ok:
             raise CalculatorError(why)
-    from lumacryst.core import addons
-
     if not installed(key):
         raise CalculatorError(
-            f"{addons.hint(key)} It is a large download and is deliberately not part of LumaCryst."
+            f"{hint(key)} It is a large download and is deliberately not part of LumaCryst."
         )
     if key == "emt":
         from ase.calculators.emt import EMT
 
         return EMT()
+    if key in ILMLIP_MODELS:
+        return _ilmlip(ILMLIP_MODELS[key])
     if key == "mace":
         try:
             from mace.calculators import mace_mp
@@ -150,6 +183,38 @@ def make(key: str, structure=None):
     except Exception as e:
         raise CalculatorError(f"CHGNet could not be loaded ({e})") from e
     return CHGNetCalculator()
+
+
+def ilmlip_model_file(model: str):
+    """The file of an ILMlip model if it is on this machine, else None. Never downloads."""
+    try:
+        from ilmlip import pretrained
+
+        name = pretrained.canonical(model)
+        return pretrained.find(name) if name else None
+    except Exception:
+        return None
+
+
+def _ilmlip(model: str):
+    """An ILMlip calculator for a model that is already on this machine.
+
+    ilmlip downloads a missing model by itself the first time it is asked for. That
+    would be a network call nobody pressed a button for, so the file is looked for
+    first and its absence is an error that says where to get it."""
+    try:
+        from ilmlip import load_calculator
+    except Exception as e:
+        raise CalculatorError(f"ILMlip could not be loaded ({e})") from e
+    if ilmlip_model_file(model) is None:
+        raise CalculatorError(
+            f"The ILMlip model {model} is not on this machine yet. Help → Add-ons → "
+            f"ILMlip downloads it, or run: python -m ilmlip.pretrained {model}"
+        )
+    try:
+        return load_calculator(model)
+    except Exception as e:
+        raise CalculatorError(f"ILMlip could not start with {model} ({e})") from e
 
 
 def caveat(key: str) -> str:

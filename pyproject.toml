@@ -167,6 +167,10 @@ requires = [
     "ipykernel>=6.29",
     # Pure Python and small, so phonons work in the installed app without an add-on.
     "phonopy>=2.20",
+    # SQS and ordering enumeration. icet publishes no ready-built packages, only its
+    # source, so the installer build compiles it (the build machines have compilers);
+    # a user's machine usually has none, which is why it is shipped and not an add-on.
+    "icet>=3.0",
     # So the app can install add-ons into its own folder (Help -> Add-ons): a packaged
     # app's private Python cannot be reached by the user's pip.
     "pip>=24",

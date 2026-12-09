@@ -39,6 +39,11 @@ class Addon:
     module: str  # importable when it is there
     gives: str  # what it adds to LumaCryst
     note: str = ""  # size, licence, anything to know before installing
+    #: Modules of the add-on to run once it is installed, each with its arguments:
+    #: (module, arg, ...). Used to fetch what the package would otherwise download by
+    #: itself at first use, so that the download is part of what the user confirmed.
+    then: tuple[tuple[str, ...], ...] = ()
+    then_says: str = ""  # what those runs do, for the confirmation
 
 
 ADDONS: tuple[Addon, ...] = (
@@ -51,10 +56,20 @@ ADDONS: tuple[Addon, ...] = (
     Addon("chgnet", "CHGNet", ("chgnet",), "chgnet",
           "A machine-learned potential with magnetic moments, for the same tools",
           "BSD-3. Brings PyTorch: about 2 GB or more to download."),
+    Addon("ilmlip", "ILMlip", ("ilmlip",), "ilmlip",
+          "Fast machine-learned potentials (ILMlip-S and ILMlip-L) for Quick Relax, "
+          "Vibrations and Run MD",
+          "Free for NONCOMMERCIAL use only (PolyForm Noncommercial 1.0.0). Brings PyTorch: "
+          "about 2 GB or more. Fastest on a CPU with a C++ compiler (g++) present, which it "
+          "uses once, for about a minute, the first time it runs.",
+          then=(("ilmlip.pretrained", "OAM-S-omat", "OAM-L-omat"),),
+          then_says="then downloads the two models (about 5 MB) from "
+                    "github.com/jhaens/ilmlip-models"),
     Addon("icet", "icet", ("icet",), "icet",
           "Special quasirandom structures (SQS) and enumeration of orderings",
-          "MPL-2.0. Built from source on your machine: needs a C++ compiler, and "
-          "fails without one."),
+          "MPL-2.0. Already inside the installers. With pip it is built from source on "
+          "your machine and needs a C++ compiler (conda install -c conda-forge icet "
+          "does not)."),
     Addon("rdkit", "RDKit", ("rdkit",), "rdkit",
           "Molecules from SMILES and 3D geometries for sketched molecules",
           "BSD-3. About 40 MB."),
@@ -138,11 +153,18 @@ def install_command(addon: Addon | str, log: Path | None = None) -> list[str]:
     return child.command("pip", *args, *addon.packages)
 
 
+def after_commands(addon: Addon | str) -> list[list[str]]:
+    """The commands to run once the package is in: see ``Addon.then``."""
+    addon = by_key(addon) if isinstance(addon, str) else addon
+    return [child.command(module, *args) for module, *args in addon.then]
+
+
 def shown_command(addon: Addon | str) -> str:
     """The command as a user would type it, for the confirmation."""
     addon = by_key(addon) if isinstance(addon, str) else addon
     where = f' --target "{folder()}"' if into_app() else ""
-    return f"pip install{where} {' '.join(addon.packages)}"
+    text = f"pip install{where} {' '.join(addon.packages)}"
+    return f"{text}\n{addon.then_says}" if addon.then_says else text
 
 
 def remove_all() -> bool:

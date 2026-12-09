@@ -567,6 +567,20 @@ REFERENCES: dict[str, Reference] = {
         "tight-binding model",
         doi="10.1143/JPSJ.74.1674",
     ),
+    "ilmlip": _ref(
+        "ilmlip",
+        "ILMlip machine-learned interatomic potentials",
+        """
+@misc{ilmlip,
+  title = {{ILMlip}: fast and universal machine-learning interatomic potentials},
+  author = {H{\\"a}nseroth, Jonas and Dre{\\ss}ler, Christian},
+  year = {2026},
+  eprint = {2611.33538},
+  archivePrefix = {arXiv},
+  primaryClass = {cond-mat.mtrl-sci}
+}""",
+        "Energies and forces were computed with a pretrained ILMlip potential",
+    ),
     "alpha_shapes": _ref(
         "edelsbrunner1994",
         "Three-dimensional alpha shapes",
@@ -722,6 +736,7 @@ BY_FEATURE: dict[str, tuple[str, ...]] = {
     "sro": ("cowley",),
     "che": ("norskov2004",),
     "berry": ("fukui2005",),
+    "ilmlip": ("ilmlip",),
     "angular_order": ("errington_debenedetti",),
     "genetic": ("ase",),
     "unfolding": ("popescu_zunger",),
