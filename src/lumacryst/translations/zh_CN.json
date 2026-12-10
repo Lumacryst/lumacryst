@@ -1797,5 +1797,10 @@
  "Remove every adsorbate from the surface, leaving the slab or particle (one step, which Undo takes back)": "移除表面上的所有吸附物，保留板层或颗粒（一步操作，可用撤销恢复）",
  "Set the plane to the lattice plane that best passes through the atoms selected in the view (three or more)": "将平面设为最贴近视图中所选原子（三个或更多）的晶面",
  "Size of the element symbols on the atoms in the plane": "平面内原子上元素符号的大小",
- "The add-ons are removed. Restart LumaCryst to finish.": "附加组件已移除。请重新启动 LumaCryst 以完成操作。"
+ "The add-ons are removed. Restart LumaCryst to finish.": "附加组件已移除。请重新启动 LumaCryst 以完成操作。",
+ "Relax Report": "弛豫报告",
+ "Relaxing: starting...": "正在弛豫：启动中...",
+ "Stopping after this step...": "将在此步之后停止...",
+ "Stop the relaxation and keep the structure it has reached": "停止弛豫并保留已达到的结构",
+ "What the last relaxation of this tab did": "此标签页上一次弛豫的结果"
 }

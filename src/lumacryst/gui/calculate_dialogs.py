@@ -69,8 +69,6 @@ class RelaxDialog(_CalcDialog):
 
     def __init__(self, structure, parent=None):
         super().__init__("Quick Relax", structure, parent)
-        self.result = None
-        self.report = None
         self.calculator = _calculator_box()
         self.optimiser = QComboBox()
         for key, label in relax.OPTIMISERS.items():
@@ -90,45 +88,23 @@ class RelaxDialog(_CalcDialog):
             + "\n\nThis is for making a structure usable, not for an energy you would "
             "publish. The cell is held fixed by default: relaxing it with a cheap "
             "potential is the quickest way to a plausible crystal with the wrong "
-            "lattice constant."
+            "lattice constant.\n\nIt runs in the background: this window closes, the "
+            "status bar shows how far it has got, and the result is applied as one "
+            "step that can be undone."
         )
+
+    def settings(self) -> dict:
+        """What to run, as the keyword arguments of ``analysis.relax.relax``."""
+        return {
+            "calculator": self.calculator.currentData(),
+            "optimiser": self.optimiser.currentData(),
+            "fmax": self.fmax.value(),
+            "steps": self.steps.value(),
+            "relax_cell": bool(self.cell.currentData()),
+        }
 
     def _run(self) -> None:
-        try:
-            atoms, report = relax.relax(
-                self.structure,
-                calculator=self.calculator.currentData(),
-                optimiser=self.optimiser.currentData(),
-                fmax=self.fmax.value(),
-                steps=self.steps.value(),
-                relax_cell=bool(self.cell.currentData()),
-            )
-        except Exception as e:  # reported here, not raised at the user
-            self.result, self.report = None, None
-            self.say(str(e))
-            return
-        self.result, self.report = atoms, report
-        self.say(report.text() + "\n\nClose this window to apply it as a step.")
-
-    def step(self):
-        """The pipeline step that puts the relaxed geometry on the structure."""
-        from lumacryst.pipeline.steps import Relax
-
-        if self.result is None or self.report is None:
-            return None
-        cell = None
-        if self.report.cell_changed:
-            cell = tuple(tuple(float(x) for x in row) for row in self.result.cell)
-        return Relax(
-            positions=tuple(tuple(float(x) for x in p) for p in self.result.positions),
-            cell=cell,
-            calculator=self.report.calculator,
-            optimiser=self.report.optimiser,
-            fmax=self.report.fmax,
-            steps_taken=self.report.steps,
-            converged=self.report.converged,
-            energy_change=self.report.energy_change,
-        )
+        self.accept()  # the main window starts the job (MainWindow.start_relax)
 
 
 class VibrationsDialog(_CalcDialog):

@@ -776,3 +776,115 @@ def test_the_potentials_are_given_the_device_that_was_found(monkeypatch, fake_il
     calculators.make("ilmlip")
     assert seen == {"device": "cpu"}
     assert calculators.device_note("mace") == "why"
+
+
+# ------------------------------------------------------- background Quick Relax
+def _wait(window, done, seconds=60.0):
+    import time
+
+    from PySide6.QtWidgets import QApplication
+
+    end = time.monotonic() + seconds
+    while not done() and time.monotonic() < end:
+        QApplication.processEvents()
+        time.sleep(0.005)
+    QApplication.processEvents()
+    return done()
+
+
+def _rattled(tmp_path, name="cu.vasp", size=3, seed=3):
+    atoms = bulk("Cu", cubic=True) * (size, size, size)
+    atoms.rattle(0.08, seed=seed)
+    path = tmp_path / name
+    write(path, atoms, format="vasp")
+    return path
+
+
+def test_quick_relax_runs_in_the_background_and_lands_as_one_step(window, tmp_path):
+    """Quick Relax ran inside its dialog and froze the window for as long as it took
+    (minutes with a machine-learned potential on a CPU). It is a job of the tab now."""
+    from lumacryst.pipeline.steps import Relax, Supercell
+
+    window.close_all_tabs()
+    window.open_file(_rattled(tmp_path))
+    before = window.data.structure.to_ase().get_positions().copy()
+    steps_before = len(window.document.state.steps)
+    # FIRE to a tolerance it will not reach soon: long enough to look at it running
+    job = window.start_relax(calculator="emt", optimiser="fire", fmax=1e-9, steps=100000)
+    assert job is not None and window._job() is not None
+    assert window.start_relax(calculator="emt") is None  # one per tab
+    assert _wait(window, lambda: window._job().step >= 3)
+    assert window.job_box.isVisible() and "step" in window.job_label.text()
+    assert window.job_stop.isVisible() and not window.job_report.isVisible()
+    # the tab cannot be edited meanwhile, and says why
+    assert not window.apply_step(Supercell((2, 1, 1)), quiet=True)
+    assert "being relaxed" in window.last_step_error
+    window.undo()
+    assert len(window.document.state.steps) == steps_before
+
+    # the view follows the atoms; the document has not changed yet
+    # (the first picture is of step 0, before anything has moved: wait for a later one)
+    def moved():
+        positions = window._job().positions
+        return positions is not None and not np.allclose(positions, before)
+
+    assert _wait(window, moved)
+    shown = window._drawn_data().structure.to_ase().get_positions()
+    assert not np.allclose(shown, before)
+    assert np.allclose(window.data.structure.to_ase().get_positions(), before)
+    # Stop keeps what it reached, as one step that can be undone
+    window.stop_relax()
+    assert _wait(window, lambda: window._job() is None)
+    assert not job.isRunning() or job.wait(5000)
+    last = window.document.state.steps[-1]
+    assert isinstance(last, Relax) and len(window.document.state.steps) == steps_before + 1
+    assert not np.allclose(window.data.structure.to_ase().get_positions(), before)
+    report = window._reports[window._session]
+    assert report.stopped and not report.converged
+    assert report.max_force_after < report.max_force_before
+    assert window.job_report.isVisible() and not window.job_stop.isVisible()
+    window.undo()
+    assert np.allclose(window.data.structure.to_ase().get_positions(), before)
+
+
+def test_a_relaxation_belongs_to_its_tab(window, tmp_path):
+    from lumacryst.pipeline.steps import Relax, Supercell
+
+    window.close_all_tabs()
+    window.open_file(_rattled(tmp_path, "a.vasp"))
+    first = window._session
+    job = window.start_relax(calculator="emt", fmax=0.02, steps=400)
+    # another tab is usable at once, shows no job, and can be edited
+    window.open_file(_rattled(tmp_path, "b.vasp", size=2, seed=5))
+    assert window._session is not first and not window.job_box.isVisible()
+    assert window.apply_step(Supercell((2, 1, 1)), quiet=True)
+    # the result lands on the tab it was started on, though another is showing
+    assert _wait(window, lambda: first not in window._jobs)
+    job.wait(5000)
+    assert isinstance(first.document.state.steps[-1], Relax)
+    assert not isinstance(window.document.state.steps[-1], Relax)
+    window.doc_tabs.setCurrentIndex(0)
+    assert window._session is first and window.job_report.isVisible()
+    assert window._reports[first].converged and "I08" in first.used
+    # closing a tab while it is being relaxed stops the job and applies nothing
+    window.close_all_tabs()
+    window.open_file(_rattled(tmp_path, "c.vasp"))
+    job = window.start_relax(calculator="emt", optimiser="fire", fmax=1e-9, steps=100000)
+    assert _wait(window, lambda: window._job().step >= 1)
+    window.close_all_tabs()
+    assert not window._jobs and job.wait(10000)
+    _wait(window, lambda: False, seconds=0.2)  # a late signal must find nothing to do
+    assert not window.job_box.isVisible()
+
+
+def test_a_failed_background_relaxation_says_why(window, tmp_path, monkeypatch):
+    window.close_all_tabs()
+    window.open_file(_rattled(tmp_path))
+    said = []
+    from PySide6.QtWidgets import QMessageBox
+
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: said.append(a[-1]))
+    window.start_relax(calculator="emt", optimiser="nonsense")
+    assert _wait(window, lambda: window._job() is None)
+    assert said and "unknown optimiser" in said[0] and not window.job_box.isVisible()
+    window.close_all_tabs()

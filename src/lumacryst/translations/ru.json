@@ -1797,5 +1797,10 @@
  "Remove every adsorbate from the surface, leaving the slab or particle (one step, which Undo takes back)": "Удалить все адсорбаты с поверхности, оставив слой или частицу (один шаг, отменяется командой «Отменить»)",
  "Set the plane to the lattice plane that best passes through the atoms selected in the view (three or more)": "Задать плоскость как кристаллическую плоскость, лучше всего проходящую через выбранные в окне атомы (три и более)",
  "Size of the element symbols on the atoms in the plane": "Размер символов элементов на атомах в плоскости",
- "The add-ons are removed. Restart LumaCryst to finish.": "Дополнения удалены. Перезапустите LumaCryst, чтобы завершить."
+ "The add-ons are removed. Restart LumaCryst to finish.": "Дополнения удалены. Перезапустите LumaCryst, чтобы завершить.",
+ "Relax Report": "Отчёт о релаксации",
+ "Relaxing: starting...": "Релаксация: запуск...",
+ "Stopping after this step...": "Остановка после этого шага...",
+ "Stop the relaxation and keep the structure it has reached": "Остановить релаксацию и сохранить достигнутую структуру",
+ "What the last relaxation of this tab did": "Что сделала последняя релаксация на этой вкладке"
 }

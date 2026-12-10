@@ -1797,5 +1797,10 @@
  "Remove every adsorbate from the surface, leaving the slab or particle (one step, which Undo takes back)": "Ta bort alla adsorbat från ytan och lämna skivan eller partikeln (ett steg som Ångra tar tillbaka)",
  "Set the plane to the lattice plane that best passes through the atoms selected in the view (three or more)": "Sätt planet till det gitterplan som bäst går genom de atomer som är valda i vyn (tre eller fler)",
  "Size of the element symbols on the atoms in the plane": "Storlek på grundämnessymbolerna på atomerna i planet",
- "The add-ons are removed. Restart LumaCryst to finish.": "Tilläggen är borttagna. Starta om LumaCryst för att slutföra."
+ "The add-ons are removed. Restart LumaCryst to finish.": "Tilläggen är borttagna. Starta om LumaCryst för att slutföra.",
+ "Relax Report": "Relaxationsrapport",
+ "Relaxing: starting...": "Relaxerar: startar...",
+ "Stopping after this step...": "Stoppar efter detta steg...",
+ "Stop the relaxation and keep the structure it has reached": "Stoppa relaxationen och behåll den struktur som har nåtts",
+ "What the last relaxation of this tab did": "Vad den senaste relaxationen i den här fliken gjorde"
 }
