@@ -297,8 +297,10 @@ def pourbaix_from_materials_project(elements, api_key: str | None = None):
     try:
         from mp_api.client import MPRester
     except ImportError as e:
+        from lumacryst.core import addons
+
         raise PhaseError(
-            "Fetching from the Materials Project needs mp-api: pip install mp-api"
+            "Fetching from the Materials Project needs its client. " + addons.hint("mp-api")
         ) from e
     try:
         with MPRester(key) as rester:

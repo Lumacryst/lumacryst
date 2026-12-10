@@ -112,8 +112,10 @@ def search_materials_project(query: str, key: str = "", limit: int = DEFAULT_LIM
     try:
         from mp_api.client import MPRester
     except ImportError as e:
+        from lumacryst.core import addons
+
         raise DatabaseError(
-            "searching the Materials Project needs mp-api: pip install mp-api"
+            "Searching the Materials Project needs its client. " + addons.hint("mp-api")
         ) from e
 
     query = query.strip()

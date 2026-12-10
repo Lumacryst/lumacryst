@@ -970,3 +970,33 @@ def test_box_and_lasso_select_through_the_whole_depth(window, tmp_path, projecti
         assert behind and behind <= set(found)
     window.close_all_tabs()
     window.set_style(projection="perspective")
+
+
+def test_a_missing_add_on_points_at_the_add_ons_window(monkeypatch, tmp_path):
+    """Home -> Find a Structure answered "searching the Materials Project needs
+    mp-api: pip install mp-api" in the installed app, which has no pip to run: the
+    way there is Help -> Add-ons, and the message has to say so."""
+    import builtins
+
+    from lumacryst.builders import molecules
+    from lumacryst.core import addons
+    from lumacryst.io import databases
+
+    real = builtins.__import__
+
+    def without(name, *args, **kwargs):
+        if name.split(".")[0] in ("mp_api", "rdkit"):
+            raise ImportError(name)
+        return real(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", without)
+    monkeypatch.setattr(molecules, "smiles_available", lambda: False)
+    for packaged in (True, False):
+        monkeypatch.setattr(addons, "into_app", lambda packaged=packaged: packaged)
+        with pytest.raises(databases.DatabaseError) as error:
+            databases.search_materials_project("mp-8062", key="k" * 32)
+        with pytest.raises(molecules.BuildError) as smiles:
+            molecules.from_smiles("CCO")
+        for message in (str(error.value), str(smiles.value)):
+            assert "Help → Add-ons" in message
+            assert ("pip install" in message) is (not packaged)

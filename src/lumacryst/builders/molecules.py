@@ -166,7 +166,9 @@ def smiles_available() -> bool:
 def from_smiles(smiles: str) -> Atoms:
     """3D coordinates from SMILES, through RDKit (an optional extra)."""
     if not smiles_available():
-        raise BuildError("SMILES needs RDKit. Install it with: pip install rdkit")
+        from lumacryst.core import addons
+
+        raise BuildError("SMILES needs RDKit. " + addons.hint("rdkit"))
     from rdkit import Chem
     from rdkit.Chem import AllChem
 
