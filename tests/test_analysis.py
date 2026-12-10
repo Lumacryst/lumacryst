@@ -197,7 +197,8 @@ def test_polarity_of_real_slabs():
     del cut[[i for i, a in enumerate(cut) if a.symbol == "Cl" and height[i] > height.max() - 1.0]]
     stripped = check(Structure.from_ase(cut))
     assert stripped.polar and abs(stripped.dipole_per_area) > 0.1
-    assert stripped.charges == "usual charges"  # the composition no longer balances
+    # the composition no longer balances: the charges are those of the compound it is
+    assert stripped.charges == "the charges of NaCl"
     assert stripped.symmetric is False
     assert any("dipole correction" in line for line in stripped.advice)
 

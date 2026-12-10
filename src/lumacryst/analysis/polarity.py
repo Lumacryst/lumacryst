@@ -106,38 +106,105 @@ def slab_axis(structure: Structure) -> int:
     return axis
 
 
+#: Bond-valence assignment is tried up to this many atoms, with this many permutations.
+#: Past either it is skipped: its search grows steeply when the cell is not balanced.
+BV_MAX_ATOMS = 400
+BV_PERMUTATIONS = 5000
+#: A formula is "simple" when it has at most this many atoms in all (Fe2O3 has 5).
+SIMPLE_FORMULA_ATOMS = 30
+#: How far a slab's composition may be from the compound it is taken for. A thin slab
+#: with one layer taken off is a long way from its formula (Na12 Cl10 for NaCl).
+FORMULA_TOLERANCE = 0.35
+
+
+def simple_formulas(counts: dict[str, int], denominator: int = 6) -> list[tuple[dict, float]]:
+    """Formulas in small whole numbers near these atom counts, nearest first.
+
+    Each is given with how far it is from the counts (the largest relative change of
+    an element's share). Si108 C107 gives SiC first; Fe70 O108 gives Fe2O3; Na12 Cl10
+    gives Na6Cl5, Na5Cl4 ... and NaCl. A slab cut from a compound is that compound
+    give or take a termination, which is why its formula is looked for this way.
+    """
+    from fractions import Fraction
+    from math import lcm
+
+    largest = max(counts.values())
+    share = {k: v / largest for k, v in counts.items()}
+    found: dict[tuple, tuple[dict, float]] = {}
+    for d in range(1, denominator + 1):
+        parts = {k: Fraction(round(r * d), d) for k, r in share.items()}
+        if any(f <= 0 for f in parts.values()):
+            continue
+        scale = lcm(*(f.denominator for f in parts.values()))
+        formula = {k: int(f * scale) for k, f in parts.items()}
+        off = max(abs(float(parts[k]) - share[k]) / share[k] for k in share)
+        key = tuple(sorted(formula.items()))
+        if key not in found or off < found[key][1]:
+            found[key] = (formula, off)
+    return sorted(found.values(), key=lambda item: (item[1], sum(item[0].values())))
+
+
+def parent_charges(counts: dict[str, int]) -> tuple[dict[str, float], str] | None:
+    """Charges of the compound these atom counts are nearest to, and its formula.
+
+    The nearest simple formula that balances with one ordinary whole charge per
+    element (no mixed valence: that would be a guess about which atoms carry what).
+    """
+    from pymatgen.core import Composition
+
+    for formula, off in simple_formulas(counts):
+        if off > FORMULA_TOLERANCE or sum(formula.values()) > SIMPLE_FORMULA_ATOMS:
+            continue
+        try:
+            guesses = Composition(formula).oxi_state_guesses()
+        except Exception:
+            continue
+        for table in guesses:
+            values = [float(table.get(k, 0.0)) for k in formula]
+            if any(values) and all(abs(v - round(v)) < 1e-9 for v in values):
+                name = Composition(formula).reduced_formula
+                return {k: float(round(table[k])) for k in formula}, name
+    return None
+
+
 def oxidation_states(structure: Structure) -> tuple[np.ndarray, str]:
     """Formal charges for the dipole, and where they came from.
 
-    A slab that is polar is usually not charge balanced — that is the point of it —
-    and the usual guessers refuse an unbalanced composition. So when they do, each
-    element is given its ordinary charge instead (Na⁺, O²⁻), which is what makes the
-    dipole of a half-removed termination show up. A structure with no anion in it is
-    a metal or an alloy, where formal charges mean nothing, and keeps zeros.
-    """
-    from pymatgen.analysis.bond_valence import BVAnalyzer
+    A slab that is polar is usually not charge balanced (that is the point of it),
+    and that is exactly the case the general guessers are slow on: pymatgen's
+    ``Composition.oxi_state_guesses`` tries every way of sharing charges over the
+    atoms as counted, which for Si108 C107 took 25 minutes. So nothing here works on
+    the atom counts as they are:
 
-    pmg = structure.to_pymatgen()
+    1. bond valences from the geometry, with a bounded search (it settles a
+       balanced cell at once and gives up quickly on one that is not);
+    2. the charges of the compound the slab was cut from, guessed for the nearest
+       simple formula that balances (:func:`parent_charges`): a handful of atoms;
+    3. each element's ordinary charge (Na+, O2-).
+
+    A structure with no anion in it is a metal or an alloy, where formal charges
+    mean nothing, and keeps zeros.
+    """
+    from collections import Counter
+
+    symbols = [str(s) for s in structure.to_ase().get_chemical_symbols()]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        try:
-            decorated = BVAnalyzer().get_oxi_state_decorated_structure(pmg)
-            states = np.array([float(site.specie.oxi_state) for site in decorated])
-            if np.any(states != 0):
-                return states, "bond valences"
-        except Exception:  # not an ordered ionic compound, or no parameters for it
-            pass
-        try:
-            guesses = pmg.composition.oxi_state_guesses()
-        except Exception:
-            guesses = ()
-    symbols = [str(s) for s in structure.to_ase().get_chemical_symbols()]
-    if guesses:
-        table = guesses[0]
-        if all(s in table for s in symbols):
-            states = np.array([float(table[s]) for s in symbols])
-            if np.any(states != 0):
-                return states, "composition"
+        if len(symbols) <= BV_MAX_ATOMS and len(set(symbols)) > 1:
+            from pymatgen.analysis.bond_valence import BVAnalyzer
+
+            try:
+                analyzer = BVAnalyzer(max_permutations=BV_PERMUTATIONS)
+                decorated = analyzer.get_oxi_state_decorated_structure(structure.to_pymatgen())
+                states = np.array([float(site.specie.oxi_state) for site in decorated])
+                if np.any(states != 0):
+                    return states, "bond valences"
+            except Exception:  # not an ordered ionic compound, or not balanced
+                pass
+        parent = parent_charges(dict(Counter(symbols))) if len(set(symbols)) > 1 else None
+    if parent is not None:
+        table, name = parent
+        return np.array([table[s] for s in symbols]), f"the charges of {name}"
     usual = _usual_states(set(symbols))
     if usual:
         return np.array([usual[s] for s in symbols]), "usual charges"

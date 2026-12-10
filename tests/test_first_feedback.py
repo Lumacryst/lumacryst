@@ -1096,3 +1096,34 @@ def test_orient_crystal_offers_a_rectangular_cell_for_a_hexagonal_slab(window, t
     window.open_file(path)
     assert [w.value() for w in OrientDialog(window).axis] == [1, 1, 1]
     window.close_all_tabs()
+
+
+def test_the_polarity_check_is_quick_on_a_slab_that_does_not_balance():
+    """Surface -> Polarity Check froze the window for 25 minutes on a 216-atom slab.
+    A slab that is not charge balanced (one atom short, a layer taken off) sent
+    pymatgen's oxidation-state guesser through every way of sharing charges over the
+    atoms as counted. The charges now come from the compound the slab is nearest to."""
+    import time
+
+    from lumacryst.analysis import polarity
+    from lumacryst.builders import crystals
+    from lumacryst.core.data import Structure
+
+    sic = bulk("SiC", "zincblende", a=4.36, cubic=True)
+    slab = crystals.cleave(sic, (1, 1, 1), thickness=8.0, vacuum=12.0, repeat=(4, 4))
+    short = slab.copy()
+    del short[[int(np.argmax(short.positions[:, 2]))]]
+    assert len(short) > 150 and len(set(short.get_chemical_symbols())) == 2
+    start = time.perf_counter()
+    report = polarity.check(Structure.from_ase(short))
+    assert time.perf_counter() - start < 10.0  # it was minutes; it is a fraction of a second
+    assert report.polar and report.charges == "the charges of SiC"
+    whole = polarity.check(Structure.from_ase(slab))
+    assert whole.polar and whole.charges == "bond valences"
+    # the compound a composition is nearest to, with one whole charge per element
+    assert polarity.parent_charges({"Si": 108, "C": 107}) == ({"Si": 4.0, "C": -4.0}, "SiC")
+    assert polarity.parent_charges({"Fe": 70, "O": 108})[1] == "Fe2O3"
+    assert polarity.parent_charges({"Na": 12, "Cl": 10})[1] == "NaCl"  # not Na6Cl5
+    assert polarity.parent_charges({"Sr": 20, "Ti": 18, "O": 56})[1] == "SrTiO3"
+    assert polarity.parent_charges({"Pt": 30, "Ni": 10}) is None  # an alloy has none
+    assert polarity.parent_charges({"Li": 1, "Fe": 200, "O": 300}) is None
