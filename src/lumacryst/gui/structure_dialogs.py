@@ -662,7 +662,12 @@ class OrientDialog(_StepDialog):
     def __init__(self, main):
         super().__init__(main, "Orient Crystal")
         self.vectors = [[_int_spin(1 if i == k else 0) for k in range(3)] for i in range(3)]
-        self.axis = [_int_spin(v) for v in (1, 1, 1)]
+        # For a slab the useful question is "a rectangular cell in the surface plane",
+        # which is c along [0 0 1]; for a bulk crystal [1 1 1] is the usual example.
+        from lumacryst.analysis.dimensionality import classify
+
+        slab = classify(main.data.structure if main.data is not None else None)[0] == "slab"
+        self.axis = [_int_spin(v) for v in ((0, 0, 1) if slab else (1, 1, 1))]
         self.max_index = _int_spin(6, 1, 12)
         self.standard = QCheckBox("Turn a along x and b into the xy plane")
         self.standard.setChecked(True)
