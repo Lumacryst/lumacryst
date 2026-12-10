@@ -26,7 +26,13 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from lumacryst.analysis.calculators import CalculatorError, caveat, device_note, make
+from lumacryst.analysis.calculators import (
+    CalculatorError,
+    caveat,
+    device_note,
+    make,
+    plain_info,
+)
 
 log = logging.getLogger(__name__)
 
@@ -141,6 +147,7 @@ def relax(
             others = [c for c in atoms.constraints if not isinstance(c, FixAtoms)]
             atoms.set_constraint([*others, FixAtoms(indices=held)])
 
+    plain_info(atoms)
     try:
         atoms.calc = make(calculator, structure)
     except CalculatorError as e:

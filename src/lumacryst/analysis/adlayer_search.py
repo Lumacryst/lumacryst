@@ -112,7 +112,9 @@ def adlayer_energy(atoms, sites, chosen, species: str, calc, heights, relax: boo
 
     trial = place_adsorbates(atoms, [(species, sites[i].position, sites[i].normal, heights[i])
                                      for i in chosen])  # fmt: skip
-    trial.calc = calc
+    from lumacryst.analysis.calculators import plain_info
+
+    plain_info(trial).calc = calc
     if relax:
         from ase.constraints import FixAtoms
         from ase.optimize import LBFGS

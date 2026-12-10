@@ -153,7 +153,9 @@ def search(
         for i, el in zip(sites, individual, strict=True):
             symbols[i] = el
         trial.set_chemical_symbols(symbols)
-        trial.calc = calc
+        from lumacryst.analysis.calculators import plain_info
+
+        plain_info(trial).calc = calc
         if s.relax:
             from ase.optimize import LBFGS
 
