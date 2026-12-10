@@ -695,3 +695,84 @@ def test_the_plugins_are_packaged_as_they_will_be_published():
     assert list(triggers) == ["workflow_dispatch"]  # never by itself
     for job in workflow["jobs"].values():
         assert "inputs.confirm == 'publish'" in job["if"] and job["environment"] == "pypi"
+
+
+class _FakeCuda:
+    """torch.cuda of a machine with a card; ``archs`` is what the build supports."""
+
+    def __init__(self, capability, archs, works=True):
+        self.capability, self.archs, self.works = capability, archs, works
+
+    def is_available(self):
+        return True
+
+    def get_device_name(self, _index):
+        return "Quadro K2200"
+
+    def get_device_capability(self, _index):
+        return self.capability
+
+    def get_arch_list(self):
+        return self.archs
+
+
+class _FakeTorch:
+    __version__ = "2.15.0+cu132"
+
+    def __init__(self, cuda):
+        self.cuda = cuda
+
+    def ones(self, n, device=None):
+        if not self.cuda.works:
+            raise RuntimeError(
+                "CUDA error: no kernel image is available for execution on the device\nmore"
+            )
+        return np.ones(n)
+
+
+def test_a_graphics_card_pytorch_cannot_use_means_the_cpu(monkeypatch, tmp_path):
+    """Quick Relax with MACE stopped with "CUDA error: no kernel image is available
+    for execution on the device" on a Quadro K2200: PyTorch reports such a card as
+    available although it was not built for it. The card is tried first."""
+    from lumacryst.analysis import calculators
+
+    monkeypatch.setenv("LUMACRYST_CONFIG_DIR", str(tmp_path))
+    monkeypatch.delenv(calculators.DEVICE_ENV, raising=False)
+    modern = ["sm_75", "sm_80", "sm_86", "sm_90", "sm_100", "sm_120"]
+    # too old for the build: decided without touching the card
+    device, why = calculators._probe_cuda(_FakeTorch(_FakeCuda((5, 0), modern, works=False)))
+    assert device == "cpu" and "Quadro K2200" in why and "too old" in why
+    # too new for the build
+    device, why = calculators._probe_cuda(_FakeTorch(_FakeCuda((13, 0), modern)))
+    assert device == "cpu" and "too new" in why
+    # listed, but the first operation fails all the same: one line of the reason
+    device, why = calculators._probe_cuda(_FakeTorch(_FakeCuda((8, 6), modern, works=False)))
+    assert device == "cpu" and "no kernel image" in why and "more" not in why
+    # a card that works is used
+    device, why = calculators._probe_cuda(_FakeTorch(_FakeCuda((8, 6), modern)))
+    assert device == "cuda" and "Quadro K2200" in why
+    # the user can insist on the CPU; EMT has nothing to say
+    monkeypatch.setenv(calculators.DEVICE_ENV, "cpu")
+    assert calculators.torch_device(refresh=True)[0] == "cpu"
+    assert calculators.device_note("emt") == ""
+    monkeypatch.delenv(calculators.DEVICE_ENV)
+    calculators.torch_device(refresh=True)
+
+
+def test_the_potentials_are_given_the_device_that_was_found(monkeypatch, fake_ilmlip):
+    from lumacryst.analysis import calculators
+
+    seen = {}
+    _asked, models = fake_ilmlip
+    (models / "OAM-S-omat.pt").write_bytes(b"model")
+    monkeypatch.setattr(calculators, "torch_device", lambda refresh=False: ("cpu", "why"))
+    import ilmlip
+
+    real = ilmlip.load_calculator
+    monkeypatch.setattr(
+        ilmlip, "load_calculator",
+        lambda model, **kw: seen.update(kw) or real(model),
+    )  # fmt: skip
+    calculators.make("ilmlip")
+    assert seen == {"device": "cpu"}
+    assert calculators.device_note("mace") == "why"
