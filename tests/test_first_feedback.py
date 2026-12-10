@@ -887,3 +887,51 @@ def test_a_failed_background_relaxation_says_why(window, tmp_path, monkeypatch):
     assert _wait(window, lambda: window._job() is None)
     assert said and "unknown optimiser" in said[0] and not window.job_box.isVisible()
     window.close_all_tabs()
+
+
+def test_a_slab_from_the_surface_builder_can_be_handed_to_any_calculator(tmp_path):
+    """Quick Relax with MACE failed on every built slab with "The truth value of an
+    array with more than one element is ambiguous": MACE compares ``atoms.info`` entry
+    by entry, and ASE's surface builders keep a dict of arrays there. Bulk worked."""
+    from ase.calculators.emt import EMT
+
+    from lumacryst.analysis import calculators, relax
+    from lumacryst.builders import crystals
+    from lumacryst.core.data import Structure
+
+    slab = crystals.build_standard_surface("fcc111", "Pt", size=(2, 2, 3))
+    slab = slab[0] if isinstance(slab, tuple) else slab
+    assert any(not isinstance(v, (str, int, float)) for v in slab.info.values())
+
+    class Fussy(EMT):
+        """EMT that looks at ``info`` the way MACE's calculator does."""
+
+        def check_state(self, atoms, tol=1e-15):
+            if self.atoms is not None:
+                for name in set(self.atoms.info) | set(atoms.info):
+                    if self.atoms.info.get(name) != atoms.info.get(name):
+                        return ["info"]
+            return super().check_state(atoms, tol)
+
+    probe = slab.copy()
+    probe.info["stress"] = np.eye(3)  # what a frame of an extended-XYZ run brings
+    probe.info["config_type"] = "slab"
+    probe.calc = Fussy()
+    probe.get_potential_energy()
+    with pytest.raises(ValueError, match="ambiguous"):
+        probe.get_forces()  # the fault, as the user met it
+    cleaned = calculators.plain_info(probe.copy())
+    assert cleaned.info == {"config_type": "slab"}
+    cleaned.calc = Fussy()
+    cleaned.get_potential_energy()
+    cleaned.get_forces()
+    # the relaxation works on cleaned atoms; the structure itself keeps what it had
+    seen = []
+    rattled = slab.copy()
+    rattled.rattle(0.03, seed=2)
+    relax.relax(
+        Structure.from_ase(rattled), calculator="emt", steps=3,
+        watch=lambda n, f, a: seen.append(dict(a.info)),
+    )  # fmt: skip
+    assert seen and all("adsorbate_info" not in info for info in seen)
+    assert "adsorbate_info" in rattled.info

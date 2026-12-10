@@ -179,8 +179,10 @@ def make(key: str, structure=None):
             raise CalculatorError(f"MACE could not be loaded ({e})") from e
         device, _why = torch_device()
         try:
-            return mace_mp(device=device)
-        except TypeError:  # a version without the argument
+            # double precision: MACE's own advice for geometry optimisation, and what a
+            # force tolerance of 0.001 eV/Å needs (single precision is for long MD)
+            return mace_mp(device=device, default_dtype="float64")
+        except TypeError:  # a version without the arguments
             return mace_mp()
     try:
         from chgnet.model.dynamics import CHGNetCalculator
@@ -191,6 +193,25 @@ def make(key: str, structure=None):
         return CHGNetCalculator(use_device=device)
     except TypeError:
         return CHGNetCalculator()
+
+
+def plain_info(atoms):
+    """Leave only plain values (numbers, text, true/false) in ``atoms.info``, in place.
+
+    Call it on the working copy before a calculator is attached. MACE decides whether
+    to recompute by comparing ``atoms.info`` entry by entry with ``!=``, which raises
+    "The truth value of an array with more than one element is ambiguous" as soon as
+    an entry is, or holds, an array. Such entries are common and mean nothing to a
+    potential: ASE's own surface builders store ``adsorbate_info`` (a dict with the
+    cell and the sites), and a frame of an extended-XYZ file brings its stress or
+    virial. Returns the atoms.
+    """
+    import numpy as np
+
+    plain = (str, bool, int, float, np.integer, np.floating, np.bool_)
+    for name in [k for k, v in atoms.info.items() if not isinstance(v, plain)]:
+        del atoms.info[name]
+    return atoms
 
 
 #: Settings key and environment variable: "auto" (default), "cpu" or "cuda".
@@ -325,6 +346,7 @@ def single_point(structure, key: str = "emt") -> EnergyReport:
     import numpy as np
 
     atoms = structure.to_ase().copy()
+    plain_info(atoms)
     atoms.calc = make(key, structure)
     try:
         energy = float(atoms.get_potential_energy())

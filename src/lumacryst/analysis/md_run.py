@@ -29,7 +29,7 @@ from pathlib import Path
 
 import numpy as np
 
-from lumacryst.analysis.calculators import CalculatorError, caveat, make
+from lumacryst.analysis.calculators import CalculatorError, caveat, make, plain_info
 from lumacryst.core.cancel import Cancelled
 
 log = logging.getLogger(__name__)
@@ -226,6 +226,7 @@ def run_md(structure, settings: MDSettings, path, progress=None, frame_callback=
                       "time; use LAMMPS or another MD code (Electronic → Other Codes)")  # fmt: skip
     if s.ensemble == "npt_berendsen" and not atoms.pbc.all():
         raise MDError("constant pressure needs a cell periodic in all three directions")
+    plain_info(atoms)
     try:
         atoms.calc = make(s.calculator, structure)
     except CalculatorError as e:

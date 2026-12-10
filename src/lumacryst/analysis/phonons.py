@@ -134,7 +134,7 @@ def _path_for(atoms):
 def forces_from_calculator(setup_: PhononSetup, key: str = "emt", structure=None,
                            progress=None) -> np.ndarray:  # fmt: skip
     """Forces on every displaced supercell from a calculator in the app (I08)."""
-    from lumacryst.analysis.calculators import CalculatorError, make
+    from lumacryst.analysis.calculators import CalculatorError, make, plain_info
 
     try:
         calc = make(key, structure)
@@ -143,7 +143,7 @@ def forces_from_calculator(setup_: PhononSetup, key: str = "emt", structure=None
     out = []
     for k, cell in enumerate(setup_.supercells):
         cell = cell.copy()
-        cell.calc = calc
+        plain_info(cell).calc = calc
         out.append(np.asarray(cell.get_forces(), float))
         if progress is not None:
             progress(k + 1, len(setup_.supercells))

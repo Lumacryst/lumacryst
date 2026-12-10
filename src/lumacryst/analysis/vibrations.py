@@ -33,7 +33,7 @@ from pathlib import Path
 
 import numpy as np
 
-from lumacryst.analysis.calculators import CalculatorError, caveat, make
+from lumacryst.analysis.calculators import CalculatorError, caveat, make, plain_info
 
 log = logging.getLogger(__name__)
 
@@ -163,6 +163,7 @@ def frequencies(
             f"which is past what this does interactively (the limit is {MAX_MOVING}); "
             "fix the atoms that are not of interest, or run it in a proper code"
         )
+    plain_info(atoms)
     try:
         atoms.calc = make(calculator, structure)
     except CalculatorError as e:
