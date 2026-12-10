@@ -1802,5 +1802,10 @@
  "Relaxing: starting...": "완화 중: 시작하는 중...",
  "Stopping after this step...": "이 단계 후 중지합니다...",
  "Stop the relaxation and keep the structure it has reached": "완화를 중지하고 지금까지 도달한 구조를 유지합니다",
- "What the last relaxation of this tab did": "이 탭의 마지막 완화가 수행한 내용"
+ "What the last relaxation of this tab did": "이 탭의 마지막 완화가 수행한 내용",
+ "About LumaCryst": "LumaCryst 정보",
+ "Recent Files": "최근 파일",
+ "Show the menu bar (File, Edit, View, Tools, Help)": "메뉴 표시줄 표시 (파일, 편집, 보기, 도구, 도움말)",
+ "The files opened lately; choose one to open it again (A08)": "최근에 연 파일입니다. 하나를 선택하면 다시 엽니다 (A08)",
+ "The version, the licence and where the project lives": "버전, 라이선스, 프로젝트 위치"
 }

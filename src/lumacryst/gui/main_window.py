@@ -293,6 +293,7 @@ class MainWindow(QMainWindow):
         self.canvas.request_draw(self._draw)
 
         self._build_menus()
+        self.show_menu_bar(self.menu_bar_wanted(), remember=False)
         self.status_label = QLabel("Open a structure file (Ctrl+O) or drop one here.")
         self.statusBar().addWidget(self.status_label, 1)
         self.selection_label = QLabel("")
@@ -573,7 +574,7 @@ class MainWindow(QMainWindow):
         if session is not None and getattr(session, "snapshots", None) is None:
             session.snapshots = Snapshots()
         store = getattr(session, "snapshots", None) or Snapshots()
-        SnapshotDialog(self, store).exec()
+        exec_modal(SnapshotDialog(self, store))
         self.note_use("O09")
 
     def structure_id_window(self, method: str | None = None) -> None:
@@ -631,7 +632,7 @@ class MainWindow(QMainWindow):
         from lumacryst.gui.database_window import DatabaseWindow
 
         dialog = DatabaseWindow(self)
-        if not dialog.exec():
+        if not exec_modal(dialog):
             return
         picked = dialog.selected()
         if picked is None:
@@ -696,7 +697,7 @@ class MainWindow(QMainWindow):
         if self.data is None or self.data.structure is None:
             return
         dialog = OverlayDialog(self, current=self.reference)
-        if dialog.exec():
+        if exec_modal(dialog):
             self.reference = dialog.reference()
             self.refresh()
             self.update_commands()
@@ -975,7 +976,7 @@ class MainWindow(QMainWindow):
 
         if self.data is None or self.data.structure is None:
             return
-        VibrationsDialog(self.data.structure, self).exec()
+        exec_modal(VibrationsDialog(self.data.structure, self))
         self.note_use("K06")
 
     def bader_window(self) -> None:
@@ -984,7 +985,7 @@ class MainWindow(QMainWindow):
 
         if self.data is None or self.data.structure is None:
             return
-        BaderWindow(self.data.structure, self).exec()
+        exec_modal(BaderWindow(self.data.structure, self))
         self.note_use("F08")
 
     def wavefunction_grid_window(self, wavecar=None):
@@ -1000,7 +1001,7 @@ class MainWindow(QMainWindow):
             window._inspect()  # say what is in it straight away
         elif folder is not None and (folder / "WAVECAR").is_file():
             window.wavecar.setText(str(folder / "WAVECAR"))  # the one beside the structure
-        window.exec()
+        exec_modal(window)
         if window.grid is not None:
             self.show_grid(window.grid)
             self.note_use("F10")
@@ -1041,14 +1042,14 @@ class MainWindow(QMainWindow):
         """Piezoelectric tensors from a LEPSILON run (K08)."""
         from lumacryst.gui.electronic_extras import PiezoWindow
 
-        PiezoWindow(self).exec()
+        exec_modal(PiezoWindow(self))
         self.note_use("K08")
 
     def defect_energy_window(self) -> None:
         """Defect formation energies and transition levels (J10)."""
         from lumacryst.gui.electronic_extras import DefectEnergyWindow
 
-        DefectEnergyWindow(self).exec()
+        exec_modal(DefectEnergyWindow(self))
         self.note_use("J10")
 
     def sqs_dialog(self) -> None:
@@ -1058,7 +1059,7 @@ class MainWindow(QMainWindow):
         if self.data is None or self.data.structure is None:
             return
         dialog = SqsDialog(self.data.structure, self)
-        if dialog.exec() and dialog.result is not None:
+        if exec_modal(dialog) and dialog.result is not None:
             self.show_atoms(dialog.result, dialog.result.get_chemical_formula() + " (SQS)")
             self.note_use("B09")
 
@@ -1069,7 +1070,7 @@ class MainWindow(QMainWindow):
         if self.data is None or self.data.structure is None:
             return
         dialog = EnumerateDialog(self.data.structure, self)
-        if dialog.exec():
+        if exec_modal(dialog):
             chosen = dialog.selected()
             if chosen is not None:
                 self.show_atoms(chosen, chosen.get_chemical_formula())
@@ -1085,7 +1086,7 @@ class MainWindow(QMainWindow):
         index = dialog.mode.findData(mode)
         if index >= 0:
             dialog.mode.setCurrentIndex(index)
-        if dialog.exec() and dialog.results:
+        if exec_modal(dialog) and dialog.results:
             self.apply_step(dialog.step_for(dialog.selected_index()))
             self.note_use("D10" if mode == "unique" else "D09")
 
@@ -1099,7 +1100,7 @@ class MainWindow(QMainWindow):
         if self.data is None or self.data.structure is None:
             return
         dialog = OrderingDialog(self.data.structure, self)
-        if dialog.exec() and dialog.results:
+        if exec_modal(dialog) and dialog.results:
             self.apply_step(dialog.step_for(dialog.selected_index()))
             self.note_use("D11")
 
@@ -1503,26 +1504,26 @@ class MainWindow(QMainWindow):
         """Help → Examples: structures to open and short tutorials (O10)."""
         from lumacryst.gui.gallery_dialog import GalleryDialog
 
-        GalleryDialog(self).exec()
+        exec_modal(GalleryDialog(self))
 
     def updates_dialog(self) -> None:
         """Help → Check for Updates (O12). Nothing is sent until the button is pressed."""
         from lumacryst.gui.update_dialog import UpdateDialog
 
-        UpdateDialog(self).exec()
+        exec_modal(UpdateDialog(self))
 
     def plugins_dialog(self) -> None:
         """Help → Plugins: what loaded, what did not, and why (O04)."""
         from lumacryst.gui.plugin_dialog import PluginDialog
 
-        PluginDialog(self).exec()
+        exec_modal(PluginDialog(self))
 
     def addons_dialog(self) -> None:
         """Help → Add-ons: optional packages, installed on request."""
         from lumacryst.gui.addons_dialog import AddonsDialog
 
         dialog = AddonsDialog(self)
-        dialog.exec()
+        exec_modal(dialog)
         self.update_commands()
 
     def language_dialog(self) -> None:
@@ -1729,9 +1730,51 @@ class MainWindow(QMainWindow):
         recent.clear()
         self._fill_recent_menu()
 
+    # ------------------------------------------------------------------ menu bar
+    def menu_bar_wanted(self) -> bool:
+        """Whether the menu bar is shown: off unless the user asked for it.
+
+        Everything in it is in the ribbon, so it only took a row from the view. On
+        macOS the menu bar is the system's, takes no room in the window and is
+        expected to be there, so it stays."""
+        import sys
+
+        from lumacryst.core import settings
+
+        return bool(settings.get(MENU_BAR_SETTING, sys.platform == "darwin"))
+
+    def show_menu_bar(self, show: bool, remember: bool = True) -> None:
+        from lumacryst.core import settings
+
+        self.menuBar().setVisible(bool(show))
+        if remember:
+            settings.set(MENU_BAR_SETTING, bool(show))
+
+    def recent_files_menu(self) -> None:
+        """Home → Recent Files: the files opened lately, as a list under the pointer."""
+        from PySide6.QtGui import QCursor
+
+        self._fill_recent_menu()
+        self.recent_menu.popup(QCursor.pos())
+
+    def second_start(self, files) -> None:
+        """LumaCryst was started again while this window is open: come to the front
+        and open what the second start was given."""
+        self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        for name in files:
+            path = Path(name)
+            if path.is_file():
+                self.open_file(path)
+
     # -------------------------------------------------------------- more windows
     def new_window(self) -> MainWindow:
         """Open a second window, so two structures can be compared side by side (A08).
+
+        Not offered in the interface since 10 Dec 2026: the owner asked for one window
+        (structures are compared in tabs, or with Analyze → Compare in the View).
 
         The windows are independent: each has its own tabs, its own undo history and
         its own renderer. Qt owns a top-level window with no parent only as long as
@@ -3175,14 +3218,25 @@ class MainWindow(QMainWindow):
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
     def about(self) -> None:
-        QMessageBox.about(
-            self,
-            "About LumaCryst",
+        """Home → About LumaCryst: the version and licence, and the two things the
+        Help menu alone used to hold (system information, the log folder)."""
+        box = QMessageBox(self)
+        box.setWindowTitle("About LumaCryst")
+        box.setTextFormat(Qt.TextFormat.RichText)
+        box.setText(
             f"<h3>LumaCryst {lumacryst.__version__}</h3>"
             "<p>Crystal structure building, visualization and analysis.</p>"
             "<p>BSD-3-Clause · <a href='https://github.com/Lumacryst/lumacryst'>"
-            "github.com/Lumacryst/lumacryst</a></p>",
+            "github.com/Lumacryst/lumacryst</a></p>"
         )
+        system = box.addButton("Copy &System Information", QMessageBox.ButtonRole.ActionRole)
+        logs = box.addButton("Open &Log Folder", QMessageBox.ButtonRole.ActionRole)
+        box.addButton(QMessageBox.StandardButton.Ok)
+        box.exec()
+        if box.clickedButton() is system:
+            self.copy_system_info()
+        elif box.clickedButton() is logs:
+            self.open_log_folder()
 
     # ------------------------------------------------------------------ selection
     def set_selection(self, indices, mode: str = "replace") -> None:
@@ -4991,6 +5045,10 @@ class MainWindow(QMainWindow):
                 "Open structures and saved projects are not changed. The settings as "
                 f"they are now are kept in {settings.BACKUP_NAME} beside the settings file."
             )
+            menus = QCheckBox("Show the menu bar (File, Edit, View, Tools, Help)")
+            menus.setChecked(self.menuBar().isVisible() or self.menu_bar_wanted())
+            menus.toggled.connect(self.show_menu_bar)  # at once, whichever button follows
+            box.setCheckBox(menus)
             look = box.addButton("Appearance", QMessageBox.ButtonRole.AcceptRole)
             whole = box.addButton("Everything", QMessageBox.ButtonRole.DestructiveRole)
             box.addButton(QMessageBox.StandardButton.Cancel)
@@ -5238,6 +5296,8 @@ class MainWindow(QMainWindow):
         r.bind("view.tool_labels", self.tool_labels_dialog)
         r.bind("help.palette", self.show_palette)
         r.bind("help.restore_defaults", lambda: self.restore_defaults())
+        r.bind("help.about", self.about)
+        r.bind("file.recent", self.recent_files_menu)
         r.bind("surface.surface_energy", self.show_surface_energy)
         r.bind("surface.adsorption_energy", self.show_adsorption_energy)
         r.bind("surface.phase_diagram", self.show_surface_phases)
@@ -5599,6 +5659,7 @@ class MainWindow(QMainWindow):
         a = QAction(text, self)
         if shortcut:
             a.setShortcut(QKeySequence(shortcut))
+            self.addAction(a)  # the shortcut must work with the menu bar hidden
         a.triggered.connect(slot)
         return a
 
@@ -5606,8 +5667,6 @@ class MainWindow(QMainWindow):
         A = self.actions
         mb = self.menuBar()
         m = mb.addMenu("&File")
-        m.addAction(self._plain_action("New &Window", self.new_window, "Ctrl+Shift+N"))
-        m.addSeparator()
         m.addActions(
             [
                 A["file.open"],
@@ -5720,6 +5779,10 @@ def snapshot_widget(window: MainWindow) -> np.ndarray:
     img = window.grab().toImage().convertToFormat(QImage.Format.Format_RGBA8888)
     ptr = img.constBits()
     return np.array(ptr, dtype=np.uint8).reshape(img.height(), img.width(), 4).copy()
+
+
+#: Settings key: show the menu bar (off by default, except on macOS).
+MENU_BAR_SETTING = "window/menu_bar"
 
 
 class _JobRecord:

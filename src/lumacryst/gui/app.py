@@ -89,8 +89,19 @@ def run(files=(), safe_mode: bool = False) -> int:
     # and the answer has to be in hand before create_window configures the GPU.
     # create_window reuses this instance rather than making a second one.
     first = QApplication.instance() or QApplication(sys.argv[:1])
+    # One LumaCryst per user: a second start gives its files to the one that is
+    # running and leaves (gui/single_instance.py). Nothing is drawn before this.
+    from lumacryst.gui import single_instance
+
+    listener = None
+    if not single_instance.allowed_second():
+        if single_instance.hand_over(files):
+            return 0
+        listener = single_instance.Listener(first)
     splash = _splash(first)
     app, window = create_window(files, safe_mode or safe_mode_asked_for())
+    if listener is not None:
+        listener.asked.connect(window.second_start)
     window.show()
     if splash is not None:
         splash.finish(window)

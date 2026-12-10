@@ -1802,5 +1802,10 @@
  "Relaxing: starting...": "Relajando: iniciando...",
  "Stopping after this step...": "Deteniendo tras este paso...",
  "Stop the relaxation and keep the structure it has reached": "Detener la relajación y conservar la estructura alcanzada",
- "What the last relaxation of this tab did": "Lo que hizo la última relajación de esta pestaña"
+ "What the last relaxation of this tab did": "Lo que hizo la última relajación de esta pestaña",
+ "About LumaCryst": "Acerca de LumaCryst",
+ "Recent Files": "Archivos recientes",
+ "Show the menu bar (File, Edit, View, Tools, Help)": "Mostrar la barra de menús (Archivo, Editar, Ver, Herramientas, Ayuda)",
+ "The files opened lately; choose one to open it again (A08)": "Los archivos abiertos recientemente; elija uno para abrirlo de nuevo (A08)",
+ "The version, the licence and where the project lives": "La versión, la licencia y dónde se encuentra el proyecto"
 }

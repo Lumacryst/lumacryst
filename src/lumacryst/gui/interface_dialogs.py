@@ -20,9 +20,8 @@ from lumacryst.builders.interfaces import (
     STACKINGS,
     InterfaceError,
     build_interface,
-    matches,
     stack_layers,
-    terminations,
+    survey,
 )
 from lumacryst.builders.moire import LAYERS, standard_layer
 from lumacryst.gui.builder_dialogs import _BuilderDialog, _ispin, _spin
@@ -131,8 +130,8 @@ class InterfaceDialog(_BuilderDialog):
             return
         area = float(self.max_area.value())
         try:
-            found = matches(self.film, self.substrate, film_miller, substrate_miller, area)
-            pairs = terminations(self.film, self.substrate, film_miller, substrate_miller, area)
+            # one search gives both, and is kept for every rebuild that follows
+            found, pairs = survey(self.film, self.substrate, film_miller, substrate_miller, area)
         except InterfaceError as error:
             self._show(False, str(error))
             return
@@ -159,6 +158,8 @@ class InterfaceDialog(_BuilderDialog):
             "substrate_layers": self.substrate_layers.value(),
             "termination": max(self.terminations.currentIndex(), 0),
             "max_area": round(self.max_area.value(), 2),
+            # the match chosen in the list (0, the least strained, when none is)
+            "match": max(self.found.currentRow(), 0),
         }
 
     def _update(self, *_) -> None:

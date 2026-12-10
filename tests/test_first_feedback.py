@@ -1145,3 +1145,206 @@ def test_cleaving_a_large_cell_with_a_vacancy_is_quick():
     small = crystals.cleave(bulk("NaCl", "rocksalt", a=5.64, cubic=True), (0, 0, 1),
                             thickness=8.0, vacuum=10.0)  # fmt: skip
     assert set(small.get_chemical_symbols()) == {"Na", "Cl"}
+
+
+# ------------------------------------------- window behaviour asked for on 10 Dec
+def test_the_menu_bar_is_hidden_until_asked_for(window, monkeypatch, tmp_path):
+    """The menu bar repeated the ribbon and took a row from the view. It is hidden
+    unless the box in Help -> Restore Defaults is ticked, and nothing was only there."""
+    import sys
+
+    from PySide6.QtWidgets import QCheckBox, QMessageBox
+
+    from lumacryst.core import settings
+    from lumacryst.gui.main_window import MENU_BAR_SETTING
+
+    monkeypatch.setenv("LUMACRYST_CONFIG_DIR", str(tmp_path))
+    if sys.platform != "darwin":
+        assert not window.menu_bar_wanted()
+    window.show_menu_bar(False)
+    assert window.menuBar().isHidden() and settings.get(MENU_BAR_SETTING) is False
+    # what the menus alone held is a tool now, and their shortcuts still belong to the window
+    assert {"file.recent", "help.about"} <= set(window.actions)
+    assert not window.actions["file.recent"].property("planned")
+    from PySide6.QtWidgets import QWidget
+
+    owned = QWidget.actions(window)  # (window.actions is the dict of commands)
+    keys = {a.shortcut().toString() for a in owned if not a.shortcut().isEmpty()}
+    assert {"Ctrl+Tab", "Ctrl+Shift+Tab"} <= keys
+    titles = [a.text() for m in window.menuBar().actions() for a in m.menu().actions()]
+    assert not any("Window" in t for t in titles)  # one window: New Window is gone
+    # the switch is a tick box in Restore Defaults, and acts at once
+    seen = {}
+
+    def answer(box):
+        seen["box"] = box.checkBox()
+        box.checkBox().setChecked(True)
+        return 0  # no button chosen: nothing is reset
+
+    monkeypatch.setattr(QMessageBox, "exec", answer)
+    assert window.restore_defaults() == []
+    assert isinstance(seen["box"], QCheckBox) and not window.menuBar().isHidden()
+    assert settings.get(MENU_BAR_SETTING) is True
+    window.show_menu_bar(False)
+
+
+_SECOND_COPY = """
+import sys
+from PySide6.QtCore import QCoreApplication
+from lumacryst.gui import single_instance
+app = QCoreApplication([])
+single_instance.server_name = lambda: sys.argv[1]
+print("handed over" if single_instance.hand_over(sys.argv[2:]) else "nobody there")
+"""
+
+
+def test_a_second_start_hands_its_files_to_the_running_window(window, tmp_path, monkeypatch):
+    """Starting LumaCryst while it is running opened a second copy. The second start
+    now gives its files to the first and leaves. The second copy here is a real
+    second process, as it is in use."""
+    import subprocess
+    import sys
+    import time
+
+    from PySide6.QtWidgets import QApplication
+
+    from lumacryst.gui import single_instance
+
+    name = f"lumacryst-test-{id(window)}"
+    monkeypatch.setattr(single_instance, "server_name", lambda: name)
+
+    def second_copy(*files):
+        child = subprocess.Popen([sys.executable, "-c", _SECOND_COPY, name, *map(str, files)],
+                                 stdout=subprocess.PIPE, text=True)  # fmt: skip
+        end = time.monotonic() + 60
+        while child.poll() is None and time.monotonic() < end:
+            QApplication.processEvents()  # the running copy keeps answering meanwhile
+            time.sleep(0.01)
+        assert child.poll() == 0
+        QApplication.processEvents()
+        return child.stdout.read().strip()
+
+    assert second_copy() == "nobody there"  # nothing is running: start normally
+    listener = single_instance.Listener()
+    try:
+        assert listener.listening
+        got = []
+        listener.asked.connect(got.append)
+        listener.asked.connect(window.second_start)
+        path = tmp_path / "cu.vasp"
+        write(path, bulk("Cu", cubic=True), format="vasp")
+        window.close_all_tabs()
+        assert second_copy(path) == "handed over"
+        assert got == [[str(path.resolve())]]
+        assert window.doc_tabs.count() == 1 and len(window.data.structure) == 4
+        assert second_copy() == "handed over" and got[-1] == []  # just "come forward"
+        # a second listener takes over a socket left by a copy that died
+        assert single_instance.Listener().listening
+    finally:
+        listener.close()
+    assert single_instance.parse(b"not json") == []
+    assert single_instance.parse(b'{"open": "x"}') == []
+    assert single_instance.parse(b'{"open": ["a", 3, "b"]}') == ["a", "b"]
+    monkeypatch.setenv(single_instance.ALLOW_ENV, "1")
+    assert single_instance.allowed_second()
+    window.close_all_tabs()
+
+
+def test_a_blocking_dialog_can_be_moved_and_still_blocks(window, monkeypatch):
+    """Dialogs that block the window were modal to the window manager, which on GNOME
+    pins them to the middle of their window, over the picture they change. They are
+    ordinary windows now, and the blocking is ours."""
+    from PySide6.QtCore import QEvent, QPoint, QTimer
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QApplication, QDialog
+
+    from lumacryst.gui import dialogs
+
+    monkeypatch.setenv(dialogs.MODE_ENV, "movable")
+    assert dialogs.movable()
+    seen = {}
+
+    def press(widget):
+        at = QPoint(5, 5)
+        event = QMouseEvent(QEvent.Type.MouseButtonPress, at, widget.mapToGlobal(at),
+                            Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton,
+                            Qt.KeyboardModifier.NoModifier)  # fmt: skip
+        return QApplication.sendEvent(widget, event)
+
+    class Probe(QDialog):
+        pass
+
+    dialog = Probe(window)
+    clicks = []
+    real = window.ribbon.mousePressEvent
+    window.ribbon.mousePressEvent = lambda e: clicks.append(1) or real(e)
+
+    def while_open():
+        seen["modal"] = dialog.isModal()
+        seen["modality"] = dialog.windowModality()
+        seen["visible"] = dialog.isVisible()
+        press(window.ribbon)  # the window underneath takes no click
+        seen["blocked"] = list(clicks)
+        dialog.move(40, 60)  # and the dialog goes where it is put
+        seen["moved"] = (dialog.x(), dialog.y())
+        window.close()  # nor can the window be closed from under it
+        seen["window open"] = window.isVisible() or not window.isHidden()
+        dialog.accept()
+
+    QTimer.singleShot(50, while_open)
+    window.show()
+    assert dialogs.exec_modal(dialog) is True
+    assert seen["visible"] and not seen["modal"]
+    assert seen["modality"] == Qt.WindowModality.NonModal
+    assert seen["blocked"] == [] and seen["window open"]
+    press(window.ribbon)  # afterwards the window is itself again
+    assert clicks == [1]
+    del window.ribbon.mousePressEvent
+    monkeypatch.setenv(dialogs.MODE_ENV, "modal")
+    assert not dialogs.movable()
+
+
+def test_the_interface_builder_searches_once_and_builds_the_match_chosen():
+    """Build -> Interface ran the lattice search three times to open (the list, the
+    terminations, the first build) and once more for every change of gap, vacuum or
+    layers: seconds each. And the match selected in the list was not the one built.
+    One search is kept, and the selected match is what is built."""
+    import time
+
+    from lumacryst.builders import interfaces
+    from lumacryst.core.data import Structure
+    from lumacryst.pipeline.steps import BuildInterface
+
+    film = Structure.from_ase(bulk("Cu", cubic=True))
+    substrate = Structure.from_ase(bulk("Si", cubic=True))
+    interfaces._SEARCHES.clear()
+    interfaces._BUILDERS.clear()
+    found, pairs = interfaces.survey(film, substrate)
+    assert len(found) >= 4 and pairs
+    ranks = [round(m.strain, 5) for m in found]
+    assert ranks == sorted(ranks)  # least strained first
+    assert len(interfaces._SEARCHES) == 1
+    # the same list as the stand-alone search gives
+    alone = interfaces.matches(film, substrate)
+    assert [(round(m.area, 6), round(m.strain, 9)) for m in alone] == [
+        (round(m.area, 6), round(m.strain, 9)) for m in found
+    ]
+    # each match in the list is what building it gives: its cell and its strain
+    start = time.perf_counter()
+    for index in (0, 1, 3):
+        atoms, report = interfaces.build_interface(film, substrate, match=index)
+        assert report.area == pytest.approx(found[index].area, rel=1e-6)
+        assert report.strain == pytest.approx(found[index].strain, abs=1e-9)
+        assert set(atoms.get_chemical_symbols()) == {"Cu", "Si"}
+    # and a change of gap, vacuum or layers does not search again
+    thicker, _ = interfaces.build_interface(film, substrate, match=0, film_layers=3, gap=2.4)
+    first, _ = interfaces.build_interface(film, substrate, match=0)
+    assert len(thicker) > len(first)
+    assert time.perf_counter() - start < 5.0 and len(interfaces._SEARCHES) <= 2
+    # a step saved before there was a match rebuilds the old way; a new one carries it
+    old = BuildInterface.of(film.to_ase(), "Cu")
+    assert old.match == -1 and BuildInterface.from_dict(old.to_dict()).match == -1
+    data = {k: v for k, v in old.to_dict().items() if k != "match"}
+    assert BuildInterface.from_dict(data).match == -1
+    new = BuildInterface.of(film.to_ase(), "Cu", match=1)
+    assert BuildInterface.from_dict(new.to_dict()).match == 1

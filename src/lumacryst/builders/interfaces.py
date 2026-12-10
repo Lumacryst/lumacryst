@@ -26,6 +26,7 @@ from __future__ import annotations
 import itertools
 import logging
 import warnings
+from collections import OrderedDict
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -177,31 +178,135 @@ def matches(film, substrate, film_miller=(0, 0, 1), substrate_miller=(0, 0, 1),
     Each entry carries the strain the film must take, which is the number to choose
     on: the smallest cell is rarely the best interface.
     """
-    from pymatgen.analysis.interfaces.zsl import ZSLGenerator
-
     film_plane = surface_vectors(film, film_miller)
     substrate_plane = surface_vectors(substrate, substrate_miller)
+    ranked = _search(film_plane, substrate_plane, max_area)
+    return [match for _entry, match in ranked[: int(limit)]]
+
+
+#: Lattice searches already done, newest last: (film plane, substrate plane, area).
+_SEARCHES: OrderedDict = OrderedDict()
+#: Builders already set up (see :func:`_builder`).
+_BUILDERS: OrderedDict = OrderedDict()
+CACHE_SIZE = 12
+
+
+def _remember(cache: OrderedDict, key, value):
+    cache[key] = value
+    cache.move_to_end(key)
+    while len(cache) > CACHE_SIZE:
+        cache.popitem(last=False)
+    return value
+
+
+def _search(film_plane, substrate_plane, max_area: float) -> list[tuple[object, Match]]:
+    """Every distinct lattice match of two surface cells, least strained first.
+
+    Each is ``(pymatgen's ZSL solution, Match)``. The search is pymatgen's; what is
+    done here is what made it slow to use: thousands of solutions describe the same
+    few dozen cells, and each was measured one at a time, several times over, by us
+    and again by pymatgen's builder. They are measured once, together, and the
+    result is kept, so the list of matches, the terminations and every rebuild of
+    the same pair of surfaces share one search.
+    """
+    from pymatgen.analysis.interfaces.zsl import ZSLGenerator
+
+    film_plane = np.asarray(film_plane, float)[:2]
+    substrate_plane = np.asarray(substrate_plane, float)[:2]
+    key = (film_plane.round(9).tobytes(), substrate_plane.round(9).tobytes(),
+           round(float(max_area), 6))  # fmt: skip
+    if key in _SEARCHES:
+        _SEARCHES.move_to_end(key)
+        return _SEARCHES[key]
     generator = ZSLGenerator(
         max_area_ratio_tol=AREA_TOLERANCE,
         max_area=float(max_area),
         max_length_tol=LENGTH_TOLERANCE,
         max_angle_tol=ANGLE_TOLERANCE,
     )
-    found: dict[tuple, Match] = {}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         try:
             raw = list(generator(film_plane, substrate_plane, lowest=False))
         except Exception as error:
             raise InterfaceError(f"no lattice match could be searched for: {error}") from error
-    film_area, substrate_area = _area(film_plane), _area(substrate_plane)
-    for entry in raw:
-        match = _as_match(entry, film_area, substrate_area)
-        # several ZSL solutions describe the same cell and the same strain
-        key = (round(match.area, 3), round(match.strain_a, 6), round(match.strain_b, 6))
-        found.setdefault(key, match)
-    ranked = sorted(found.values(), key=lambda m: (round(m.strain, 5), m.area))
-    return ranked[: int(limit)]
+    if not raw:
+        return _remember(_SEARCHES, key, [])
+    film = np.array([np.asarray(e.film_sl_vectors, float)[:2] for e in raw])
+    under = np.array([np.asarray(e.substrate_sl_vectors, float)[:2] for e in raw])
+
+    def lengths(v):
+        return np.linalg.norm(v, axis=2)
+
+    def areas(v):
+        return np.linalg.norm(np.cross(v[:, 0], v[:, 1]), axis=1)
+
+    def angles(v):
+        cosine = np.einsum("ij,ij->i", v[:, 0], v[:, 1]) / np.prod(lengths(v), axis=1)
+        return np.degrees(np.arccos(np.clip(cosine, -1.0, 1.0)))
+
+    strain = lengths(under) / lengths(film) - 1.0
+    area, film_area = areas(under), areas(film)
+    turn = angles(under) - angles(film)
+    film_cell, substrate_cell = _area(film_plane), _area(substrate_plane)
+    # several ZSL solutions describe the same cell and the same strain: the first of each
+    seen: dict[tuple, int] = {}
+    for i in range(len(raw)):
+        seen.setdefault((round(area[i], 3), round(strain[i, 0], 6), round(strain[i, 1], 6)), i)
+    found = [
+        (raw[i], Match(
+            area=float(area[i]),
+            strain_a=float(strain[i, 0]),
+            strain_b=float(strain[i, 1]),
+            strain_angle=float(turn[i]),
+            film_cells=round(float(film_area[i]) / film_cell) if film_cell else 0,
+            substrate_cells=round(float(area[i]) / substrate_cell) if substrate_cell else 0,
+        ))
+        for i in seen.values()
+    ]  # fmt: skip
+    found.sort(key=lambda item: (round(item[1].strain, 5), item[1].area))
+    return _remember(_SEARCHES, key, found)
+
+
+class _OneMatch:
+    """Stands in for pymatgen's ZSL generator, handing its builder a single match.
+
+    pymatgen's builder asks its generator for every solution and then works on each
+    (a matrix decomposition apiece, and a slab apiece when interfaces are built):
+    seconds for the thousands a search returns, when only one of them is going to be
+    built. This gives it the one that was chosen from our ranked list.
+    """
+
+    def __init__(self, max_area: float, pick: int):
+        self.max_area, self.pick = float(max_area), int(pick)
+        self.ranked: list = []
+
+    def __call__(self, film_vectors, substrate_vectors, lowest=False):
+        self.ranked = _search(film_vectors, substrate_vectors, self.max_area)
+        if not self.ranked:
+            return iter(())
+        return iter([self.ranked[min(self.pick, len(self.ranked) - 1)][0]])
+
+
+def _fingerprint(structure) -> tuple:
+    atoms = structure.to_ase() if hasattr(structure, "to_ase") else structure
+    return (
+        np.asarray(atoms.numbers).tobytes(),
+        np.asarray(atoms.positions, float).round(8).tobytes(),
+        np.asarray(atoms.cell, float).round(8).tobytes(),
+    )
+
+
+def survey(film, substrate, film_miller=(0, 0, 1), substrate_miller=(0, 0, 1),
+           max_area: float = MAX_AREA, limit: int = 20):  # fmt: skip
+    """The lattice matches and the terminations of two surfaces, from one search.
+
+    Returns ``(matches, terminations)``. ``matches[i]`` is what
+    ``build_interface(..., match=i)`` builds.
+    """
+    builder = _builder(film, substrate, film_miller, substrate_miller, max_area, match=0)
+    ranked = builder.zslgen.ranked
+    return [m for _e, m in ranked[: int(limit)]], list(builder.terminations)
 
 
 # ---------------------------------------------------------------- the interface
@@ -211,26 +316,44 @@ def terminations(film, substrate, film_miller=(0, 0, 1), substrate_miller=(0, 0,
     return _builder(film, substrate, film_miller, substrate_miller, max_area).terminations
 
 
-def _builder(film, substrate, film_miller, substrate_miller, max_area: float):
+def _builder(film, substrate, film_miller, substrate_miller, max_area: float,
+             match: int | None = None):  # fmt: skip
+    """pymatgen's interface builder for two surfaces, set up once and kept.
+
+    With ``match`` it is given only that one of our ranked matches (quick). Without,
+    it runs pymatgen's own search over every solution in pymatgen's order, which is
+    what interfaces built before 10 Dec 2026 were made with and so what a project
+    saved then must get again; that is slow the first time and kept afterwards.
+    """
     from pymatgen.analysis.interfaces.coherent_interfaces import CoherentInterfaceBuilder
     from pymatgen.analysis.interfaces.zsl import ZSLGenerator
 
-    generator = ZSLGenerator(
-        max_area_ratio_tol=AREA_TOLERANCE,
-        max_area=float(max_area),
-        max_length_tol=LENGTH_TOLERANCE,
-        max_angle_tol=ANGLE_TOLERANCE,
-    )
+    film_miller = tuple(int(v) for v in film_miller)
+    substrate_miller = tuple(int(v) for v in substrate_miller)
+    key = (_fingerprint(film), _fingerprint(substrate), film_miller, substrate_miller,
+           round(float(max_area), 6), None if match is None else int(match))  # fmt: skip
+    if key in _BUILDERS:
+        _BUILDERS.move_to_end(key)
+        return _BUILDERS[key]
+    if match is None:
+        generator = ZSLGenerator(
+            max_area_ratio_tol=AREA_TOLERANCE,
+            max_area=float(max_area),
+            max_length_tol=LENGTH_TOLERANCE,
+            max_angle_tol=ANGLE_TOLERANCE,
+        )
+    else:
+        generator = _OneMatch(max_area, match)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         try:
-            return CoherentInterfaceBuilder(
+            return _remember(_BUILDERS, key, CoherentInterfaceBuilder(
                 substrate_structure=_pymatgen(substrate),
                 film_structure=_pymatgen(film),
-                film_miller=tuple(int(v) for v in film_miller),
-                substrate_miller=tuple(int(v) for v in substrate_miller),
+                film_miller=film_miller,
+                substrate_miller=substrate_miller,
                 zslgen=generator,
-            )
+            ))  # fmt: skip
         except Exception as error:
             raise InterfaceError(
                 f"no interface could be set up between those surfaces: {error}"
@@ -240,7 +363,7 @@ def _builder(film, substrate, film_miller, substrate_miller, max_area: float):
 def build_interface(film, substrate, film_miller=(0, 0, 1), substrate_miller=(0, 0, 1),
                     gap: float = 2.0, vacuum: float = 15.0, film_layers: int = 2,
                     substrate_layers: int = 2, termination: int = 0, offset: int = 0,
-                    max_area: float = MAX_AREA):  # fmt: skip
+                    max_area: float = MAX_AREA, match: int | None = None):  # fmt: skip
     """Build a lattice-matched interface. Returns ``(ase.Atoms, InterfaceReport)``.
 
     ``gap`` is the distance between the last substrate layer and the first film layer.
@@ -248,8 +371,12 @@ def build_interface(film, substrate, film_miller=(0, 0, 1), substrate_miller=(0,
     so it ends up split between above the film and below the substrate, which is what
     keeps the periodic images apart at both free surfaces. (pymatgen calls the same
     quantity ``vacuum_over_film``, but it is measured as the whole gap, not the part
-    above the film.) ``offset`` picks among the in-plane registries pymatgen offers for
-    one termination; they are the same lattice match slid over one another.
+    above the film.)
+
+    ``match`` is the lattice match to build, as numbered by :func:`survey` (0 is the
+    least strained). Without it, pymatgen's own list of solutions is used in its own
+    order and ``offset`` picks among them: that is how interfaces were chosen before
+    there was ``match``, kept so that a saved project rebuilds what it held.
     """
     from pymatgen.io.ase import AseAtomsAdaptor
 
@@ -260,7 +387,7 @@ def build_interface(film, substrate, film_miller=(0, 0, 1), substrate_miller=(0,
     if min(int(film_layers), int(substrate_layers)) < 1:
         raise InterfaceError("each side needs at least one layer")
 
-    builder = _builder(film, substrate, film_miller, substrate_miller, max_area)
+    builder = _builder(film, substrate, film_miller, substrate_miller, max_area, match=match)
     available = list(builder.terminations)
     if not available:
         raise InterfaceError(
@@ -271,7 +398,7 @@ def build_interface(film, substrate, film_miller=(0, 0, 1), substrate_miller=(0,
     # lattice matches it is thousands, each one a built slab. Draining it with list()
     # is what made a validation run take twenty minutes instead of two seconds, and it
     # would hang the dialog just as well, so only as many as are needed are taken.
-    wanted = int(offset) % MAX_OFFSETS
+    wanted = 0 if match is not None else int(offset) % MAX_OFFSETS
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         try:
@@ -297,9 +424,16 @@ def build_interface(film, substrate, film_miller=(0, 0, 1), substrate_miller=(0,
     # the builder has already searched; searching again doubles the work, and in a
     # dialog that re-reads on every keystroke that is the difference between instant
     # and a minute
-    candidates = [_as_match(entry) for entry in getattr(builder, "zsl_matches", []) or []]
     area = _area(np.asarray(atoms.cell)[:2])
-    best = min(candidates, key=lambda m: (abs(m.area - area), m.strain)) if candidates else None
+    if match is not None:
+        ranked = builder.zslgen.ranked
+        best = ranked[min(int(match), len(ranked) - 1)][1] if ranked else None
+    else:
+        if not hasattr(builder, "_lumacryst_matches"):  # thousands: measured once
+            builder._lumacryst_matches = [_as_match(e) for e in builder.zsl_matches or []]
+        candidates = builder._lumacryst_matches
+        best = (min(candidates, key=lambda m: (abs(m.area - area), m.strain))
+                if candidates else None)  # fmt: skip
     report = InterfaceReport(
         film=_formula(film),
         substrate=_formula(substrate),
