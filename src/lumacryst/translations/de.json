@@ -1797,5 +1797,10 @@
  "Remove every adsorbate from the surface, leaving the slab or particle (one step, which Undo takes back)": "Alle Adsorbate von der Oberfläche entfernen; Schicht oder Partikel bleiben (ein Schritt, der sich rückgängig machen lässt)",
  "Set the plane to the lattice plane that best passes through the atoms selected in the view (three or more)": "Die Ebene auf die Netzebene setzen, die am besten durch die in der Ansicht gewählten Atome verläuft (drei oder mehr)",
  "Size of the element symbols on the atoms in the plane": "Größe der Elementsymbole auf den Atomen in der Ebene",
- "The add-ons are removed. Restart LumaCryst to finish.": "Die Erweiterungen wurden entfernt. Starten Sie LumaCryst neu, um den Vorgang abzuschließen."
+ "The add-ons are removed. Restart LumaCryst to finish.": "Die Erweiterungen wurden entfernt. Starten Sie LumaCryst neu, um den Vorgang abzuschließen.",
+ "Relax Report": "Relaxationsbericht",
+ "Relaxing: starting...": "Relaxation: wird gestartet...",
+ "Stopping after this step...": "Stopp nach diesem Schritt...",
+ "Stop the relaxation and keep the structure it has reached": "Die Relaxation anhalten und die erreichte Struktur behalten",
+ "What the last relaxation of this tab did": "Was die letzte Relaxation dieses Tabs getan hat"
 }

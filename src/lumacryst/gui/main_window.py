@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QMessageBox,
     QPlainTextEdit,
+    QProgressBar,
     QPushButton,
     QSpinBox,
     QTabBar,
@@ -296,6 +297,27 @@ class MainWindow(QMainWindow):
         self.statusBar().addWidget(self.status_label, 1)
         self.selection_label = QLabel("")
         self.statusBar().addPermanentWidget(self.selection_label)
+        # A background calculation of the tab that is showing (Quick Relax, I08).
+        self._jobs: dict = {}  # Session -> _JobRecord
+        self._reports: dict = {}  # Session -> the last relax report of that tab
+        self._old_jobs: list = []  # stopped jobs still finishing their last step
+        self.job_box = QWidget()
+        row = QHBoxLayout(self.job_box)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.job_label = QLabel("")
+        self.job_bar = QProgressBar()
+        self.job_bar.setFixedWidth(140)
+        self.job_bar.setTextVisible(False)
+        self.job_stop = QPushButton("Stop")
+        self.job_stop.setToolTip("Stop the relaxation and keep the structure it has reached")
+        self.job_stop.clicked.connect(self.stop_relax)
+        self.job_report = QPushButton("Relax Report")
+        self.job_report.setToolTip("What the last relaxation of this tab did")
+        self.job_report.clicked.connect(self.show_relax_report)
+        for widget in (self.job_label, self.job_bar, self.job_stop, self.job_report):
+            row.addWidget(widget)
+        self.statusBar().addPermanentWidget(self.job_box)
+        self.job_box.hide()
         if gpu.is_safe_mode():
             self.statusBar().addPermanentWidget(QLabel("Safe mode"))
         self.update_commands()
@@ -699,19 +721,221 @@ class MainWindow(QMainWindow):
         self.update_commands()
 
     def relax_dialog(self) -> None:
-        """Quick relaxation with a cheap potential (I08)."""
+        """Quick relaxation with a cheap potential (I08), run in the background."""
         from lumacryst.gui.calculate_dialogs import RelaxDialog
 
         if self.data is None or self.data.structure is None:
             return
+        if self._job() is not None:
+            self.statusBar().showMessage(
+                "This structure is already being relaxed: wait for it, or press Stop", 8000
+            )
+            return
         dialog = RelaxDialog(self.data.structure, self)
-        dialog.exec()
-        step = dialog.step()
-        if step is not None:
-            self.apply_step(step)
-            self.note_use("I08")
-            if str(getattr(step, "calculator", "")).startswith("ilmlip"):
-                self.note_use("ilmlip")  # its paper, in Cite What I Used
+        if exec_modal(dialog):
+            self.start_relax(**dialog.settings())
+
+    # ------------------------------------------------------- background relax
+    def _job(self, session=None):
+        """The running calculation of a tab (the one showing by default), or None."""
+        session = self._session if session is None else session
+        return self._jobs.get(session) if session is not None else None
+
+    def start_relax(self, **settings):
+        """Relax the structure of the tab that is showing, without blocking the window.
+
+        Progress is in the status bar, the view follows the atoms, and when it ends
+        the geometry is applied to *that tab* as one undoable step, whichever tab is
+        showing by then. Until it ends the tab cannot be edited, so the result cannot
+        land on a structure that has changed underneath it. Returns the job, or None.
+        """
+        from lumacryst.gui.relax_job import RelaxJob
+
+        session = self._session
+        if session is None or self.data is None or self.data.structure is None:
+            return None
+        if session in self._jobs:
+            return None
+        job = RelaxJob(self.data.structure, settings, self)
+        job.progressed.connect(self._relax_progressed)
+        job.moved.connect(self._relax_moved)
+        job.done.connect(self._relax_done)
+        job.failed.connect(self._relax_failed)
+        self._jobs[session] = _JobRecord(job, session, self.document.state,
+                                         int(settings.get("steps", 0)))  # fmt: skip
+        self._reports.pop(session, None)
+        self._show_job()
+        job.start()
+        return job
+
+    def _record_of(self, job):
+        for record in self._jobs.values():
+            if record.job is job:
+                return record
+        return None
+
+    def _relax_progressed(self, job, step: int, total: int, force: float) -> None:
+        record = self._record_of(job)
+        if record is None:
+            return
+        record.step, record.total, record.force = step, total, force
+        if record.session is self._session:
+            self._show_job()
+
+    def _relax_moved(self, job, positions, cell) -> None:
+        record = self._record_of(job)
+        if record is None:
+            return
+        record.positions, record.cell = positions, cell
+        if record.session is self._session:
+            self.refresh()
+
+    def _drawn_data(self):
+        """What the view shows: the structure, or where a running relaxation has
+        moved it to. Only the picture; the document changes when the job ends."""
+        record = self._job()
+        data = self.data
+        if record is None or record.positions is None or data is None:
+            return data
+        structure = data.structure
+        if structure is None or len(structure) != len(record.positions):
+            return data
+        try:
+            atoms = structure.to_ase().copy()
+            atoms.set_cell(record.cell, scale_atoms=False)
+            atoms.set_positions(record.positions)
+            return data.replace(structure=type(structure).from_ase(atoms))
+        except Exception:  # the picture of a run must never break the view
+            log.debug("could not show the relaxation in progress", exc_info=True)
+            return data
+
+    def _end_job(self, job):
+        record = self._record_of(job)
+        if record is not None:
+            del self._jobs[record.session]
+        return record
+
+    def _relax_done(self, job, atoms, report) -> None:
+        from lumacryst.gui.relax_job import relax_step
+
+        record = self._end_job(job)
+        if record is None:  # its tab was closed while it ran
+            return
+        session = record.session
+        showing = session is self._session
+        document = self.document if showing else session.document
+        name = session.title
+        if document is None or document.state != record.state:
+            self.statusBar().showMessage(
+                f"{name} changed while it was being relaxed, so the result was not applied",
+                12000,
+            )
+            self._after_job(showing)
+            return
+        step = relax_step(atoms, report)
+        try:
+            if showing:
+                applied = self.apply_step(step, quiet=True)
+            else:
+                document.apply(step)
+                applied = True
+        except Exception as e:
+            applied, self.last_step_error = False, str(e)
+        if not applied:
+            self.statusBar().showMessage(
+                f"The relaxed structure could not be applied: {self.last_step_error}", 12000
+            )
+            self._after_job(showing)
+            return
+        session.used.add("I08")
+        if str(report.calculator).startswith("ilmlip"):
+            session.used.add("ilmlip")  # its paper, in Cite What I Used
+        self._reports[session] = report
+        how = "converged" if report.converged else (
+            "stopped" if report.stopped else "not converged")  # fmt: skip
+        self.statusBar().showMessage(
+            f"{name}: relaxed in {report.steps} steps, {how}; largest force "
+            f"{report.max_force_after:.4f} eV/Å. Edit → Undo takes it back.",
+            15000,
+        )
+        self._after_job(showing)
+
+    def _relax_failed(self, job, why: str) -> None:
+        record = self._end_job(job)
+        if record is None:
+            return
+        showing = record.session is self._session
+        self._after_job(showing)
+        if showing:
+            QMessageBox.warning(self, "Quick Relax", why)
+        else:
+            self.statusBar().showMessage(f"{record.session.title}: {why}", 15000)
+
+    def _after_job(self, showing: bool) -> None:
+        self._show_job()
+        self._update_tab_titles()
+        if showing:
+            self.refresh()  # the real structure again, not the run's picture
+            self.update_commands()
+
+    def stop_relax(self) -> None:
+        """Stop the relaxation of the tab that is showing; what it reached is applied."""
+        record = self._job()
+        if record is not None:
+            record.job.stop()
+            self.job_label.setText("Stopping after this step...")
+            self.job_stop.setEnabled(False)
+
+    def _drop_job(self, session) -> None:
+        """A tab is going away: stop its calculation and forget the result."""
+        record = self._jobs.pop(session, None)
+        self._reports.pop(session, None)
+        if record is not None:
+            record.job.stop()
+            self._old_jobs = [j for j in self._old_jobs if j.isRunning()] + [record.job]
+
+    def show_relax_report(self) -> None:
+        report = self._reports.get(self._session)
+        if report is not None:
+            QMessageBox.information(self, "Quick Relax", report.text())
+
+    def _show_job(self) -> None:
+        """Put the showing tab's calculation, or its last report, in the status bar."""
+        record, report = self._job(), self._reports.get(self._session)
+        self.job_box.setVisible(record is not None or report is not None)
+        for widget in (self.job_label, self.job_bar, self.job_stop):
+            widget.setVisible(record is not None)
+        self.job_report.setVisible(record is None and report is not None)
+        if record is None:
+            return
+        self.job_stop.setEnabled(not record.job._stop)
+        self.job_bar.setRange(0, max(1, record.total))
+        self.job_bar.setValue(min(record.step, max(1, record.total)))
+        if record.job._stop:
+            self.job_label.setText("Stopping after this step...")
+        elif record.force is None:
+            self.job_label.setText("Relaxing: starting...")
+        else:
+            self.job_label.setText(
+                f"Relaxing: step {record.step} of at most {record.total}, "
+                f"largest force {record.force:.4f} eV/Å"
+            )
+
+    def _update_tab_titles(self) -> None:
+        with contextlib.suppress(Exception):
+            self._update_title()
+
+    def _busy(self) -> bool:
+        """True (with a message) when the showing tab is being relaxed and so must
+        not be edited: the result is for the structure the job was started on."""
+        if self._job() is None:
+            return False
+        self.last_step_error = "this structure is being relaxed; wait for it or press Stop"
+        self.statusBar().showMessage(
+            "This structure is being relaxed: wait for it, or press Stop, before editing it",
+            8000,
+        )
+        return True
 
     def _input_folder(self) -> Path | None:
         """The folder of the file the current tab came from, if it came from one."""
@@ -929,6 +1153,10 @@ class MainWindow(QMainWindow):
         """
         if self.document is None:
             return False
+        if self._busy():
+            if not quiet:
+                QMessageBox.information(self, step.describe(), self.last_step_error)
+            return False
         self._atoms_before = len(self.data.structure) if self.data.structure is not None else 0
         self._extent_before = _extent_of(self.data.structure)
         self.last_step_error = None
@@ -943,12 +1171,16 @@ class MainWindow(QMainWindow):
         return True
 
     def undo(self) -> None:
+        if self._busy():
+            return
         if self.document and self.data is not None:
             self._atoms_before = len(self.data.structure)
         if self.document and (label := self.document.undo()):
             self._after_edit(f"Undo: {label}")
 
     def redo(self) -> None:
+        if self._busy():
+            return
         if self.document and self.data is not None:
             self._atoms_before = len(self.data.structure)
         if self.document and (label := self.document.redo()):
@@ -1054,7 +1286,7 @@ class MainWindow(QMainWindow):
         # A live session may ask for its own view of the structure (the interstitial
         # panel shrinks the atoms to show the voids); the user's style is untouched.
         drawn = live.view_style(self.style_) if hasattr(live, "view_style") else self.style_
-        rs = build_scene(self.data, drawn, self.selection, markers, self.hidden,
+        rs = build_scene(self._drawn_data(), drawn, self.selection, markers, self.hidden,
                          reference=self.reference)  # fmt: skip
         if preview is not None:
             rs.spheres.append(preview)  # what a live session would add, not yet real
@@ -2622,6 +2854,11 @@ class MainWindow(QMainWindow):
         """
         if self._live_render is not None:
             self._live_render.shutdown()
+        for session in list(self._jobs):
+            self._drop_job(session)
+        for job in self._old_jobs:
+            with contextlib.suppress(Exception):
+                job.wait(3000)
         if self.console is not None:
             self.console.shut_down()
         lookup = getattr(self, "_spacegroup", None)
@@ -4100,6 +4337,7 @@ class MainWindow(QMainWindow):
             except (TypeError, ValueError, KeyError):
                 log.warning("could not restore the camera of %s", title)
             self.canvas.request_draw()
+        self._show_job()  # a new tab has no calculation of its own
         tab = self._ribbon_tab_for(document.data)
         if tab:
             self.ribbon.select_tab(tab)
@@ -4231,6 +4469,7 @@ class MainWindow(QMainWindow):
         self.status_label.setText(self._describe(self.document.data))
         self.selection_label.setText(self._selection_summary())
         self.update_commands()
+        self._show_job()
         self._sync_electronic()
         self._sync_data_windows()
 
@@ -4268,6 +4507,7 @@ class MainWindow(QMainWindow):
         self.status_label.setText("Open a structure file (Ctrl+O) or drop one here.")
         self.selection_label.setText(self._selection_summary())
         self.update_commands()
+        self._show_job()
         self._sync_electronic()
         self._sync_data_windows()
 
@@ -4281,6 +4521,7 @@ class MainWindow(QMainWindow):
             self.doc_tabs.setCurrentIndex(index)  # so the question shows that structure
         if not self.maybe_discard():
             return False
+        self._drop_job(self._session)
         self._session = None  # nothing to store from the tab being closed
         self.doc_tabs.blockSignals(True)
         self.doc_tabs.removeTab(index)
@@ -5479,6 +5720,15 @@ def snapshot_widget(window: MainWindow) -> np.ndarray:
     img = window.grab().toImage().convertToFormat(QImage.Format.Format_RGBA8888)
     ptr = img.constBits()
     return np.array(ptr, dtype=np.uint8).reshape(img.height(), img.width(), 4).copy()
+
+
+class _JobRecord:
+    """A running background calculation and the tab it belongs to."""
+
+    def __init__(self, job, session, state, total: int):
+        self.job, self.session, self.state, self.total = job, session, state, total
+        self.step, self.force = 0, None
+        self.positions, self.cell = None, None
 
 
 def _copy_camera(camera):

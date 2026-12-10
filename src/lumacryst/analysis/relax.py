@@ -64,6 +64,7 @@ class RelaxReport:
     max_force_after: float = 0.0
     largest_move: float = 0.0
     cell_changed: bool = False
+    stopped: bool = False  # the user stopped it; what was reached is kept
     notes: list[str] = field(default_factory=list)
 
     @property
@@ -74,7 +75,13 @@ class RelaxReport:
         lines = [
             f"{self.optimiser.upper()} with {self.calculator}: "
             f"{self.steps} step(s), "
-            + ("converged" if self.converged else f"NOT converged to {self.fmax} eV/Å"),
+            + (
+                "converged"
+                if self.converged
+                else "stopped before it converged"
+                if self.stopped
+                else f"NOT converged to {self.fmax} eV/Å"
+            ),
             f"energy {self.energy_before:.6f} → {self.energy_after:.6f} eV "
             f"({self.energy_change:+.6f})",
             f"largest force {self.max_force_before:.4f} → {self.max_force_after:.4f} eV/Å",
@@ -95,12 +102,17 @@ def relax(
     relax_cell: bool = False,
     fix_mask=None,
     progress=None,
+    watch=None,
 ):
     """Relax the structure and return ``(atoms, RelaxReport)`` (I08).
 
     ``fix_mask`` is True for atoms to hold still; the structure's own constraints
     are kept either way, so a slab with its bottom layers fixed (B13) stays fixed
     without having to say so again.
+
+    ``watch(step, largest_force, atoms)`` is called after every step. If it (or
+    ``progress``) raises :class:`~lumacryst.core.cancel.Cancelled` the relaxation
+    stops there and what it had reached is returned, marked as stopped.
     """
     optimiser = str(optimiser).lower()
     if optimiser not in OPTIMISERS:
@@ -154,10 +166,22 @@ def relax(
 
     engine = {"bfgs": BFGS, "lbfgs": LBFGS, "fire": FIRE}[optimiser]
     runner = engine(target, logfile=None)
-    if progress is not None:
-        runner.attach(lambda: progress(runner.get_number_of_steps(), steps), interval=1)
+    from lumacryst.core.cancel import Cancelled
+
+    def tick() -> None:
+        n = int(runner.get_number_of_steps())
+        if progress is not None:
+            progress(n, steps)
+        if watch is not None:
+            watch(n, _largest(np.asarray(atoms.get_forces(), float)), atoms)
+
+    if progress is not None or watch is not None:
+        runner.attach(tick, interval=1)
+    stopped = False
     try:
         converged = bool(runner.run(fmax=float(fmax), steps=int(steps)))
+    except Cancelled:
+        converged, stopped = False, True
     except Exception as e:
         raise RelaxError(f"the relaxation stopped: {e}") from e
 
@@ -176,10 +200,16 @@ def relax(
         cell_changed=bool(
             relax_cell and not np.allclose(np.asarray(atoms.cell, float), cell_before)
         ),
+        stopped=stopped,
     )
     if device_note(calculator):
         report.notes.append(device_note(calculator))
-    if not converged:
+    if stopped:
+        report.notes.append(
+            f"stopped by you at {report.max_force_after:.4f} eV/Å; this is the "
+            "structure it had reached"
+        )
+    elif not converged:
         report.notes.append(
             f"it ran out of steps at {report.max_force_after:.4f} eV/Å: raise the step "
             "limit, or loosen the tolerance"

@@ -32,6 +32,12 @@ The same from a terminal: `lumacryst vasp-inputs POSCAR -o relax --task relax`.
 **Electronic → Quick Relax** pushes a structure downhill with EMT or, if you have
 installed one, a machine-learned potential. It is for settling a hand-built
 structure before writing inputs, not for energies you would quote.
+It runs in the background: the window stays usable, the status bar shows the step
+and the largest force for that tab, and the view follows the atoms. **Stop** keeps
+the structure it has reached. The result is applied as one step that
+**Edit → Undo** takes back; until then that tab cannot be edited, but other tabs
+can. On a computer whose graphics card PyTorch cannot use, a machine-learned
+potential runs on the CPU and the report says so.
 **Electronic → Vibrations** computes frequencies by finite differences and the
 thermochemistry from them.
 
