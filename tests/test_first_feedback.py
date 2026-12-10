@@ -1188,17 +1188,43 @@ def test_the_menu_bar_is_hidden_until_asked_for(window, monkeypatch, tmp_path):
     window.show_menu_bar(False)
 
 
+_SECOND_COPY = """
+import sys
+from PySide6.QtCore import QCoreApplication
+from lumacryst.gui import single_instance
+app = QCoreApplication([])
+single_instance.server_name = lambda: sys.argv[1]
+print("handed over" if single_instance.hand_over(sys.argv[2:]) else "nobody there")
+"""
+
+
 def test_a_second_start_hands_its_files_to_the_running_window(window, tmp_path, monkeypatch):
     """Starting LumaCryst while it is running opened a second copy. The second start
-    now gives its files to the first and leaves."""
+    now gives its files to the first and leaves. The second copy here is a real
+    second process, as it is in use."""
+    import subprocess
+    import sys
     import time
 
     from PySide6.QtWidgets import QApplication
 
     from lumacryst.gui import single_instance
 
-    monkeypatch.setattr(single_instance, "server_name", lambda: f"lumacryst-test-{id(window)}")
-    assert not single_instance.hand_over([])  # nobody is running: start normally
+    name = f"lumacryst-test-{id(window)}"
+    monkeypatch.setattr(single_instance, "server_name", lambda: name)
+
+    def second_copy(*files):
+        child = subprocess.Popen([sys.executable, "-c", _SECOND_COPY, name, *map(str, files)],
+                                 stdout=subprocess.PIPE, text=True)  # fmt: skip
+        end = time.monotonic() + 60
+        while child.poll() is None and time.monotonic() < end:
+            QApplication.processEvents()  # the running copy keeps answering meanwhile
+            time.sleep(0.01)
+        assert child.poll() == 0
+        QApplication.processEvents()
+        return child.stdout.read().strip()
+
+    assert second_copy() == "nobody there"  # nothing is running: start normally
     listener = single_instance.Listener()
     try:
         assert listener.listening
@@ -1208,13 +1234,10 @@ def test_a_second_start_hands_its_files_to_the_running_window(window, tmp_path, 
         path = tmp_path / "cu.vasp"
         write(path, bulk("Cu", cubic=True), format="vasp")
         window.close_all_tabs()
-        assert single_instance.hand_over([path])  # the second start: handed over
-        end = time.monotonic() + 10
-        while not got and time.monotonic() < end:
-            QApplication.processEvents()
-            time.sleep(0.01)
+        assert second_copy(path) == "handed over"
         assert got == [[str(path.resolve())]]
         assert window.doc_tabs.count() == 1 and len(window.data.structure) == 4
+        assert second_copy() == "handed over" and got[-1] == []  # just "come forward"
         # a second listener takes over a socket left by a copy that died
         assert single_instance.Listener().listening
     finally:

@@ -20,6 +20,8 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
 #: Set to 1 to let a second copy start anyway (development, and the test suite).
 ALLOW_ENV = "LUMACRYST_ALLOW_SECOND"
+#: How long a second copy waits for the running one to acknowledge its message.
+ACK_TIMEOUT_MS = 3000
 #: The longest message taken from a second copy (a list of file paths).
 MAX_MESSAGE = 1 << 20
 
@@ -47,6 +49,10 @@ def hand_over(files=(), timeout_ms: int = 400) -> bool:
     socket.write(json.dumps({"open": paths}).encode("utf-8") + b"\n")
     socket.flush()
     socket.waitForBytesWritten(timeout_ms)
+    # Stay connected until the running copy says it has the message. On Windows a
+    # named pipe closed straight after writing lost it (the first CI run on Windows
+    # connected and the listener never saw a line).
+    socket.waitForReadyRead(ACK_TIMEOUT_MS)
     socket.disconnectFromServer()
     return True
 
@@ -84,7 +90,10 @@ class Listener(QObject):
             if socket.bytesAvailable() > MAX_MESSAGE:
                 socket.abort()
             elif socket.canReadLine():
-                self.asked.emit(parse(bytes(socket.readLine().data())))
+                message = parse(bytes(socket.readLine().data()))
+                socket.write(b"ok\n")  # the second copy waits for this before it leaves
+                socket.flush()
+                self.asked.emit(message)
             if socket.state() == QLocalSocket.LocalSocketState.UnconnectedState:
                 self._sockets.remove(socket)
                 socket.deleteLater()
