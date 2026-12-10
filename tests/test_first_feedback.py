@@ -935,3 +935,38 @@ def test_a_slab_from_the_surface_builder_can_be_handed_to_any_calculator(tmp_pat
     )  # fmt: skip
     assert seen and all("adsorbate_info" not in info for info in seen)
     assert "adsorbate_info" in rattled.info
+
+
+@pytest.mark.parametrize("projection", ["orthographic", "perspective"])
+def test_box_and_lasso_select_through_the_whole_depth(window, tmp_path, projection):
+    """In the orthographic view a box or lasso took only the front half of what it
+    covered: the camera sits at the centre of the scene there, and atoms "behind"
+    it were dropped although they are drawn. A region selects everything in it."""
+    from lumacryst.render.realtime.view import view_camera
+    from lumacryst.visual import region
+
+    window.close_all_tabs()
+    window.set_style(projection=projection)
+    path = tmp_path / "slab.vasp"
+    write(path, fcc111("Pt", size=(4, 4, 6), vacuum=10.0), format="vasp")
+    window.open_file(path)
+    n = len(window.data.structure)
+    window.actions["view.along_a"].trigger()  # the six layers side on: depth matters
+    w, h = (float(v) for v in window.canvas.get_logical_size())
+    everything = [(0, 0), (w, 0), (w, h), (0, h)]
+    assert window.select_in_region(everything) == list(range(n))
+    # half the view (left of the middle) takes the atoms drawn there at every depth
+    camera = view_camera(window.camera, (int(w), int(h)))
+    centres = np.concatenate([b.centers for b in window.graph.render_scene.spheres
+                              if b.role == "atom"])  # fmt: skip
+    ids = np.concatenate([b.ids for b in window.graph.render_scene.spheres if b.role == "atom"])
+    screen, depth = region.project(centres, camera, (w, h))
+    left = sorted({int(i) for i in ids[screen[:, 0] < w / 2]})
+    found = window.select_in_region([(0, 0), (w / 2, 0), (w / 2, h), (0, h)])
+    assert found == left and 0 < len(found) < n
+    if projection == "orthographic":
+        assert (depth < 0).any() and (depth > 0).any()  # the case that was lost
+        behind = {int(i) for i in ids[(depth < 0) & (screen[:, 0] < w / 2)]}
+        assert behind and behind <= set(found)
+    window.close_all_tabs()
+    window.set_style(projection="perspective")

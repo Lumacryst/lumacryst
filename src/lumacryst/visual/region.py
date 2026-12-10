@@ -37,8 +37,10 @@ def project(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Screen positions (x right, y down, in pixels of ``size``) and depths.
 
-    The depth is the distance in front of the camera along its axis; points behind
-    the camera have a depth of zero or less and land nowhere useful.
+    The depth is the distance in front of the camera along its axis. In perspective,
+    points behind the camera (depth of zero or less) land nowhere useful. In an
+    orthographic view the depth says nothing about what is seen: the camera is in
+    the middle of the scene and points on both sides of it are drawn.
     """
     points = np.asarray(points, float).reshape(-1, 3)
     width, height = float(size[0]), float(size[1])
@@ -144,7 +146,13 @@ def atoms_in_region(
         if batch.role != "atom" or not len(batch.centers):
             continue
         screen, depth = project(batch.centers, camera, size)
-        ok = (depth > 0) & inside(poly, screen)
+        ok = inside(poly, screen)
+        if not camera.orthographic:
+            # Only a perspective camera has a "behind". An orthographic one looks along
+            # parallel lines and sits *at the centre* of what it shows, so half the
+            # structure has a negative depth and is drawn all the same: asking for
+            # depth > 0 there selected the front half only.
+            ok &= depth > 0
         if whole_sphere and ok.any():
             ok &= _disc_inside(poly, screen, depth, batch.radii, camera, size)
         found.update(int(i) for i in batch.ids[ok])
