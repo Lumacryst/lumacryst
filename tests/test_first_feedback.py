@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import ClassVar
 
 import numpy as np
@@ -272,9 +273,10 @@ def test_a_packaged_app_installs_add_ons_into_its_own_folder(monkeypatch):
     monkeypatch.setenv(child.COMMAND_ENV, json.dumps([sys.executable, "-m", "lumacryst"]))
     assert addons.into_app()
     command = addons.install_command("mace")
-    assert command[:5] == [sys.executable, "-m", "lumacryst", child.CHILD_FLAG, "pip"]
+    assert command[:5] == [sys.executable, "-m", "lumacryst", child.CHILD_FLAG,
+                           "lumacryst.core.addon_install"]  # fmt: skip
     assert "--target" in command and str(addons.folder()) in command
-    assert "--constraint" in command and command[-1] == "mace-torch"
+    assert "--constraint" in command and command[-1] == "mace-torch>=0.3.10"
     from pathlib import Path
 
     limits = Path(command[command.index("--constraint") + 1]).read_text(encoding="utf-8")
@@ -1348,3 +1350,57 @@ def test_the_interface_builder_searches_once_and_builds_the_match_chosen():
     assert BuildInterface.from_dict(data).match == -1
     new = BuildInterface.of(film.to_ase(), "Cu", match=1)
     assert BuildInterface.from_dict(new.to_dict()).match == 1
+
+
+def test_an_add_on_takes_only_what_the_app_does_not_have(monkeypatch, tmp_path):
+    """Installing the Materials Project client failed with "Could not install packages
+    due to an OSError: [Errno 13] Permission denied". ``pip install --target`` ignores
+    what is installed, so it fetched the client's whole tree, the app's own packages
+    included, and tried to build one of them (bibtexparser, which the app already has)
+    from source, which an installed app cannot do. Now pip is first asked what is
+    missing, and only that is fetched, ready-made."""
+    import json
+    import sys
+
+    from lumacryst.core import addon_install, child
+
+    monkeypatch.setenv(child.COMMAND_ENV, json.dumps([sys.executable, "-m", "lumacryst"]))
+    ran = []
+
+    def pip(command):
+        ran.append(command)
+        if "--dry-run" in command:
+            report = command[command.index("--report") + 1]
+            Path(report).write_text(json.dumps({"install": [
+                {"metadata": {"name": "mp-api", "version": "0.47.2"}},
+                {"metadata": {"name": "emmet-core", "version": "0.88.3"}},
+            ]}), encoding="utf-8")  # fmt: skip
+        return 0
+
+    target = tmp_path / "addons"
+    limits = tmp_path / "limits.txt"
+    limits.write_text("numpy==2.5.3\n", encoding="utf-8")
+    code = addon_install.main(["--target", str(target), "--constraint", str(limits),
+                               "--log", str(tmp_path / "pip.log"), "mp-api"], run=pip)  # fmt: skip
+    assert code == 0 and len(ran) == 2
+    asked, fetched = ran
+    # the question is put without --target, so pip sees what the app has
+    assert "--dry-run" in asked and "--target" not in asked and asked[-1] == "mp-api"
+    assert asked[asked.index("--constraint") + 1] == str(limits)
+    # what is fetched is exactly the answer: no requirements of its own, no source builds
+    assert fetched[-2:] == ["mp-api==0.47.2", "emmet-core==0.88.3"]
+    assert "--no-deps" in fetched and fetched[fetched.index("--target") + 1] == str(target)
+    for command in ran:
+        assert command[command.index("--only-binary") + 1] == ":all:"
+        assert command[:5] == [sys.executable, "-m", "lumacryst", child.CHILD_FLAG, "pip"]
+    # nothing missing: nothing fetched; a failed question: nothing fetched either
+    ran.clear()
+    nothing = lambda c: Path(c[c.index("--report") + 1]).write_text("{}") and 0  # noqa: E731
+    assert addon_install.main(["--target", str(target), "--constraint", str(limits), "x"],
+                              run=lambda c: ran.append(c) or nothing(c)) == 0  # fmt: skip
+    assert len(ran) == 1
+    ran.clear()
+    assert addon_install.main(["--target", str(target), "--constraint", str(limits), "x"],
+                              run=lambda c: ran.append(c) or 1) == 1  # fmt: skip
+    assert len(ran) == 1
+    assert addon_install.needed({"install": [{"metadata": {"name": "a"}}, {}]}) == []

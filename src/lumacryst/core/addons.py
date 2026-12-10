@@ -58,14 +58,18 @@ class Addon:
 #: in the release that follows their publication.
 PLUGINS_ON_PYPI = False
 
+# Version floors matter here: in a packaged app only ready-made packages are taken,
+# and without a floor pip quietly falls back to a years-old release that has one
+# (chgnet 0.1.4, from 2023, where the current release publishes only source for some
+# Pythons). With a floor the install fails and says so.
 ADDONS: tuple[Addon, ...] = (
     Addon("phonopy", "phonopy", ("phonopy>=2.20",), "phonopy",
           "Phonons: bands, density of states, thermal properties, mode animation",
           "BSD-3. Small. Already inside the installers."),
-    Addon("mace", "MACE-MP", ("mace-torch",), "mace",
+    Addon("mace", "MACE-MP", ("mace-torch>=0.3.10",), "mace",
           "A machine-learned potential for Quick Relax, Vibrations and Run MD",
           "MIT. Brings PyTorch: about 2 GB or more to download."),
-    Addon("chgnet", "CHGNet", ("chgnet",), "chgnet",
+    Addon("chgnet", "CHGNet", ("chgnet>=0.3.0",), "chgnet",
           "A machine-learned potential with magnetic moments, for the same tools",
           "BSD-3. Brings PyTorch: about 2 GB or more to download."),
     Addon("ilmlip", "ILMlip", ("ilmlip",), "ilmlip",
@@ -98,7 +102,7 @@ ADDONS: tuple[Addon, ...] = (
           no_deps=("lumacryst-boltztrap",), plugin=True),
     Addon("mp-api", "Materials Project client", ("mp-api",), "mp_api",
           "Searching the Materials Project, and its Pourbaix data (needs your API key)",
-          "BSD-3-style licence. Small."),
+          "BSD-3-style licence. About 330 MB with what it needs (pyarrow, deltalake, boto3)."),
 )  # fmt: skip
 
 
@@ -167,16 +171,27 @@ def constraints() -> str:
 
 
 def _pip(packages, log: Path | None, extra=()) -> list[str]:
-    args = ["install", "--disable-pip-version-check", "--no-input", *extra]
-    if log is not None:
-        args += ["--log", str(log)]
-    if into_app():
-        target = folder()
-        target.mkdir(parents=True, exist_ok=True)
-        limits = Path(tempfile.gettempdir()) / "lumacryst-addon-constraints.txt"
-        limits.write_text(constraints(), encoding="utf-8")
-        args += ["--target", str(target), "--upgrade", "--constraint", str(limits)]
-    return child.command("pip", *args, *packages)
+    """The command that installs ``packages``.
+
+    From a pip install it is plain pip, into the environment LumaCryst runs in. In a
+    packaged app it is our two-step installer (``core.addon_install``), which takes
+    into the add-ons folder only what the app does not already have, as ready-made
+    packages; with ``--no-deps`` in ``extra`` (a plugin, after its library) it is pip
+    straight into that folder."""
+    logging = ["--log", str(log)] if log is not None else []
+    if not into_app():
+        return child.command("pip", "install", "--disable-pip-version-check", "--no-input",
+                             *extra, *logging, *packages)  # fmt: skip
+    target = folder()
+    target.mkdir(parents=True, exist_ok=True)
+    if "--no-deps" in extra:
+        return child.command("pip", "install", "--disable-pip-version-check", "--no-input",
+                             *extra, *logging, "--target", str(target), "--upgrade",
+                             *packages)  # fmt: skip
+    limits = Path(tempfile.gettempdir()) / "lumacryst-addon-constraints.txt"
+    limits.write_text(constraints(), encoding="utf-8")
+    return child.command("lumacryst.core.addon_install", "--target", str(target),
+                         "--constraint", str(limits), *logging, *packages)  # fmt: skip
 
 
 def install_commands(addon: Addon | str, log: Path | None = None) -> list[list[str]]:
