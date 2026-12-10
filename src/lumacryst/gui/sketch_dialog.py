@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from lumacryst.builders.crystals import BuildError
 from lumacryst.builders.sketch import Sketch, to_smiles
+from lumacryst.core import addons
 from lumacryst.gui import theme
 
 ELEMENTS = ("C", "H", "N", "O", "S", "P", "F", "Cl", "Br", "I")
@@ -348,8 +349,8 @@ class SketchDialog(QDialog):
         if not smiles_available():
             self.status.setText(
                 theme.span(
-                    "Without RDKit the molecule is built flat, as drawn; pip install rdkit for "
-                    "a 3D geometry relaxed with MMFF."
+                    "Without RDKit the molecule is built flat, as drawn, not as a 3D "
+                    "geometry relaxed with MMFF. " + addons.hint("rdkit")
                 )
             )
         hint = QLabel(
