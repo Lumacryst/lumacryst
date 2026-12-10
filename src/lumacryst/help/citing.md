@@ -6,6 +6,8 @@ If LumaCryst helped your research, please cite it. The citation is in the file
 `CITATION.cff` in the source, which GitHub turns into BibTeX with its *Cite this
 repository* button.
 
+The author is Dennis Boakye (ORCID 0009-0000-5394-058X).
+
 ## What you used
 
 LumaCryst stands on other people's work: ASE, pymatgen, spglib and the papers behind
@@ -22,3 +24,7 @@ use GPL software (abTEM, BoltzTraP2) are separate packages under GPL-3.0-or-late
 
 Not included, and under their own terms: VASP POTCAR files, the `bader` program,
 ffmpeg.
+
+## Acknowledgements
+
+The author thanks his advisor, Chuang Deng, for his support.
