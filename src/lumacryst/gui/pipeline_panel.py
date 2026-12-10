@@ -48,6 +48,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from lumacryst.gui.dialogs import exec_modal
+
 log = logging.getLogger(__name__)
 
 #: A field holding more values than this is data rather than a setting, so the form
@@ -307,7 +309,7 @@ class PipelinePanel(QDockWidget):
             return
         step = document.state.steps[index]
         dialog = StepParameters(step, self)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
+        if not exec_modal(dialog):
             return
         try:
             edited = dialog.edited()

@@ -1802,5 +1802,10 @@
  "Relaxing: starting...": "正在弛豫：启动中...",
  "Stopping after this step...": "将在此步之后停止...",
  "Stop the relaxation and keep the structure it has reached": "停止弛豫并保留已达到的结构",
- "What the last relaxation of this tab did": "此标签页上一次弛豫的结果"
+ "What the last relaxation of this tab did": "此标签页上一次弛豫的结果",
+ "About LumaCryst": "关于 LumaCryst",
+ "Recent Files": "最近的文件",
+ "Show the menu bar (File, Edit, View, Tools, Help)": "显示菜单栏（文件、编辑、视图、工具、帮助）",
+ "The files opened lately; choose one to open it again (A08)": "最近打开的文件；选择其中一个可再次打开 (A08)",
+ "The version, the licence and where the project lives": "版本、许可证以及项目所在位置"
 }

@@ -2,7 +2,7 @@
 
 # Every tool
 
-All 244 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
+All 246 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
 
 Tools that cannot be used on what is open are greyed out; their tooltip says what they need. **Ctrl+K** (Find Tool) searches all of them by name.
 
@@ -18,6 +18,7 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 | **Save** | Save the session as a project file | Ctrl+S |
 | **Save As** | Save under a new name | Ctrl+Shift+S |
 | **Close Tab** | Close the current tab | Ctrl+W |
+| **Recent Files** | The files opened lately; choose one to open it again (A08) |  |
 | **Python Script** | The steps so far as a script you can run (O03) |  |
 | **From Database** | Find a structure in the Materials Project, OPTIMADE, or a local ASE database (P01, P02, P03) |  |
 | **Export Structure** | Save as CIF, POSCAR, XYZ, ... |  |
@@ -74,6 +75,7 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 | **Plugins** | What plugins are loaded, what they add, and why one did not load (O04) |  |
 | **Add-ons** | Install optional packages into LumaCryst: machine-learned potentials (MACE, CHGNet), icet, RDKit and others. Nothing is downloaded until you confirm |  |
 | **Restore Defaults** | Put the remembered settings back as they were when LumaCryst was installed |  |
+| **About LumaCryst** | The version, the licence and where the project lives |  |
 | **Find Tool** | Search every tool by name | Ctrl+K |
 
 ## View

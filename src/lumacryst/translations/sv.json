@@ -1802,5 +1802,10 @@
  "Relaxing: starting...": "Relaxerar: startar...",
  "Stopping after this step...": "Stoppar efter detta steg...",
  "Stop the relaxation and keep the structure it has reached": "Stoppa relaxationen och behåll den struktur som har nåtts",
- "What the last relaxation of this tab did": "Vad den senaste relaxationen i den här fliken gjorde"
+ "What the last relaxation of this tab did": "Vad den senaste relaxationen i den här fliken gjorde",
+ "About LumaCryst": "Om LumaCryst",
+ "Recent Files": "Senaste filer",
+ "Show the menu bar (File, Edit, View, Tools, Help)": "Visa menyraden (Arkiv, Redigera, Visa, Verktyg, Hjälp)",
+ "The files opened lately; choose one to open it again (A08)": "De senast öppnade filerna; välj en för att öppna den igen (A08)",
+ "The version, the licence and where the project lives": "Versionen, licensen och var projektet finns"
 }

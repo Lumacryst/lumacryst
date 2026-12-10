@@ -36,7 +36,7 @@ version, your system, the graphics adapter and the last lines of the log. You se
 all of it and can edit it before anything is sent; your home folder's name is
 replaced by `~`. Nothing is sent unless you press Submit on GitHub.
 
-The Help menu also has *Copy System Information* and *Open Log Folder*.
+**Home → About LumaCryst** also has *Copy System Information* and *Open Log Folder*.
 **Home → Feedback** opens a feature request the same way, with nothing about your
 computer attached.
 
@@ -56,5 +56,5 @@ There is no usage tracking.
 ## Where LumaCryst keeps things
 
 Settings, recent files and plugins are in your user configuration folder, and logs
-in the log folder (Help menu, *Open Log Folder*). **Home → Restore Defaults** keeps a
+in the log folder (**Home → About LumaCryst**, *Open Log Folder*). **Home → Restore Defaults** keeps a
 backup of the settings it replaces.

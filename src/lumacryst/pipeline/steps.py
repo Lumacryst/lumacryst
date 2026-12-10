@@ -305,6 +305,10 @@ class BuildInterface(Step):
     termination: int = 0
     offset: int = 0
     max_area: float = 400.0
+    #: Which lattice match to build, least strained first (0 is the best). -1: the
+    #: way interfaces were chosen before 10 Dec 2026 (pymatgen's own order with
+    #: ``offset``), which is what a project saved before then carries.
+    match: int = -1
 
     def __post_init__(self):
         object.__setattr__(self, "film_symbols", tuple(str(v) for v in self.film_symbols))
@@ -357,6 +361,7 @@ class BuildInterface(Step):
                 substrate_layers=int(self.substrate_layers),
                 termination=int(self.termination), offset=int(self.offset),
                 max_area=float(self.max_area),
+                match=None if int(self.match) < 0 else int(self.match),
             )  # fmt: skip
         except InterfaceError as error:
             raise StepError(str(error)) from error
@@ -372,7 +377,16 @@ class BuildInterface(Step):
             f"film_miller={tuple(int(v) for v in self.film_miller)},",
             f"                                substrate_miller="
             f"{tuple(int(v) for v in self.substrate_miller)}, gap={float(self.gap)!r}, "
-            f"vacuum={float(self.vacuum)!r})",
+            f"vacuum={float(self.vacuum)!r},",
+            f"                                film_layers={int(self.film_layers)}, "
+            f"substrate_layers={int(self.substrate_layers)}, "
+            f"termination={int(self.termination)},",
+            f"                                max_area={float(self.max_area)!r}, "
+            + (
+                f"match={int(self.match)})"
+                if int(self.match) >= 0
+                else f"offset={int(self.offset)})"
+            ),
         ]
 
     def describe(self):

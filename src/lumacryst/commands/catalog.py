@@ -62,6 +62,8 @@ def standard_commands() -> list[Command]:
           "A07", S, shortcut="Ctrl+Shift+S"),
         C("file.close", "Close Tab", "Home", "File", "x", "Close the current tab", S,
           shortcut="Ctrl+W", size="small"),
+        C("file.recent", "Recent Files", "Home", "File", "folder-clock",
+          "The files opened lately; choose one to open it again (A08)", size="small"),
         C("file.export_python", "Python Script", "Home", "File", "file-code",
           "The steps so far as a script you can run (O03)", S, size="small"),
         C("file.import_db", "From Database", "Home", "File", "database",
@@ -136,6 +138,8 @@ def standard_commands() -> list[Command]:
           size="small"),
         C("help.restore_defaults", "Restore Defaults", "Home", "Help", "history",
           "Put the remembered settings back as they were when LumaCryst was installed"),
+        C("help.about", "About LumaCryst", "Home", "Help", "info",
+          "The version, the licence and where the project lives", size="small"),
         C("help.palette", "Find Tool", "Home", "Help", "search",
           "Search every tool by name", shortcut="Ctrl+K", size="small"),
         # ================================================================ View

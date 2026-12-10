@@ -2,7 +2,7 @@
 
 ![The parts of the window](../images/window.png)
 
-From top to bottom: the menu bar, the **ribbon** with its tabs of tools, the **tabs**
+From top to bottom: the **ribbon** with its tabs of tools, the **tabs**
 of open structures, the **view**, and the status bar. Panels dock at the sides when
 you open them.
 
@@ -44,8 +44,15 @@ one. Unavailable tools are listed too, with the reason.
 
 Every file you open and every structure you build gets a tab of its own, with its
 own undo history, selection, look and camera. A star on a tab marks unsaved changes.
-Ctrl+Tab and Ctrl+Shift+Tab move between tabs, Ctrl+W closes one, and the File menu
-has *New Window* (Ctrl+Shift+N) for a second window.
+Ctrl+Tab and Ctrl+Shift+Tab move between tabs and Ctrl+W closes one.
+**Home → Recent Files** lists the files opened lately.
+
+There is one LumaCryst window. Starting the program again, or opening a file with
+it from the file manager, brings that window forward and opens the file in a new
+tab. The menu bar (File, Edit, View, Tools, Help) is hidden, because everything in
+it is in the ribbon; tick *Show the menu bar* in **Home → Restore Defaults** to
+have it back. Windows that ask for settings can be dragged aside to see the
+structure behind them while they are open.
 
 A new file opens on the ribbon tab that fits it: a trajectory on **Dynamics**, a
 charge density or a `vasprun.xml` on **Electronic**, a slab on **Surface**.

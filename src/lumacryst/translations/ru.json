@@ -1802,5 +1802,10 @@
  "Relaxing: starting...": "Релаксация: запуск...",
  "Stopping after this step...": "Остановка после этого шага...",
  "Stop the relaxation and keep the structure it has reached": "Остановить релаксацию и сохранить достигнутую структуру",
- "What the last relaxation of this tab did": "Что сделала последняя релаксация на этой вкладке"
+ "What the last relaxation of this tab did": "Что сделала последняя релаксация на этой вкладке",
+ "About LumaCryst": "О программе LumaCryst",
+ "Recent Files": "Недавние файлы",
+ "Show the menu bar (File, Edit, View, Tools, Help)": "Показывать строку меню (Файл, Правка, Вид, Инструменты, Справка)",
+ "The files opened lately; choose one to open it again (A08)": "Недавно открытые файлы; выберите один, чтобы открыть его снова (A08)",
+ "The version, the licence and where the project lives": "Версия, лицензия и адрес проекта"
 }
