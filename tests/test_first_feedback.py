@@ -821,8 +821,14 @@ def test_quick_relax_runs_in_the_background_and_lands_as_one_step(window, tmp_pa
     assert "being relaxed" in window.last_step_error
     window.undo()
     assert len(window.document.state.steps) == steps_before
+
     # the view follows the atoms; the document has not changed yet
-    assert _wait(window, lambda: window._job().positions is not None)
+    # (the first picture is of step 0, before anything has moved: wait for a later one)
+    def moved():
+        positions = window._job().positions
+        return positions is not None and not np.allclose(positions, before)
+
+    assert _wait(window, moved)
     shown = window._drawn_data().structure.to_ase().get_positions()
     assert not np.allclose(shown, before)
     assert np.allclose(window.data.structure.to_ase().get_positions(), before)
