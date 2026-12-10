@@ -28,8 +28,6 @@ def draw(fig, result: EosFit, residuals: bool = True) -> None:
     ax.axvline(result.v0, color=PALETTE[1], lw=1.0, ls="--", label=f"V0 = {result.v0:.3f} Å³")
     ax.set_ylabel(f"energy (eV/{unit})")
     text = f"B0 = {result.b0:.1f} GPa\nB0' = {result.b1:.2f}"
-    if "a0" in result.lattice:
-        text += f"\na0 = {result.lattice['a0']:.4f} Å"
     box = {"facecolor": "white", "edgecolor": "#cccccc", "boxstyle": "round,pad=0.35"}
     ax.text(0.97, 0.96, text, transform=ax.transAxes, va="top", ha="right", fontsize=9, bbox=box)
     ax.legend(loc="upper left", fontsize=8, frameon=False)
