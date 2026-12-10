@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from lumacryst.analysis.calculators import CalculatorError, caveat, make
+from lumacryst.analysis.calculators import CalculatorError, caveat, device_note, make
 
 log = logging.getLogger(__name__)
 
@@ -177,6 +177,8 @@ def relax(
             relax_cell and not np.allclose(np.asarray(atoms.cell, float), cell_before)
         ),
     )
+    if device_note(calculator):
+        report.notes.append(device_note(calculator))
     if not converged:
         report.notes.append(
             f"it ran out of steps at {report.max_force_after:.4f} eV/Å: raise the step "

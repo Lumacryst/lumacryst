@@ -177,12 +177,89 @@ def make(key: str, structure=None):
             from mace.calculators import mace_mp
         except Exception as e:
             raise CalculatorError(f"MACE could not be loaded ({e})") from e
-        return mace_mp()
+        device, _why = torch_device()
+        try:
+            return mace_mp(device=device)
+        except TypeError:  # a version without the argument
+            return mace_mp()
     try:
         from chgnet.model.dynamics import CHGNetCalculator
     except Exception as e:
         raise CalculatorError(f"CHGNet could not be loaded ({e})") from e
-    return CHGNetCalculator()
+    device, _why = torch_device()
+    try:
+        return CHGNetCalculator(use_device=device)
+    except TypeError:
+        return CHGNetCalculator()
+
+
+#: Settings key and environment variable: "auto" (default), "cpu" or "cuda".
+DEVICE_SETTING = "calculators/device"
+DEVICE_ENV = "LUMACRYST_DEVICE"
+_device: tuple[str, str] | None = None
+
+
+def torch_device(refresh: bool = False) -> tuple[str, str]:
+    """Where a PyTorch potential should run, and why: ("cuda" or "cpu", a sentence).
+
+    ``torch.cuda.is_available()`` is not enough. It says a driver and a card are
+    there, not that this PyTorch was built for the card: on a card older (or newer)
+    than the build supports, the first operation fails with "CUDA error: no kernel
+    image is available for execution on the device". So the card's generation is
+    compared with the ones the build lists, and then one small operation is really
+    run on it. Anything short of that working means the CPU, with the reason.
+    """
+    global _device
+    if _device is not None and not refresh:
+        return _device
+    import os
+
+    from lumacryst.core import settings
+
+    asked = str(os.environ.get(DEVICE_ENV) or settings.get(DEVICE_SETTING, "auto")).lower()
+    if asked == "cpu":
+        _device = ("cpu", "The CPU was asked for in the settings.")
+        return _device
+    try:
+        import torch
+    except Exception:
+        _device = ("cpu", "")
+        return _device
+    _device = _probe_cuda(torch)
+    return _device
+
+
+def _probe_cuda(torch) -> tuple[str, str]:
+    try:
+        if not torch.cuda.is_available():
+            return "cpu", ""
+        name = str(torch.cuda.get_device_name(0))
+        major, minor = torch.cuda.get_device_capability(0)
+        built = sorted(
+            int(a.split("_")[1]) for a in torch.cuda.get_arch_list() if a.startswith("sm_")
+        )
+        mine = int(major) * 10 + int(minor)
+        if built and not (built[0] <= mine and int(major) <= built[-1] // 10):
+            age = "old" if mine < built[0] else "new"
+            return "cpu", (
+                f"Running on the CPU: the graphics card ({name}) is too {age} for the "
+                f"installed PyTorch {torch.__version__}, so it cannot be used."
+            )
+        probe = torch.ones(16, device="cuda")
+        if float((probe * 2.0).sum().item()) != 32.0:
+            raise RuntimeError("wrong answer from the graphics card")
+        return "cuda", f"Running on the graphics card ({name})."
+    except Exception as e:
+        first = str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__
+        return "cpu", f"Running on the CPU: the graphics card could not be used ({first})."
+
+
+def device_note(key: str) -> str:
+    """What to tell the user about where ``key`` runs; empty when there is nothing
+    to say (EMT, or a machine with no graphics card PyTorch can see)."""
+    if str(key).lower() in ("emt", ""):
+        return ""
+    return torch_device()[1]
 
 
 def ilmlip_model_file(model: str):
@@ -211,8 +288,9 @@ def _ilmlip(model: str):
             f"The ILMlip model {model} is not on this machine yet. Help → Add-ons → "
             f"ILMlip downloads it, or run: python -m ilmlip.pretrained {model}"
         )
+    device, _why = torch_device()
     try:
-        return load_calculator(model)
+        return load_calculator(model, device=device)
     except Exception as e:
         raise CalculatorError(f"ILMlip could not start with {model} ({e})") from e
 
