@@ -1006,7 +1006,7 @@ def test_eos_window(window, tmp_path):
     w = window.eos_window
     w.add_paths([tmp_path / "cu.extxyz", tmp_path / "nothing.csv"])
     assert w.table.rowCount() == 7 and "Skipped" in w.summary.text()
-    assert w.result is not None and w.result.lattice["a0"] == pytest.approx(3.59, abs=0.01)
+    assert w.result is not None and w.result.lattice["abc"][0] == pytest.approx(3.59, abs=0.01)
     w.table.item(0, 0).setCheckState(Qt.CheckState.Unchecked)
     assert len(w.used_points()) == 6 and w.result is not None
     w.form.setCurrentIndex(w.form.findData("vinet"))

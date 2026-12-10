@@ -290,7 +290,7 @@ Equation-of-state fit: V0, E0, B0, B0'.
 |---|---|
 | `--form` *FORM* | one of: birch_murnaghan, vinet, murnaghan, birch, pourier_tarantola, deltafactor, numerical_eos |
 | `--per` *PER* | one of: atom, cell |
-| `--reference` *REFERENCE* | structure whose cell is scaled to V0 (gives a0) |
+| `--reference` *REFERENCE* | structure whose cell is scaled to V0 |
 | `-o`, `--output` *OUTPUT* | figure (.png .pdf .svg) or data (.csv) |
 | `--dpi` *DPI* |  |
 | `--json` |  |

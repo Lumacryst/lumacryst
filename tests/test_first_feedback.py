@@ -358,23 +358,22 @@ def _copper_points(atoms):
     return points
 
 
-def test_the_equation_of_state_leads_with_a0_whatever_cell_was_fitted():
-    """a0 was only given when the open cell was the cubic one: a fit of the primitive
-    fcc cell (the usual one for DFT) reported the 2.55 A edge of that cell instead."""
+def test_the_equation_of_state_gives_no_lattice_constant():
+    """It printed a0, worked out from whatever cell was open: a tungsten fit with a
+    larger cell open was given 4.505 A for a crystal whose a0 is 3.185 A. The owner
+    asked for it to go; V0 is what the fit determines, and a0 follows from it by hand."""
     from lumacryst.analysis.eos import fit
     from lumacryst.core.data import Structure
+    from lumacryst.visual.eos import figure as plot
 
-    cubic, primitive = bulk("Cu", cubic=True), bulk("Cu")
-    for atoms in (cubic, primitive):
-        result = fit(_copper_points(atoms), "birch_murnaghan", "atom", Structure.from_ase(atoms))
-        assert result.lattice["a0"] == pytest.approx(3.590, abs=0.004)  # EMT copper
-        assert result.text.splitlines()[0].startswith("a0 = 3.5")
-    assert "conventional cell, Fm-3m" in result.text
-    hexagonal = bulk("Mg", "hcp", a=3.2, c=5.2)
-    points = _copper_points(bulk("Cu"))  # any curve: only the cell's shape matters here
-    shaped = fit(points, "birch_murnaghan", "atom", Structure.from_ase(hexagonal))
-    assert "a0" not in shaped.lattice and "c0 = " in shaped.text.splitlines()[0]
-    assert "For a0, fit with the structure open" in fit(points, "birch_murnaghan", "atom").text
+    for atoms in (bulk("Cu", cubic=True), bulk("Cu"), bulk("W", cubic=True) * (2, 1, 1)):
+        points = _copper_points(bulk("Cu"))  # any curve: only the open cell differs
+        result = fit(points, "birch_murnaghan", "atom", Structure.from_ase(atoms))
+        assert "a0" not in result.text and "a0" not in result.lattice
+        assert result.text.startswith("Birch") and "V0 = " in result.text.splitlines()[0]
+        drawn = plot(result)
+        assert not any("a0" in t.get_text() for ax in drawn.axes for t in ax.texts)
+    assert "a0" not in fit(points, "birch_murnaghan", "atom").text
 
 
 def test_static_inputs_carry_no_relaxation_tags():

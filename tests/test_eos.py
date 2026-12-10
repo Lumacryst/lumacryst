@@ -38,10 +38,9 @@ def test_fit_emt_copper(tmp_path):
     pts = read_points([frames(tmp_path / "cu.extxyz")])
     assert len(pts) == 7 and pts[0].formula == "Cu" and pts[0].source == "cu.extxyz[0]"
     r = fit(pts, reference=Structure.from_ase(bulk("Cu", "fcc", a=3.6, cubic=True)))
-    assert r.b0 == pytest.approx(134.4, abs=0.5) and r.lattice["a0"] == pytest.approx(
-        3.59, abs=0.01
-    )
-    assert not r.warnings and "B0 = 134" in r.text and "a0 = 3.58" in r.text
+    assert r.b0 == pytest.approx(134.4, abs=0.5)
+    assert r.lattice["abc"][0] == pytest.approx(3.59, abs=0.01)  # the open cell, scaled
+    assert not r.warnings and "B0 = 134" in r.text and "a0" not in r.text
     assert r.energy([r.v0])[0] == pytest.approx(r.e0, abs=1e-9)
     vinet = fit(pts, "vinet")
     assert vinet.b0 == pytest.approx(r.b0, rel=0.01)
@@ -67,8 +66,9 @@ def test_checks_and_normalisation(tmp_path):
     tri = Structure.from_ase(bulk("Cu", "fcc", a=3.6))
     out = scaled_reference(tri, 12.0, "atom")
     assert out["scale"] ** 3 == pytest.approx(12.0 / tri.to_ase().get_volume())
-    # the primitive fcc cell: a0 is the conventional cell's, (4 V0)^(1/3), not its own edge
-    assert out["a0"] == pytest.approx(48.0 ** (1 / 3)) and "Fm-3m" in out["a0_of"]
+    # only that cell, scaled: no lattice parameter is derived from it
+    assert set(out) == {"scale", "abc"}
+    assert out["abc"][0] == pytest.approx(48.0 ** (1 / 3) / 2**0.5)
 
 
 def test_tables_and_runs(tmp_path):

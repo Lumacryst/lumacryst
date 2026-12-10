@@ -1239,7 +1239,7 @@ def build_parser() -> argparse.ArgumentParser:
                        choices=("birch_murnaghan", "vinet", "murnaghan", "birch",
                                 "pourier_tarantola", "deltafactor", "numerical_eos"))  # fmt: skip
     p_eos.add_argument("--per", choices=("atom", "cell"), default="atom")
-    p_eos.add_argument("--reference", help="structure whose cell is scaled to V0 (gives a0)")
+    p_eos.add_argument("--reference", help="structure whose cell is scaled to V0")
     p_eos.add_argument("-o", "--output", help="figure (.png .pdf .svg) or data (.csv)")
     p_eos.add_argument("--dpi", type=int, default=300)
     p_eos.add_argument("--json", action="store_true")

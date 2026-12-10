@@ -134,10 +134,10 @@ def emt_copper() -> bool:
     good = (
         abs(rm.v0 - r.v0) / r.v0 < 1e-4
         and abs(rm.b0 - r.b0) / r.b0 < 2e-3
-        and abs(rm.lattice["a0"] - a0) < 1e-4
+        and abs(rm.lattice["abc"][0] - a0) < 1e-4
     )
     ok &= check("primitive + conventional cells per atom", f"V0 {r.v0:.4f}, a0 {a0:.4f}",
-                f"V0 {rm.v0:.4f}, a0 {rm.lattice['a0']:.4f}", good)  # fmt: skip
+                f"V0 {rm.v0:.4f}, a0 {rm.lattice['abc'][0]:.4f}", good)  # fmt: skip
 
     squeezed = fit(emt_points(prim, np.linspace(0.85, 0.95, 6)), "birch_murnaghan")
     few = fit(pts[1:6], "birch_murnaghan")
