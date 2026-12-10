@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 import numpy as np
 import pytest
 from ase.build import bulk, fcc111
@@ -1000,3 +1002,97 @@ def test_a_missing_add_on_points_at_the_add_ons_window(monkeypatch, tmp_path):
         for message in (str(error.value), str(smiles.value)):
             assert "Help → Add-ons" in message
             assert ("pip install" in message) is (not packaged)
+
+
+class _FakeOptimade:
+    """pymatgen's OptimadeRester, answering from a table instead of the network."""
+
+    answers: ClassVar[dict] = {}
+    asked: ClassVar[list] = []
+
+    def __init__(self, providers, timeout=5):
+        self.providers = list(providers)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def get_structures_with_filter(self, text):
+        type(self).asked.append(text)
+        return {p: dict(type(self).answers.get((p, text), {})) for p in self.providers}
+
+
+def test_optimade_understands_formulas_systems_and_polytype_names(monkeypatch):
+    """Searching OPTIMADE for "3C-SiC" answered "OptimadeRester.get_structures() got
+    an unexpected keyword argument 'chemsys'": both branches of the search passed
+    arguments pymatgen does not have, so no OPTIMADE search had ever worked."""
+    import pymatgen.ext.optimade as optimade
+    from pymatgen.core import Lattice
+    from pymatgen.core import Structure as PmgStructure
+
+    from lumacryst.io import databases
+
+    cubic = PmgStructure.from_spacegroup("F-43m", Lattice.cubic(4.36), ["Si", "C"],
+                                         [[0, 0, 0], [0.25, 0.25, 0.25]])  # fmt: skip
+    other = PmgStructure(Lattice.cubic(4.0), ["Si", "C", "C"],
+                         [[0, 0, 0], [0.5, 0.5, 0.5], [0.5, 0, 0]])  # fmt: skip
+    by_formula = 'chemical_formula_reduced="CSi"'
+    by_system = 'elements HAS ALL "C","Si" AND nelements=2'
+    monkeypatch.setattr(optimade, "OptimadeRester", _FakeOptimade)
+    _FakeOptimade.asked = []
+    _FakeOptimade.answers = {("mp", by_formula): {"mp-8062": cubic}}
+    report = databases.search_optimade("3C-SiC", providers=("mp", "cod"))
+    assert _FakeOptimade.asked == [by_formula]
+    assert [(e.identifier, e.formula, e.source, e.spacegroup) for e in report.entries] == [
+        ("mp-8062", "SiC", "mp", "F-43m")
+    ]
+    assert any("polytype" in note and "F-43m" in note for note in report.notes)
+    # a provider that does not know formulas: asked again by elements, sorted here
+    _FakeOptimade.asked = []
+    _FakeOptimade.answers = {("cod", by_system): {"1": cubic, "2": other}}
+    report = databases.search_optimade("SiC", providers=("mp", "cod"))
+    assert _FakeOptimade.asked == [by_formula, by_system]
+    assert [e.identifier for e in report.entries] == ["1"] and not any(
+        "polytype" in note for note in report.notes
+    )
+    # a chemical system takes every compound of exactly those elements
+    report = databases.search_optimade("Si-C", providers=("cod",))
+    assert [e.formula for e in report.entries] == ["SiC", "SiC2"]
+    assert databases.parse_query("TiO2").filter == 'chemical_formula_reduced="O2Ti"'
+    assert databases.parse_query("Li-Fe-P-O").filter.endswith("nelements=4")
+    # nothing found says so; nonsense is refused before anything is asked
+    _FakeOptimade.asked = []
+    assert "nothing matched" in databases.search_optimade("NaCl", providers=("mp",)).notes[-1]
+    for nonsense in ("", "hello world", "3C-", "Si-Si"):
+        with pytest.raises(databases.DatabaseError):
+            databases.search_optimade(nonsense)
+
+
+def test_orient_crystal_offers_a_rectangular_cell_for_a_hexagonal_slab(window, tmp_path):
+    """Asked by the owner: a surface cut with a hexagonal (60 or 120 degree) cell made
+    rectangular. Orient Crystal did it, but started from [1 1 1], which finds nothing
+    useful for a slab; for a slab it starts from the surface normal."""
+    from lumacryst.gui.structure_dialogs import OrientDialog
+
+    window.close_all_tabs()
+    path = tmp_path / "hex.vasp"
+    slab = fcc111("Pt", size=(3, 3, 4), vacuum=10.0)
+    write(path, slab, format="vasp")
+    window.open_file(path)
+    dialog = OrientDialog(window)
+    assert [w.value() for w in dialog.axis] == [0, 0, 1]
+    assert dialog.find_orthogonal()
+    assert window.apply_step(dialog.step(), quiet=True)
+    after = window.data.structure.to_ase()
+    assert np.allclose(after.cell.angles(), 90.0, atol=1e-6) and len(after) == 2 * len(slab)
+    # the same slab: thickness and vacuum as they were
+    assert np.ptp(after.positions[:, 2]) == pytest.approx(np.ptp(slab.positions[:, 2]), abs=1e-6)
+    assert after.cell.lengths()[2] == pytest.approx(slab.cell.lengths()[2], abs=1e-6)
+    window.close_all_tabs()
+    path = tmp_path / "bulk.vasp"
+    write(path, bulk("Cu", cubic=True), format="vasp")
+    window.open_file(path)
+    assert [w.value() for w in OrientDialog(window).axis] == [1, 1, 1]
+    window.close_all_tabs()

@@ -174,45 +174,143 @@ def search_optimade(
 ) -> SearchReport:
     """Search several databases at once through OPTIMADE (P02). Network, on this call.
 
-    ``query`` is a formula or a chemical system; it is turned into an OPTIMADE
-    filter. No key: that is the point of OPTIMADE, and why it sits beside the
-    Materials Project search rather than instead of it.
+    ``query`` is a formula, a chemical system or a polytype name (see
+    :func:`parse_query`); it is turned into an OPTIMADE filter. No key: that is the
+    point of OPTIMADE, and why it sits beside the Materials Project search rather
+    than instead of it.
     """
     try:
         from pymatgen.ext.optimade import OptimadeRester
     except ImportError as e:
         raise DatabaseError("searching OPTIMADE needs pymatgen's ext module") from e
 
-    query = query.strip()
-    if not query:
-        raise DatabaseError("give a formula or a chemical system to look for")
+    asked = parse_query(query)
     wanted = list(providers) or list(OPTIMADE_PROVIDERS)
-    report = SearchReport(source=f"OPTIMADE ({', '.join(wanted)})", query=query)
+    report = SearchReport(source=f"OPTIMADE ({', '.join(wanted)})", query=query.strip())
+    filters = [asked.filter] + ([asked.wider] if asked.wider else [])
+    found: dict = {}
     try:
-        with OptimadeRester(wanted) as rester:
-            if "-" in query:
-                found = rester.get_structures(chemsys=query)
-            else:
-                found = rester.get_structures(elements=None, chemical_formula=query)
+        with OptimadeRester(wanted, timeout=OPTIMADE_TIMEOUT) as rester:
+            for text in filters:
+                found = rester.get_structures_with_filter(text) or {}
+                if any(len(items) for items in found.values()):
+                    break
     except Exception as e:
         raise DatabaseError(f"OPTIMADE could not be searched: {e}") from e
 
-    for provider, items in (found or {}).items():
-        for identifier, structure in list(items.items())[:limit]:
+    for provider, items in found.items():
+        kept = 0
+        for identifier, structure in items.items():
+            if kept >= limit:
+                break
+            composition = getattr(structure, "composition", None)
+            if (asked.formula and composition is not None
+                    and composition.reduced_formula != asked.formula):  # fmt: skip
+                continue
             report.entries.append(
                 Entry(
                     identifier=str(identifier),
-                    formula=getattr(structure, "composition", structure).__str__()[:40],
+                    formula=composition.reduced_formula if composition is not None else "?",
                     source=provider,
                     structure=structure,
+                    spacegroup=_spacegroup_of(structure),
                 )
             )
+            kept += 1
+    if asked.note:
+        report.notes.append(asked.note)
     if not report.entries:
         report.notes.append(
             "nothing matched. OPTIMADE providers differ in what they index, and one "
             "being down looks the same as one having nothing: try another."
         )
     return report
+
+
+#: Seconds a provider is given to answer (pymatgen's own default of 5 is short for COD).
+OPTIMADE_TIMEOUT = 20
+
+
+@dataclass
+class Query:
+    """What a typed search means, as OPTIMADE filters."""
+
+    filter: str
+    wider: str = ""  # tried when the first finds nothing (not every provider knows formulas)
+    formula: str = ""  # reduced formula results must have; empty for a chemical system
+    note: str = ""
+
+
+def parse_query(text: str) -> Query:
+    """Turn what was typed into an OPTIMADE filter.
+
+    * ``Si-C``: a chemical system, every structure made of exactly those elements;
+    * ``SiC``, ``Fe2O3``: a formula, reduced before it is asked for;
+    * ``3C-SiC``, ``2H-MoS2``: a polytype name. The databases index by composition,
+      not by polytype, so the formula is searched and the note says to pick by the
+      space group shown with each result.
+    """
+    import re
+
+    from pymatgen.core import Composition, Element
+
+    text = text.strip()
+    if not text:
+        raise DatabaseError("give a formula or a chemical system to look for")
+
+    def element(symbol: str) -> bool:
+        try:
+            Element(symbol)
+        except Exception:
+            return False
+        return True
+
+    def system(symbols) -> str:
+        names = ",".join(f'"{s}"' for s in sorted(symbols))
+        return f"elements HAS ALL {names} AND nelements={len(symbols)}"
+
+    parts = [p.strip() for p in text.split("-")]
+    if len(parts) > 1 and all(element(p) for p in parts):
+        if len(set(parts)) != len(parts):
+            raise DatabaseError(f"{text!r} names an element twice")
+        return Query(filter=system(parts))
+    note = ""
+    formula = text
+    if len(parts) == 2 and re.fullmatch(r"\d+[A-Za-z]{1,2}'?", parts[0]):
+        formula = parts[1]
+        note = (
+            f"{parts[0]!r} was not part of the search: these databases index by "
+            "composition, not by polytype. Pick the polytype by the space group shown "
+            "with each result."
+        )
+    try:
+        composition = Composition(formula)
+    except Exception:
+        composition = None
+    if composition is None or not len(composition):
+        raise DatabaseError(
+            f"{text!r} is not a formula or a chemical system. Type a formula such as "
+            "SiC or Fe2O3, or elements joined by hyphens such as Si-C."
+        )
+    reduced = composition.reduced_composition
+    symbols = sorted(el.symbol for el in reduced)
+    # OPTIMADE's reduced formula: elements in alphabetical order, a count of 1 left out
+    letters = "".join(f"{s}{int(reduced[s]) if int(reduced[s]) != 1 else ''}" for s in symbols)
+    if note and composition.reduced_formula == "SiC":
+        note += " For SiC, 3C is F-43m; 2H, 4H and 6H are P6_3mc."
+    return Query(
+        filter=f'chemical_formula_reduced="{letters}"',
+        wider=system(symbols),
+        formula=composition.reduced_formula,
+        note=note,
+    )
+
+
+def _spacegroup_of(structure) -> str:
+    try:
+        return str(structure.get_space_group_info(symprec=0.01)[0])
+    except Exception:  # a molecule, or a cell spglib cannot place
+        return ""
 
 
 # -------------------------------------------------------------- P03 a local ASE database
