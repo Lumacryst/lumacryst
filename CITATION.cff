@@ -3,7 +3,9 @@ message: "If you use LumaCryst, please cite it as below."
 title: "LumaCryst: crystal structure building, visualization and analysis"
 type: software
 authors:
-  - name: "The LumaCryst Developers"
+  - family-names: "Boakye"
+    given-names: "Dennis"
+    orcid: "https://orcid.org/0009-0000-5394-058X"
 license: BSD-3-Clause
 repository-code: "https://github.com/Lumacryst/lumacryst"
 version: "0.1.0"

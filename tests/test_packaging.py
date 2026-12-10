@@ -150,6 +150,11 @@ def test_the_guide_ships_and_the_gpl_plugins_do_not():
     assert f"## [{lumacryst.__version__}]" in changelog
     citation = (ROOT / "CITATION.cff").read_text()
     assert f'version: "{lumacryst.__version__}"' in citation
+    # the author is a person with an ORCID, and the app's own BibTeX names the same one
+    from lumacryst.support.citations import REFERENCES
+
+    assert 'family-names: "Boakye"' in citation and "orcid.org/0009-0000-5394-058X" in citation
+    assert "author = {Boakye, Dennis}" in REFERENCES["lumacryst"].bibtex
 
 
 def test_the_installer_build_can_use_or_drop_a_local_icet(tmp_path):

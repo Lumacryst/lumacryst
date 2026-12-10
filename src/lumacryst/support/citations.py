@@ -41,7 +41,7 @@ REFERENCES: dict[str, Reference] = {
         """
 @software{lumacryst,
   title = {LumaCryst: building, visualising and analysing crystal structures},
-  author = {{The LumaCryst developers}},
+  author = {Boakye, Dennis},
   url = {https://github.com/Lumacryst/lumacryst}
 }""",
         "Structures were built, visualised and analysed with LumaCryst",

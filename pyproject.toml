@@ -10,7 +10,7 @@ readme = "README.md"
 license = "BSD-3-Clause"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
-authors = [{ name = "The LumaCryst Developers" }]
+authors = [{ name = "Dennis Boakye" }]
 keywords = ["crystallography", "materials science", "visualization", "DFT", "molecular dynamics"]
 classifiers = [
     "Development Status :: 2 - Pre-Alpha",
