@@ -163,6 +163,32 @@ class Termination:
         return " · ".join(parts)
 
 
+#: Up to this many atoms pymatgen's own guess is used; it is quick there and knows
+#: mixed valence. Past it the guess is combinatorial in the atom counts.
+GUESS_CHARGES_UP_TO = 40
+
+
+def _add_charges(structure) -> None:
+    """Put formal charges on a pymatgen structure, quickly whatever its size.
+
+    ``add_oxidation_state_by_guess`` tries every way of sharing charges over the
+    atoms as counted: instant for a unit cell, 30 s for a 143-atom supercell with a
+    vacancy, and minutes soon after. A larger cell takes the charges of the compound
+    it is nearest to instead (see ``analysis.polarity.parent_charges``).
+    """
+    if len(structure) <= GUESS_CHARGES_UP_TO:
+        structure.add_oxidation_state_by_guess()
+        return
+    from collections import Counter
+
+    from lumacryst.analysis.polarity import parent_charges
+
+    counts = Counter(site.specie.symbol for site in structure)
+    parent = parent_charges(dict(counts)) if len(counts) > 1 else None
+    if parent is not None:
+        structure.add_oxidation_state_by_element(parent[0])
+
+
 def _slab_generator(atoms, miller, thickness, vacuum, conventional):
     from pymatgen.core.surface import SlabGenerator
     from pymatgen.io.ase import AseAtomsAdaptor
@@ -178,7 +204,7 @@ def _slab_generator(atoms, miller, thickness, vacuum, conventional):
         structure = SpacegroupAnalyzer(structure).get_conventional_standard_structure()
     # Polarity is judged from ionic charges, so guess oxidation states (metals stay 0).
     with contextlib.suppress(Exception):
-        structure.add_oxidation_state_by_guess()
+        _add_charges(structure)
     return SlabGenerator(
         structure,
         miller,

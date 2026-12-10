@@ -1127,3 +1127,21 @@ def test_the_polarity_check_is_quick_on_a_slab_that_does_not_balance():
     assert polarity.parent_charges({"Sr": 20, "Ti": 18, "O": 56})[1] == "SrTiO3"
     assert polarity.parent_charges({"Pt": 30, "Ni": 10}) is None  # an alloy has none
     assert polarity.parent_charges({"Li": 1, "Fe": 200, "O": 300}) is None
+
+
+def test_cleaving_a_large_cell_with_a_vacancy_is_quick():
+    """The same slow guess as the Polarity Check sat in Cleave Slab: a 143-atom
+    supercell with one atom missing took 30 s to cleave, and larger ones minutes."""
+    import time
+
+    from lumacryst.builders import crystals
+
+    cell = bulk("SiC", "zincblende", a=4.36, cubic=True) * (3, 3, 2)
+    del cell[[0]]
+    start = time.perf_counter()
+    slab = crystals.cleave(cell, (0, 0, 1), thickness=8.0, vacuum=10.0)
+    assert time.perf_counter() - start < 10.0 and len(slab) >= len(cell)
+    # a unit cell is cleaved as before, polarity judged from the same charges
+    small = crystals.cleave(bulk("NaCl", "rocksalt", a=5.64, cubic=True), (0, 0, 1),
+                            thickness=8.0, vacuum=10.0)  # fmt: skip
+    assert set(small.get_chemical_symbols()) == {"Na", "Cl"}
