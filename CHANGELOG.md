@@ -7,7 +7,7 @@ version is 0, a minor bump may change behaviour.
 
 ## [Unreleased]
 
-## [0.1.0] — 2026-12-08
+## [0.1.0] — 2026-12-15
 
 The first release. Every one of the 233 features in the project's inventory is
 built: 231 in LumaCryst itself and two, which rest on GPL software, as separate
