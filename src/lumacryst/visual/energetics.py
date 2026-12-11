@@ -34,6 +34,26 @@ def draw_surface_energy(figure, result) -> None:
     ax.margins(x=0.08, y=0.25)
 
 
+def draw_boundary_energy(figure, result) -> None:
+    figure.clear()
+    ax = figure.add_subplot(111)
+    values = result.gamma * EV_A2_TO_J_M2
+    where = np.arange(len(values))
+    colors = [COLORS[1] if k == result.lowest else COLORS[0] for k in where]
+    ax.bar(where, values, color=colors, width=0.6)
+    ax.set_xticks(where)
+    crowded = len(values) > 6
+    ax.set_xticklabels(
+        result.labels,
+        rotation=60 if crowded else 0,
+        ha="right" if crowded else "center",
+        fontsize=8 if crowded else 9,
+    )
+    ax.set_ylabel("Grain-boundary energy (J/m²)")
+    ax.axhline(0.0, color="0.5", lw=0.6)
+    ax.margins(x=0.08, y=0.2)
+
+
 def draw_adsorption(figure, result) -> None:
     figure.clear()
     ax = figure.add_subplot(111)

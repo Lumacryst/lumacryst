@@ -2,7 +2,7 @@
 
 # Every tool
 
-All 247 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
+All 249 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
 
 Tools that cannot be used on what is open are greyed out; their tooltip says what they need. **Ctrl+K** (Find Tool) searches all of them by name.
 
@@ -235,6 +235,7 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 | **Replace Element** | Change the element of the selected atoms |  |
 | **Fix Selected** | Fix the selected atoms (selective dynamics) |  |
 | **Move / Rotate / Mirror** | Move, rotate or mirror the selected atoms |  |
+| **Edit Cell** | Set the cell's lengths and angles, with the atoms carried along or left where they are (B12) |  |
 | **Strain** | Stretch, compress or shear the cell |  |
 | **Apply Stress** | Strain the cell by what a stress or pressure causes, through the elastic constants (B33) |  |
 | **Core–Shell** | Shells for a shell-model potential: add them to chosen elements, remove them, or pair them with their cores again (B35) |  |
@@ -299,6 +300,7 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 | Tool | What it does | Shortcut |
 |---|---|---|
 | **Surface Energy** | Surface energy from slab and bulk energies, converged against thickness (D19) |  |
+| **Grain-Boundary Energy** | Grain-boundary energy from the energies of bicrystal cells and the bulk, for one boundary or a scan of rigid shifts (D19) |  |
 | **Adsorption Energy** | Adsorption energy per adsorbate against coverage, average and differential (D20) |  |
 | **Surface Phase Diagram** | Which coverage is stable at a temperature and gas pressure: ab initio thermodynamics (D21) |  |
 

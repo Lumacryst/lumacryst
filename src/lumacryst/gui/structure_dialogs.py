@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -292,20 +294,106 @@ class BicrystalDialog(_StepDialog):
             "Of two atoms closer than this across a boundary one is removed; "
             "automatic is 0.7 of the crystal's nearest-neighbour distance"
         )
+        self.direction = QLineEdit()
+        self.direction.setPlaceholderText("u v w, e.g. 1 1 0; empty: the crystal as it is")
+        self.direction.setToolTip(
+            "The lattice direction to lie along the rotation axis. The crystal is turned "
+            "for you; no need to re-cut its cell first"
+        )
+        self.reference = QLineEdit()
+        self.reference.setPlaceholderText(
+            "u v w, perpendicular to the first; empty: chosen for you"
+        )
+        self.reference.setToolTip(
+            "The lattice direction to lie across: along the boundary normal for a tilt "
+            "boundary (in a cubic crystal, the plane the grains are turned away from), "
+            "along the next box axis for a twist boundary"
+        )
+        self.shift = [_spin(-50.0, 50.0, 0.0, 0.1, " Å", 3) for _ in range(3)]
+        shift_row = QHBoxLayout()
+        for w in self.shift:
+            shift_row.addWidget(w)
+        self.grid = [QSpinBox(), QSpinBox()]
+        for w in self.grid:
+            w.setRange(1, 20)
+            w.setValue(5)
+        self.grid_format = QComboBox()
+        for label, key in (("POSCAR", "vasp"), ("Extended XYZ", "extxyz"),
+                           ("LAMMPS data", "lammps-data")):  # fmt: skip
+            self.grid_format.addItem(label, key)
+        save_grid = QPushButton("Save a Grid of Shifts…")
+        save_grid.setToolTip(
+            "Write this bicrystal at a grid of rigid shifts of the second grain along the "
+            "boundary, to find the shift of lowest energy (Surface → Grain-Boundary Energy)"
+        )
+        save_grid.clicked.connect(lambda: self.save_grid())
+        grid_row = QHBoxLayout()
+        grid_row.addWidget(self.grid[0])
+        grid_row.addWidget(QLabel("×"))
+        grid_row.addWidget(self.grid[1])
+        grid_row.addWidget(self.grid_format)
+        grid_row.addWidget(save_grid)
         self.form.addRow("Box (x, y, z)", box_row)
         self.form.addRow("Boundaries normal to", self.normal)
         self.form.addRow("Rotation axis", self.axis)
+        self.form.addRow("Direction along the axis", self.direction)
+        self.form.addRow("Direction across", self.reference)
         self.form.addRow("Misorientation angle", self.angle)
         self.form.addRow("", self.symmetric)
         self.form.addRow("", self.fit)
+        self.form.addRow("Shift of the second grain (x, y, z)", shift_row)
         self.form.addRow("Merge distance", self.merge)
-        for w in (*self.sides, self.angle, self.merge):
+        self.form.addRow("Shift scan", grid_row)
+        for w in (*self.sides, self.angle, self.merge, *self.shift):
             w.valueChanged.connect(self._update)
         for w in (self.normal, self.axis):
             w.currentIndexChanged.connect(self._update)
         for w in (self.symmetric, self.fit):
             w.toggled.connect(self._update)
+        for w in (self.direction, self.reference):
+            w.textChanged.connect(self._update)
         self._update()
+
+    @staticmethod
+    def _indices(field: QLineEdit, what: str):
+        text = field.text().replace(",", " ").replace("[", " ").replace("]", " ").split()
+        if not text:
+            return None
+        try:
+            values = tuple(int(v) for v in text)
+        except ValueError:
+            raise ValueError(f"{what}: three whole numbers, like 1 1 0") from None
+        if len(values) != 3 or not any(values):
+            raise ValueError(f"{what}: three whole numbers, like 1 1 0")
+        return values
+
+    def save_grid(self, folder: str | None = None):
+        """Write the bicrystal at a grid of in-plane shifts into a folder."""
+        from lumacryst.builders.polycrystal import PolycrystalError, write_shift_grid
+
+        try:
+            step = self.step()
+            self.preview(step)
+        except (StepError, ValueError) as e:
+            self.note.setText(theme.span(str(e), "error"))
+            return None
+        folder = folder or QFileDialog.getExistingDirectory(self, "Folder for the Shifted Cells")
+        if not folder:
+            return None
+        try:
+            paths = write_shift_grid(
+                self.structure, folder, counts=tuple(w.value() for w in self.grid),
+                fmt=self.grid_format.currentData(), **step._arguments(),
+            )  # fmt: skip
+        except (PolycrystalError, OSError) as e:
+            self.note.setText(theme.span(str(e), "error"))
+            return None
+        self.note.setText(
+            f"{len(paths)} structures written to {Path(folder).name}, with shifts.csv listing "
+            "the shift of each. Run them with one set of settings and compare the energies in "
+            "Surface → Grain-Boundary Energy."
+        )
+        return paths
 
     def step(self) -> Step:
         from lumacryst.pipeline.steps import BuildBicrystal
@@ -315,18 +403,42 @@ class BicrystalDialog(_StepDialog):
             normal=self.normal.currentData(), axis=self.axis.currentData(),
             angle=round(float(self.angle.value()), 4), symmetric=self.symmetric.isChecked(),
             fit=self.fit.isChecked(), merge=round(float(self.merge.value()), 3),
+            shift=tuple(round(float(w.value()), 4) for w in self.shift),
+            direction=self._indices(self.direction, "The direction along the axis"),
+            reference=self._indices(self.reference, "The direction across"),
         )  # fmt: skip
 
     def preview(self, step: Step) -> str:
         """What will be built, without building it: the kind, the fitted box and an
         estimate of the atoms (the build itself takes seconds for a large box)."""
-        from lumacryst.builders.polycrystal import AXES, period_along
+        from lumacryst.builders.polycrystal import (
+            AXES,
+            PolycrystalError,
+            across_axis,
+            orientation,
+            period_along,
+        )
 
         structure = self.structure
         if structure is None or not structure.has_cell:
             raise StepError("a bicrystal is built from a periodic crystal: open one first")
         sides = list(step.box)
-        period = period_along(structure.cell, step.axis)
+        cell = np.asarray(structure.cell, float)
+        placed = ""
+        if step.direction is not None:
+            across = across_axis(step.axis, step.normal)
+            try:
+                first, reference = orientation(cell, step.direction, step.axis, across,
+                                               step.reference)  # fmt: skip
+            except PolycrystalError as error:
+                raise StepError(str(error)) from error
+            cell = cell @ first.T
+            placed = " [{} {} {}] lies along {}, [{} {} {}] along {}.".format(
+                *step.direction, step.axis, *reference, across
+            )
+        elif step.reference is not None:
+            raise StepError("the direction across needs the direction along the axis as well")
+        period = period_along(cell, step.axis)
         if step.fit and period > 0:
             at = AXES[step.axis]
             sides[at] = max(1, round(sides[at] / period)) * period
@@ -338,17 +450,81 @@ class BicrystalDialog(_StepDialog):
         text = (
             f"A {kind} boundary: two grains, each {sides[AXES[step.normal]] / 2:.1f} Å thick "
             f"along {step.normal}, about {count:,.0f} atoms in a {sides[0]:.2f} × "
-            f"{sides[1]:.2f} × {sides[2]:.2f} Å box. The crystal is used as it is oriented now."
+            f"{sides[1]:.2f} × {sides[2]:.2f} Å box."
         )
+        text += placed or " The crystal is used as it is oriented now."
         if period <= 0:
             text += (
-                f" It has no lattice vector along {step.axis}: Build → Orient Crystal puts "
-                "a chosen direction there first."
+                f" It has no lattice vector along {step.axis}: type the direction that is "
+                "to lie along the axis."
             )
         text += (
             " Any angle can be built, so the grains do not in general repeat with the box "
             "along the boundary; Build → Grain Boundary makes the boundaries that do."
         )
+        return text
+
+
+class CellDialog(_StepDialog):
+    """Set the cell's lengths and angles directly (B12)."""
+
+    def __init__(self, main):
+        super().__init__(main, "Edit Cell")
+        from ase.cell import Cell
+
+        structure = self.structure
+        if structure is not None and structure.has_cell:
+            start = [float(v) for v in Cell(np.asarray(structure.cell, float)).cellpar()]
+        else:
+            start = [10.0, 10.0, 10.0, 90.0, 90.0, 90.0]
+        self.lengths = [_spin(0.1, 5000.0, v, 0.1, " Å", 5) for v in start[:3]]
+        self.angles = [_spin(1.0, 179.0, v, 1.0, "°", 4) for v in start[3:]]
+        length_row, angle_row = QHBoxLayout(), QHBoxLayout()
+        for w in self.lengths:
+            length_row.addWidget(w)
+        for w in self.angles:
+            angle_row.addWidget(w)
+        self.scale = QCheckBox("Move the atoms with the cell")
+        self.scale.setChecked(structure is not None and structure.has_cell)
+        self.scale.setEnabled(structure is not None and structure.has_cell)
+        self.scale.setToolTip(
+            "Ticked: the atoms keep their fractional coordinates, so the crystal is strained. "
+            "Unticked: they stay where they are in space and only the box changes"
+        )
+        self.form.addRow("a, b, c", length_row)
+        self.form.addRow("alpha, beta, gamma", angle_row)
+        self.form.addRow("", self.scale)
+        for w in (*self.lengths, *self.angles):
+            w.valueChanged.connect(self._update)
+        self.scale.toggled.connect(self._update)
+        self._update()
+
+    def step(self) -> Step:
+        from lumacryst.pipeline.steps import SetCell
+
+        return SetCell(
+            tuple(round(float(w.value()), 6) for w in self.lengths),
+            tuple(round(float(w.value()), 6) for w in self.angles),
+            self.scale.isChecked(),
+        )
+
+    def preview(self, step: Step) -> str:
+        structure = self.structure
+        new = step.new_cell(structure.cell if structure is not None else np.zeros((3, 3)))
+        volume = abs(float(np.linalg.det(new)))
+        text = f"The new cell has a volume of {volume:.3f} Å³"
+        if structure is not None and structure.has_cell:
+            old = abs(float(np.linalg.det(np.asarray(structure.cell, float))))
+            text += f", {100 * (volume / old - 1):+.2f} % against {old:.3f} Å³ now."
+            if step.scale_atoms:
+                text += " The atoms are carried along: the crystal is strained by that much."
+            else:
+                text += (
+                    " The atoms stay where they are: atoms outside the new box are not removed, "
+                    "and they are drawn wrapped into it."
+                )
+        else:
+            text += ". The structure has no cell yet; it gets this one, periodic in all three."
         return text
 
 

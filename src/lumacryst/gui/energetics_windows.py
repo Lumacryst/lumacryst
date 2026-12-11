@@ -102,6 +102,85 @@ class SurfaceEnergyWindow(_CellWindow):
         plots.draw_surface_energy(self.figure, self.result)
 
 
+BOUNDARY_EXAMPLE = """# label   atoms in the cell   total energy (eV)
+shift 0.0   640   -2238.412
+shift 0.5   640   -2240.905
+shift 1.0   640   -2239.731
+"""
+
+
+class BoundaryEnergyWindow(_CellWindow):
+    """Grain-boundary energy from the energies of bicrystal cells (D19)."""
+
+    title = "Grain-Boundary Energy"
+    button = "Calculate"
+    note = (
+        "Boundary energy = (E − N·E_bulk) / (n·A), with n boundaries of area A in the cell. "
+        "One line per cell: several shifts of one boundary, or several boundaries of one area."
+    )
+
+    def __init__(self, main=None):
+        super().__init__(main)
+        self.text = _text_box(BOUNDARY_EXAMPLE, 130)
+        self.bulk = QLineEdit("-3.5000")
+        self.across = QComboBox()
+        for label, key in (("a", 0), ("b", 1), ("c", 2)):
+            self.across.addItem(label, key)
+        self.across.currentIndexChanged.connect(self._face)
+        self.count = QComboBox()
+        self.count.addItem("Two: the cell is periodic across the boundary", 2)
+        self.count.addItem("One: there is vacuum across the boundary", 1)
+        self.area.setToolTip("Area of one boundary")
+        self.form.addRow("Cells", self.text)
+        self.form.addRow("Bulk energy per atom (eV)", self.bulk)
+        self.form.addRow("Boundary across cell vector", self.across)
+        self.form.addRow("Area of one boundary", self.area)
+        self.form.addRow("Boundaries in the cell", self.count)
+        self.form.addRow(self.cell_note)
+        self._structure = None
+
+    def set_data(self, data) -> None:
+        s = getattr(data, "structure", None)
+        self._structure = s if s is not None and s.has_cell else None
+        if self._structure is None:
+            self.cell_note.setText("")
+            return
+        # the boundary is across the longest cell vector, as the builders leave it
+        lengths = np.linalg.norm(np.asarray(self._structure.cell, float).reshape(3, 3), axis=1)
+        self.across.blockSignals(True)
+        self.across.setCurrentIndex(int(np.argmax(lengths)))
+        self.across.blockSignals(False)
+        self._face()
+
+    def _face(self, *_) -> None:
+        from lumacryst.analysis.surface_energetics import face_area
+
+        s = self._structure
+        if s is None:
+            return
+        axis = int(self.across.currentData())
+        area = face_area(s.cell, axis)
+        self.area.setValue(area)
+        self.cell_note.setText(
+            theme.span(
+                f"From the open structure: {len(s)} atoms; the face across "
+                f"{'abc'[axis]} is {area:.3f} Å²."
+            )
+        )
+
+    def _compute(self):
+        from lumacryst.analysis import surface_energetics as se
+
+        labels, units, energies = se.parse_boundaries(self.text.toPlainText())
+        return se.boundary_energy(
+            units, energies, self.area.value(), _number(self.bulk, "the bulk energy per atom"),
+            int(self.count.currentData()), labels,
+        )  # fmt: skip
+
+    def _draw(self) -> None:
+        plots.draw_boundary_energy(self.figure, self.result)
+
+
 # ======================================================================== D20
 ADSORPTION_EXAMPLE = """# label   adsorbates in the cell   total energy (eV)
 0.25 ML   1   -106.530

@@ -115,13 +115,15 @@ def _nearest_neighbour(atoms) -> float:
 
 
 def polycrystal(structure, size: float = 40.0, grains: int = 8, seed: int = 0,
-                rotations=None, merge: float | None = None, box=None, seeds=None):  # fmt: skip
+                rotations=None, merge: float | None = None, box=None, seeds=None,
+                offsets=None):  # fmt: skip
     """Build a periodic polycrystal by Voronoi tessellation (B26).
 
     ``size`` is the side of a cubic box in Å (or give ``box`` for three sides).
     ``rotations`` may be a list of 3×3 matrices, one per grain, to set the
     orientations instead of drawing them at random, and ``seeds`` the grains'
     centres in Å instead of random points (:func:`bicrystal` gives both).
+    ``offsets`` shifts each grain's lattice (Å) without moving its region.
     """
     from ase import Atoms
 
@@ -148,6 +150,12 @@ def polycrystal(structure, size: float = 40.0, grains: int = 8, seed: int = 0,
         seeds = np.asarray(seeds, float).reshape(-1, 3)
         if len(seeds) != grains:
             raise PolycrystalError("give one centre per grain, or none at all")
+    if offsets is None:
+        offsets = np.zeros((int(grains), 3))
+    else:
+        offsets = np.asarray(offsets, float).reshape(-1, 3)
+        if len(offsets) != grains:
+            raise PolycrystalError("give one lattice shift per grain, or none at all")
     orientations = [
         _random_rotation(generator) if rotations is None else np.asarray(rotations[index], float)
         for index in range(int(grains))
@@ -184,7 +192,7 @@ def polycrystal(structure, size: float = 40.0, grains: int = 8, seed: int = 0,
         # on a lattice that is not shifted by the box: a seam through every grain
         # that crosses a face, which structure identification showed as a wall of
         # unidentified atoms on all six faces.)
-        turned = base @ rotation.T + seeds[index]
+        turned = base @ rotation.T + seeds[index] + offsets[index]
         inside = np.all(np.abs(turned - seeds[index]) <= sides[None, :] / 2 + 1e-9, axis=1)
         if not inside.any():
             continue
@@ -257,6 +265,13 @@ class BicrystalReport:
     density_fraction: float = 0.0
     #: The crystal's repeat distance along the rotation axis (0: none found).
     period: float = 0.0
+    #: The lattice directions put along the rotation axis and along ``across``
+    #: before the grains are turned (None: the crystal as it was oriented).
+    direction: tuple[int, int, int] | None = None
+    reference: tuple[int, int, int] | None = None
+    across: str = ""
+    #: How far the second grain's lattice was moved (Å, box axes).
+    shift: tuple[float, float, float] = (0.0, 0.0, 0.0)
     warnings: list[str] = field(default_factory=list)
 
     def summary(self) -> str:
@@ -266,6 +281,12 @@ class BicrystalReport:
             f"{self.per_grain[1]}) in a {self.box[0]:.2f} × {self.box[1]:.2f} × "
             f"{self.box[2]:.2f} Å box"
         )
+        if self.direction is not None:
+            u, v, w = self.direction
+            h, k, l_ = self.reference
+            text += f"; [{u} {v} {w}] along {self.axis}, [{h} {k} {l_}] along {self.across}"
+        if any(abs(v) > 1e-9 for v in self.shift):
+            text += "; second grain shifted by ({:.3f}, {:.3f}, {:.3f}) Å".format(*self.shift)
         if self.density_fraction:
             text += f"; {100 * self.density_fraction:.0f}% of the bulk density"
         if self.merged:
@@ -273,6 +294,65 @@ class BicrystalReport:
         if self.closest:
             text += f"; closest pair {self.closest:.3f} Å"
         return text
+
+
+def across_axis(axis: str, normal: str) -> str:
+    """The box axis the reference direction is put along: the boundary normal for a
+    tilt boundary, the next axis round for a twist boundary."""
+    return normal if axis != normal else "xyz"[(AXES[axis] + 1) % 3]
+
+
+def orientation(cell, direction, axis: str, across: str, reference=None):
+    """The rotation that puts the lattice direction [u v w] along the box axis ``axis``
+    and ``reference`` (a lattice direction perpendicular to it) along ``across``.
+
+    Returns (matrix, reference): without a reference the shortest lattice vector
+    perpendicular to the direction is taken, and returned so it can be reported.
+    In a cubic crystal [u v w] is also the normal of the plane (u v w), so the
+    reference of a tilt boundary is the plane the two grains are turned away from.
+    """
+    cell = np.asarray(cell, float).reshape(3, 3)
+    uvw = np.asarray(direction, float).reshape(3)
+    if not np.any(uvw) or not np.allclose(uvw, np.round(uvw)):
+        raise PolycrystalError("the direction is three whole numbers [u v w], not all zero")
+    along = uvw @ cell
+    along /= np.linalg.norm(along)
+    if reference is None:
+        best = None
+        span = range(-3, 4)
+        for i in span:
+            for j in span:
+                for k in span:
+                    if (i, j, k) == (0, 0, 0):
+                        continue
+                    vector = np.array([i, j, k], float) @ cell
+                    length = float(np.linalg.norm(vector))
+                    if abs(float(vector @ along)) > 1e-6 * length:
+                        continue
+                    # the shortest; of equals, the one with the tidiest indices
+                    key = (round(length, 6), -sum(v > 0 for v in (i, j, k)), abs(i), abs(j))
+                    if best is None or key < best[0]:
+                        best = (key, (i, j, k))
+        if best is None:
+            raise PolycrystalError(
+                "no lattice direction perpendicular to that one was found: give the second "
+                "direction yourself"
+            )
+        reference = best[1]
+    ref = np.asarray(reference, float).reshape(3)
+    if not np.any(ref) or not np.allclose(ref, np.round(ref)):
+        raise PolycrystalError("the second direction is three whole numbers, not all zero")
+    side = ref @ cell
+    side /= np.linalg.norm(side)
+    if abs(float(side @ along)) > 1e-6:
+        raise PolycrystalError(
+            "the second direction must be perpendicular to the first: "
+            f"they are {np.degrees(np.arccos(np.clip(side @ along, -1, 1))):.2f}° apart"
+        )
+    crystal = np.array([along, side, np.cross(along, side)])
+    e1, e2 = np.eye(3)[AXES[axis]], np.eye(3)[AXES[across]]
+    box = np.array([e1, e2, np.cross(e1, e2)])
+    return box.T @ crystal, tuple(round(float(v)) for v in ref)
 
 
 def rotation_about(axis: str, degrees: float) -> np.ndarray:
@@ -310,7 +390,8 @@ def period_along(cell, axis: str, reach: int = 4) -> float:
 
 def bicrystal(structure, box=(80.0, 40.0, 40.0), normal: str = "x", axis: str = "z",
               angle: float = 20.0, symmetric: bool = True, fit: bool = True,
-              merge: float | None = None):  # fmt: skip
+              merge: float | None = None, shift=(0.0, 0.0, 0.0), direction=None,
+              reference=None):  # fmt: skip
     """Two grains of the open crystal with flat boundaries between them.
 
     The box (three sides in Å, periodic) is halved across ``normal``; one grain fills
@@ -325,6 +406,13 @@ def bicrystal(structure, box=(80.0, 40.0, 40.0), normal: str = "x", axis: str = 
     not repeat with the box, so where a grain meets its own image at a side face
     there is a seam, unless the direction is the rotation axis and the side is a
     whole number of the crystal's repeats along it: ``fit`` rounds that side so.
+
+    ``direction`` = [u v w] puts that lattice direction along the rotation axis first
+    (a tilt about [1 1 0] without re-cutting the cell), with ``reference`` along the
+    boundary normal (tilt) or the next box axis (twist): see :func:`orientation`.
+    ``shift`` moves the second grain's lattice rigidly by that many Å along the box
+    axes: the energy of a boundary depends on it, and it is usually scanned
+    (:func:`write_shift_grid`).
     """
     if normal not in AXES or axis not in AXES:
         raise PolycrystalError("the boundary normal and the rotation axis are x, y or z")
@@ -332,26 +420,39 @@ def bicrystal(structure, box=(80.0, 40.0, 40.0), normal: str = "x", axis: str = 
     if np.any(sides <= 0):
         raise PolycrystalError("the box must have three positive sides")
     source = structure.to_ase() if hasattr(structure, "to_ase") else structure
-    period = period_along(source.cell, axis)
+    cell = np.asarray(source.cell, float)
+    across = across_axis(axis, normal)
+    first = np.eye(3)
+    if direction is not None:
+        first, reference = orientation(cell, direction, axis, across, reference)
+        direction = tuple(round(float(v)) for v in direction)
+    elif reference is not None:
+        raise PolycrystalError("a second direction needs the first: give [u v w] for the axis")
+    period = period_along(cell @ first.T, axis)
     if fit and period > 0:
         sides[AXES[axis]] = max(1, round(sides[AXES[axis]] / period)) * period
     if symmetric:
         turns = [rotation_about(axis, angle / 2.0), rotation_about(axis, -angle / 2.0)]
     else:
         turns = [np.eye(3), rotation_about(axis, angle)]
+    turns = [turn @ first for turn in turns]
+    moved = np.asarray(shift, float).reshape(3)
     centres = np.tile(sides / 2.0, (2, 1))
     centres[0, AXES[normal]] = sides[AXES[normal]] / 4.0
     centres[1, AXES[normal]] = 3.0 * sides[AXES[normal]] / 4.0
     atoms, built = polycrystal(
-        structure, grains=2, rotations=turns, merge=merge, box=sides, seeds=centres
-    )
+        structure, grains=2, rotations=turns, merge=merge, box=sides, seeds=centres,
+        offsets=np.array([np.zeros(3), moved]),
+    )  # fmt: skip
     grain = atoms.get_array("grain")
     report = BicrystalReport(
         kind="twist" if axis == normal else "tilt", angle=float(angle), axis=axis,
         normal=normal, atoms=len(atoms),
         per_grain=(int((grain == 0).sum()), int((grain == 1).sum())), merged=built.merged,
         box=tuple(float(v) for v in sides), closest=built.closest,
-        density_fraction=built.density_fraction, period=period,
+        density_fraction=built.density_fraction, period=period, direction=direction,
+        reference=reference if direction is not None else None, across=across,
+        shift=tuple(float(v) for v in moved),
     )  # fmt: skip
     seams = [name for name in AXES if name != normal]
     if axis != normal and period > 0 and fit:
@@ -368,8 +469,8 @@ def bicrystal(structure, box=(80.0, 40.0, 40.0), normal: str = "x", axis: str = 
     if period <= 0:
         report.warnings.append(
             f"The crystal as it is oriented has no lattice vector along {axis}, so the "
-            "box cannot be fitted to it: Build → Orient Crystal puts a chosen direction "
-            f"along {axis} first."
+            "box cannot be fitted to it: give the lattice direction [u v w] that is to lie "
+            f"along {axis}."
         )
     if built.closest and built.closest < 0.69 * _nearest_neighbour(source):
         report.warnings.append(
@@ -377,6 +478,68 @@ def bicrystal(structure, box=(80.0, 40.0, 40.0), normal: str = "x", axis: str = 
             "relax the boundaries before using this."
         )
     return atoms, report
+
+
+def write_shift_grid(structure, folder, counts=(5, 5), spans=None, fmt: str = "vasp",
+                     **params):  # fmt: skip
+    """Write the bicrystal at a grid of rigid shifts of its second grain along the
+    two box axes in the boundary, for finding the shift of lowest energy.
+
+    ``counts`` shifts along each (the first is zero), over ``spans`` Å (default: the
+    crystal's repeat along that axis as the first grain has it, else its nearest
+    neighbour distance); a shift already in ``params`` is the starting point. Files
+    are ``shift_i_j`` with ``fmt``'s suffix, and ``shifts.csv`` lists them. Returns
+    the paths.
+    """
+    from pathlib import Path
+
+    from ase.io import write
+
+    suffixes = {"vasp": ".vasp", "extxyz": ".extxyz", "lammps-data": ".lmp"}
+    if fmt not in suffixes:
+        raise PolycrystalError(f"the format is one of {', '.join(suffixes)}")
+    normal = params.get("normal", "x")
+    if normal not in AXES:
+        raise PolycrystalError("the boundary normal is x, y or z")
+    plane = [name for name in "xyz" if name != normal]
+    counts = tuple(int(c) for c in counts)
+    if len(counts) != 2 or min(counts) < 1 or counts[0] * counts[1] > 400:
+        raise PolycrystalError("give two counts of at least 1, at most 400 structures in all")
+    source = structure.to_ase() if hasattr(structure, "to_ase") else structure
+    if spans is None:
+        _, plain = bicrystal(structure, **{**params, "box": (30.0, 30.0, 30.0), "fit": False})
+        turn = rotation_about(plain.axis, plain.angle / 2.0 if params.get("symmetric", True) else 0)
+        first = np.eye(3)
+        if plain.direction is not None:
+            first, _ = orientation(source.cell, plain.direction, plain.axis, plain.across,
+                                   plain.reference)  # fmt: skip
+        cell = np.asarray(source.cell, float) @ (turn @ first).T
+        spans = [period_along(cell, name) or _nearest_neighbour(source) for name in plane]
+    spans = tuple(float(v) for v in spans)
+    start = np.asarray(params.pop("shift", (0.0, 0.0, 0.0)), float).reshape(3)
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    paths, lines = [], [f"file,shift_{plane[0]}_A,shift_{plane[1]}_A,atoms"]
+    for i in range(counts[0]):
+        for j in range(counts[1]):
+            shift = start.copy()
+            shift[AXES[plane[0]]] += spans[0] * i / counts[0]
+            shift[AXES[plane[1]]] += spans[1] * j / counts[1]
+            atoms, _ = bicrystal(structure, shift=tuple(shift), **params)
+            path = folder / f"shift_{i}_{j}{suffixes[fmt]}"
+            order = np.argsort(atoms.get_chemical_symbols(), kind="stable")
+            extra = (
+                {"specorder": sorted(set(atoms.get_chemical_symbols()))}
+                if fmt == "lammps-data"
+                else {}
+            )
+            write(str(path), atoms[order], format=fmt, **extra)
+            paths.append(path)
+            lines.append(
+                f"{path.name},{shift[AXES[plane[0]]]:.6f},{shift[AXES[plane[1]]]:.6f},{len(atoms)}"
+            )
+    (folder / "shifts.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return paths
 
 
 def _merge_close(atoms, cutoff: float):

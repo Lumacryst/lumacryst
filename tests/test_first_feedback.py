@@ -1950,3 +1950,86 @@ def test_bicrystal_is_a_tool_of_its_own(window, tmp_path):
     window.undo()
     assert len(window.data.structure) == 4
     window.close_all_tabs()
+
+
+def test_the_grain_boundary_tools_work_together(window, tmp_path):
+    """Asked for before 0.1.0: the axis as [u v w], a rigid shift with a grid of
+    shifted cells to run, the boundary energy from their energies, and a cell edited
+    by its lengths and angles."""
+    from lumacryst.gui.structure_dialogs import BicrystalDialog, CellDialog
+    from lumacryst.pipeline.steps import SetCell
+
+    window.close_all_tabs()
+    path = tmp_path / "cu.vasp"
+    write(path, bulk("Cu", cubic=True, a=3.61), format="vasp")
+    window.open_file(path)
+
+    dialog = BicrystalDialog(window)
+    for box, value in zip(dialog.sides, (50.0, 24.0, 16.0), strict=True):
+        box.setValue(value)
+    dialog.direction.setText("[1 1 0]")
+    assert dialog.ok.isEnabled() and "[1 1 0] lies along z, [0 0 1] along x" in dialog.note.text()
+    dialog.reference.setText("1 1 1")
+    assert not dialog.ok.isEnabled() and "perpendicular" in dialog.note.text()
+    dialog.reference.setText("one")
+    assert not dialog.ok.isEnabled() and "three whole numbers" in dialog.note.text()
+    dialog.reference.setText("")
+    dialog.shift[1].setValue(0.4)
+    step = dialog.step()
+    assert step.direction == (1, 1, 0) and step.reference is None and step.shift == (0.0, 0.4, 0.0)
+    assert step.describe() == "Tilt bicrystal: 20° about [1 1 0]"
+    dialog.grid[0].setValue(2)
+    dialog.grid[1].setValue(2)
+    paths = dialog.save_grid(str(tmp_path / "scan"))
+    assert len(paths) == 4 and (tmp_path / "scan" / "shifts.csv").exists()
+    assert "4 structures written" in dialog.note.text()
+    dialog.reject()
+    assert window.apply_step(step)
+    assert "[1 1 0] along z" in window.data.metadata["bicrystal"]
+
+    energy = window.show_boundary_energy()
+    cell = np.asarray(window.data.structure.cell, float)
+    assert energy.across.currentText() == "a"  # the long side: the boundary is across it
+    assert energy.area.value() == pytest.approx(cell[1, 1] * cell[2, 2], rel=1e-6)
+    energy.across.setCurrentIndex(2)
+    assert energy.area.value() == pytest.approx(cell[0, 0] * cell[1, 1], rel=1e-6)
+    energy.across.setCurrentIndex(0)
+    energy.text.setPlainText("as built  1500  -5240.0\nshifted  1500  -5242.0\n")
+    energy.bulk.setText("-3.5")
+    energy.run.click()  # the button itself
+    area = energy.area.value()
+    assert energy.result.gamma == pytest.approx([10.0 / (2 * area), 8.0 / (2 * area)])
+    assert "Lowest: shifted" in energy.summary.toPlainText()
+    energy.close()
+    window.undo()
+
+    cell_dialog = CellDialog(window)
+    assert [w.value() for w in cell_dialog.lengths] == pytest.approx([3.61] * 3)
+    assert "+0.00 %" in cell_dialog.note.text()
+    cell_dialog.lengths[0].setValue(3.70)
+    cell_dialog.angles[2].setValue(80.0)
+    assert "strained" in cell_dialog.note.text()
+    before = window.data.structure.to_ase()
+    assert window.apply_step(cell_dialog.step())
+    after = window.data.structure.to_ase()
+    assert after.cell.cellpar() == pytest.approx([3.7, 3.61, 3.61, 90, 90, 80])
+    assert np.allclose(after.get_scaled_positions(), before.get_scaled_positions())
+    window.undo()
+    cell_dialog.scale.setChecked(False)
+    assert "stay where they are" in cell_dialog.note.text()
+    assert window.apply_step(cell_dialog.step())
+    assert np.allclose(window.data.structure.positions, before.positions)
+    window.undo()
+    cell_dialog.angles[0].setValue(170.0)
+    cell_dialog.angles[1].setValue(170.0)
+    assert not cell_dialog.ok.isEnabled() and "no cell has" in cell_dialog.note.text()
+    cell_dialog.reject()
+
+    # the cell keeps its orientation in space, whatever it was
+    turned = bulk("Cu", cubic=True, a=3.61)
+    turned.rotate(33.0, (1, 2, 3), rotate_cell=True)
+    new = SetCell((4.0, 3.61, 3.61), (90.0, 90.0, 90.0)).new_cell(turned.cell)
+    assert np.allclose(new[0] / 4.0, turned.cell[0] / 3.61) and np.allclose(
+        new[1:], turned.cell[1:]
+    )
+    window.close_all_tabs()

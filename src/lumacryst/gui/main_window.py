@@ -3821,6 +3821,10 @@ class MainWindow(QMainWindow):
             self.note_use(feature)
         return window
 
+    def show_boundary_energy(self):
+        """Grain-boundary energy from typed energies (D19)."""
+        return self._energetics_window("boundary_energy_window", "BoundaryEnergyWindow")
+
     def show_surface_energy(self):
         """Surface energy from slab energies (D19)."""
         return self._energetics_window("surface_energy_window", "SurfaceEnergyWindow")
@@ -5411,6 +5415,7 @@ class MainWindow(QMainWindow):
         r.bind("help.about", self.about)
         r.bind("file.recent", self.recent_files_menu)
         r.bind("surface.surface_energy", self.show_surface_energy)
+        r.bind("surface.boundary_energy", self.show_boundary_energy)
         r.bind("surface.adsorption_energy", self.show_adsorption_energy)
         r.bind("surface.phase_diagram", self.show_surface_phases)
         r.bind("surface.hydrogen_electrode", self.show_hydrogen_electrode)
@@ -5445,6 +5450,7 @@ class MainWindow(QMainWindow):
         for cid, name in (("build.strain", "StrainDialog"), ("build.clean", "CleanDialog"),
                           ("build.stress", "StressDialog"), ("build.crack", "CrackDialog"),
                           ("build.bicrystal", "BicrystalDialog"),
+                          ("build.cell", "CellDialog"),
                           ("build.center", "CenterDialog"),
                           ("build.core_shell", "CoreShellDialog"),
                           ("analyze.setting", "SettingDialog"),
