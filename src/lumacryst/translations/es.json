@@ -1814,5 +1814,15 @@
  "Optional: a name or e-mail, to be told or credited when it is built": "Opcional: un nombre o correo electrónico, para ser avisado o mencionado cuando se implemente",
  "Set (h k l) and the distance to the lattice plane that best passes through the atoms selected in the view (three or more)": "Ajustar (h k l) y la distancia al plano reticular que mejor pasa por los átomos seleccionados en la vista (tres o más)",
  "Show this plane in the view without adding it to the list": "Mostrar este plano en la vista sin añadirlo a la lista",
- "Tell us what you would like LumaCryst to do. This opens a pre-filled request on GitHub in your browser; nothing is sent until you review it there and click <b>Submit</b>. Nothing about your machine is attached. The request is a public page: leave Contact empty unless you are happy for it to be seen there.": "Díganos qué le gustaría que LumaCryst hiciera. Esto abre una solicitud ya rellenada en GitHub en su navegador; no se envía nada hasta que la revise allí y pulse <b>Submit</b>. No se adjunta nada sobre su equipo. La solicitud es una página pública: deje Contacto vacío salvo que le parezca bien que se vea allí."
+ "Tell us what you would like LumaCryst to do. This opens a pre-filled request on GitHub in your browser; nothing is sent until you review it there and click <b>Submit</b>. Nothing about your machine is attached. The request is a public page: leave Contact empty unless you are happy for it to be seen there.": "Díganos qué le gustaría que LumaCryst hiciera. Esto abre una solicitud ya rellenada en GitHub en su navegador; no se envía nada hasta que la revise allí y pulse <b>Submit</b>. No se adjunta nada sobre su equipo. La solicitud es una página pública: deje Contacto vacío salvo que le parezca bien que se vea allí.",
+ "Bicrystal": "Bicristal",
+ "Boundaries normal to": "Fronteras perpendiculares a",
+ "Box (x, y, z)": "Caja (x, y, z)",
+ "Merge distance": "Distancia de fusión",
+ "Misorientation angle": "Ángulo de desorientación",
+ "Rotation axis": "Eje de rotación",
+ "Fit the box to the crystal along the rotation axis": "Ajustar la caja al cristal a lo largo del eje de rotación",
+ "Of two atoms closer than this across a boundary one is removed; automatic is 0.7 of the crystal's nearest-neighbour distance": "De dos átomos más cercanos que esto a través de una frontera se elimina uno; automático es 0,7 veces la distancia al vecino más próximo del cristal",
+ "Turn the two grains by half the angle each, in opposite senses": "Girar cada uno de los dos granos la mitad del ángulo, en sentidos opuestos",
+ "Two grains of the open crystal with flat boundaries, turned against each other by any angle about x, y or z: tilt or twist (B26). For a boundary that is periodic along itself, use Grain Boundary": "Dos granos del cristal abierto con fronteras planas, girados uno respecto al otro un ángulo cualquiera alrededor de x, y o z: inclinación o torsión (B26). Para una frontera periódica en su plano, use Frontera de grano"
 }

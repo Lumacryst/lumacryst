@@ -981,6 +981,54 @@ class BuildPolycrystal(Step):
 
 @register_step
 @dataclass(frozen=True)
+class BuildBicrystal(Step):
+    """Two grains of the open crystal with flat boundaries, at any angle (B26):
+    see ``builders.polycrystal.bicrystal``."""
+
+    type_name: ClassVar[str] = "build_bicrystal"
+    box: tuple[float, float, float] = (80.0, 40.0, 40.0)
+    normal: str = "x"
+    axis: str = "z"
+    angle: float = 20.0
+    symmetric: bool = True
+    fit: bool = True
+    merge: float = 0.0
+
+    def __post_init__(self):
+        object.__setattr__(self, "box", tuple(float(v) for v in self.box))
+
+    def _arguments(self) -> dict:
+        return dict(box=self.box, normal=self.normal, axis=self.axis, angle=float(self.angle),
+                    symmetric=bool(self.symmetric), fit=bool(self.fit),
+                    merge=float(self.merge) if self.merge else None)  # fmt: skip
+
+    def apply(self, data):
+        from lumacryst.builders.polycrystal import PolycrystalError, bicrystal
+
+        s = _structure(data)
+        if not s.has_cell:
+            raise StepError("a bicrystal is built from a periodic crystal")
+        try:
+            atoms, report = bicrystal(s, **self._arguments())
+        except PolycrystalError as error:
+            raise StepError(str(error)) from error
+        out = _rebuild(data, atoms, magnetism=None)
+        return out.replace(metadata={**out.metadata, "bicrystal": report.summary()})
+
+    def python(self):
+        arguments = ", ".join(f"{k}={v!r}" for k, v in self._arguments().items())
+        return [
+            "from lumacryst.builders.polycrystal import bicrystal",
+            f"atoms, report = bicrystal(atoms, {arguments})",
+        ]
+
+    def describe(self):
+        kind = "Twist" if self.axis == self.normal else "Tilt"
+        return f"{kind} bicrystal: {float(self.angle):g}° about {self.axis}"
+
+
+@register_step
+@dataclass(frozen=True)
 class Wrap(Step):
     """Move atoms back into the unit cell along periodic directions (B14)."""
 

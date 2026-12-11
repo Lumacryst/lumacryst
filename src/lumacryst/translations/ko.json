@@ -1814,5 +1814,15 @@
  "Optional: a name or e-mail, to be told or credited when it is built": "선택 사항: 구현되면 알림을 받거나 이름이 언급되도록 이름 또는 이메일",
  "Set (h k l) and the distance to the lattice plane that best passes through the atoms selected in the view (three or more)": "(h k l)과 거리를 보기에서 선택한 원자(세 개 이상)를 가장 잘 지나는 격자면으로 설정합니다",
  "Show this plane in the view without adding it to the list": "이 면을 목록에 추가하지 않고 보기에 표시합니다",
- "Tell us what you would like LumaCryst to do. This opens a pre-filled request on GitHub in your browser; nothing is sent until you review it there and click <b>Submit</b>. Nothing about your machine is attached. The request is a public page: leave Contact empty unless you are happy for it to be seen there.": "LumaCryst에 바라는 기능을 알려 주세요. 브라우저에서 GitHub에 미리 작성된 요청이 열리며, 거기서 검토하고 <b>Submit</b>을 누르기 전에는 아무것도 전송되지 않습니다. 사용자의 컴퓨터에 관한 정보는 첨부되지 않습니다. 요청은 공개 페이지입니다. 공개되어도 괜찮은 경우가 아니면 연락처를 비워 두세요."
+ "Tell us what you would like LumaCryst to do. This opens a pre-filled request on GitHub in your browser; nothing is sent until you review it there and click <b>Submit</b>. Nothing about your machine is attached. The request is a public page: leave Contact empty unless you are happy for it to be seen there.": "LumaCryst에 바라는 기능을 알려 주세요. 브라우저에서 GitHub에 미리 작성된 요청이 열리며, 거기서 검토하고 <b>Submit</b>을 누르기 전에는 아무것도 전송되지 않습니다. 사용자의 컴퓨터에 관한 정보는 첨부되지 않습니다. 요청은 공개 페이지입니다. 공개되어도 괜찮은 경우가 아니면 연락처를 비워 두세요.",
+ "Bicrystal": "쌍결정",
+ "Boundaries normal to": "경계의 법선 방향",
+ "Box (x, y, z)": "상자 (x, y, z)",
+ "Merge distance": "병합 거리",
+ "Misorientation angle": "어긋남 각도",
+ "Rotation axis": "회전축",
+ "Fit the box to the crystal along the rotation axis": "회전축 방향으로 상자를 결정에 맞추기",
+ "Of two atoms closer than this across a boundary one is removed; automatic is 0.7 of the crystal's nearest-neighbour distance": "경계를 사이에 두고 이보다 가까운 두 원자 중 하나를 제거합니다. 자동은 결정의 최근접 이웃 거리의 0.7배입니다",
+ "Turn the two grains by half the angle each, in opposite senses": "두 결정립을 각각 절반 각도씩 반대 방향으로 회전",
+ "Two grains of the open crystal with flat boundaries, turned against each other by any angle about x, y or z: tilt or twist (B26). For a boundary that is periodic along itself, use Grain Boundary": "열린 결정의 두 결정립을 평평한 경계로 나누고 x, y 또는 z 축을 중심으로 임의의 각도만큼 서로 회전시킵니다: 기울임 또는 비틀림 (B26). 경계면을 따라 주기적인 경계는 결정립계를 사용하십시오"
 }

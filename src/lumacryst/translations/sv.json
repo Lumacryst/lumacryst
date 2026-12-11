@@ -1814,5 +1814,15 @@
  "Optional: a name or e-mail, to be told or credited when it is built": "Valfritt: ett namn eller en e-postadress, för att bli meddelad eller omnämnd när det är byggt",
  "Set (h k l) and the distance to the lattice plane that best passes through the atoms selected in the view (three or more)": "Ställ in (h k l) och avståndet till det gitterplan som bäst går genom de atomer som är markerade i vyn (tre eller fler)",
  "Show this plane in the view without adding it to the list": "Visa det här planet i vyn utan att lägga till det i listan",
- "Tell us what you would like LumaCryst to do. This opens a pre-filled request on GitHub in your browser; nothing is sent until you review it there and click <b>Submit</b>. Nothing about your machine is attached. The request is a public page: leave Contact empty unless you are happy for it to be seen there.": "Berätta vad du vill att LumaCryst ska kunna göra. Detta öppnar en förifylld förfrågan på GitHub i din webbläsare; inget skickas förrän du har granskat den där och klickat på <b>Submit</b>. Inget om din dator bifogas. Förfrågan är en offentlig sida: lämna Kontakt tomt om du inte vill att det ska synas där."
+ "Tell us what you would like LumaCryst to do. This opens a pre-filled request on GitHub in your browser; nothing is sent until you review it there and click <b>Submit</b>. Nothing about your machine is attached. The request is a public page: leave Contact empty unless you are happy for it to be seen there.": "Berätta vad du vill att LumaCryst ska kunna göra. Detta öppnar en förifylld förfrågan på GitHub i din webbläsare; inget skickas förrän du har granskat den där och klickat på <b>Submit</b>. Inget om din dator bifogas. Förfrågan är en offentlig sida: lämna Kontakt tomt om du inte vill att det ska synas där.",
+ "Bicrystal": "Bikristall",
+ "Boundaries normal to": "Gränser vinkelräta mot",
+ "Box (x, y, z)": "Låda (x, y, z)",
+ "Merge distance": "Sammanslagningsavstånd",
+ "Misorientation angle": "Missorienteringsvinkel",
+ "Rotation axis": "Rotationsaxel",
+ "Fit the box to the crystal along the rotation axis": "Anpassa lådan till kristallen längs rotationsaxeln",
+ "Of two atoms closer than this across a boundary one is removed; automatic is 0.7 of the crystal's nearest-neighbour distance": "Av två atomer som ligger närmare varandra än detta över en gräns tas den ena bort; automatiskt är 0,7 av kristallens närmaste grannavstånd",
+ "Turn the two grains by half the angle each, in opposite senses": "Vrid de två kornen halva vinkeln vardera, åt motsatta håll",
+ "Two grains of the open crystal with flat boundaries, turned against each other by any angle about x, y or z: tilt or twist (B26). For a boundary that is periodic along itself, use Grain Boundary": "Två korn av den öppna kristallen med plana gränser, vridna mot varandra med valfri vinkel kring x, y eller z: tilt eller twist (B26). För en gräns som är periodisk i sitt plan, använd Korngräns"
 }

@@ -2,7 +2,7 @@
 
 # Every tool
 
-All 246 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
+All 247 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
 
 Tools that cannot be used on what is open are greyed out; their tooltip says what they need. **Ctrl+K** (Find Tool) searches all of them by name.
 
@@ -200,6 +200,7 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 | **Moiré Bilayer** | Twisted bilayers at the angles that fit (B23) |  |
 | **Interface** | Lattice-matched heterostructures, ranked by the strain they cost (B17) |  |
 | **vdW Stack** | Stack 2D layers: AA, AB, AC or a shift of your own (B24) |  |
+| **Bicrystal** | Two grains of the open crystal with flat boundaries, turned against each other by any angle about x, y or z: tilt or twist (B26). For a boundary that is periodic along itself, use Grain Boundary |  |
 
 ### Build: Deform
 

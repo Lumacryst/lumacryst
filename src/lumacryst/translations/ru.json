@@ -1814,5 +1814,15 @@
  "Optional: a name or e-mail, to be told or credited when it is built": "Необязательно: имя или e-mail, чтобы вам сообщили или упомянули вас, когда это будет сделано",
  "Set (h k l) and the distance to the lattice plane that best passes through the atoms selected in the view (three or more)": "Задать (h k l) и расстояние для плоскости решётки, лучше всего проходящей через выбранные в окне атомы (три и более)",
  "Show this plane in the view without adding it to the list": "Показать эту плоскость в окне, не добавляя её в список",
- "Tell us what you would like LumaCryst to do. This opens a pre-filled request on GitHub in your browser; nothing is sent until you review it there and click <b>Submit</b>. Nothing about your machine is attached. The request is a public page: leave Contact empty unless you are happy for it to be seen there.": "Расскажите, что вы хотели бы видеть в LumaCryst. В браузере откроется заранее заполненный запрос на GitHub; ничего не отправляется, пока вы не проверите его там и не нажмёте <b>Submit</b>. Сведения о вашем компьютере не прилагаются. Запрос — общедоступная страница: оставьте поле «Контакт» пустым, если не хотите, чтобы оно было там видно."
+ "Tell us what you would like LumaCryst to do. This opens a pre-filled request on GitHub in your browser; nothing is sent until you review it there and click <b>Submit</b>. Nothing about your machine is attached. The request is a public page: leave Contact empty unless you are happy for it to be seen there.": "Расскажите, что вы хотели бы видеть в LumaCryst. В браузере откроется заранее заполненный запрос на GitHub; ничего не отправляется, пока вы не проверите его там и не нажмёте <b>Submit</b>. Сведения о вашем компьютере не прилагаются. Запрос — общедоступная страница: оставьте поле «Контакт» пустым, если не хотите, чтобы оно было там видно.",
+ "Bicrystal": "Бикристалл",
+ "Boundaries normal to": "Границы перпендикулярны",
+ "Box (x, y, z)": "Ячейка (x, y, z)",
+ "Merge distance": "Расстояние слияния",
+ "Misorientation angle": "Угол разориентации",
+ "Rotation axis": "Ось вращения",
+ "Fit the box to the crystal along the rotation axis": "Подогнать ячейку под кристалл вдоль оси вращения",
+ "Of two atoms closer than this across a boundary one is removed; automatic is 0.7 of the crystal's nearest-neighbour distance": "Из двух атомов, расположенных через границу ближе этого расстояния, один удаляется; автоматически — 0,7 расстояния до ближайшего соседа в кристалле",
+ "Turn the two grains by half the angle each, in opposite senses": "Повернуть каждое из двух зёрен на половину угла в противоположные стороны",
+ "Two grains of the open crystal with flat boundaries, turned against each other by any angle about x, y or z: tilt or twist (B26). For a boundary that is periodic along itself, use Grain Boundary": "Два зерна открытого кристалла с плоскими границами, повёрнутые друг относительно друга на любой угол вокруг x, y или z: наклон или кручение (B26). Для границы, периодичной в своей плоскости, используйте «Граница зёрен»"
 }
