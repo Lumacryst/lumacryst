@@ -74,7 +74,7 @@ class MagnetismWindow(QWidget):
         for w in (self.show_arrows, self.scale):
             (w.toggled if w is self.show_arrows else w.valueChanged).connect(self._arrows)
         self.export = QPushButton("Export CSV…")
-        self.export.clicked.connect(self.export_csv)
+        self.export.clicked.connect(lambda: self.export_csv())
 
         controls = QHBoxLayout()
         controls.addWidget(self.show_arrows)

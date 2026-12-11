@@ -48,7 +48,7 @@ class PropertiesWindow(QWidget):
         self.colour = QPushButton("Colour By This")
         self.colour.clicked.connect(self.colour_by)
         self.set_selected = QPushButton("Set for Selected Atoms…")
-        self.set_selected.clicked.connect(self.set_for_selection)
+        self.set_selected.clicked.connect(lambda: self.set_for_selection())
         self.remove = QPushButton("Remove")
         self.remove.clicked.connect(self.remove_property)
         load = QPushButton("Import…")
