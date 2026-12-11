@@ -1773,3 +1773,79 @@ def test_the_launcher_stands_in_for_python_while_pip_runs(monkeypatch, tmp_path,
     assert child.dispatch(["lumacryst"]) == 2
     assert child.dispatch(["lumacryst", "--safe-mode"]) == 2
     assert os.environ.get(child.AS_PYTHON_ENV) == "1"
+
+
+def test_space_filling_atoms_touch_in_a_solid():
+    """With van der Waals radii the atoms of a metal ran into each other (tungsten
+    was drawn 2.6 A wide in a lattice with 1.37 A to the middle of a bond), and a
+    grain boundary could not be read. In a solid, nearest neighbours just touch; a
+    molecule keeps van der Waals radii."""
+    import numpy as np
+    from ase import Atoms
+    from ase.build import molecule
+
+    from lumacryst.core.data import Structure
+    from lumacryst.visual.build import Style, atom_radii, is_solid, touching_scale
+
+    style = Style(mode="space-filling")
+
+    def radii(atoms):
+        s = Structure.from_ase(atoms)
+        return atom_radii(np.asarray(s.numbers), style, s)
+
+    for atoms, apart in (
+        (bulk("W", cubic=True), 3.165 * 3**0.5 / 2),
+        (bulk("Cu"), 3.61 / 2**0.5),  # one atom in the cell: its neighbours are images
+        (bulk("Si"), 5.43 * 3**0.5 / 4),
+        (bulk("Fe", cubic=True) * (18, 18, 18), 2.87 * 3**0.5 / 2),  # sampled, not all
+    ):
+        assert radii(atoms) == pytest.approx(apart / 2, rel=0.01), atoms.get_chemical_formula()
+    salt = radii(bulk("NaCl", "rocksalt", a=5.64))
+    assert salt.sum() == pytest.approx(2.82, rel=0.01) and salt[0] > salt[1]  # Na, Cl
+
+    # a slab is a solid; a molecule is not, and neither is a single atom in a box
+    slab = bulk("Al", cubic=True) * (2, 2, 2)
+    slab.pbc = (True, True, False)
+    assert radii(slab)[0] == pytest.approx(4.05 / 2**0.5 / 2, rel=0.01)
+    water = Structure.from_ase(molecule("H2O"))
+    assert not is_solid(water)
+    assert list(radii(molecule("H2O"))) == pytest.approx([1.52, 1.2, 1.2])
+    # atoms far apart never grow beyond their van der Waals size
+    gas = Atoms("Ar2", positions=[(0, 0, 0), (9, 0, 0)], cell=[30, 30, 30], pbc=True)
+    assert list(radii(gas)) == pytest.approx([1.88, 1.88])
+    assert touching_scale(Structure.from_ase(Atoms("Ar"))) is None
+    # the other styles are as they were
+    s = Structure.from_ase(bulk("W", cubic=True))
+    balls = Style(mode="ball-and-stick")
+    assert list(atom_radii(np.asarray(s.numbers), balls, s)) == list(
+        atom_radii(np.asarray(s.numbers), balls)
+    )
+
+
+def test_a_structure_built_large_is_solid_too(window, tmp_path, monkeypatch):
+    """The polycrystal builder's result was still seen through: only a structure
+    *opened* large was switched to full-size atoms, not one that grew by an edit."""
+    from lumacryst.gui import main_window as mw
+    from lumacryst.pipeline.steps import Supercell
+
+    monkeypatch.setenv("LUMACRYST_CONFIG_DIR", str(tmp_path / "config"))
+    monkeypatch.setattr(mw, "SOLID_FROM_ATOMS", 400)
+    window.close_all_tabs()
+    window.set_style(mode="ball-and-stick")
+    small = tmp_path / "small.vasp"
+    write(small, bulk("Fe", cubic=True), format="vasp")
+    window.open_file(small)
+    assert window.style_.mode == "ball-and-stick"
+    assert window.apply_step(Supercell((6, 6, 6)))  # 432 atoms
+    assert window.style_.mode == "space-filling" and window._session.solid_from == "ball-and-stick"
+    assert window.actions["view.style.space-filling"].isChecked()
+    window.undo()  # small again: as the user likes it
+    assert window.style_.mode == "ball-and-stick" and window._session.solid_from is None
+    window.redo()
+    assert window.style_.mode == "space-filling"
+    # a style chosen for the large structure survives the next edit
+    window.set_style(mode="ball-and-stick")
+    assert window.apply_step(Supercell((1, 1, 2)))
+    assert window.style_.mode == "ball-and-stick"
+    window.close_all_tabs()
+    window.set_style(mode="ball-and-stick")
