@@ -312,6 +312,9 @@ def standard_commands() -> list[Command]:
           "Fix the selected atoms (selective dynamics)", "B13", SEL),
         C("build.transform", "Move / Rotate / Mirror", "Build", "Edit", "rotate-3d",
           "Move, rotate or mirror the selected atoms", SEL, size="small"),
+        C("build.cell", "Edit Cell", "Build", "Edit", "scaling",
+          "Set the cell's lengths and angles, with the atoms carried along or left "
+          "where they are (B12)", S),
         C("build.strain", "Strain", "Build", "Edit", "move-diagonal",
           "Stretch, compress or shear the cell", CELL, size="small"),
         C("build.stress", "Apply Stress", "Build", "Edit", "gauge",
@@ -395,6 +398,10 @@ def standard_commands() -> list[Command]:
         C("surface.surface_energy", "Surface Energy", "Surface", "Energetics", "land-plot",
           "Surface energy from slab and bulk energies, converged against thickness (D19)",
           size="large"),
+        C("surface.boundary_energy", "Grain-Boundary Energy", "Surface", "Energetics",
+          "fold-horizontal",
+          "Grain-boundary energy from the energies of bicrystal cells and the bulk, for "
+          "one boundary or a scan of rigid shifts (D19)"),
         C("surface.adsorption_energy", "Adsorption Energy", "Surface", "Energetics", "anchor",
           "Adsorption energy per adsorbate against coverage, average and differential (D20)"),
         C("surface.phase_diagram", "Surface Phase Diagram", "Surface", "Energetics",

@@ -140,6 +140,88 @@ def surface_energy(units, energies, area: float, bulk_energy: float | None = Non
     return SurfaceEnergy(n, e, float(area), bulk_energy, direct, fitted, bulk_fitted, rms, notes)
 
 
+@dataclass
+class BoundaryEnergy:
+    """Grain-boundary energies of one or more cells (``boundary_energy``)."""
+
+    labels: list[str]
+    atoms: np.ndarray  # bulk units in each cell
+    energies: np.ndarray  # eV
+    area: float  # Å², of one boundary
+    bulk: float  # eV per bulk unit
+    boundaries: int  # in the cell: 2 when periodic across the boundary, else 1
+    gamma: np.ndarray  # eV/Å²
+    notes: list[str] = field(default_factory=list)
+
+    @property
+    def lowest(self) -> int:
+        return int(np.argmin(self.gamma))
+
+    def summary(self) -> str:
+        lines = [
+            f"Area of one boundary {self.area:.4f} Å²; {self.boundaries} "
+            f"{'boundaries' if self.boundaries > 1 else 'boundary'} in the cell; bulk energy "
+            f"{self.bulk:.6f} eV per unit."
+        ]
+        for label, n, e, g in zip(self.labels, self.atoms, self.energies, self.gamma, strict=True):
+            lines.append(
+                f"  {label}: {n:g} units, {e:.6f} eV   {g:.5f} eV/Å² = "
+                f"{g * EV_A2_TO_J_M2:.4f} J/m² = {1000 * g * EV_A2_TO_J_M2:.1f} mJ/m²"
+            )
+        if len(self.gamma) > 1:
+            k = self.lowest
+            lines.append(
+                f"Lowest: {self.labels[k]}, {self.gamma[k] * EV_A2_TO_J_M2:.4f} J/m²; the others "
+                f"are up to {(self.gamma.max() - self.gamma[k]) * EV_A2_TO_J_M2:.4f} J/m² above it."
+            )
+        return "\n".join([*lines, *self.notes])
+
+
+def boundary_energy(atoms, energies, area: float, bulk_energy: float, boundaries: int = 2,
+                    labels=None) -> BoundaryEnergy:  # fmt: skip
+    """Grain-boundary energy, gamma = (E − N·E_bulk) / (n·A).
+
+    ``atoms`` is how many bulk units (atoms, or formula units, whichever
+    ``bulk_energy`` is per) each cell holds, ``area`` the area of one boundary and
+    ``boundaries`` how many the cell holds: a cell that is periodic across the
+    boundary has two (as Build → Bicrystal and Grain Boundary make them), one with
+    vacuum there has one boundary and two free surfaces, whose energy is then in the
+    number as well. The bulk energy must come from a run with the same settings; an
+    error in it grows with the size of the cell.
+    """
+    n = np.atleast_1d(np.asarray(atoms, float))
+    e = np.atleast_1d(np.asarray(energies, float))
+    if n.shape != e.shape or n.ndim != 1 or len(n) == 0:
+        raise EnergeticsError("give one energy for each cell")
+    if not area > 0:
+        raise EnergeticsError("the area of the boundary must be positive")
+    if np.any(n <= 0):
+        raise EnergeticsError("a cell holds a positive number of bulk units")
+    if boundaries not in (1, 2):
+        raise EnergeticsError("a cell holds one boundary or two")
+    gamma = (e - n * float(bulk_energy)) / (int(boundaries) * float(area))
+    names = list(labels) if labels is not None else [f"row {k + 1}" for k in range(len(n))]
+    result = BoundaryEnergy(names, n, e, float(area), float(bulk_energy), int(boundaries), gamma)
+    if np.any(gamma < -1e-6):
+        result.notes.append(
+            "A negative boundary energy means the bulk energy does not belong to these runs "
+            "(another cutoff, k-mesh or potential), or the cell holds another number of "
+            "units than was typed."
+        )
+    if boundaries == 1:
+        result.notes.append(
+            "With one boundary the cell has free surfaces too, and their energy is part of "
+            "these numbers."
+        )
+    return result
+
+
+def parse_boundaries(text: str):
+    """Lines of ``[label] units energy`` → (labels, units, energies)."""
+    rows = _rows(text, 2, "a label, the number of bulk units and the cell's energy")
+    return [r[0] for r in rows], np.array([r[1] for r in rows]), np.array([r[2] for r in rows])
+
+
 def parse_slabs(text: str) -> tuple[np.ndarray, np.ndarray]:
     """Lines of ``units energy`` (anything after a # is a comment)."""
     rows = _rows(text, 2, "the number of bulk units and the slab's energy")

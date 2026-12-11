@@ -424,8 +424,69 @@ def test_a_bicrystal_is_two_grains_with_flat_boundaries_at_the_angle_asked():
     tilted = bulk("Cu", cubic=True, a=a)
     tilted.rotate(17.0, "x", rotate_cell=True)
     _, loose = bicrystal(Structure.from_ase(tilted), box=(40.0, 20.0, 20.0), angle=10.0)
-    assert loose.period == 0 and any("Orient Crystal" in w for w in loose.warnings)
+    assert loose.period == 0 and any("[u v w]" in w for w in loose.warnings)
     with pytest.raises(PolycrystalError):
         bicrystal(crystal, axis="a")
     with pytest.raises(PolycrystalError):
         bicrystal(crystal, box=(40.0, 0.0, 20.0))
+
+
+def test_a_bicrystal_takes_a_lattice_direction_a_shift_and_a_grid_of_shifts(tmp_path):
+    from ase.io import read
+
+    from lumacryst.builders.polycrystal import bicrystal, orientation, write_shift_grid
+
+    a = 3.61
+    crystal = Structure.from_ase(bulk("Cu", cubic=True, a=a))
+    turn, reference = orientation(crystal.cell, (1, 1, 0), "z", "x")
+    assert reference == (0, 0, 1)  # the shortest perpendicular, chosen and reported
+    assert np.allclose(turn @ turn.T, np.eye(3)) and np.linalg.det(turn) == pytest.approx(1.0)
+    assert np.allclose(turn @ np.array([1, 1, 0]) / 2**0.5, [0, 0, 1])
+    assert np.allclose(turn @ np.array([0, 0, 1.0]), [1, 0, 0])
+    _, report = bicrystal(crystal, box=(50.0, 24.0, 16.0), angle=30.0, direction=(1, 1, 0))
+    assert report.direction == (1, 1, 0) and report.reference == (0, 0, 1) and report.across == "x"
+    assert report.box[2] == pytest.approx(3 * a * 2**0.5)  # whole repeats of [1 1 0]
+    assert "[1 1 0] along z" in report.summary()
+    # a twist boundary: the reference goes along the next box axis
+    _, twist = bicrystal(crystal, box=(40.0, 20.0, 20.0), normal="z", axis="z", angle=10.0,
+                         direction=(1, 1, 1), reference=(1, -1, 0))  # fmt: skip
+    assert twist.kind == "twist" and twist.across == "x"
+    with pytest.raises(PolycrystalError, match="perpendicular"):
+        bicrystal(crystal, direction=(1, 1, 0), reference=(1, 1, 1))
+    with pytest.raises(PolycrystalError, match="needs the first"):
+        bicrystal(crystal, reference=(1, 0, 0))
+    with pytest.raises(PolycrystalError, match="whole numbers"):
+        bicrystal(crystal, direction=(0, 0, 0))
+
+    _, moved = bicrystal(crystal, box=(50.0, 24.0, 16.0), angle=30.0, shift=(0.0, 0.5, 0.25))
+    assert moved.shift == (0.0, 0.5, 0.25) and "shifted by (0.000, 0.500, 0.250)" in moved.summary()
+
+    paths = write_shift_grid(crystal, tmp_path / "scan", counts=(2, 3), spans=(1.2, 0.9),
+                             fmt="extxyz", box=(40.0, 20.0, 12.0), angle=20.0)  # fmt: skip
+    assert [p.name for p in paths][:2] == ["shift_0_0.extxyz", "shift_0_1.extxyz"]
+    assert len(paths) == 6 and all(len(read(p)) > 500 for p in paths)
+    lines = (tmp_path / "scan" / "shifts.csv").read_text().splitlines()
+    assert lines[0] == "file,shift_y_A,shift_z_A,atoms"
+    assert lines[1].startswith("shift_0_0.extxyz,0.000000,0.000000,")
+    assert lines[6].startswith("shift_1_2.extxyz,0.600000,0.600000,")
+    with pytest.raises(PolycrystalError):
+        write_shift_grid(crystal, tmp_path / "scan", counts=(30, 30), angle=20.0)
+
+
+def test_grain_boundary_energy_is_the_excess_per_area():
+    from lumacryst.analysis import surface_energetics as se
+
+    labels, units, energies = se.parse_boundaries("shift 0  100  -349.0\nshift 1  100  -349.5\n")
+    assert labels == ["shift 0", "shift 1"]
+    found = se.boundary_energy(units, energies, 50.0, -3.5, labels=labels)
+    assert found.gamma == pytest.approx([0.01, 0.005])  # (E - N e) / 2A, eV/Å²
+    assert found.lowest == 1
+    text = found.summary()
+    assert "0.0801 J/m²" in text and "Lowest: shift 1" in text and "two" not in text.lower()
+    one = se.boundary_energy([100], [-349.0], 50.0, -3.5, boundaries=1)
+    assert one.gamma[0] == pytest.approx(0.02) and "free surfaces" in one.summary()
+    wrong = se.boundary_energy([100], [-351.0], 50.0, -3.5)
+    assert wrong.gamma[0] < 0 and "does not belong" in wrong.summary()
+    for bad in (dict(area=0.0), dict(boundaries=3)):
+        with pytest.raises(se.EnergeticsError):
+            se.boundary_energy([100], [-349.0], **{"area": 50.0, "bulk_energy": -3.5, **bad})

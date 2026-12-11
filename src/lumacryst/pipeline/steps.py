@@ -993,14 +993,31 @@ class BuildBicrystal(Step):
     symmetric: bool = True
     fit: bool = True
     merge: float = 0.0
+    #: Rigid shift of the second grain's lattice, Å along the box axes.
+    shift: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    #: Lattice directions put along the rotation axis and across it first (or None).
+    direction: tuple[int, int, int] | None = None
+    reference: tuple[int, int, int] | None = None
 
     def __post_init__(self):
         object.__setattr__(self, "box", tuple(float(v) for v in self.box))
+        object.__setattr__(self, "shift", tuple(float(v) for v in self.shift))
+        for name in ("direction", "reference"):
+            value = getattr(self, name)
+            if value is not None:
+                object.__setattr__(self, name, tuple(int(v) for v in value))
 
     def _arguments(self) -> dict:
-        return dict(box=self.box, normal=self.normal, axis=self.axis, angle=float(self.angle),
-                    symmetric=bool(self.symmetric), fit=bool(self.fit),
-                    merge=float(self.merge) if self.merge else None)  # fmt: skip
+        out = dict(box=self.box, normal=self.normal, axis=self.axis, angle=float(self.angle),
+                   symmetric=bool(self.symmetric), fit=bool(self.fit),
+                   merge=float(self.merge) if self.merge else None)  # fmt: skip
+        if any(self.shift):
+            out["shift"] = self.shift
+        if self.direction is not None:
+            out["direction"] = self.direction
+            if self.reference is not None:
+                out["reference"] = self.reference
+        return out
 
     def apply(self, data):
         from lumacryst.builders.polycrystal import PolycrystalError, bicrystal
@@ -1024,7 +1041,74 @@ class BuildBicrystal(Step):
 
     def describe(self):
         kind = "Twist" if self.axis == self.normal else "Tilt"
-        return f"{kind} bicrystal: {float(self.angle):g}° about {self.axis}"
+        about = self.axis
+        if self.direction is not None:
+            about = "[{} {} {}]".format(*self.direction)
+        return f"{kind} bicrystal: {float(self.angle):g}° about {about}"
+
+
+@register_step
+@dataclass(frozen=True)
+class SetCell(Step):
+    """Set the cell to given lengths and angles (B12): a, b, c in Å, alpha, beta,
+    gamma in degrees. The cell keeps its orientation in space. With ``scale_atoms``
+    the atoms keep their fractional coordinates (the crystal is strained); without,
+    they keep their places in space (a box changed round the same atoms)."""
+
+    type_name: ClassVar[str] = "set_cell"
+    lengths: tuple[float, float, float] = (1.0, 1.0, 1.0)
+    angles: tuple[float, float, float] = (90.0, 90.0, 90.0)
+    scale_atoms: bool = True
+
+    def __post_init__(self):
+        object.__setattr__(self, "lengths", tuple(float(v) for v in self.lengths))
+        object.__setattr__(self, "angles", tuple(float(v) for v in self.angles))
+
+    def new_cell(self, cell) -> np.ndarray:
+        from ase.cell import Cell
+
+        if min(self.lengths) <= 0:
+            raise StepError("the three lengths must be positive")
+        alpha, beta, gamma = self.angles
+        if not all(0 < v < 180 for v in self.angles) or not (
+            alpha + beta + gamma < 360
+            and alpha < beta + gamma
+            and beta < alpha + gamma
+            and gamma < alpha + beta
+        ):
+            raise StepError("no cell has these three angles")
+        old = np.asarray(cell, float).reshape(3, 3)
+        new = np.asarray(Cell.fromcellpar([*self.lengths, *self.angles]), float)
+        if abs(float(np.linalg.det(old))) < 1e-9:
+            return new
+        # the same orientation as the cell it replaces: old = standard(old) @ turn
+        standard = np.asarray(Cell.fromcellpar(Cell(old).cellpar()), float)
+        turn = np.linalg.solve(standard, old)
+        return new @ turn
+
+    def apply(self, data):
+        s = _structure(data)
+        atoms = s.to_ase()
+        if not s.has_cell and self.scale_atoms:
+            raise StepError("there is no cell to scale the atoms with: untick that box")
+        atoms.set_cell(self.new_cell(atoms.cell), scale_atoms=bool(self.scale_atoms and s.has_cell))
+        if not s.has_cell:
+            atoms.pbc = True
+        return _rebuild(data, atoms)
+
+    def python(self):
+        a, b, c = self.lengths
+        al, be, ga = self.angles
+        return [
+            "from lumacryst.pipeline.steps import SetCell",
+            f"atoms.set_cell(SetCell(({a!r}, {b!r}, {c!r}), ({al!r}, {be!r}, {ga!r})).new_cell("
+            f"atoms.cell), scale_atoms={bool(self.scale_atoms)!r})",
+        ]
+
+    def describe(self):
+        a, b, c = self.lengths
+        al, be, ga = self.angles
+        return f"Cell: {a:g} × {b:g} × {c:g} Å, {al:g}° {be:g}° {ga:g}°"
 
 
 @register_step

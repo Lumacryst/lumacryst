@@ -41,10 +41,12 @@ molecule in 2D and builds it in 3D.
 - **Build → vdW Stack** stacks 2D layers AA, AB, AC or by a shift of your own.
 - **Build → Bicrystal** makes two grains with flat boundaries at any angle you type,
   about x, y or z: a tilt boundary when the axis lies in the boundary, a twist
-  boundary when it is the normal. The crystal is used as it is oriented, so
-  **Build → Orient Crystal** comes first for an axis such as [110]. Such a boundary
-  does not in general repeat along itself; **Build → Grain Boundary** makes the
-  ones that do.
+  boundary when it is the normal. Type a lattice direction such as `1 1 0` to have
+  it lie along the rotation axis (and a second one across it); left empty, the
+  crystal is used as it is oriented. The second grain can be shifted rigidly, and
+  *Save a Grid of Shifts* writes the bicrystal at a grid of such shifts to run and
+  compare in **Surface → Grain-Boundary Energy**. Such a boundary does not in
+  general repeat along itself; **Build → Grain Boundary** makes the ones that do.
 - **Build → Roll / Bend** and **Build → Twist** deform a sheet or a wire.
 
 ## Defects
@@ -77,6 +79,7 @@ Select atoms first where a tool acts on a selection.
 | **Build → Move / Rotate / Mirror** | Moves, turns or mirrors the selection by numbers |
 | **G** and **R** in the view | Move and turn the selection with the mouse (Enter accepts, Esc cancels) |
 | **Build → Fix Selected**, **Build → Constraints** | Fixes atoms, or holds them to a line, a plane or a spring |
+| **Build → Edit Cell** | Sets a, b, c and the three angles directly, carrying the atoms along or leaving them where they are |
 | **Build → Strain**, **Build → Apply Stress** | Deforms the cell by a strain, or by what a stress causes |
 | **Build → Merge** | Stacks another structure on this one, or merges it in |
 | **Build → Fill a Region** | Fills the cell, or the vacuum above a slab, with atoms or molecules to a density |

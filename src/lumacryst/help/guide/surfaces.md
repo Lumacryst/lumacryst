@@ -43,6 +43,7 @@ paste the numbers; the window shows the formula it uses.
 | Tool | Gives |
 |---|---|
 | **Surface → Surface Energy** | Surface energy from slab and bulk energies, converged against thickness |
+| **Surface → Grain-Boundary Energy** | Grain-boundary energy from the energies of bicrystal cells and the bulk energy per atom; one line per cell, so a scan of shifts shows which is lowest |
 | **Surface → Adsorption Energy** | Adsorption energy against coverage, average and differential |
 | **Surface → Surface Phase Diagram** | Which coverage is stable against temperature and gas pressure |
 | **Surface → Free-Energy Corrections** | ZPE, heat capacity and entropy terms from vibrational frequencies |
