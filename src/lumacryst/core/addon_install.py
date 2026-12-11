@@ -18,32 +18,100 @@ So it is done in two steps, both pip's own:
    what is missing, at versions that fit the app's (the constraints file);
 2. those exact packages, and nothing else, into the add-ons folder.
 
-Only ready-made packages (wheels) are taken; one that exists only as source is
-reported as such, not attempted.
+Ready-made packages (wheels) are preferred. One that exists only as source is
+prepared by pip if it is pure Python; one that needs a compiler fails with the
+compiler's message.
+
+**The app's own packages always win** (the add-ons folder is last on the import
+path), so a package the app ships is never fetched, even when an add-on asks for
+another version of it: that is noted in the report instead. The constraints file
+pins only the app's compiled packages (numpy, torch, Qt ...), where a wrong version
+cannot work. Pinning everything made pip search for ever: the Materials Project
+client needs botocore, botocore asks for python-dateutil below 3, the app has 4, and
+pip tried two thousand versions of boto3 looking for one that did not mind.
+
+Both steps are pip started as a helper of its own. In a packaged app that is the
+launcher again; see :func:`lumacryst.core.child.own_program` for how it is found.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import tempfile
+from importlib import metadata
 from pathlib import Path
 
 from lumacryst.core import child
 
-COMMON = ("--no-input", "--disable-pip-version-check", "--only-binary", ":all:")
+#: Ready-made packages (wheels) wherever there is one. A package published only as
+#: source is prepared by pip, with the launcher standing in for Python
+#: (``child._as_python``); that works for pure Python, not for one that needs a compiler.
+COMMON = ("--no-input", "--disable-pip-version-check", "--prefer-binary")
 
 
-def needed(report: dict) -> list[str]:
-    """``name==version`` for everything a pip ``--report`` says would be installed."""
+def _key(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def shipped(target: str | Path) -> dict[str, str]:
+    """Name -> version of every installed package that is *not* in the add-ons
+    folder: the application's own, which an add-on must not replace."""
+    target = Path(target).resolve()
+    found: dict[str, str] = {}
+    for dist in metadata.distributions():
+        name = dist.metadata["Name"] if dist.metadata else None
+        if not name or not dist.version:
+            continue
+        try:
+            place = Path(str(dist.locate_file(""))).resolve()
+        except OSError:
+            continue
+        if place != target and target not in place.parents:
+            found.setdefault(_key(name), dist.version)
+    return found
+
+
+def needed(report: dict, shipped: dict[str, str] | None = None) -> list[str]:
+    """``name==version`` for everything a pip ``--report`` says would be installed,
+    without the packages the application ships (``shipped``, see above)."""
     wanted = []
     for item in report.get("install", []) or []:
         meta = item.get("metadata") or {}
         if meta.get("name") and meta.get("version"):
+            if shipped and _key(meta["name"]) in shipped:
+                continue
             wanted.append(f"{meta['name']}=={meta['version']}")
     return wanted
+
+
+def kept(report: dict, shipped: dict[str, str]) -> list[str]:
+    """One line per package the add-on wanted at another version than the app's."""
+    lines = []
+    for item in report.get("install", []) or []:
+        meta = item.get("metadata") or {}
+        mine = shipped.get(_key(meta.get("name") or ""))
+        if mine and mine != meta.get("version"):
+            lines.append(
+                f"{meta['name']}: this add-on asks for {meta['version']}, LumaCryst has "
+                f"{mine} and keeps it."
+            )
+    return lines
+
+
+def say(log: str | None, text: str) -> None:
+    """Tell the user: on standard output, and in the log file the Add-ons window
+    reads (a packaged helper may have no standard output at all)."""
+    print(text, flush=True)
+    if log:
+        try:
+            with open(log, "a", encoding="utf-8") as handle:
+                handle.write(f"LumaCryst: {text}\n")
+        except OSError:
+            pass
 
 
 def resolve_command(packages, constraint: str, report: str, log: str | None) -> list[str]:
@@ -65,29 +133,48 @@ def main(argv=None, run=subprocess.call) -> int:
     parser.add_argument("--log")
     parser.add_argument("packages", nargs="+")
     args = parser.parse_args(argv)
+    try:
+        code = _install(args, run)
+    except Exception:  # whatever it is, the window must be able to show it
+        import traceback
+
+        say(args.log, "the installer itself failed:\n" + traceback.format_exc())
+        return 1
+    # a helper killed by a signal comes back negative, which would leave as 250 or so
+    return code if 0 <= code <= 125 else 1
+
+
+def _install(args, run) -> int:
     with tempfile.TemporaryDirectory(prefix="lumacryst-addon-") as scratch:
         report = Path(scratch) / "report.json"
-        code = run(resolve_command(args.packages, args.constraint, str(report), args.log))
+        code = int(run(resolve_command(args.packages, args.constraint, str(report), args.log)))
         if code != 0:
-            print(
-                "The requirements could not be worked out; nothing was installed. If pip "
-                "says above that there is no matching distribution, the package is only "
-                "published as source code for this Python, which an installed LumaCryst "
-                "cannot build; it needs LumaCryst installed with pip.",
-                flush=True,
+            say(
+                args.log,
+                f"The requirements could not be worked out (pip ended with code {code}); "
+                "nothing was installed. pip's own messages above say which package and "
+                "why. A package that has to be compiled from source code needs LumaCryst "
+                "installed with pip instead.",
             )
-            return int(code)
+            return code
         try:
-            wanted = needed(json.loads(report.read_text(encoding="utf-8")))
+            plan = json.loads(report.read_text(encoding="utf-8"))
         except (OSError, ValueError) as error:
-            print(f"pip's report could not be read ({error}); nothing was installed.", flush=True)
+            say(args.log, f"pip's report could not be read ({error}); nothing was installed.")
             return 1
+    mine = shipped(args.target)
+    wanted = needed(plan, mine)
+    for line in kept(plan, mine):
+        say(args.log, line)
     if not wanted:
-        print("Everything this needs is already installed.", flush=True)
+        say(args.log, "Everything this needs is already installed.")
         return 0
-    print(f"Installing {len(wanted)} package(s): {' '.join(wanted)}", flush=True)
+    say(args.log, f"Installing {len(wanted)} package(s): {' '.join(wanted)}")
     Path(args.target).mkdir(parents=True, exist_ok=True)
-    return int(run(fetch_command(wanted, args.target, args.log)))
+    code = int(run(fetch_command(wanted, args.target, args.log)))
+    if code != 0:
+        say(args.log, f"pip ended with code {code}; the add-on is not complete.")
+    return code
 
 
 if __name__ == "__main__":

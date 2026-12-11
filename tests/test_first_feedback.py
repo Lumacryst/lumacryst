@@ -1387,11 +1387,11 @@ def test_an_add_on_takes_only_what_the_app_does_not_have(monkeypatch, tmp_path):
     # the question is put without --target, so pip sees what the app has
     assert "--dry-run" in asked and "--target" not in asked and asked[-1] == "mp-api"
     assert asked[asked.index("--constraint") + 1] == str(limits)
-    # what is fetched is exactly the answer: no requirements of its own, no source builds
+    # what is fetched is exactly the answer, and no requirements of its own
     assert fetched[-2:] == ["mp-api==0.47.2", "emmet-core==0.88.3"]
     assert "--no-deps" in fetched and fetched[fetched.index("--target") + 1] == str(target)
     for command in ran:
-        assert command[command.index("--only-binary") + 1] == ":all:"
+        assert "--prefer-binary" in command and "--only-binary" not in command
         assert command[:5] == [sys.executable, "-m", "lumacryst", child.CHILD_FLAG, "pip"]
     # nothing missing: nothing fetched; a failed question: nothing fetched either
     ran.clear()
@@ -1630,3 +1630,222 @@ def test_a_status_message_is_not_written_over_the_structure_line(window):
         QApplication.processEvents()
     assert window.status_label.isVisible()  # and it comes back when the message goes
     window.close_all_tabs()
+
+
+def test_a_helper_can_start_the_launcher_again(monkeypatch):
+    """Every add-on install in the 11 Dec build ended with "code 250" and an empty
+    report: the installer is a helper that starts pip as a helper of its own, and by
+    then ``sys.argv[0]`` was the installer's own file (the launcher's
+    ``sys.executable`` is empty on Linux), so it tried to execute a ``.py`` file."""
+    import os
+    import sys
+
+    from lumacryst.core import child
+
+    monkeypatch.setenv(child.LAUNCHER_ENV, "x")  # so that it is put back after the test
+    monkeypatch.delenv(child.LAUNCHER_ENV)
+    monkeypatch.setattr(sys, "executable", "/opt/app/bin/lumacryst")
+    monkeypatch.setattr(sys, "argv", list(sys.argv))
+    code = child.dispatch(
+        ["/opt/app/bin/lumacryst", child.CHILD_FLAG, "lumacryst.core.addon_install", "--help"]
+    )
+    assert code == 0
+    assert os.environ[child.LAUNCHER_ENV] == "/opt/app/bin/lumacryst"
+
+    # as it is inside the helper: no executable, argv[0] a module's file
+    monkeypatch.setattr(sys, "executable", "")
+    monkeypatch.setattr(sys, "argv", ["/opt/app/lumacryst/core/addon_install.py"])
+    monkeypatch.setattr(child, "packaged", lambda: True)
+    monkeypatch.delenv(child.COMMAND_ENV, raising=False)
+    assert child.command("pip", "--version")[:3] == [
+        "/opt/app/bin/lumacryst", child.CHILD_FLAG, "pip",
+    ]  # fmt: skip
+
+
+def test_an_add_on_never_replaces_what_the_app_ships(tmp_path):
+    """The Materials Project client needs botocore, which asks for python-dateutil
+    below 3; the app has a newer one. Pinning every app package made pip search
+    thousands of versions; now only compiled packages are pinned, and a package the
+    app ships is kept and reported, never fetched."""
+    from lumacryst.core import addon_install, addons
+
+    pins = {line.split("==")[0].lower() for line in addons.constraints().splitlines()}
+    assert "numpy" in pins
+    assert "ase" not in pins and "packaging" not in pins
+    assert "ase" in {line.split("==")[0].lower() for line in addons.constraints(True).splitlines()}
+
+    mine = addon_install.shipped(tmp_path / "addons")
+    assert "numpy" in mine and "ase" in mine
+    plan = {
+        "install": [
+            {"metadata": {"name": "botocore", "version": "1.44.23"}},
+            {"metadata": {"name": "Python_Dateutil", "version": "2.9.0"}},
+            {"metadata": {"name": "numpy", "version": mine["numpy"]}},
+        ]
+    }
+    shipped = dict(mine, **{"python-dateutil": "4.0.0"})
+    assert addon_install.needed(plan, shipped) == ["botocore==1.44.23"]
+    notes = addon_install.kept(plan, shipped)
+    assert len(notes) == 1 and "Python_Dateutil" in notes[0] and "4.0.0" in notes[0]
+
+    # what is in the add-ons folder itself is not "the app's": it may be replaced
+    (tmp_path / "addons" / "demo-1.0.dist-info").mkdir(parents=True)
+    (tmp_path / "addons" / "demo-1.0.dist-info" / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: demo\nVersion: 1.0\n", encoding="utf-8"
+    )
+    import sys
+
+    sys.path.append(str(tmp_path / "addons"))
+    try:
+        assert "demo" not in addon_install.shipped(tmp_path / "addons")
+        assert "demo" in addon_install.shipped(tmp_path / "elsewhere")
+    finally:
+        sys.path.remove(str(tmp_path / "addons"))
+
+
+def test_a_failed_install_says_why_in_the_report(tmp_path):
+    """The Add-ons window shows the log file. A failure of the installer itself, or
+    a helper that was killed, left the file empty and the odd exit code 250."""
+    from lumacryst.core import addon_install
+
+    log = tmp_path / "pip.log"
+    limits = tmp_path / "limits.txt"
+    limits.write_text("", encoding="utf-8")
+    base = ["--target", str(tmp_path / "t"), "--constraint", str(limits), "--log", str(log)]
+
+    def broken(command):
+        raise PermissionError(13, "Permission denied", command[0])
+
+    assert addon_install.main([*base, "demo"], run=broken) == 1
+    text = log.read_text(encoding="utf-8")
+    assert "the installer itself failed" in text and "Permission denied" in text
+
+    log.unlink()
+    assert addon_install.main([*base, "demo"], run=lambda command: -6) == 1
+    text = log.read_text(encoding="utf-8")
+    assert "code -6" in text and "nothing was installed" in text
+    assert not (tmp_path / "t").exists()
+
+
+def test_the_launcher_stands_in_for_python_while_pip_runs(monkeypatch, tmp_path, capsys):
+    """MACE needs python-hostlist and CHGNet nvidia-ml-py3, both published only as
+    source. pip prepares such a package by starting "python" with scripts of its
+    own; a packaged app has none, so the launcher answers to those command lines,
+    but only for processes started by the installer."""
+    import os
+    import sys
+
+    from lumacryst.core import child
+
+    for name in ("argv", "path", "executable"):
+        value = getattr(sys, name)
+        monkeypatch.setattr(sys, name, list(value) if isinstance(value, list) else value)
+    monkeypatch.setattr(child, "own_program", lambda: "/opt/app/bin/lumacryst")
+    monkeypatch.delenv("PYTHONPATH", raising=False)
+
+    # an ordinary start is untouched, with or without the mark, outside a packaged app
+    monkeypatch.delenv(child.AS_PYTHON_ENV, raising=False)
+    assert child.dispatch(["lumacryst", "file.cif"]) is None
+    monkeypatch.setenv(child.AS_PYTHON_ENV, "1")
+    assert child.dispatch(["lumacryst", "file.cif"]) is None
+    monkeypatch.delenv(child.AS_PYTHON_ENV)
+    monkeypatch.setattr(child, "packaged", lambda: True)
+    assert child.dispatch(["lumacryst", "file.cif"]) is None
+
+    # inside pip's tree of processes
+    monkeypatch.setenv(child.AS_PYTHON_ENV, "1")
+    script = tmp_path / "hook.py"
+    script.write_text(
+        "import sys, helper\nprint('ran', sys.argv[1:], helper.WORD, sys.executable)\n"
+        "sys.exit(3)\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "lib" / "helper.py").write_text("WORD = 'found'\n", encoding="utf-8")
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path / "lib"))
+    assert child.dispatch(["lumacryst", "-u", "-W", "ignore", str(script), "a", "b"]) == 3
+    assert "ran ['a', 'b'] found /opt/app/bin/lumacryst" in capsys.readouterr().out
+    assert child.dispatch(["lumacryst", "-c", "import sys; print('code', sys.argv)", "x"]) == 0
+    assert "code ['-c', 'x']" in capsys.readouterr().out
+    assert child.dispatch(["lumacryst", "-m", "lumacryst.core.addon_install", "--help"]) == 0
+    assert "--target" in capsys.readouterr().out
+    # never a window: nothing to run, or a flag it does not know, is an error
+    assert child.dispatch(["lumacryst"]) == 2
+    assert child.dispatch(["lumacryst", "--safe-mode"]) == 2
+    assert os.environ.get(child.AS_PYTHON_ENV) == "1"
+
+
+def test_space_filling_atoms_touch_in_a_solid():
+    """With van der Waals radii the atoms of a metal ran into each other (tungsten
+    was drawn 2.6 A wide in a lattice with 1.37 A to the middle of a bond), and a
+    grain boundary could not be read. In a solid, nearest neighbours just touch; a
+    molecule keeps van der Waals radii."""
+    import numpy as np
+    from ase import Atoms
+    from ase.build import molecule
+
+    from lumacryst.core.data import Structure
+    from lumacryst.visual.build import Style, atom_radii, is_solid, touching_scale
+
+    style = Style(mode="space-filling")
+
+    def radii(atoms):
+        s = Structure.from_ase(atoms)
+        return atom_radii(np.asarray(s.numbers), style, s)
+
+    for atoms, apart in (
+        (bulk("W", cubic=True), 3.165 * 3**0.5 / 2),
+        (bulk("Cu"), 3.61 / 2**0.5),  # one atom in the cell: its neighbours are images
+        (bulk("Si"), 5.43 * 3**0.5 / 4),
+        (bulk("Fe", cubic=True) * (18, 18, 18), 2.87 * 3**0.5 / 2),  # sampled, not all
+    ):
+        assert radii(atoms) == pytest.approx(apart / 2, rel=0.01), atoms.get_chemical_formula()
+    salt = radii(bulk("NaCl", "rocksalt", a=5.64))
+    assert salt.sum() == pytest.approx(2.82, rel=0.01) and salt[0] > salt[1]  # Na, Cl
+
+    # a slab is a solid; a molecule is not, and neither is a single atom in a box
+    slab = bulk("Al", cubic=True) * (2, 2, 2)
+    slab.pbc = (True, True, False)
+    assert radii(slab)[0] == pytest.approx(4.05 / 2**0.5 / 2, rel=0.01)
+    water = Structure.from_ase(molecule("H2O"))
+    assert not is_solid(water)
+    assert list(radii(molecule("H2O"))) == pytest.approx([1.52, 1.2, 1.2])
+    # atoms far apart never grow beyond their van der Waals size
+    gas = Atoms("Ar2", positions=[(0, 0, 0), (9, 0, 0)], cell=[30, 30, 30], pbc=True)
+    assert list(radii(gas)) == pytest.approx([1.88, 1.88])
+    assert touching_scale(Structure.from_ase(Atoms("Ar"))) is None
+    # the other styles are as they were
+    s = Structure.from_ase(bulk("W", cubic=True))
+    balls = Style(mode="ball-and-stick")
+    assert list(atom_radii(np.asarray(s.numbers), balls, s)) == list(
+        atom_radii(np.asarray(s.numbers), balls)
+    )
+
+
+def test_a_structure_built_large_is_solid_too(window, tmp_path, monkeypatch):
+    """The polycrystal builder's result was still seen through: only a structure
+    *opened* large was switched to full-size atoms, not one that grew by an edit."""
+    from lumacryst.gui import main_window as mw
+    from lumacryst.pipeline.steps import Supercell
+
+    monkeypatch.setenv("LUMACRYST_CONFIG_DIR", str(tmp_path / "config"))
+    monkeypatch.setattr(mw, "SOLID_FROM_ATOMS", 400)
+    window.close_all_tabs()
+    window.set_style(mode="ball-and-stick")
+    small = tmp_path / "small.vasp"
+    write(small, bulk("Fe", cubic=True), format="vasp")
+    window.open_file(small)
+    assert window.style_.mode == "ball-and-stick"
+    assert window.apply_step(Supercell((6, 6, 6)))  # 432 atoms
+    assert window.style_.mode == "space-filling" and window._session.solid_from == "ball-and-stick"
+    assert window.actions["view.style.space-filling"].isChecked()
+    window.undo()  # small again: as the user likes it
+    assert window.style_.mode == "ball-and-stick" and window._session.solid_from is None
+    window.redo()
+    assert window.style_.mode == "space-filling"
+    # a style chosen for the large structure survives the next edit
+    window.set_style(mode="ball-and-stick")
+    assert window.apply_step(Supercell((1, 1, 2)))
+    assert window.style_.mode == "ball-and-stick"
+    window.close_all_tabs()
+    window.set_style(mode="ball-and-stick")

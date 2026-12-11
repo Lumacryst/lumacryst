@@ -438,9 +438,86 @@ def structure_labels(data: DataCollection, style: Style) -> tuple[str, ...]:
     return tuple(named.get("labels", ())) if named else ()
 
 
-def atom_radii(numbers: np.ndarray, style: Style) -> np.ndarray:
+#: From this many atoms a structure that is not periodic is treated as a solid too
+#: (a nanoparticle, a cut-out grain) and not as a molecule; see ``atom_radii``. The
+#: window opens a structure space-filling from the same number.
+SOLID_FROM_ATOMS = 10_000
+#: How many atoms, around the middle of the structure, the neighbour distances are
+#: measured on.
+_TOUCH_SAMPLE = 4000
+#: Which neighbour distance sets the size, in percent of the atoms sampled: in a
+#: crystal all are equal; in a grain boundary or a glass a fifth of the atoms sit
+#: closer than this and overlap slightly, as they do with fixed radii in OVITO.
+_TOUCH_PERCENTILE = 20.0
+
+
+def touching_scale(structure) -> float | None:
+    """The factor on the covalent radii at which nearest neighbours just touch.
+
+    Van der Waals radii describe atoms that are *not* bonded. Between bonded
+    neighbours they overlap by a third or more (tungsten: 2.1 A drawn, 1.37 A to the
+    midpoint of a bond), so a metal drawn with them is a lump in which the atoms run
+    into each other and a grain boundary cannot be read. Returns None when there is
+    nothing to measure (fewer than two atoms)."""
+    from scipy.spatial import cKDTree
+
+    positions = np.asarray(structure.positions, dtype=float)
+    numbers = np.asarray(structure.numbers)
+    n = len(positions)
+    if n == 0 or (n == 1 and not np.any(structure.pbc)):
+        return None
+    covalent = covalent_radius(numbers).astype(float)
+    if n > _TOUCH_SAMPLE:
+        # a ball of atoms round the middle; only its inner half is asked, so every
+        # atom asked has all its neighbours in the ball
+        from_middle = np.linalg.norm(positions - positions.mean(axis=0), axis=1)
+        ball = np.argpartition(from_middle, _TOUCH_SAMPLE)[:_TOUCH_SAMPLE]
+        ball = ball[np.argsort(from_middle[ball])]
+        points, kinds, ask = positions[ball], covalent[ball], _TOUCH_SAMPLE // 2
+    else:
+        # a small cell: the neighbours may be in the next cell
+        cell = np.asarray(structure.cell, dtype=float).reshape(3, 3)
+        pbc = np.asarray(structure.pbc, dtype=bool).reshape(3)
+        shifts = np.array(
+            [(i, j, k)
+             for i in ((-1, 0, 1) if pbc[0] else (0,))
+             for j in ((-1, 0, 1) if pbc[1] else (0,))
+             for k in ((-1, 0, 1) if pbc[2] else (0,))], dtype=float,
+        )  # fmt: skip
+        shifts = shifts[np.argsort(np.abs(shifts).sum(axis=1), kind="stable")]  # (0,0,0) first
+        points = (positions[None, :, :] + (shifts @ cell)[:, None, :]).reshape(-1, 3)
+        kinds, ask = np.tile(covalent, len(shifts)), n
+    if len(points) < 2:
+        return None
+    distance, index = cKDTree(points).query(points[:ask], k=2)
+    apart, other = distance[:, 1], index[:, 1]
+    reach = kinds[:ask] + kinds[other]
+    fine = (apart > 1e-3) & (reach > 0)
+    if not fine.any():
+        return None
+    return float(np.percentile(apart[fine] / reach[fine], _TOUCH_PERCENTILE))
+
+
+def is_solid(structure) -> bool:
+    """Whether space-filling means "atoms that touch" for this structure: a periodic
+    one (a crystal, a slab, a wire) or a large one. A small structure without a
+    repeating cell is a molecule or a cluster and keeps van der Waals radii."""
+    if structure is None:
+        return False
+    return bool(np.any(structure.pbc)) or len(structure) >= SOLID_FROM_ATOMS
+
+
+def atom_radii(numbers: np.ndarray, style: Style, structure=None) -> np.ndarray:
+    """The radius each atom is drawn with.
+
+    ``structure`` is the whole structure the atoms belong to (``numbers`` may be a
+    few of them). Space-filling a solid needs it: see :func:`touching_scale`."""
     if style.mode == "space-filling":
-        return vdw_radius(numbers)
+        full = vdw_radius(numbers)
+        scale = touching_scale(structure) if is_solid(structure) else None
+        if scale is None:
+            return full
+        return np.minimum(full, scale * covalent_radius(numbers)).astype(np.float32)
     if style.mode == "stick":
         return np.full(len(numbers), style.bond_radius, dtype=np.float32)
     relative = style.atom_scale / DEFAULT_ATOM_SCALE  # the slider still has an effect
@@ -538,7 +615,7 @@ def build_scene(
 
     numbers = np.asarray(s.numbers)
     colors = atom_colors(data, style)
-    radii = atom_radii(numbers, style)
+    radii = atom_radii(numbers, style, s)
     fixed = s.fixed
     if style.show_fixed and fixed.any():
         colors[fixed, :3] = (1 - FIXED_MIX) * colors[fixed, :3] + FIXED_MIX * FIXED_COLOR
@@ -605,7 +682,7 @@ def build_scene(
     chosen = _vector_field(data, style)
     if chosen is not None:
         field, scale, threshold = chosen
-        shafts, heads = vector_arrows(disp.positions, a, field, atom_radii(numbers, style),
+        shafts, heads = vector_arrows(disp.positions, a, field, radii,
                                       scale, threshold, style.vector_color)  # fmt: skip
         if shafts is not None:
             scene.cylinders.append(shafts)

@@ -69,6 +69,11 @@ reports. Add-ons go into a folder in your settings directory, after the app's ow
 packages, so one can never replace something the app shipped with. *Remove All
 Add-ons* deletes that folder.
 
+Only what the app lacks is fetched. If an add-on asks for another version of a
+package the app already has, the app's is kept and the report says so. A package
+that has to be compiled from source code cannot be installed this way; the report
+shows pip's message, and that add-on needs LumaCryst installed with pip.
+
 With a pip install the same window installs into the environment LumaCryst runs in.
 
 ### From the source

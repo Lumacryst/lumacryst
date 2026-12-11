@@ -88,6 +88,7 @@ from lumacryst.render.realtime import gpu
 from lumacryst.render.realtime.view import SceneGraph, fit_camera, render_image
 from lumacryst.visual.build import (
     REMEMBERED_FIELDS,
+    SOLID_FROM_ATOMS,  # from this many atoms a structure opens space-filling
     STYLES,
     Style,
     build_scene,
@@ -1198,6 +1199,14 @@ class MainWindow(QMainWindow):
         self.selection.clear()  # indices are not stable across edits
         self._forget_picks()
         self._update_adsorption_sites()
+        # A structure *built* here grows large by an edit, not by being opened: the
+        # polycrystal builder's result was still drawn ball-and-stick, and seen
+        # through, until it was saved and opened again.
+        # Only when the size crosses the line, so a style the user then chooses stays.
+        now = len(self.data.structure) if self.data is not None else 0
+        before = getattr(self, "_atoms_before", now)
+        if self._session is not None and (before < SOLID_FROM_ATOMS) != (now < SOLID_FROM_ATOMS):
+            self._solid_if_large(self.document)
         # A step that changes how big the structure is gets the camera refitted,
         # by the same rule a trajectory frame does: a supercell or a cleaved slab
         # otherwise lands half outside the view, which a user has to fix by hand
@@ -4365,7 +4374,7 @@ class MainWindow(QMainWindow):
         centres = moved(m["start"], m["mode"], m["centre"], m["shift"], m["rotation"])
         colors = np.array(element_colors(numbers, self.style_.color_scheme), float)
         colors[:, :3] += (1.0 - colors[:, :3]) * 0.45
-        return SphereBatch(centres, atom_radii(numbers, self.style_), colors,
+        return SphereBatch(centres, atom_radii(numbers, self.style_, self.data.structure), colors,
                            np.full(len(numbers), -1), role="preview")  # fmt: skip
 
     def _on_move(self, event) -> None:
@@ -5143,6 +5152,11 @@ class MainWindow(QMainWindow):
         data = document.data
         structure = data.structure if data is not None else None
         if structure is None or len(structure) < SOLID_FROM_ATOMS:
+            was = getattr(self._session, "solid_from", None)
+            if was and self.style_.mode == "space-filling":
+                # it was solid only for its size, and is small again (an undo)
+                self.style_ = replace(self.style_, mode=was)
+                self._session.solid_from = None
             return
         if self.style_.mode != "ball-and-stick":
             return
@@ -5862,8 +5876,6 @@ def snapshot_widget(window: MainWindow) -> np.ndarray:
     return np.array(ptr, dtype=np.uint8).reshape(img.height(), img.width(), 4).copy()
 
 
-#: From this many atoms a structure opens space-filling (see ``_solid_if_large``).
-SOLID_FROM_ATOMS = 10_000
 #: Settings key: show the menu bar (off by default, except on macOS).
 MENU_BAR_SETTING = "window/menu_bar"
 
