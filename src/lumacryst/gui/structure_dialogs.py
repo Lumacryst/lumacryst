@@ -266,6 +266,92 @@ class StressDialog(_StepDialog):
         return self.report().summary()
 
 
+class BicrystalDialog(_StepDialog):
+    """Two grains with flat boundaries, at any angle (B26)."""
+
+    def __init__(self, main):
+        super().__init__(main, "Bicrystal")
+        self.sides = [_spin(8.0, 600.0, value, 5.0, " Å", 1) for value in (80.0, 40.0, 40.0)]
+        box_row = QHBoxLayout()
+        for w in self.sides:
+            box_row.addWidget(w)
+        self.normal = QComboBox()
+        self.axis = QComboBox()
+        for axis in "xyz":
+            self.normal.addItem(axis, axis)
+            self.axis.addItem(axis, axis)
+        self.axis.setCurrentIndex(2)
+        self.angle = _spin(-180.0, 180.0, 20.0, 1.0, "°", 3)
+        self.symmetric = QCheckBox("Turn the two grains by half the angle each, in opposite senses")
+        self.symmetric.setChecked(True)
+        self.fit = QCheckBox("Fit the box to the crystal along the rotation axis")
+        self.fit.setChecked(True)
+        self.merge = _spin(0.0, 5.0, 0.0, 0.1, " Å", 2)
+        self.merge.setSpecialValueText("automatic")
+        self.merge.setToolTip(
+            "Of two atoms closer than this across a boundary one is removed; "
+            "automatic is 0.7 of the crystal's nearest-neighbour distance"
+        )
+        self.form.addRow("Box (x, y, z)", box_row)
+        self.form.addRow("Boundaries normal to", self.normal)
+        self.form.addRow("Rotation axis", self.axis)
+        self.form.addRow("Misorientation angle", self.angle)
+        self.form.addRow("", self.symmetric)
+        self.form.addRow("", self.fit)
+        self.form.addRow("Merge distance", self.merge)
+        for w in (*self.sides, self.angle, self.merge):
+            w.valueChanged.connect(self._update)
+        for w in (self.normal, self.axis):
+            w.currentIndexChanged.connect(self._update)
+        for w in (self.symmetric, self.fit):
+            w.toggled.connect(self._update)
+        self._update()
+
+    def step(self) -> Step:
+        from lumacryst.pipeline.steps import BuildBicrystal
+
+        return BuildBicrystal(
+            box=tuple(round(float(w.value()), 3) for w in self.sides),
+            normal=self.normal.currentData(), axis=self.axis.currentData(),
+            angle=round(float(self.angle.value()), 4), symmetric=self.symmetric.isChecked(),
+            fit=self.fit.isChecked(), merge=round(float(self.merge.value()), 3),
+        )  # fmt: skip
+
+    def preview(self, step: Step) -> str:
+        """What will be built, without building it: the kind, the fitted box and an
+        estimate of the atoms (the build itself takes seconds for a large box)."""
+        from lumacryst.builders.polycrystal import AXES, period_along
+
+        structure = self.structure
+        if structure is None or not structure.has_cell:
+            raise StepError("a bicrystal is built from a periodic crystal: open one first")
+        sides = list(step.box)
+        period = period_along(structure.cell, step.axis)
+        if step.fit and period > 0:
+            at = AXES[step.axis]
+            sides[at] = max(1, round(sides[at] / period)) * period
+        density = len(structure) / abs(float(np.linalg.det(np.asarray(structure.cell, float))))
+        count = density * sides[0] * sides[1] * sides[2]
+        if count > 2_000_000:
+            raise StepError(f"about {count:,.0f} atoms: ask for a smaller box")
+        kind = "twist" if step.axis == step.normal else "tilt"
+        text = (
+            f"A {kind} boundary: two grains, each {sides[AXES[step.normal]] / 2:.1f} Å thick "
+            f"along {step.normal}, about {count:,.0f} atoms in a {sides[0]:.2f} × "
+            f"{sides[1]:.2f} × {sides[2]:.2f} Å box. The crystal is used as it is oriented now."
+        )
+        if period <= 0:
+            text += (
+                f" It has no lattice vector along {step.axis}: Build → Orient Crystal puts "
+                "a chosen direction there first."
+            )
+        text += (
+            " Any angle can be built, so the grains do not in general repeat with the box "
+            "along the boundary; Build → Grain Boundary makes the boundaries that do."
+        )
+        return text
+
+
 class CrackDialog(_StepDialog):
     """Put the displacement field of a crack tip into the crystal (B32)."""
 

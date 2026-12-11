@@ -127,6 +127,8 @@ jobs:
         run: python validation/later_core.py
       - name: Exchange constants vs a pair-by-pair Heisenberg sum; adlayer search vs every arrangement
         run: python validation/exchange_adlayer.py
+      - name: Validate the bicrystal builder
+        run: python validation/bicrystal.py
 
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})

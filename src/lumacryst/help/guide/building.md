@@ -39,6 +39,12 @@ molecule in 2D and builds it in 3D.
 - **Build → Interface** finds lattice matches between two surfaces and ranks them by
   the strain they cost.
 - **Build → vdW Stack** stacks 2D layers AA, AB, AC or by a shift of your own.
+- **Build → Bicrystal** makes two grains with flat boundaries at any angle you type,
+  about x, y or z: a tilt boundary when the axis lies in the boundary, a twist
+  boundary when it is the normal. The crystal is used as it is oriented, so
+  **Build → Orient Crystal** comes first for an axis such as [110]. Such a boundary
+  does not in general repeat along itself; **Build → Grain Boundary** makes the
+  ones that do.
 - **Build → Roll / Bend** and **Build → Twist** deform a sheet or a wire.
 
 ## Defects
@@ -47,7 +53,7 @@ molecule in 2D and builds it in 3D.
 |---|---|
 | **Build → Point Defects** | Vacancies, substitutions and interstitials in a supercell, by symmetry-distinct site |
 | **Build → Interstitials** | Interstitials placed by hand with a live preview of every site |
-| **Build → Grain Boundary** | Coincidence-site-lattice tilt and twist boundaries, chosen by Σ |
+| **Build → Grain Boundary** | Coincidence-site-lattice tilt and twist boundaries, chosen by Σ. For two grains at any angle you type, see **Build → Bicrystal** below |
 | **Build → Dislocation** | An edge, screw or mixed dislocation with its elastic field |
 | **Build → Polycrystal** | A box of randomly oriented grains |
 | **Build → Crack** | The displacement field of a crack tip at a stress intensity |

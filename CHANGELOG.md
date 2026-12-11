@@ -40,7 +40,7 @@ far only seen files written in the documented layout rather than real output
   nanoparticles, carved nanocrystals, wires, tubes, ribbons; moiré bilayers,
   interfaces by lattice matching, van der Waals stacks.
 - Point defects, interstitials with a live preview, grain boundaries,
-  dislocations, cracks, polycrystals; special quasirandom structures and
+  dislocations, cracks, polycrystals, bicrystals at any angle; special quasirandom structures and
   enumerated orderings; core–shell models.
 - Editing by numbers or with the mouse, constraints, strain and stress, filling a
   region with molecules or a molten salt, passivation, tidy-up tools.

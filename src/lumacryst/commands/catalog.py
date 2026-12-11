@@ -274,6 +274,10 @@ def standard_commands() -> list[Command]:
         C("build.vdw_stack", "vdW Stack", "Build", "2D && Interfaces", "layers-3",
           "Stack 2D layers: AA, AB, AC or a shift of your own (B24)", size="large"),
         # ------------------------------------------------------------ Build / Deform
+        C("build.bicrystal", "Bicrystal", "Build", "2D && Interfaces", "columns-2",
+          "Two grains of the open crystal with flat boundaries, turned against each other "
+          "by any angle about x, y or z: tilt or twist (B26). For a boundary that is "
+          "periodic along itself, use Grain Boundary", CELL),
         C("build.roll", "Roll / Bend", "Build", "Deform", "iteration-ccw",
           "Roll a sheet into a tube, or bend it to a radius (B29)", CELL, size="large"),
         C("build.twist", "Twist", "Build", "Deform", "tornado",

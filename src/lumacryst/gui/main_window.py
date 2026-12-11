@@ -5444,6 +5444,7 @@ class MainWindow(QMainWindow):
         r.bind("render.live", self.set_live_render)
         for cid, name in (("build.strain", "StrainDialog"), ("build.clean", "CleanDialog"),
                           ("build.stress", "StressDialog"), ("build.crack", "CrackDialog"),
+                          ("build.bicrystal", "BicrystalDialog"),
                           ("build.center", "CenterDialog"),
                           ("build.core_shell", "CoreShellDialog"),
                           ("analyze.setting", "SettingDialog"),

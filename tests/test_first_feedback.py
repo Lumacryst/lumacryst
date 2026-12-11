@@ -1910,3 +1910,43 @@ def test_a_button_never_hands_its_click_to_an_optional_argument(window, tmp_path
     assert (dialog.h.value(), dialog.k.value(), abs(dialog.l.value())) == (0, 0, 1)
     dialog.reject()
     window.close_all_tabs()
+
+
+def test_bicrystal_is_a_tool_of_its_own(window, tmp_path):
+    """Build -> Bicrystal: the dialog says what will be built, and OK adds one step
+    that can be undone and written out as Python."""
+    from lumacryst.gui.structure_dialogs import BicrystalDialog
+    from lumacryst.pipeline.steps import BuildBicrystal
+
+    window.close_all_tabs()
+    assert not window.actions["build.bicrystal"].isEnabled()  # needs a crystal
+    path = tmp_path / "cu.vasp"
+    write(path, bulk("Cu", cubic=True), format="vasp")
+    window.open_file(path)
+    assert window.actions["build.bicrystal"].isEnabled()
+    dialog = BicrystalDialog(window)
+    for box, value in zip(dialog.sides, (50.0, 24.0, 16.0), strict=True):
+        box.setValue(value)
+    dialog.angle.setValue(25.0)
+    assert dialog.ok.isEnabled() and "tilt boundary" in dialog.note.text()
+    assert "14.44" in dialog.note.text()  # 16 fitted to four cells of 3.61
+    dialog.axis.setCurrentIndex(0)  # x, the normal: a twist boundary
+    assert "twist boundary" in dialog.note.text()
+    dialog.axis.setCurrentIndex(2)
+    for box in dialog.sides:
+        box.setValue(600.0)
+    assert not dialog.ok.isEnabled() and "smaller box" in dialog.note.text()
+    for box, value in zip(dialog.sides, (50.0, 24.0, 16.0), strict=True):
+        box.setValue(value)
+    step = dialog.step()
+    assert step == BuildBicrystal((50.0, 24.0, 16.0), "x", "z", 25.0, True, True, 0.0)
+    dialog.reject()
+    assert window.apply_step(step)
+    structure = window.data.structure
+    assert 1400 < len(structure) < 1500 and "grain" in structure.to_ase().arrays
+    assert "Tilt bicrystal" in window.data.metadata["bicrystal"]
+    assert step.describe() == "Tilt bicrystal: 25° about z"
+    assert "bicrystal(atoms, box=(50.0, 24.0, 16.0)" in "\n".join(step.python())
+    window.undo()
+    assert len(window.data.structure) == 4
+    window.close_all_tabs()

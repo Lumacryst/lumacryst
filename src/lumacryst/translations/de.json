@@ -1814,5 +1814,15 @@
  "Optional: a name or e-mail, to be told or credited when it is built": "Optional: ein Name oder eine E-Mail-Adresse, um benachrichtigt oder genannt zu werden, wenn es umgesetzt ist",
  "Set (h k l) and the distance to the lattice plane that best passes through the atoms selected in the view (three or more)": "(h k l) und den Abstand auf die Netzebene setzen, die am besten durch die in der Ansicht ausgewählten Atome geht (drei oder mehr)",
  "Show this plane in the view without adding it to the list": "Diese Ebene in der Ansicht zeigen, ohne sie zur Liste hinzuzufügen",
- "Tell us what you would like LumaCryst to do. This opens a pre-filled request on GitHub in your browser; nothing is sent until you review it there and click <b>Submit</b>. Nothing about your machine is attached. The request is a public page: leave Contact empty unless you are happy for it to be seen there.": "Sagen Sie uns, was LumaCryst können sollte. Dies öffnet eine vorausgefüllte Anfrage auf GitHub in Ihrem Browser; nichts wird gesendet, bis Sie sie dort geprüft und auf <b>Submit</b> geklickt haben. Über Ihren Rechner wird nichts angehängt. Die Anfrage ist eine öffentliche Seite: Lassen Sie Kontakt leer, wenn er dort nicht sichtbar sein soll."
+ "Tell us what you would like LumaCryst to do. This opens a pre-filled request on GitHub in your browser; nothing is sent until you review it there and click <b>Submit</b>. Nothing about your machine is attached. The request is a public page: leave Contact empty unless you are happy for it to be seen there.": "Sagen Sie uns, was LumaCryst können sollte. Dies öffnet eine vorausgefüllte Anfrage auf GitHub in Ihrem Browser; nichts wird gesendet, bis Sie sie dort geprüft und auf <b>Submit</b> geklickt haben. Über Ihren Rechner wird nichts angehängt. Die Anfrage ist eine öffentliche Seite: Lassen Sie Kontakt leer, wenn er dort nicht sichtbar sein soll.",
+ "Bicrystal": "Bikristall",
+ "Boundaries normal to": "Grenzen senkrecht zu",
+ "Box (x, y, z)": "Box (x, y, z)",
+ "Merge distance": "Verschmelzungsabstand",
+ "Misorientation angle": "Fehlorientierungswinkel",
+ "Rotation axis": "Drehachse",
+ "Fit the box to the crystal along the rotation axis": "Box entlang der Drehachse an den Kristall anpassen",
+ "Of two atoms closer than this across a boundary one is removed; automatic is 0.7 of the crystal's nearest-neighbour distance": "Von zwei Atomen, die sich über eine Grenze hinweg näher sind, wird eines entfernt; automatisch ist das 0,7-Fache des Abstands nächster Nachbarn im Kristall",
+ "Turn the two grains by half the angle each, in opposite senses": "Beide Körner um je den halben Winkel in entgegengesetztem Sinn drehen",
+ "Two grains of the open crystal with flat boundaries, turned against each other by any angle about x, y or z: tilt or twist (B26). For a boundary that is periodic along itself, use Grain Boundary": "Zwei Körner des geöffneten Kristalls mit ebenen Grenzen, um einen beliebigen Winkel um x, y oder z gegeneinander gedreht: Kipp- oder Drehgrenze (B26). Für eine in ihrer Ebene periodische Grenze Korngrenze verwenden"
 }

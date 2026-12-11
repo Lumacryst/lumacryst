@@ -380,3 +380,52 @@ def test_a_polycrystal_has_no_seam_at_the_box_faces():
     inside = crystalline[~near_face].mean()
     assert crystalline[near_face].mean() > inside - 0.1  # it was 14 % against 70 %
     assert inside > 0.4
+
+
+# ----------------------------------------------------------------- bicrystals
+def test_a_bicrystal_is_two_grains_with_flat_boundaries_at_the_angle_asked():
+    """Asked for by the owner: the polycrystal builder with two grains gives two
+    random grains with slanted boundaries, which is not a bicrystal."""
+    from ase.neighborlist import neighbor_list
+
+    from lumacryst.builders.polycrystal import bicrystal, rotation_about
+
+    a = 3.61
+    crystal = Structure.from_ase(bulk("Cu", cubic=True, a=a))
+    atoms, report = bicrystal(crystal, box=(60.0, 30.0, 20.0), angle=20.0)
+    assert report.kind == "tilt" and report.axis == "z" and report.normal == "x"
+    sides = atoms.cell.lengths()
+    assert sides[2] == pytest.approx(6 * a)  # fitted to whole cells along the axis
+    assert sides[0] == 60.0 and sides[1] == 30.0
+    grain = atoms.get_array("grain")
+    x = atoms.positions[:, 0]
+    assert np.all(x[grain == 0] < 30.0 + 1e-6) and np.all(x[grain == 1] > 30.0 - 1e-6)
+    assert abs(report.per_grain[0] - report.per_grain[1]) < 0.05 * len(atoms)
+    assert 0.95 < report.density_fraction < 1.01
+    assert len(report.warnings) == 1 and "along y" in report.warnings[0]
+
+    def bonds(target):
+        index = int(np.argmin(np.linalg.norm(atoms.positions - target, axis=1)))
+        first, vectors = neighbor_list("iD", atoms, 1.15 * a / 2**0.5)
+        return vectors[first == index]
+
+    one, two = bonds(np.array([15.0, 15.0, 10.0])), bonds(np.array([45.0, 15.0, 10.0]))
+    turned = one @ rotation_about("z", -20.0).T
+    assert len(one) == 12 and len(two) == 12
+    assert max(np.min(np.linalg.norm(two - v, axis=1)) for v in turned) < 1e-6
+
+    # the rotation axis as the boundary normal is a twist boundary
+    _, twist = bicrystal(crystal, box=(40.0, 25.0, 25.0), normal="y", axis="y", angle=15.0)
+    assert twist.kind == "twist" and "along x and z" in twist.warnings[0]
+    # no angle and a box of whole cells: the crystal itself, nothing lost or doubled
+    whole, same = bicrystal(crystal, box=(8 * a, 4 * a, 3 * a), angle=0.0)
+    assert len(whole) == 4 * 8 * 4 * 3 and not same.warnings
+    # a crystal with no lattice vector along the axis is built, and says what to do
+    tilted = bulk("Cu", cubic=True, a=a)
+    tilted.rotate(17.0, "x", rotate_cell=True)
+    _, loose = bicrystal(Structure.from_ase(tilted), box=(40.0, 20.0, 20.0), angle=10.0)
+    assert loose.period == 0 and any("Orient Crystal" in w for w in loose.warnings)
+    with pytest.raises(PolycrystalError):
+        bicrystal(crystal, axis="a")
+    with pytest.raises(PolycrystalError):
+        bicrystal(crystal, box=(40.0, 0.0, 20.0))
