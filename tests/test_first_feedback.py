@@ -1387,11 +1387,11 @@ def test_an_add_on_takes_only_what_the_app_does_not_have(monkeypatch, tmp_path):
     # the question is put without --target, so pip sees what the app has
     assert "--dry-run" in asked and "--target" not in asked and asked[-1] == "mp-api"
     assert asked[asked.index("--constraint") + 1] == str(limits)
-    # what is fetched is exactly the answer: no requirements of its own, no source builds
+    # what is fetched is exactly the answer, and no requirements of its own
     assert fetched[-2:] == ["mp-api==0.47.2", "emmet-core==0.88.3"]
     assert "--no-deps" in fetched and fetched[fetched.index("--target") + 1] == str(target)
     for command in ran:
-        assert command[command.index("--only-binary") + 1] == ":all:"
+        assert "--prefer-binary" in command and "--only-binary" not in command
         assert command[:5] == [sys.executable, "-m", "lumacryst", child.CHILD_FLAG, "pip"]
     # nothing missing: nothing fetched; a failed question: nothing fetched either
     ran.clear()
@@ -1630,3 +1630,146 @@ def test_a_status_message_is_not_written_over_the_structure_line(window):
         QApplication.processEvents()
     assert window.status_label.isVisible()  # and it comes back when the message goes
     window.close_all_tabs()
+
+
+def test_a_helper_can_start_the_launcher_again(monkeypatch):
+    """Every add-on install in the 11 Dec build ended with "code 250" and an empty
+    report: the installer is a helper that starts pip as a helper of its own, and by
+    then ``sys.argv[0]`` was the installer's own file (the launcher's
+    ``sys.executable`` is empty on Linux), so it tried to execute a ``.py`` file."""
+    import os
+    import sys
+
+    from lumacryst.core import child
+
+    monkeypatch.setenv(child.LAUNCHER_ENV, "x")  # so that it is put back after the test
+    monkeypatch.delenv(child.LAUNCHER_ENV)
+    monkeypatch.setattr(sys, "executable", "/opt/app/bin/lumacryst")
+    monkeypatch.setattr(sys, "argv", list(sys.argv))
+    code = child.dispatch(
+        ["/opt/app/bin/lumacryst", child.CHILD_FLAG, "lumacryst.core.addon_install", "--help"]
+    )
+    assert code == 0
+    assert os.environ[child.LAUNCHER_ENV] == "/opt/app/bin/lumacryst"
+
+    # as it is inside the helper: no executable, argv[0] a module's file
+    monkeypatch.setattr(sys, "executable", "")
+    monkeypatch.setattr(sys, "argv", ["/opt/app/lumacryst/core/addon_install.py"])
+    monkeypatch.setattr(child, "packaged", lambda: True)
+    monkeypatch.delenv(child.COMMAND_ENV, raising=False)
+    assert child.command("pip", "--version")[:3] == [
+        "/opt/app/bin/lumacryst", child.CHILD_FLAG, "pip",
+    ]  # fmt: skip
+
+
+def test_an_add_on_never_replaces_what_the_app_ships(tmp_path):
+    """The Materials Project client needs botocore, which asks for python-dateutil
+    below 3; the app has a newer one. Pinning every app package made pip search
+    thousands of versions; now only compiled packages are pinned, and a package the
+    app ships is kept and reported, never fetched."""
+    from lumacryst.core import addon_install, addons
+
+    pins = {line.split("==")[0].lower() for line in addons.constraints().splitlines()}
+    assert "numpy" in pins
+    assert "ase" not in pins and "packaging" not in pins
+    assert "ase" in {line.split("==")[0].lower() for line in addons.constraints(True).splitlines()}
+
+    mine = addon_install.shipped(tmp_path / "addons")
+    assert "numpy" in mine and "ase" in mine
+    plan = {
+        "install": [
+            {"metadata": {"name": "botocore", "version": "1.44.23"}},
+            {"metadata": {"name": "Python_Dateutil", "version": "2.9.0"}},
+            {"metadata": {"name": "numpy", "version": mine["numpy"]}},
+        ]
+    }
+    shipped = dict(mine, **{"python-dateutil": "4.0.0"})
+    assert addon_install.needed(plan, shipped) == ["botocore==1.44.23"]
+    notes = addon_install.kept(plan, shipped)
+    assert len(notes) == 1 and "Python_Dateutil" in notes[0] and "4.0.0" in notes[0]
+
+    # what is in the add-ons folder itself is not "the app's": it may be replaced
+    (tmp_path / "addons" / "demo-1.0.dist-info").mkdir(parents=True)
+    (tmp_path / "addons" / "demo-1.0.dist-info" / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: demo\nVersion: 1.0\n", encoding="utf-8"
+    )
+    import sys
+
+    sys.path.append(str(tmp_path / "addons"))
+    try:
+        assert "demo" not in addon_install.shipped(tmp_path / "addons")
+        assert "demo" in addon_install.shipped(tmp_path / "elsewhere")
+    finally:
+        sys.path.remove(str(tmp_path / "addons"))
+
+
+def test_a_failed_install_says_why_in_the_report(tmp_path):
+    """The Add-ons window shows the log file. A failure of the installer itself, or
+    a helper that was killed, left the file empty and the odd exit code 250."""
+    from lumacryst.core import addon_install
+
+    log = tmp_path / "pip.log"
+    limits = tmp_path / "limits.txt"
+    limits.write_text("", encoding="utf-8")
+    base = ["--target", str(tmp_path / "t"), "--constraint", str(limits), "--log", str(log)]
+
+    def broken(command):
+        raise PermissionError(13, "Permission denied", command[0])
+
+    assert addon_install.main([*base, "demo"], run=broken) == 1
+    text = log.read_text(encoding="utf-8")
+    assert "the installer itself failed" in text and "Permission denied" in text
+
+    log.unlink()
+    assert addon_install.main([*base, "demo"], run=lambda command: -6) == 1
+    text = log.read_text(encoding="utf-8")
+    assert "code -6" in text and "nothing was installed" in text
+    assert not (tmp_path / "t").exists()
+
+
+def test_the_launcher_stands_in_for_python_while_pip_runs(monkeypatch, tmp_path, capsys):
+    """MACE needs python-hostlist and CHGNet nvidia-ml-py3, both published only as
+    source. pip prepares such a package by starting "python" with scripts of its
+    own; a packaged app has none, so the launcher answers to those command lines,
+    but only for processes started by the installer."""
+    import os
+    import sys
+
+    from lumacryst.core import child
+
+    for name in ("argv", "path", "executable"):
+        value = getattr(sys, name)
+        monkeypatch.setattr(sys, name, list(value) if isinstance(value, list) else value)
+    monkeypatch.setattr(child, "own_program", lambda: "/opt/app/bin/lumacryst")
+    monkeypatch.delenv("PYTHONPATH", raising=False)
+
+    # an ordinary start is untouched, with or without the mark, outside a packaged app
+    monkeypatch.delenv(child.AS_PYTHON_ENV, raising=False)
+    assert child.dispatch(["lumacryst", "file.cif"]) is None
+    monkeypatch.setenv(child.AS_PYTHON_ENV, "1")
+    assert child.dispatch(["lumacryst", "file.cif"]) is None
+    monkeypatch.delenv(child.AS_PYTHON_ENV)
+    monkeypatch.setattr(child, "packaged", lambda: True)
+    assert child.dispatch(["lumacryst", "file.cif"]) is None
+
+    # inside pip's tree of processes
+    monkeypatch.setenv(child.AS_PYTHON_ENV, "1")
+    script = tmp_path / "hook.py"
+    script.write_text(
+        "import sys, helper\nprint('ran', sys.argv[1:], helper.WORD, sys.executable)\n"
+        "sys.exit(3)\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "lib" / "helper.py").write_text("WORD = 'found'\n", encoding="utf-8")
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path / "lib"))
+    assert child.dispatch(["lumacryst", "-u", "-W", "ignore", str(script), "a", "b"]) == 3
+    assert "ran ['a', 'b'] found /opt/app/bin/lumacryst" in capsys.readouterr().out
+    assert child.dispatch(["lumacryst", "-c", "import sys; print('code', sys.argv)", "x"]) == 0
+    assert "code ['-c', 'x']" in capsys.readouterr().out
+    assert child.dispatch(["lumacryst", "-m", "lumacryst.core.addon_install", "--help"]) == 0
+    assert "--target" in capsys.readouterr().out
+    # never a window: nothing to run, or a flag it does not know, is an error
+    assert child.dispatch(["lumacryst"]) == 2
+    assert child.dispatch(["lumacryst", "--safe-mode"]) == 2
+    assert os.environ.get(child.AS_PYTHON_ENV) == "1"

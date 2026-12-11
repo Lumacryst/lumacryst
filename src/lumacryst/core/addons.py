@@ -159,13 +159,31 @@ def into_app() -> bool:
     return child.launcher() is not None
 
 
-def constraints() -> str:
-    """One ``name==version`` line per package already installed, so pip resolves an
-    add-on's requirements to what the app has and never downgrades it in the copy."""
+_COMPILED = (".so", ".pyd", ".dylib", ".dll")
+
+
+def _compiled(dist) -> bool:
+    try:
+        return any(str(file).endswith(_COMPILED) for file in dist.files or ())
+    except OSError:
+        return False
+
+
+def constraints(everything: bool = False) -> str:
+    """One ``name==version`` line per *compiled* package already installed (numpy,
+    torch, Qt ...), so pip picks versions of an add-on that work with them.
+
+    Not the pure-Python ones, unless ``everything``: the app's copy of those is used
+    whatever an add-on asks for (the add-ons folder is last on the import path, and
+    ``addon_install`` never fetches what the app ships), and pinning them turned one
+    cautious upper bound in an add-on's requirements into an endless search; see
+    ``core.addon_install``."""
     seen: dict[str, str] = {}
     for dist in metadata.distributions():
         name = dist.metadata["Name"] if dist.metadata else None
-        if name and dist.version and name.lower() not in seen:
+        if not name or not dist.version or name.lower() in seen:
+            continue
+        if everything or _compiled(dist):
             seen[name.lower()] = f"{name}=={dist.version}"
     return "\n".join(sorted(seen.values())) + "\n"
 
