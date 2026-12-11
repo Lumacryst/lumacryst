@@ -3592,14 +3592,32 @@ class MainWindow(QMainWindow):
         """Right-click → View: look along a lattice vector or a Cartesian axis.
 
         Along a, b, c follow the crystal (they are the ribbon's tools, and act on the
-        active pane); along x, y, z are fixed in space, whatever the cell is, and are
-        what a structure without a cell has."""
+        active pane); along x, y, z are fixed in space. An axis is listed only when
+        it is not the direction of its lattice vector (an orthogonal cell in the
+        usual orientation shows a, b, c alone; a hexagonal one adds y)."""
         menu = QMenu("View", parent or self)
         menu.addActions([self.actions[f"view.along_{axis}"] for axis in "abc"])
-        menu.addSeparator()
         fixed = (("Along x", (1.0, 0.0, 0.0), (0, 0, 1)), ("Along y", (0.0, 1.0, 0.0), (0, 0, 1)),
                  ("Along z", (0.0, 0.0, 1.0), (0, 1, 0)))  # fmt: skip
-        for title, direction, up in fixed:
+        # In a cell with a along x, b along y, c along z the two sets are the same
+        # three views; only the ones that differ are offered a second time.
+        structure = self.data.structure if self.data is not None else None
+        cell = (
+            np.asarray(structure.cell, float).reshape(3, 3)
+            if structure is not None and structure.has_cell
+            else None
+        )
+        extra = []
+        for row, (title, direction, up) in enumerate(fixed):
+            if cell is not None:
+                vector = cell[row]
+                length = float(np.linalg.norm(vector))
+                if length > 0 and float(vector @ np.asarray(direction)) / length > 0.99999:
+                    continue  # this lattice vector already lies along the axis
+            extra.append((title, direction, up))
+        if extra:
+            menu.addSeparator()
+        for title, direction, up in extra:
             action = menu.addAction(title)
             action.setEnabled(self.data is not None)
             action.triggered.connect(lambda _=False, d=direction, u=up: self.look_towards(d, up=u))

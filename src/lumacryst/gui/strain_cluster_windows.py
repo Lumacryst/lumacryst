@@ -112,7 +112,7 @@ class AtomicStrainWindow(QWidget):
             buttons.addWidget(b)
         self.select_button = QPushButton("Select the Most Strained 5 %")
         self.select_button.setEnabled(False)
-        self.select_button.clicked.connect(self.select_top)
+        self.select_button.clicked.connect(lambda: self.select_top())
         note = QLabel(
             theme.span(
                 "Green–Lagrange strain from the best affine map of each atom's neighbours "

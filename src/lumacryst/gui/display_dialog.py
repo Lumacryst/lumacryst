@@ -111,7 +111,7 @@ class DisplayOptionsDialog(QDialog):
             "Set (h k l) and the distance to the lattice plane that best passes through "
             "the atoms selected in the view (three or more)"
         )
-        self.through.clicked.connect(self.through_selection)
+        self.through.clicked.connect(lambda: self.through_selection())
         self.through_note = QLabel("")
         self.through_note.setWordWrap(True)
         row = QHBoxLayout()

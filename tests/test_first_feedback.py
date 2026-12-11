@@ -1491,23 +1491,43 @@ def test_a_large_structure_opens_solid_and_that_is_not_a_preference(window, tmp_
 
 
 def test_the_right_click_menu_has_the_view_directions(window, tmp_path):
+    """Along x, y, z are listed only where they differ from along a, b, c: in an
+    orthogonal cell in the usual orientation the six were three views twice."""
+    from ase.build import molecule
     from PySide6.QtWidgets import QMenu
 
+    def views():
+        menu = window.context_menu(None)
+        (view,) = [a.menu() for a in menu.actions() if a.menu() is not None and a.text() == "View"]
+        assert isinstance(view, QMenu)
+        assert view.actions()[0] is window.actions["view.along_a"]
+        return view, [a.text() for a in view.actions() if not a.isSeparator()]
+
     window.close_all_tabs()
-    path = tmp_path / "slab.vasp"
+    path = tmp_path / "cubic.vasp"
+    write(path, bulk("Cu", cubic=True), format="vasp")
+    window.open_file(path)
+    view, names = views()
+    assert len(names) == 3 and not any(a.isSeparator() for a in view.actions())
+
+    path = tmp_path / "slab.vasp"  # hexagonal: a along x, c along z, b at 60 degrees
     write(path, fcc111("Pt", size=(2, 2, 3), vacuum=8.0), format="vasp")
     window.open_file(path)
-    menu = window.context_menu(None)
-    (view,) = [a.menu() for a in menu.actions() if a.menu() is not None and a.text() == "View"]
-    assert isinstance(view, QMenu)
-    names = [a.text() for a in view.actions() if not a.isSeparator()]
-    assert names[3:] == ["Along x", "Along y", "Along z"] and len(names) == 6
-    assert view.actions()[0] is window.actions["view.along_a"]
-    fixed = [a for a in view.actions() if a.text()[-2:] in (" x", " y", " z")]
-    for axis, action in zip(np.eye(3), fixed, strict=True):
+    view, names = views()
+    assert names[3:] == ["Along y"]
+    view.actions()[-1].trigger()
+    forward = -np.asarray(window.active_camera.world.matrix)[:3, 2]
+    assert np.allclose(forward, [0, -1, 0], atol=1e-6)  # the axis points at the viewer
+
+    path = tmp_path / "water.xyz"  # no cell: only the fixed axes mean anything
+    write(path, molecule("H2O"), format="xyz")
+    window.open_file(path)
+    view, names = views()
+    assert names[3:] == ["Along x", "Along y", "Along z"]
+    for axis, action in zip(np.eye(3), view.actions()[-3:], strict=True):
         action.trigger()
         forward = -np.asarray(window.active_camera.world.matrix)[:3, 2]
-        assert np.allclose(forward, -axis, atol=1e-6)  # the axis points at the viewer
+        assert np.allclose(forward, -axis, atol=1e-6)
     window.close_all_tabs()
 
 
@@ -1849,3 +1869,44 @@ def test_a_structure_built_large_is_solid_too(window, tmp_path, monkeypatch):
     assert window.style_.mode == "ball-and-stick"
     window.close_all_tabs()
     window.set_style(mode="ball-and-stick")
+
+
+def test_a_button_never_hands_its_click_to_an_optional_argument(window, tmp_path):
+    """Through Selected Atoms raised "'bool' object is not iterable" when pressed:
+    a button's ``clicked`` passes False, which went into ``indices=None``. The tests
+    had called the method, never pressed the button. The same wiring made Set for
+    Selection write 0 without asking and Select Top pick a single atom."""
+    import ast
+    import re
+    from pathlib import Path
+
+    import lumacryst.gui
+    from lumacryst.gui.display_dialog import DisplayOptionsDialog
+
+    found = []
+    for path in sorted(Path(lumacryst.gui.__file__).parent.rglob("*.py")):
+        source = path.read_text(encoding="utf-8")
+        for cls in [n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.ClassDef)]:
+            methods = {f.name: f for f in cls.body if isinstance(f, ast.FunctionDef)}
+            text = ast.get_source_segment(source, cls)
+            for hit in re.finditer(r"\.(clicked|triggered)\.connect\(self\.(\w+)\)", text):
+                method = methods.get(hit.group(2))
+                if method is None or len(method.args.args) < 2:
+                    continue
+                first = method.args.args[1]
+                kind = ast.unparse(first.annotation) if first.annotation else ""
+                if kind != "bool":  # a method that takes the click as a bool means to
+                    found.append(f"{path.name}: {cls.name}.{method.name}({first.arg})")
+    assert not found, found
+
+    window.close_all_tabs()
+    path = tmp_path / "cu.vasp"
+    write(path, bulk("Cu", cubic=True) * (2, 2, 2), format="vasp")
+    window.open_file(path)
+    z = window.data.structure.positions[:, 2]
+    window.set_selection([int(i) for i in np.flatnonzero(np.abs(z - z.min()) < 0.1)])
+    dialog = DisplayOptionsDialog(window)
+    dialog.through.click()  # the button itself
+    assert (dialog.h.value(), dialog.k.value(), abs(dialog.l.value())) == (0, 0, 1)
+    dialog.reject()
+    window.close_all_tabs()

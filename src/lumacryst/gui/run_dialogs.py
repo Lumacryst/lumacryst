@@ -346,7 +346,7 @@ class JobScriptDialog(QDialog):
         right_widget.setLayout(right)
 
         self.save_button = QPushButton("Save…")
-        self.save_button.clicked.connect(self.save)
+        self.save_button.clicked.connect(lambda: self.save())
         copy = QPushButton("Copy")
         copy.clicked.connect(self._copy)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)

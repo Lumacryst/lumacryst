@@ -66,9 +66,9 @@ class PhononWindow(QWidget):
         run = QPushButton("Compute in the App")
         run.clicked.connect(self.compute_here)
         write = QPushButton("Write Displaced Cells…")
-        write.clicked.connect(self.write_inputs)
+        write.clicked.connect(lambda: self.write_inputs())
         read = QPushButton("Read Forces from Runs…")
-        read.clicked.connect(self.read_runs)
+        read.clicked.connect(lambda: self.read_runs())
         buttons = QHBoxLayout()
         for b in (run, write, read):
             buttons.addWidget(b)
