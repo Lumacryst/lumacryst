@@ -47,6 +47,40 @@ def safe_mode_asked_for() -> bool:
     return False
 
 
+#: What Windows groups the taskbar buttons by. Without it a Python program is shown
+#: under the launcher's identity and icon, not its own.
+APP_ID = "org.lumacryst.LumaCryst"
+
+
+def app_icon():
+    """The LumaCryst icon, or None when the file cannot be read."""
+    from importlib import resources
+
+    from PySide6.QtGui import QIcon
+
+    icon = QIcon(str(resources.files("lumacryst.gui") / "icons" / "lumacryst-256.png"))
+    return None if icon.isNull() or not icon.availableSizes() else icon
+
+
+def set_app_icon(app) -> bool:
+    """Give every window the LumaCryst icon (title bar, taskbar, Alt+Tab).
+
+    On Windows the title bar showed the blank default icon: the installer's icon
+    belongs to the program file, and a Qt window has none until it is given one."""
+    icon = app_icon()
+    if icon is None:
+        return False
+    app.setWindowIcon(icon)
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+        except Exception:  # an older Windows, or no shell: the title bar still has it
+            log.debug("could not set the taskbar identity", exc_info=True)
+    return True
+
+
 def create_window(files=(), safe_mode: bool = False):
     """Create QApplication (if needed) and the main window, without entering the event loop."""
     from PySide6.QtWidgets import QApplication
@@ -54,6 +88,7 @@ def create_window(files=(), safe_mode: bool = False):
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName("LumaCryst")
     app.setOrganizationName("LumaCryst")
+    set_app_icon(app)
 
     from lumacryst.gui import crash, language, theme
     from lumacryst.render.realtime import gpu

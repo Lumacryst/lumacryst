@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -19,6 +20,8 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QFileDialog,
     QFormLayout,
+    QFrame,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -28,6 +31,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from lumacryst.gui import theme
 from lumacryst.io import databases
 
 log = logging.getLogger(__name__)
@@ -59,9 +63,32 @@ class DatabaseWindow(QDialog):
         self.buttons.rejected.connect(self.reject)
         self.buttons.button(QDialogButtonBox.StandardButton.Open).setEnabled(False)
 
+        # The structure that is highlighted, drawn before it is opened (as the
+        # builders show what they are about to build).
+        from lumacryst.gui.builder_dialogs import PICTURE_SIZE
+
+        self.picture = QLabel()
+        self.picture.setFixedSize(*PICTURE_SIZE)
+        self.picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.picture.setFrameShape(QFrame.Shape.StyledPanel)
+        self.picture.setText(theme.span("Preview"))
+        self.details = QLabel("")
+        self.details.setWordWrap(True)
+        self.last_image = None
+        self.results.currentRowChanged.connect(self._preview)
+
+        left = QVBoxLayout()
+        left.addWidget(self.tabs)
+        left.addWidget(self.results, 1)
+        right = QVBoxLayout()
+        right.addWidget(self.picture)
+        right.addWidget(self.details)
+        right.addStretch(1)
+        body = QHBoxLayout()
+        body.addLayout(left, 3)
+        body.addLayout(right, 2)
         layout = QVBoxLayout(self)
-        layout.addWidget(self.tabs)
-        layout.addWidget(self.results)
+        layout.addLayout(body)
         layout.addWidget(self.status)
         layout.addWidget(self.buttons)
 
@@ -176,6 +203,35 @@ class DatabaseWindow(QDialog):
         if report.entries:
             self.results.setCurrentRow(0)
             self.buttons.button(QDialogButtonBox.StandardButton.Open).setEnabled(True)
+
+    def _preview(self, row: int) -> None:
+        """Draw the highlighted result beside the list, with what it is."""
+        from lumacryst.gui.builder_dialogs import draw_structure
+
+        self.last_image = None
+        if self.report is None or not 0 <= row < len(self.report.entries):
+            self.picture.setText(theme.span("Preview"))
+            self.details.setText("")
+            return
+        entry = self.report.entries[row]
+        try:
+            structure = databases.to_structure(entry)
+        except databases.DatabaseError as e:
+            self.picture.setText(theme.span(str(e), "error"))
+            self.details.setText("")
+            return
+        atoms = structure.to_ase()
+        self.last_image = draw_structure(self.picture, atoms, self.main)
+        lines = [f"{entry.formula or atoms.get_chemical_formula()} · {len(atoms)} atoms"]
+        if entry.spacegroup:
+            lines.append(f"Space group {entry.spacegroup}")
+        if structure.has_cell:
+            a, b, c = atoms.cell.lengths()
+            al, be, ga = atoms.cell.angles()
+            lines.append(f"a, b, c = {a:.3f}, {b:.3f}, {c:.3f} Å")
+            lines.append(f"angles = {al:.1f}, {be:.1f}, {ga:.1f}°")
+        lines.append(f"{entry.identifier} [{entry.source}]")
+        self.details.setText("\n".join(lines))
 
     def selected(self):
         """The structure the user picked, as ours."""

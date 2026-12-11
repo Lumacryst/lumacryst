@@ -294,6 +294,43 @@ def _neighbours(atoms: Atoms, slack: float) -> list[list[int]]:
     return [list(found.get_neighbors(k)[0]) for k in range(len(atoms))]
 
 
+#: Space groups of the elemental crystals the wire dialog can name, with the number of
+#: atoms in their primitive cell (which tells diamond from fcc-derived compounds).
+_ELEMENTAL = {225: ("fcc", 1), 229: ("bcc", 1), 221: ("sc", 1), 227: ("diamond", 2),
+              194: ("hcp", 2)}  # fmt: skip
+
+
+def elemental_crystal(atoms: Atoms, max_atoms: int = 128) -> tuple[str, str, float] | None:
+    """``(element, structure name, a)`` when ``atoms`` is an fcc, bcc, hcp, diamond or
+    simple cubic crystal of one element, else None.
+
+    The wire dialog builds its crystal from those three values. When such a crystal is
+    already open, they are read from it, so the wire is cut from the user's material
+    at the user's lattice constant, not from the dialog's silicon."""
+    if atoms is None or len(atoms) == 0 or len(atoms) > max_atoms or not all(atoms.pbc):
+        return None
+    symbols = set(atoms.get_chemical_symbols())
+    if len(symbols) != 1:
+        return None
+    try:
+        import spglib
+
+        cell = (np.asarray(atoms.cell, float), atoms.get_scaled_positions(), atoms.numbers)
+        found = spglib.get_symmetry_dataset(cell, symprec=1e-3)
+        primitive = spglib.find_primitive(cell, symprec=1e-3)
+    except Exception:
+        return None
+    if found is None or primitive is None:
+        return None
+    number = int(found.number if hasattr(found, "number") else found["number"])
+    lattice = found.std_lattice if hasattr(found, "std_lattice") else found["std_lattice"]
+    kind = _ELEMENTAL.get(number)
+    if kind is None or len(primitive[2]) != kind[1]:
+        return None
+    a = float(np.linalg.norm(np.asarray(lattice, float)[0]))
+    return symbols.pop(), kind[0], a
+
+
 def build_from_params(kind: str = "tube", **params) -> Atoms:
     """One entry point for the pipeline: ``kind`` picks tube, ribbon or wire."""
     saturate = bool(params.pop("passivate", False))

@@ -63,7 +63,11 @@ spring).
 
 **Home → From Database** searches the Materials Project (with your own API key),
 OPTIMADE providers, or a local ASE database. Nothing is sent anywhere until you
-press Search.
+press Search. The result that is highlighted is drawn beside the list, with its
+formula, cell and space group, so you can see what it is before **Open** puts it in
+a tab. A search takes a formula (`SiC`), a chemical system (`Si-C`) or a polytype
+name (`3C-SiC`, searched by its formula). The Materials Project page needs the
+*Materials Project client* from **Home → Add-ons**; OPTIMADE needs nothing.
 
 ## Files on a cluster
 

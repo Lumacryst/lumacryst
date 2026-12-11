@@ -29,6 +29,8 @@ class Session:
     camera: dict[str, Any] | None = None
     ribbon_tab: str | None = None
     layout: str = "single"  # one, two or four views (G09): each tab has its own
+    #: The style this tab would have had, when it was opened space-filling for its size.
+    solid_from: str | None = None
     #: (camera state, projection) of each pane of a split view, and the active pane
     panes: list = field(default_factory=list)
     active_pane: int = 0

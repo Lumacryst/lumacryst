@@ -3,6 +3,7 @@ at once; everything is part of the style, so it is saved with the project."""
 
 from __future__ import annotations
 
+import numpy as np
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -97,13 +98,33 @@ class DisplayOptionsDialog(QDialog):
         self.distance.setSuffix(" × d")
         add = QPushButton("Add")
         add.clicked.connect(self.add_plane)
+        # Look before adding: the plane is drawn while this is down, and follows the
+        # numbers; nothing is added to the list until Add.
+        self.preview = QPushButton("Preview")
+        self.preview.setCheckable(True)
+        self.preview.setToolTip("Show this plane in the view without adding it to the list")
+        self.preview.toggled.connect(self._show_preview)
+        for box in (self.h, self.k, self.l, self.distance):
+            box.valueChanged.connect(self._show_preview)
+        self.through = QPushButton("Through Selected Atoms")
+        self.through.setToolTip(
+            "Set (h k l) and the distance to the lattice plane that best passes through "
+            "the atoms selected in the view (three or more)"
+        )
+        self.through.clicked.connect(self.through_selection)
+        self.through_note = QLabel("")
+        self.through_note.setWordWrap(True)
         row = QHBoxLayout()
         for label, box in (("h", self.h), ("k", self.k), ("l", self.l)):
             row.addWidget(QLabel(label))
             row.addWidget(box)
         row.addWidget(QLabel("distance"))
         row.addWidget(self.distance)
+        row.addWidget(self.preview)
         row.addWidget(add)
+        second = QHBoxLayout()
+        second.addWidget(self.through)
+        second.addWidget(self.through_note, 1)
         self.planes = QTableWidget(0, 3)
         self.planes.setHorizontalHeaderLabels(["(h k l)", "Distance", "d (Å)"])
         self.planes.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -114,6 +135,7 @@ class DisplayOptionsDialog(QDialog):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.addLayout(row)
+        lay.addLayout(second)
         lay.addWidget(QLabel("Distance from the origin in units of the interplanar spacing d; "
                              "the plane is drawn inside the displayed cells."))  # fmt: skip
         lay.addWidget(self.planes, 1)
@@ -126,14 +148,73 @@ class DisplayOptionsDialog(QDialog):
         box.setRange(-12, 12)
         return box
 
-    def add_plane(self) -> bool:
+    def typed_plane(self):
+        """(h, k, l, distance) as the boxes have it, or None for (0 0 0)."""
         hkl = (self.h.value(), self.k.value(), self.l.value())
-        if not any(hkl):
+        return (*hkl, float(self.distance.value())) if any(hkl) else None
+
+    def _show_preview(self, *_) -> None:
+        """Draw the typed plane while Preview is down; it is not in the list."""
+        plane = self.typed_plane() if self.preview.isChecked() else None
+        self.main.preview_plane(plane)
+
+    def through_selection(self, indices=None) -> bool:
+        """Set the boxes to the lattice plane through the selected atoms, and show it."""
+        from ase.geometry import find_mic
+
+        from lumacryst.analysis.slices import plane_through
+        from lumacryst.gui import theme
+
+        data = self.main.data
+        if data is None or data.structure is None:
             return False
-        planes = (*self.main.style_.planes, (*hkl, float(self.distance.value())))
-        self.main.set_style(planes=planes)
+        if indices is None:
+            order = getattr(self.main, "_selection_order", None) or sorted(self.main.selection)
+            indices = list(order)
+        structure = data.structure
+        try:
+            found = plane_through(structure, indices)
+        except ValueError as e:
+            self.through_note.setText(theme.span(str(e).capitalize() + ".", "error"))
+            return False
+        # The distance that puts the plane through these very atoms, as they are drawn
+        # (wrapped into the cell), not through an equivalent plane a lattice vector away.
+        cell = np.asarray(structure.cell, float)
+        positions = np.asarray(structure.positions, float)[[int(i) for i in indices]]
+        steps, _ = find_mic(positions - positions[0], cell, pbc=True)
+        first = (positions[0] @ np.linalg.inv(cell)) % 1.0
+        fractional = first + steps @ np.linalg.inv(cell)
+        hkl = np.asarray(found.plane.hkl, float)
+        distance = float(np.mean(fractional @ hkl))
+        boxes = (self.h, self.k, self.l, self.distance)
+        for box in boxes:
+            box.blockSignals(True)
+        for box, value in zip((self.h, self.k, self.l), found.plane.hkl, strict=True):
+            box.setValue(int(value))
+        self.distance.setValue(distance)
+        for box in boxes:
+            box.blockSignals(False)
+        h, k, l_ = found.plane.hkl
+        note = f"({h} {k} {l_}) at {distance:.3f} d"
+        if found.angle > 0.05:
+            note += f", {found.angle:.1f}° from the plane through the atoms"
+        self.through_note.setText(theme.span(note + ". Add keeps it."))
+        self.preview.setChecked(True)
+        self._show_preview()
+        return True
+
+    def add_plane(self) -> bool:
+        plane = self.typed_plane()
+        if plane is None:
+            return False
+        self.preview.setChecked(False)  # it is a real plane now
+        self.main.set_style(planes=(*self.main.style_.planes, plane))
         self.sync()
         return True
+
+    def done(self, result: int) -> None:
+        self.main.preview_plane(None)  # a preview does not outlive the window
+        super().done(result)
 
     def remove_planes(self) -> None:
         rows = {i.row() for i in self.planes.selectedIndexes()}

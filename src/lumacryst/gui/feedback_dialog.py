@@ -37,7 +37,9 @@ class FeedbackDialog(QDialog):
         intro = QLabel(
             "Tell us what you would like LumaCryst to do. This opens a pre-filled "
             "request on GitHub in your browser; nothing is sent until you review it "
-            "there and click <b>Submit</b>. Nothing about your machine is attached."
+            "there and click <b>Submit</b>. Nothing about your machine is attached. "
+            "The request is a public page: leave Contact empty unless you are happy "
+            "for it to be seen there."
         )
         intro.setWordWrap(True)
 
@@ -56,12 +58,17 @@ class FeedbackDialog(QDialog):
             "Papers, or software that already does this (VESTA, OVITO, VASPKIT…). Optional."
         )
         self.references.setMaximumHeight(80)
+        self.contact = QLineEdit()
+        self.contact.setPlaceholderText(
+            "Optional: a name or e-mail, to be told or credited when it is built"
+        )
 
         form = QFormLayout()
         form.addRow("Title", self.title)
         form.addRow("What would you like to do?", self.problem)
         form.addRow("How might it work?", self.proposal)
         form.addRow("References", self.references)
+        form.addRow("Contact", self.contact)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
         self.open_button = buttons.addButton(
@@ -84,6 +91,7 @@ class FeedbackDialog(QDialog):
             problem=self.problem.toPlainText().strip(),
             proposal=self.proposal.toPlainText().strip(),
             references=self.references.toPlainText().strip(),
+            contact=self.contact.text().strip(),
         )
 
     def open_request(self) -> None:

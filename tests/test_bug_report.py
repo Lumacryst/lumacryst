@@ -59,7 +59,7 @@ def test_feature_request_fields_match_the_form():
     """Q05: the feature-request URL and feature_request.yml must agree."""
     form = yaml.safe_load((ROOT / ".github" / "ISSUE_TEMPLATE" / br.FEATURE_TEMPLATE).read_text())
     ids = {item.get("id") for item in form["body"] if "id" in item}
-    for field in (br.FIELD_PROBLEM, br.FIELD_PROPOSAL, br.FIELD_REFERENCES):
+    for field in (br.FIELD_PROBLEM, br.FIELD_PROPOSAL, br.FIELD_REFERENCES, br.FIELD_CONTACT):
         assert field in ids
 
 

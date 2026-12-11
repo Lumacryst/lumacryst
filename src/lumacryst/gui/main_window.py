@@ -10,7 +10,7 @@ from typing import ClassVar
 
 import numpy as np
 import pygfx as gfx
-from PySide6.QtCore import QEvent, QPoint, Qt, QUrl
+from PySide6.QtCore import QEvent, QPoint, Qt, QTimer, QUrl
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
@@ -299,6 +299,7 @@ class MainWindow(QMainWindow):
         self.selection_label = QLabel("")
         self.statusBar().addPermanentWidget(self.selection_label)
         # A background calculation of the tab that is showing (Quick Relax, I08).
+        self._plane_preview = None  # a lattice plane shown before it is added
         self._jobs: dict = {}  # Session -> _JobRecord
         self._reports: dict = {}  # Session -> the last relax report of that tab
         self._old_jobs: list = []  # stopped jobs still finishing their last step
@@ -319,6 +320,10 @@ class MainWindow(QMainWindow):
             row.addWidget(widget)
         self.statusBar().addPermanentWidget(self.job_box)
         self.job_box.hide()
+        # Qt lays the status bar out again when a widget in it changes height (the job
+        # box does), and that shows the structure's line again *under* a message that
+        # is up: two texts on top of each other. Put it right after each layout.
+        self.statusBar().installEventFilter(self)
         if gpu.is_safe_mode():
             self.statusBar().addPermanentWidget(QLabel("Safe mode"))
         self.update_commands()
@@ -1287,6 +1292,8 @@ class MainWindow(QMainWindow):
         # A live session may ask for its own view of the structure (the interstitial
         # panel shrinks the atoms to show the voids); the user's style is untouched.
         drawn = live.view_style(self.style_) if hasattr(live, "view_style") else self.style_
+        if self._plane_preview is not None:  # Display Options → Lattice Planes → Preview
+            drawn = replace(drawn, planes=(*drawn.planes, self._plane_preview))
         rs = build_scene(self._drawn_data(), drawn, self.selection, markers, self.hidden,
                          reference=self.reference)  # fmt: skip
         if preview is not None:
@@ -1729,6 +1736,18 @@ class MainWindow(QMainWindow):
 
         recent.clear()
         self._fill_recent_menu()
+
+    def eventFilter(self, watched, event) -> bool:
+        if event.type() == QEvent.Type.LayoutRequest and watched is self.statusBar():
+            QTimer.singleShot(0, self._one_status_text)
+        return super().eventFilter(watched, event)
+
+    def _one_status_text(self) -> None:
+        """While a message is up, the structure's line is not (see ``__init__``)."""
+        if self.statusBar().currentMessage() and self.status_label.isVisible():
+            self.status_label.hide()
+            # hidden the way Qt hides it, so that Qt shows it again when the message goes
+            self.status_label.setAttribute(Qt.WidgetAttribute.WA_WState_ExplicitShowHide, False)
 
     # ------------------------------------------------------------------ menu bar
     def menu_bar_wanted(self) -> bool:
@@ -3542,6 +3561,7 @@ class MainWindow(QMainWindow):
             menu.addActions(
                 [A["select.all"], A["view.reset"], A["file.export_image"], A["render.pathtrace"]]
             )
+            menu.addMenu(self.view_menu(menu))
             if self.hidden:
                 menu.addAction(A["select.show_all"])
             menu.addSeparator()
@@ -3551,7 +3571,31 @@ class MainWindow(QMainWindow):
             menu.addActions([A["edit.undo"], A["edit.redo"]])
         return menu
 
-    # ------------------------------------------------------------------ edit dialogs
+    def preview_plane(self, plane) -> None:
+        """Draw a lattice plane (h, k, l, distance) that is not in the style: what
+        Display Options is about to add. None takes it away."""
+        plane = tuple(plane) if plane is not None else None
+        if plane != self._plane_preview:
+            self._plane_preview = plane
+            self.refresh()
+
+    def view_menu(self, parent=None) -> QMenu:
+        """Right-click → View: look along a lattice vector or a Cartesian axis.
+
+        Along a, b, c follow the crystal (they are the ribbon's tools, and act on the
+        active pane); along x, y, z are fixed in space, whatever the cell is, and are
+        what a structure without a cell has."""
+        menu = QMenu("View", parent or self)
+        menu.addActions([self.actions[f"view.along_{axis}"] for axis in "abc"])
+        menu.addSeparator()
+        fixed = (("Along x", (1.0, 0.0, 0.0), (0, 0, 1)), ("Along y", (0.0, 1.0, 0.0), (0, 0, 1)),
+                 ("Along z", (0.0, 0.0, 1.0), (0, 1, 0)))  # fmt: skip
+        for title, direction, up in fixed:
+            action = menu.addAction(title)
+            action.setEnabled(self.data is not None)
+            action.triggered.connect(lambda _=False, d=direction, u=up: self.look_towards(d, up=u))
+        return menu
+
     # ------------------------------------------------------------------ editing (B05, B28, E11)
     def hide_selected(self) -> None:
         if self.selection:
@@ -4350,6 +4394,9 @@ class MainWindow(QMainWindow):
         from lumacryst.visual.build import style_for_new_structure
 
         base = self.style_
+        was = getattr(self._session, "solid_from", None)
+        if was:  # the tab being left was drawn solid for its size: not a preference
+            base = replace(base, mode=was)
         if new_tab or self._session is None:
             self._store_session()
             session = Session(document, title)
@@ -4375,6 +4422,9 @@ class MainWindow(QMainWindow):
         self.project_path = project_path
         self._title = title
         self.style_ = style if style is not None else style_for_new_structure(base)
+        self._session.solid_from = None
+        if style is None:
+            self._solid_if_large(document)
         if frame and document.n_frames > 1:
             document.set_frame(frame)
         self._forget_picks()
@@ -4667,11 +4717,12 @@ class MainWindow(QMainWindow):
         if exec_modal(dlg):
             self.build_new("bulk", **dlg.params())
 
-    def lowdim_dialog(self) -> None:
-        """Build → Nanotube / Nanoribbon / Nanowire (B08, B22, B20)."""
+    def lowdim_dialog(self, kind: str = "tube"):
+        """Build → Nanotube / Nanoribbon / Nanowire (B08, B22, B20): one dialog, opened
+        on the kind whose tool was pressed."""
         from lumacryst.gui.builder_dialogs import LowDimensionalDialog
 
-        dlg = LowDimensionalDialog(self)
+        dlg = LowDimensionalDialog(self, kind=kind)
         if exec_modal(dlg):
             self.build_new("lowdim", **dlg.params())
         return dlg
@@ -5014,6 +5065,8 @@ class MainWindow(QMainWindow):
 
     def set_style(self, **changes) -> None:
         fields = {**self.style_.__dict__, **changes}
+        if "mode" in changes and self._session is not None:
+            self._session.solid_from = None  # the user chose a style for this tab
         self.style_ = Style(**fields)
         if "projection" in changes:  # chosen for the tab as a whole: every pane
             self.pane_projection = [self.style_.projection] * len(self.pane_cameras)
@@ -5077,12 +5130,39 @@ class MainWindow(QMainWindow):
             "at their defaults", 8000)  # fmt: skip
         return gone
 
+    def _solid_if_large(self, document) -> None:
+        """Open a large structure with full-size atoms, so it is not seen through.
+
+        Ball-and-stick shrinks the atoms to show the bonds between them. In a cell of
+        tens of thousands of atoms that shows the far side and the inside instead
+        (grain-boundary atoms *inside* a polycrystal, where OVITO shows only those on
+        its faces), and above the bond limit there are no bonds to show at all. Such
+        a tab starts space-filling. It is this tab's style, not the user's
+        preference: View → Style changes it back, and the next small structure opens
+        ball-and-stick as before."""
+        data = document.data
+        structure = data.structure if data is not None else None
+        if structure is None or len(structure) < SOLID_FROM_ATOMS:
+            return
+        if self.style_.mode != "ball-and-stick":
+            return
+        self._session.solid_from = self.style_.mode
+        self.style_ = replace(self.style_, mode="space-filling")
+        self.statusBar().showMessage(
+            f"{len(structure):,} atoms: drawn with full-size atoms so the structure is "
+            "solid. View → Style changes it.", 12000,
+        )  # fmt: skip
+
     def remember_style(self) -> None:
         """Save how the user likes the canvas, so the next session opens that way."""
         from lumacryst.core import settings
 
+        style = self.style_
+        was = getattr(self._session, "solid_from", None)
+        if was:  # drawn solid for its size: the preference is still what it was
+            style = replace(style, mode=was)
         try:
-            settings.set("style", remembered(self.style_))
+            settings.set("style", remembered(style))
         except OSError as e:  # a read-only config directory must not break the app
             log.warning("could not save the display settings: %s", e)
 
@@ -5364,8 +5444,9 @@ class MainWindow(QMainWindow):
         r.bind("build.molecule", self.molecule_dialog)
         r.bind("build.sketch", self.sketch_dialog)
         r.bind("build.moire", self.moire_dialog)
-        for cid in ("build.nanotube", "build.ribbon", "build.nanowire"):
-            r.bind(cid, self.lowdim_dialog)
+        for cid, kind in (("build.nanotube", "tube"), ("build.ribbon", "ribbon"),
+                          ("build.nanowire", "wire")):  # fmt: skip
+            r.bind(cid, lambda kind=kind: self.lowdim_dialog(kind))
         r.bind("build.passivate", self.passivate_structure)
         r.bind("file.batch_convert", self.batch_convert_dialog)
         r.bind("build.defect", self.defect_dialog)
@@ -5781,6 +5862,8 @@ def snapshot_widget(window: MainWindow) -> np.ndarray:
     return np.array(ptr, dtype=np.uint8).reshape(img.height(), img.width(), 4).copy()
 
 
+#: From this many atoms a structure opens space-filling (see ``_solid_if_large``).
+SOLID_FROM_ATOMS = 10_000
 #: Settings key: show the menu bar (off by default, except on macOS).
 MENU_BAR_SETTING = "window/menu_bar"
 

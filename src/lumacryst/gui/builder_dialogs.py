@@ -146,37 +146,48 @@ class _BuilderDialog(QDialog):
             self._timer.start()
 
     def _draw_picture(self) -> bool:
-        atoms = self._pending
         if self.picture is None:
             return False
-        if atoms is None or len(atoms) == 0:
-            self.picture.setText(theme.span("Nothing to draw"))
-            return False
-        if len(atoms) > PICTURE_MAX_ATOMS:
-            self.picture.setText(theme.span(f"{len(atoms)} atoms: too many to preview"))
-            return False
-        from PySide6.QtGui import QImage, QPixmap
-
-        from lumacryst.core.data import DataCollection, Structure
-        from lumacryst.visual.build import Style, build_scene
-        from lumacryst.visual.build import style_for_new_structure as fresh
-
-        style = fresh(self.main.style_) if hasattr(self.main, "style_") else Style()
-        try:
-            from lumacryst.analysis.bonding import detect_bonds
-            from lumacryst.render.realtime.view import render_image
-
-            structure = Structure.from_ase(atoms)
-            data = DataCollection(structure=structure, bonds=detect_bonds(structure))
-            image = render_image(build_scene(data, style), size=PICTURE_SIZE)
-        except Exception as e:
-            self.picture.setText(theme.span(f"Cannot draw this yet: {e}", "error"))
+        image = draw_structure(self.picture, self._pending, self.main)
+        if image is None:
             return False
         self.last_image = image
-        h, w = image.shape[:2]
-        qimage = QImage(bytes(image), w, h, 4 * w, QImage.Format.Format_RGBA8888)
-        self.picture.setPixmap(QPixmap.fromImage(qimage))
         return True
+
+
+def draw_structure(label, atoms, main=None):
+    """Draw ``atoms`` (ASE or pymatgen) on a ``QLabel`` of ``PICTURE_SIZE``.
+
+    Returns the picture as pixels, or None with the reason written on the label.
+    Shared by the builders' previews and by Find a Structure."""
+    atoms = _as_ase(atoms) if atoms is not None else None
+    if atoms is None or len(atoms) == 0:
+        label.setText(theme.span("Nothing to draw"))
+        return None
+    if len(atoms) > PICTURE_MAX_ATOMS:
+        label.setText(theme.span(f"{len(atoms)} atoms: too many to preview"))
+        return None
+    from PySide6.QtGui import QImage, QPixmap
+
+    from lumacryst.core.data import DataCollection, Structure
+    from lumacryst.visual.build import Style, build_scene
+    from lumacryst.visual.build import style_for_new_structure as fresh
+
+    style = fresh(main.style_) if hasattr(main, "style_") else Style()
+    try:
+        from lumacryst.analysis.bonding import detect_bonds
+        from lumacryst.render.realtime.view import render_image
+
+        structure = Structure.from_ase(atoms)
+        data = DataCollection(structure=structure, bonds=detect_bonds(structure))
+        image = render_image(build_scene(data, style), size=PICTURE_SIZE)
+    except Exception as e:
+        label.setText(theme.span(f"Cannot draw this yet: {e}", "error"))
+        return None
+    h, w = image.shape[:2]
+    qimage = QImage(bytes(image), w, h, 4 * w, QImage.Format.Format_RGBA8888)
+    label.setPixmap(QPixmap.fromImage(qimage))
+    return image
 
 
 # ------------------------------------------------------------------------- bulk (B01)
@@ -754,7 +765,7 @@ class LowDimensionalDialog(_BuilderDialog):
 
     KINDS = (("tube", "Nanotube"), ("ribbon", "Nanoribbon"), ("wire", "Nanowire"))
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, kind: str = "tube"):
         from PySide6.QtWidgets import QStackedWidget
 
         from lumacryst.builders.lowdim import EDGES, SECTIONS
@@ -763,6 +774,9 @@ class LowDimensionalDialog(_BuilderDialog):
         self.kind = QComboBox()
         for key, label in self.KINDS:
             self.kind.addItem(label, key)
+        # the tool that was pressed decides what is shown: Nanowire used to open on
+        # Nanotube like the other two
+        self.kind.setCurrentIndex(max(0, self.kind.findData(kind)))
 
         self.symbol = QLineEdit("C")
         self.n, self.m = _ispin(1, 60, 6), _ispin(0, 60, 6)
@@ -787,6 +801,8 @@ class LowDimensionalDialog(_BuilderDialog):
 
         self.vacuum = _spin(0.0, 50.0, 10.0, 0.5, " Å")
         self.cap = QCheckBox("Cap the dangling bonds with hydrogen")
+        #: What was read from the structure that is open, or None (see below).
+        self.from_open = self._use_open_crystal()
 
         direction_row = QWidget()
         row = QHBoxLayout(direction_row)
@@ -835,6 +851,25 @@ class LowDimensionalDialog(_BuilderDialog):
             widget.textChanged.connect(self._update)
         self.cap.toggled.connect(self._update)
         self._update()
+
+    def _use_open_crystal(self):
+        """Start the wire from the crystal that is open, when it is one the dialog can
+        name (an fcc, bcc, hcp, diamond or simple cubic element): its element, its
+        structure and its lattice constant, in place of the dialog's silicon."""
+        from lumacryst.builders.lowdim import elemental_crystal
+
+        data = getattr(self.main, "data", None)
+        structure = data.structure if data is not None else None
+        if structure is None:
+            return None
+        found = elemental_crystal(structure.to_ase())
+        if found is None:
+            return None
+        symbol, name, a = found
+        self.wire_symbol.setText(symbol)
+        self.structure.setCurrentIndex(max(0, self.structure.findData(name)))
+        self.a.setValue(a)
+        return found
 
     def params(self) -> dict:
         kind = self.kind.currentData()
