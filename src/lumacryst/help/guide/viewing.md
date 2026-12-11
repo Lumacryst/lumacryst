@@ -23,7 +23,9 @@ gets written to a file stay as they are.
   bonds (drawn dashed).
 - **View → Polyhedra** chooses the central atoms of the polyhedra;
   **View → Lattice Planes** draws (hkl) planes; **View → Display Options** gathers
-  these settings in one dialog.
+  these settings in one dialog. On its Lattice Planes page, *Preview* shows a plane
+  before it is added, and *Through Selected Atoms* finds the lattice plane that
+  best passes through three or more atoms selected in the view.
 - **View → Vectors** draws arrows for forces, velocities, magnetic moments or any
   three-component property the file carries.
 - **View → Thermal Ellipsoids** draws the displacement ellipsoids of a refined CIF.
@@ -59,7 +61,14 @@ To repeat the cell *for real*, use **Build → Supercell**.
 **View → Orthographic** (O) removes perspective, which is what a paper figure
 usually wants. **View → Along [uvw]** looks down any lattice direction and
 **View → Normal to (hkl)** faces any lattice plane. **Home → Reset View** (R) brings
-everything back into view.
+everything back into view. Right-clicking the empty canvas has a *View* menu with
+the directions along a, b and c (the crystal's axes) and along x, y and z (fixed in
+space).
+
+A structure of ten thousand atoms or more opens with full-size atoms
+(space-filling), so that a polycrystal or a large cell is solid and its inside and
+far side are not seen through it. Choose another style for that tab if you want one;
+smaller structures still open in the style you last chose.
 
 ## Hiding atoms
 

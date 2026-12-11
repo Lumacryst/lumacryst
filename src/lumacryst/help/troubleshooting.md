@@ -47,7 +47,7 @@ LumaCryst does not use the network unless you ask it to.
 | When | What is contacted |
 |---|---|
 | You press Search in **Home → From Database** | The Materials Project (with your key) or the OPTIMADE providers you chose |
-| You press the button in **Home → Check for Updates** | GitHub, to ask for the latest version number. Nothing is installed |
+| You press the button in **Home → Check for Updates** | GitHub, to ask for the latest version number. Nothing is installed. *Propose a Feature* there opens the same request as **Home → Feedback** |
 | You submit a bug report or a feature request | GitHub, in your own browser |
 | You turn on **Home → Crash Reporting** | Crash reports, with paths and file names removed. Off unless you turn it on |
 

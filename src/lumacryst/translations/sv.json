@@ -1672,7 +1672,6 @@
  "Surface free energy against the chemical potential": "Fri ytenergi mot den kemiska potentialen",
  "Take the identification out of the pipeline": "Ta bort identifieringen ur pipelinen",
  "Take the shortest path across the periodic boundary": "Ta den kortaste vägen över den periodiska gränsen",
- "Tell us what you would like LumaCryst to do. This opens a pre-filled request on GitHub in your browser; nothing is sent until you review it there and click <b>Submit</b>. Nothing about your machine is attached.": "Berätta vad du vill att LumaCryst ska göra. Detta öppnar en förifylld förfrågan på GitHub i din webbläsare; inget skickas förrän du har granskat den där och klickat på <b>Submit</b>. Inget om din dator bifogas.",
  "Tension is positive; a pressure is entered as a positive number and compresses": "Dragspänning är positiv; ett tryck anges som ett positivt tal och trycker ihop",
  "Tersoff-Hamann STM images from a partial charge density (H08)": "Tersoff-Hamann-STM-bilder från en partiell laddningstäthet (H08)",
  "Tetrahedral order and planar bond-orientational order of every atom (N13)": "Tetraedrisk ordning och plan bindningsorienteringsordning för varje atom (N13)",
@@ -1807,5 +1806,13 @@
  "Recent Files": "Senaste filer",
  "Show the menu bar (File, Edit, View, Tools, Help)": "Visa menyraden (Arkiv, Redigera, Visa, Verktyg, Hjälp)",
  "The files opened lately; choose one to open it again (A08)": "De senast öppnade filerna; välj en för att öppna den igen (A08)",
- "The version, the licence and where the project lives": "Versionen, licensen och var projektet finns"
+ "The version, the licence and where the project lives": "Versionen, licensen och var projektet finns",
+ "Contact": "Kontakt",
+ "Preview": "Förhandsvisa",
+ "Propose a Feature": "Föreslå en funktion",
+ "Describe something you would like LumaCryst to do; it opens as a request you review and send yourself": "Beskriv något du vill att LumaCryst ska kunna göra; det öppnas som en förfrågan som du själv granskar och skickar",
+ "Optional: a name or e-mail, to be told or credited when it is built": "Valfritt: ett namn eller en e-postadress, för att bli meddelad eller omnämnd när det är byggt",
+ "Set (h k l) and the distance to the lattice plane that best passes through the atoms selected in the view (three or more)": "Ställ in (h k l) och avståndet till det gitterplan som bäst går genom de atomer som är markerade i vyn (tre eller fler)",
+ "Show this plane in the view without adding it to the list": "Visa det här planet i vyn utan att lägga till det i listan",
+ "Tell us what you would like LumaCryst to do. This opens a pre-filled request on GitHub in your browser; nothing is sent until you review it there and click <b>Submit</b>. Nothing about your machine is attached. The request is a public page: leave Contact empty unless you are happy for it to be seen there.": "Berätta vad du vill att LumaCryst ska kunna göra. Detta öppnar en förifylld förfrågan på GitHub i din webbläsare; inget skickas förrän du har granskat den där och klickat på <b>Submit</b>. Inget om din dator bifogas. Förfrågan är en offentlig sida: lämna Kontakt tomt om du inte vill att det ska synas där."
 }

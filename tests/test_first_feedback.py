@@ -1404,3 +1404,229 @@ def test_an_add_on_takes_only_what_the_app_does_not_have(monkeypatch, tmp_path):
                               run=lambda c: ran.append(c) or 1) == 1  # fmt: skip
     assert len(ran) == 1
     assert addon_install.needed({"install": [{"metadata": {"name": "a"}}, {}]}) == []
+
+
+# ------------------------------------------------ the second list of reports, 11 Dec
+def test_every_window_has_the_lumacryst_icon(window):
+    """On Windows the title bar showed the blank default icon."""
+    from PySide6.QtWidgets import QApplication
+
+    from lumacryst.gui import app as gui_app
+
+    assert gui_app.app_icon() is not None
+    assert gui_app.set_app_icon(QApplication.instance())
+    assert not QApplication.instance().windowIcon().isNull()
+    assert not window.windowIcon().isNull()  # windows take the application's
+
+
+def test_find_a_structure_shows_the_result_before_it_is_opened(window):
+    """A search result was a line of text until Open put it on the canvas. The
+    highlighted one is drawn beside the list, with its cell and space group."""
+    from pymatgen.core import Lattice
+    from pymatgen.core import Structure as PmgStructure
+
+    from lumacryst.gui.database_window import DatabaseWindow
+    from lumacryst.io import databases
+
+    cubic = PmgStructure.from_spacegroup("F-43m", Lattice.cubic(4.36), ["Si", "C"],
+                                         [[0, 0, 0], [0.25, 0.25, 0.25]])  # fmt: skip
+    salt = PmgStructure.from_spacegroup("Fm-3m", Lattice.cubic(5.64), ["Na", "Cl"],
+                                        [[0, 0, 0], [0.5, 0.5, 0.5]])  # fmt: skip
+    report = databases.SearchReport(source="test", query="x")
+    report.entries = [
+        databases.Entry("mp-8062", "SiC", "mp", cubic, spacegroup="F-43m"),
+        databases.Entry("mp-22862", "NaCl", "mp", salt, spacegroup="Fm-3m"),
+    ]
+    dialog = DatabaseWindow(window)
+    assert dialog.last_image is None and dialog.details.text() == ""
+    dialog._run(lambda: report)
+    first = dialog.last_image
+    assert first is not None and first[..., :3].std() > 1  # something was drawn
+    assert "SiC" in dialog.details.text() and "F-43m" in dialog.details.text()
+    assert "4.360" in dialog.details.text() and "mp-8062" in dialog.details.text()
+    dialog.results.setCurrentRow(1)
+    assert "NaCl" in dialog.details.text() and not np.array_equal(first, dialog.last_image)
+    structure, entry = dialog.selected()
+    assert entry.identifier == "mp-22862" and len(structure) == 8
+    dialog._run(lambda: databases.SearchReport(source="test", query="none"))
+    assert dialog.last_image is None and dialog.details.text() == ""
+
+
+def test_a_large_structure_opens_solid_and_that_is_not_a_preference(window, tmp_path, monkeypatch):
+    """A polycrystal was seen through: small ball-and-stick atoms showed the far side
+    and the grain-boundary atoms inside it. A large structure opens space-filling;
+    that is the tab's style, and neither the next structure nor the next session
+    inherits it."""
+    from lumacryst.core import settings
+    from lumacryst.gui import main_window as mw
+
+    monkeypatch.setenv("LUMACRYST_CONFIG_DIR", str(tmp_path / "config"))
+    monkeypatch.setattr(mw, "SOLID_FROM_ATOMS", 400)
+    window.close_all_tabs()
+    window.set_style(mode="ball-and-stick")
+    big, small = tmp_path / "big.vasp", tmp_path / "small.vasp"
+    write(big, bulk("Fe", cubic=True) * (6, 6, 6), format="vasp")  # 432 atoms
+    write(small, bulk("Fe", cubic=True), format="vasp")
+    window.open_file(big)
+    assert window.style_.mode == "space-filling" and window._session.solid_from == "ball-and-stick"
+    assert window.actions["view.style.space-filling"].isChecked()
+    # another setting changed in this tab does not make space-filling the preference
+    window.set_style(show_cell=not window.style_.show_cell)
+    assert settings.get("style")["mode"] == "ball-and-stick"
+    # the next, small structure opens as the user likes it; the big tab stays solid
+    window.open_file(small)
+    assert window.style_.mode == "ball-and-stick" and window._session.solid_from is None
+    window.doc_tabs.setCurrentIndex(0)
+    assert window.style_.mode == "space-filling"
+    # choosing a style for the big tab is respected, and is then a choice like any other
+    window.set_style(mode="ball-and-stick")
+    assert window.style_.mode == "ball-and-stick" and window._session.solid_from is None
+    window.close_all_tabs()
+    # a structure already opened in another style is left in it
+    window.set_style(mode="stick")
+    window.open_file(big)
+    assert window.style_.mode == "stick"
+    window.close_all_tabs()
+    window.set_style(mode="ball-and-stick")
+
+
+def test_the_right_click_menu_has_the_view_directions(window, tmp_path):
+    from PySide6.QtWidgets import QMenu
+
+    window.close_all_tabs()
+    path = tmp_path / "slab.vasp"
+    write(path, fcc111("Pt", size=(2, 2, 3), vacuum=8.0), format="vasp")
+    window.open_file(path)
+    menu = window.context_menu(None)
+    (view,) = [a.menu() for a in menu.actions() if a.menu() is not None and a.text() == "View"]
+    assert isinstance(view, QMenu)
+    names = [a.text() for a in view.actions() if not a.isSeparator()]
+    assert names[3:] == ["Along x", "Along y", "Along z"] and len(names) == 6
+    assert view.actions()[0] is window.actions["view.along_a"]
+    fixed = [a for a in view.actions() if a.text()[-2:] in (" x", " y", " z")]
+    for axis, action in zip(np.eye(3), fixed, strict=True):
+        action.trigger()
+        forward = -np.asarray(window.active_camera.world.matrix)[:3, 2]
+        assert np.allclose(forward, -axis, atol=1e-6)  # the axis points at the viewer
+    window.close_all_tabs()
+
+
+def test_a_lattice_plane_can_be_fitted_to_atoms_and_previewed(window, tmp_path):
+    """Display Options -> Lattice Planes took typed indices only, and the only way to
+    look at a plane was to add it. The plane through the selected atoms can be asked
+    for, and Preview draws a plane before it is added."""
+    from lumacryst.gui.display_dialog import DisplayOptionsDialog as DisplayDialog
+
+    window.close_all_tabs()
+    path = tmp_path / "cu.vasp"
+    write(path, bulk("Cu", cubic=True) * (2, 2, 2), format="vasp")
+    window.open_file(path)
+    atoms = window.data.structure.to_ase()
+    frac = atoms.get_scaled_positions() * 2  # in units of the cubic cell
+    on_plane = [i for i, f in enumerate(frac) if abs(f.sum() - 1.0) < 1e-6][:4]
+    assert len(on_plane) >= 3
+    dialog = DisplayDialog(window)
+    planes_before = window.style_.planes
+    assert dialog.through_selection(on_plane)
+    h, k, l_ = dialog.h.value(), dialog.k.value(), dialog.l.value()
+    assert (h, k, l_) == (1, 1, 1)
+    # the plane passes through those very atoms
+    scaled = atoms.get_scaled_positions()[on_plane]
+    assert np.allclose(scaled @ [h, k, l_], dialog.distance.value(), atol=1e-6)
+    # it is shown, and not yet in the list
+    assert dialog.preview.isChecked() and window._plane_preview == (
+        1,
+        1,
+        1,
+        dialog.distance.value(),
+    )
+    assert window.style_.planes == planes_before
+    drawn = [m for m in window.graph.render_scene.meshes if m.role == "lattice-plane"]
+    assert len(drawn) == 1
+    # the preview follows the numbers, and goes when it is switched off
+    dialog.distance.setValue(dialog.distance.value() + 0.5)
+    assert window._plane_preview[3] == dialog.distance.value()
+    dialog.preview.setChecked(False)
+    assert window._plane_preview is None
+    assert not [m for m in window.graph.render_scene.meshes if m.role == "lattice-plane"]
+    # Add makes it real; closing the window never leaves a preview behind
+    dialog.preview.setChecked(True)
+    assert dialog.add_plane() and len(window.style_.planes) == len(planes_before) + 1
+    assert window._plane_preview is None
+    dialog.preview.setChecked(True)
+    dialog.reject()
+    assert window._plane_preview is None
+    assert not dialog.through_selection([0, 1])  # two atoms fix no plane, and it says so
+    assert "three" in dialog.through_note.text()
+    window.set_style(planes=planes_before)
+    window.close_all_tabs()
+
+
+def test_a_feature_can_be_proposed_from_the_update_window(window, monkeypatch):
+    from lumacryst.gui import dialogs
+    from lumacryst.gui.feedback_dialog import FeedbackDialog
+    from lumacryst.gui.update_dialog import UpdateDialog
+
+    dialog = UpdateDialog(window)
+    assert dialog.propose.text() == "Propose a Feature"
+    monkeypatch.setattr(FeedbackDialog, "exec", lambda self: 0)
+    monkeypatch.setenv(dialogs.MODE_ENV, "modal")
+    feedback = dialog.propose_feature()
+    assert isinstance(feedback, FeedbackDialog)
+    feedback.title.setText("Twin boundaries")
+    feedback.problem.setPlainText("Build a coherent twin")
+    assert "contact=" not in feedback.build().url  # nothing unless it is typed
+    feedback.contact.setText("  a.user@example.org ")
+    assert "contact=a.user%40example.org" in feedback.build().url
+
+
+def test_the_wire_dialog_opens_on_its_own_kind_with_the_open_crystal(window, tmp_path):
+    """Build -> Nanowire opened the dialog on Nanotube, and its wire was silicon
+    whatever crystal was open."""
+    from lumacryst.gui.builder_dialogs import LowDimensionalDialog
+
+    window.close_all_tabs()
+    path = tmp_path / "w.vasp"
+    write(path, bulk("W", a=3.185, cubic=True), format="vasp")
+    window.open_file(path)
+    wire = LowDimensionalDialog(window, kind="wire")
+    assert wire.kind.currentData() == "wire" and wire.pages.currentIndex() == 2
+    assert wire.from_open == ("W", "bcc", pytest.approx(3.185, abs=1e-6))
+    params = wire.params()
+    assert params["bulk_name"] == "W" and params["bulk_crystalstructure"] == "bcc"
+    assert params["bulk_a"] == pytest.approx(3.185, abs=1e-6)
+    assert LowDimensionalDialog(window, kind="ribbon").kind.currentData() == "ribbon"
+    assert LowDimensionalDialog(window).kind.currentData() == "tube"
+    # the three tools each open their own page
+    opened = []
+    real = window.lowdim_dialog
+    window.lowdim_dialog = lambda kind="tube": opened.append(kind)
+    try:
+        for cid in ("build.nanotube", "build.ribbon", "build.nanowire"):
+            window.actions[cid].trigger()
+    finally:
+        window.lowdim_dialog = real
+    assert opened == ["tube", "ribbon", "wire"]
+    # a compound, or nothing open, leaves the dialog's own example
+    window.close_all_tabs()
+    assert LowDimensionalDialog(window, kind="wire").wire_symbol.text() == "Si"
+
+
+def test_a_status_message_is_not_written_over_the_structure_line(window):
+    """Since the relax progress box was added to the status bar, a message (an
+    example's description, a note) was drawn on top of the structure's line: two
+    texts in one place. Found on the guide's own screenshot."""
+    from PySide6.QtWidgets import QApplication
+
+    window.close_all_tabs()
+    window.show()
+    window.open_example("co_pt")
+    for _ in range(30):
+        QApplication.processEvents()
+    assert window.statusBar().currentMessage().startswith("CO on Pt(111)")
+    assert not window.status_label.isVisible()
+    window.statusBar().clearMessage()
+    for _ in range(10):
+        QApplication.processEvents()
+    assert window.status_label.isVisible()  # and it comes back when the message goes
+    window.close_all_tabs()

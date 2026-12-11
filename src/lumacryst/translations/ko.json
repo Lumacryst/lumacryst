@@ -1672,7 +1672,6 @@
  "Surface free energy against the chemical potential": "화학 퍼텐셜에 따른 표면 자유 에너지",
  "Take the identification out of the pipeline": "파이프라인에서 식별 단계 제거",
  "Take the shortest path across the periodic boundary": "주기 경계를 가로지르는 최단 경로 사용",
- "Tell us what you would like LumaCryst to do. This opens a pre-filled request on GitHub in your browser; nothing is sent until you review it there and click <b>Submit</b>. Nothing about your machine is attached.": "LumaCryst가 무엇을 하면 좋을지 알려 주십시오. 브라우저에서 GitHub의 미리 채워진 요청이 열립니다. 거기서 검토하고 <b>Submit</b>을 누르기 전에는 아무것도 전송되지 않습니다. 사용자의 컴퓨터에 관한 정보는 첨부되지 않습니다.",
  "Tension is positive; a pressure is entered as a positive number and compresses": "인장은 양수입니다; 압력은 양수로 입력하며 압축합니다",
  "Tersoff-Hamann STM images from a partial charge density (H08)": "부분 전하 밀도로부터의 Tersoff-Hamann STM 이미지 (H08)",
  "Tetrahedral order and planar bond-orientational order of every atom (N13)": "모든 원자의 사면체 질서와 평면 결합 방향 질서 (N13)",
@@ -1807,5 +1806,13 @@
  "Recent Files": "최근 파일",
  "Show the menu bar (File, Edit, View, Tools, Help)": "메뉴 표시줄 표시 (파일, 편집, 보기, 도구, 도움말)",
  "The files opened lately; choose one to open it again (A08)": "최근에 연 파일입니다. 하나를 선택하면 다시 엽니다 (A08)",
- "The version, the licence and where the project lives": "버전, 라이선스, 프로젝트 위치"
+ "The version, the licence and where the project lives": "버전, 라이선스, 프로젝트 위치",
+ "Contact": "연락처",
+ "Preview": "미리보기",
+ "Propose a Feature": "기능 제안",
+ "Describe something you would like LumaCryst to do; it opens as a request you review and send yourself": "LumaCryst에 바라는 기능을 설명하세요. 직접 검토하고 보내는 요청으로 열립니다",
+ "Optional: a name or e-mail, to be told or credited when it is built": "선택 사항: 구현되면 알림을 받거나 이름이 언급되도록 이름 또는 이메일",
+ "Set (h k l) and the distance to the lattice plane that best passes through the atoms selected in the view (three or more)": "(h k l)과 거리를 보기에서 선택한 원자(세 개 이상)를 가장 잘 지나는 격자면으로 설정합니다",
+ "Show this plane in the view without adding it to the list": "이 면을 목록에 추가하지 않고 보기에 표시합니다",
+ "Tell us what you would like LumaCryst to do. This opens a pre-filled request on GitHub in your browser; nothing is sent until you review it there and click <b>Submit</b>. Nothing about your machine is attached. The request is a public page: leave Contact empty unless you are happy for it to be seen there.": "LumaCryst에 바라는 기능을 알려 주세요. 브라우저에서 GitHub에 미리 작성된 요청이 열리며, 거기서 검토하고 <b>Submit</b>을 누르기 전에는 아무것도 전송되지 않습니다. 사용자의 컴퓨터에 관한 정보는 첨부되지 않습니다. 요청은 공개 페이지입니다. 공개되어도 괜찮은 경우가 아니면 연락처를 비워 두세요."
 }

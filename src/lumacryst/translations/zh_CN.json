@@ -1672,7 +1672,6 @@
  "Surface free energy against the chemical potential": "表面自由能随化学势的变化",
  "Take the identification out of the pipeline": "将结构识别从流程中移除",
  "Take the shortest path across the periodic boundary": "取跨越周期性边界的最短路径",
- "Tell us what you would like LumaCryst to do. This opens a pre-filled request on GitHub in your browser; nothing is sent until you review it there and click <b>Submit</b>. Nothing about your machine is attached.": "告诉我们您希望 LumaCryst 实现什么。这会在浏览器中打开 GitHub 上预先填好的请求；在您于该页面审阅并点击 <b>Submit</b> 之前不会发送任何内容。不会附带任何有关您计算机的信息。",
  "Tension is positive; a pressure is entered as a positive number and compresses": "拉应力为正；压强按正数输入并产生压缩",
  "Tersoff-Hamann STM images from a partial charge density (H08)": "由部分电荷密度得到 Tersoff-Hamann STM 图像 (H08)",
  "Tetrahedral order and planar bond-orientational order of every atom (N13)": "每个原子的四面体序和平面键取向序 (N13)",
@@ -1807,5 +1806,13 @@
  "Recent Files": "最近的文件",
  "Show the menu bar (File, Edit, View, Tools, Help)": "显示菜单栏（文件、编辑、视图、工具、帮助）",
  "The files opened lately; choose one to open it again (A08)": "最近打开的文件；选择其中一个可再次打开 (A08)",
- "The version, the licence and where the project lives": "版本、许可证以及项目所在位置"
+ "The version, the licence and where the project lives": "版本、许可证以及项目所在位置",
+ "Contact": "联系方式",
+ "Preview": "预览",
+ "Propose a Feature": "提议新功能",
+ "Describe something you would like LumaCryst to do; it opens as a request you review and send yourself": "描述您希望 LumaCryst 实现的功能；它会作为一份请求打开，由您自己检查并发送",
+ "Optional: a name or e-mail, to be told or credited when it is built": "可选：姓名或电子邮件，以便在实现后得到通知或致谢",
+ "Set (h k l) and the distance to the lattice plane that best passes through the atoms selected in the view (three or more)": "将 (h k l) 和距离设为最贴合视图中所选原子（三个或更多）的晶面",
+ "Show this plane in the view without adding it to the list": "在视图中显示该晶面而不将其加入列表",
+ "Tell us what you would like LumaCryst to do. This opens a pre-filled request on GitHub in your browser; nothing is sent until you review it there and click <b>Submit</b>. Nothing about your machine is attached. The request is a public page: leave Contact empty unless you are happy for it to be seen there.": "告诉我们您希望 LumaCryst 做什么。这会在浏览器中打开 GitHub 上一份预先填好的请求；在您检查并点击 <b>Submit</b> 之前不会发送任何内容。不会附带任何有关您计算机的信息。该请求是公开页面：除非您愿意公开，否则请将“联系方式”留空。"
 }

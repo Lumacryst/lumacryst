@@ -20,3 +20,8 @@ body:
     attributes:
       label: References
       description: Papers, other software (VESTA, OVITO, VASPKIT, ...) or examples that do this.
+  - type: input
+    id: contact
+    attributes:
+      label: Contact (optional)
+      description: A name or e-mail address, if you would like to be told or credited when this is built. This page is public, so leave it empty if you would rather not be named.

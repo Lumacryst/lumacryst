@@ -56,12 +56,20 @@ class UpdateDialog(QDialog):
         self.check.clicked.connect(self.run_check)
         self.page = QPushButton("Open Releases Page")
         self.page.clicked.connect(self.open_page)
+        # While thinking about the next version: say what it should have.
+        self.propose = QPushButton("Propose a Feature")
+        self.propose.setToolTip(
+            "Describe something you would like LumaCryst to do; it opens as a request "
+            "you review and send yourself"
+        )
+        self.propose.clicked.connect(self.propose_feature)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.reject)
 
         row = QHBoxLayout()
         row.addWidget(self.check)
         row.addWidget(self.page)
+        row.addWidget(self.propose)
         row.addStretch(1)
         row.addWidget(buttons)
 
@@ -90,6 +98,15 @@ class UpdateDialog(QDialog):
             self.page.setText(f"Open {found.version} on GitHub")
             self._url = found.url
         self.message.setText(text)
+
+    def propose_feature(self):
+        """The feature request window (Home → Feedback), from here."""
+        from lumacryst.gui.dialogs import exec_modal
+        from lumacryst.gui.feedback_dialog import FeedbackDialog
+
+        dialog = FeedbackDialog(self)
+        exec_modal(dialog)
+        return dialog
 
     def open_page(self) -> None:
         from PySide6.QtCore import QUrl

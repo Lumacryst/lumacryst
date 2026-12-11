@@ -29,6 +29,7 @@ FIELD_LOGS = "logs"
 FIELD_PROBLEM = "problem"
 FIELD_PROPOSAL = "proposal"
 FIELD_REFERENCES = "references"
+FIELD_CONTACT = "contact"
 
 _TRUNCATION_NOTE = "\n…(truncated; the full text was copied to your clipboard)"
 
@@ -99,6 +100,7 @@ def build_feature_request(
     problem: str = "",
     proposal: str = "",
     references: str = "",
+    contact: str = "",
     repo_url: str = REPO_URL,
     max_length: int = MAX_URL_LENGTH,
 ) -> BugReport:
@@ -119,6 +121,8 @@ def build_feature_request(
         FIELD_PROBLEM: redact_home(problem),
         FIELD_PROPOSAL: redact_home(proposal),
         FIELD_REFERENCES: redact_home(references),
+        # only what the user typed for the purpose; the page it goes to is public
+        FIELD_CONTACT: " ".join(str(contact).split())[:200],
     }
     url = make(fields)
     if len(url) <= max_length:

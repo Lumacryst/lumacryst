@@ -1672,7 +1672,6 @@
  "Surface free energy against the chemical potential": "Énergie libre de surface en fonction du potentiel chimique",
  "Take the identification out of the pipeline": "Retirer l'identification du pipeline",
  "Take the shortest path across the periodic boundary": "Prendre le plus court chemin à travers la limite périodique",
- "Tell us what you would like LumaCryst to do. This opens a pre-filled request on GitHub in your browser; nothing is sent until you review it there and click <b>Submit</b>. Nothing about your machine is attached.": "Dites-nous ce que vous aimeriez que LumaCryst fasse. Ceci ouvre une demande préremplie sur GitHub dans votre navigateur ; rien n'est envoyé tant que vous ne l'avez pas relue là-bas et cliqué sur <b>Submit</b>. Rien concernant votre machine n'est joint.",
  "Tension is positive; a pressure is entered as a positive number and compresses": "La traction est positive ; une pression se saisit comme un nombre positif et comprime",
  "Tersoff-Hamann STM images from a partial charge density (H08)": "Images STM de Tersoff-Hamann à partir d'une densité de charge partielle (H08)",
  "Tetrahedral order and planar bond-orientational order of every atom (N13)": "Ordre tétraédrique et ordre d'orientation des liaisons dans le plan pour chaque atome (N13)",
@@ -1807,5 +1806,13 @@
  "Recent Files": "Fichiers récents",
  "Show the menu bar (File, Edit, View, Tools, Help)": "Afficher la barre de menus (Fichier, Édition, Affichage, Outils, Aide)",
  "The files opened lately; choose one to open it again (A08)": "Les fichiers ouverts récemment ; choisissez-en un pour le rouvrir (A08)",
- "The version, the licence and where the project lives": "La version, la licence et l'adresse du projet"
+ "The version, the licence and where the project lives": "La version, la licence et l'adresse du projet",
+ "Contact": "Contact",
+ "Preview": "Aperçu",
+ "Propose a Feature": "Proposer une fonctionnalité",
+ "Describe something you would like LumaCryst to do; it opens as a request you review and send yourself": "Décrivez ce que vous aimeriez que LumaCryst fasse ; cela ouvre une demande que vous relisez et envoyez vous-même",
+ "Optional: a name or e-mail, to be told or credited when it is built": "Facultatif : un nom ou une adresse e-mail, pour être informé ou cité lorsque ce sera réalisé",
+ "Set (h k l) and the distance to the lattice plane that best passes through the atoms selected in the view (three or more)": "Régler (h k l) et la distance sur le plan réticulaire passant au mieux par les atomes sélectionnés dans la vue (trois ou plus)",
+ "Show this plane in the view without adding it to the list": "Afficher ce plan dans la vue sans l'ajouter à la liste",
+ "Tell us what you would like LumaCryst to do. This opens a pre-filled request on GitHub in your browser; nothing is sent until you review it there and click <b>Submit</b>. Nothing about your machine is attached. The request is a public page: leave Contact empty unless you are happy for it to be seen there.": "Dites-nous ce que vous aimeriez que LumaCryst fasse. Cela ouvre une demande préremplie sur GitHub dans votre navigateur ; rien n'est envoyé tant que vous ne l'avez pas relue et cliqué sur <b>Submit</b>. Rien concernant votre machine n'est joint. La demande est une page publique : laissez Contact vide, sauf si vous acceptez qu'il y soit visible."
 }

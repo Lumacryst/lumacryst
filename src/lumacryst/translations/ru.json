@@ -1672,7 +1672,6 @@
  "Surface free energy against the chemical potential": "Свободная энергия поверхности в зависимости от химического потенциала",
  "Take the identification out of the pipeline": "Убрать идентификацию из конвейера",
  "Take the shortest path across the periodic boundary": "Брать кратчайший путь через периодическую границу",
- "Tell us what you would like LumaCryst to do. This opens a pre-filled request on GitHub in your browser; nothing is sent until you review it there and click <b>Submit</b>. Nothing about your machine is attached.": "Расскажите, что вы хотели бы от LumaCryst. В браузере откроется заранее заполненный запрос на GitHub; ничего не отправляется, пока вы не просмотрите его там и не нажмёте <b>Submit</b>. Сведения о вашем компьютере не прикладываются.",
  "Tension is positive; a pressure is entered as a positive number and compresses": "Растяжение положительно; давление вводится положительным числом и сжимает",
  "Tersoff-Hamann STM images from a partial charge density (H08)": "СТМ-изображения по Терсоффу-Хаманну из парциальной зарядовой плотности (H08)",
  "Tetrahedral order and planar bond-orientational order of every atom (N13)": "Тетраэдрический порядок и плоский ориентационный порядок связей для каждого атома (N13)",
@@ -1807,5 +1806,13 @@
  "Recent Files": "Недавние файлы",
  "Show the menu bar (File, Edit, View, Tools, Help)": "Показывать строку меню (Файл, Правка, Вид, Инструменты, Справка)",
  "The files opened lately; choose one to open it again (A08)": "Недавно открытые файлы; выберите один, чтобы открыть его снова (A08)",
- "The version, the licence and where the project lives": "Версия, лицензия и адрес проекта"
+ "The version, the licence and where the project lives": "Версия, лицензия и адрес проекта",
+ "Contact": "Контакт",
+ "Preview": "Просмотр",
+ "Propose a Feature": "Предложить функцию",
+ "Describe something you would like LumaCryst to do; it opens as a request you review and send yourself": "Опишите, что вы хотели бы видеть в LumaCryst; откроется запрос, который вы сами проверите и отправите",
+ "Optional: a name or e-mail, to be told or credited when it is built": "Необязательно: имя или e-mail, чтобы вам сообщили или упомянули вас, когда это будет сделано",
+ "Set (h k l) and the distance to the lattice plane that best passes through the atoms selected in the view (three or more)": "Задать (h k l) и расстояние для плоскости решётки, лучше всего проходящей через выбранные в окне атомы (три и более)",
+ "Show this plane in the view without adding it to the list": "Показать эту плоскость в окне, не добавляя её в список",
+ "Tell us what you would like LumaCryst to do. This opens a pre-filled request on GitHub in your browser; nothing is sent until you review it there and click <b>Submit</b>. Nothing about your machine is attached. The request is a public page: leave Contact empty unless you are happy for it to be seen there.": "Расскажите, что вы хотели бы видеть в LumaCryst. В браузере откроется заранее заполненный запрос на GitHub; ничего не отправляется, пока вы не проверите его там и не нажмёте <b>Submit</b>. Сведения о вашем компьютере не прилагаются. Запрос — общедоступная страница: оставьте поле «Контакт» пустым, если не хотите, чтобы оно было там видно."
 }
