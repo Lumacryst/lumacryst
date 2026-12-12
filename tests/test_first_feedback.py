@@ -2074,12 +2074,17 @@ def test_the_search_runs_in_the_background_of_its_tab(window, tmp_path):
     dialog.steps.setValue(400)
     settings = dialog.settings()
     assert settings["engine"] == "icet" and settings["cutoffs"] == [5.0] and settings["count"] == 3
+    dialog.close()
+    dialog.deleteLater()
     # a dialog that keeps something in ``result`` no longer breaks the blocking call
     from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QDialog
 
-    dialog.result = "anything"
-    QTimer.singleShot(0, dialog.accept)
-    assert exec_modal(dialog) is True
+    probe = QDialog(window)
+    probe.result = "anything"
+    QTimer.singleShot(0, probe.accept)
+    assert exec_modal(probe) is True
+    probe.deleteLater()  # left alive, it crashed the test process when it exited
 
     job = window.start_sqs(**settings)
     assert job is not None and window.start_sqs(**settings) is None  # one search per tab

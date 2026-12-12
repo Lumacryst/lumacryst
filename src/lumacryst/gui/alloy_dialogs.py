@@ -250,11 +250,20 @@ class SqsResultsWindow(QDialog):
         lay = QHBoxLayout(self)
         lay.addLayout(left, 3)
         lay.addLayout(right, 2)
-        self.table.currentCellChanged.connect(lambda row, *_: self._preview(row))
+        self.table.currentCellChanged.connect(self._row_changed)
         self.resize(980, 520)
         if self.candidates:
             self.table.selectRow(0)
             self._preview(0)
+
+    def _row_changed(self, row: int, *_) -> None:
+        self._preview(row)
+
+    def closeEvent(self, event) -> None:
+        # A table being torn down reports its current cell changing; drawing a
+        # preview then, into a window that is going away, crashed the program on exit.
+        self.table.blockSignals(True)
+        super().closeEvent(event)
 
     def selected(self) -> int:
         row = self.table.currentRow()
