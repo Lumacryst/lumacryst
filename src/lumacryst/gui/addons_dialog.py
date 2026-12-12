@@ -94,8 +94,13 @@ class AddonsDialog(QDialog):
         self.stop_button = QPushButton("Stop")
         self.stop_button.clicked.connect(self.stop)
         self.stop_button.setEnabled(False)
+        self.remove_one_button = QPushButton("Remove")
+        self.remove_one_button.setToolTip(
+            "Remove the selected add-on, and what only it needed; the others stay"
+        )
+        self.remove_one_button.clicked.connect(lambda: self.remove_selected())
         self.remove_button = QPushButton("Remove All Add-ons")
-        self.remove_button.clicked.connect(self.remove_all)
+        self.remove_button.clicked.connect(lambda: self.remove_all())
         self.remove_button.setVisible(addons.into_app())
         self.status = QLabel("")
         self.status.setWordWrap(True)
@@ -105,6 +110,7 @@ class AddonsDialog(QDialog):
         row = QHBoxLayout()
         row.addWidget(self.install_button)
         row.addWidget(self.stop_button)
+        row.addWidget(self.remove_one_button)
         row.addStretch(1)
         row.addWidget(self.remove_button)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
@@ -143,6 +149,9 @@ class AddonsDialog(QDialog):
         busy = self._worker is not None
         able = addons.can_install()
         self.install_button.setEnabled(bool(addon) and able and not busy)
+        self.remove_one_button.setEnabled(
+            addon is not None and not busy and addons.in_folder(addon)
+        )
         if addon is not None:
             self.install_button.setText("Reinstall" if addons.installed(addon) else "Install")
         if not able and not busy:
@@ -218,6 +227,31 @@ class AddonsDialog(QDialog):
             self.status.setText(theme.span(
                 f"{addon.title} was not installed (the installer ended with code {code}). "
                 "The last lines below say why.", "error"))  # fmt: skip
+
+    def remove_selected(self, ask: bool = True) -> None:
+        """Remove the selected add-on only."""
+        addon = self.selected()
+        if addon is None or self._worker is not None or not addons.in_folder(addon):
+            return
+        if ask:
+            question = QMessageBox(
+                QMessageBox.Icon.Question, "Remove an add-on", f"Remove {addon.title}?",
+                QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel, self,
+            )  # fmt: skip
+            question.setInformativeText(
+                "Its packages and what only it needed are deleted from the add-ons folder. "
+                "The other add-ons stay."
+            )
+            if question.exec() != QMessageBox.StandardButton.Ok:
+                return
+        removed, kept = addons.remove(addon)
+        text = f"{addon.title} is removed ({len(removed)} packages)."
+        if kept:
+            text += f" Kept, because another add-on needs them: {', '.join(kept)}."
+        text += " Restart LumaCryst to finish."
+        self.status.setText(text)
+        self.output.setPlainText("Removed:\n" + "\n".join(removed))
+        self.fill()
 
     def remove_all(self) -> None:
         question = QMessageBox(

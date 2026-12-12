@@ -62,8 +62,21 @@ molecule in 2D and builds it in 3D.
 
 ## Alloys
 
-**Build → SQS** makes a special quasirandom structure and **Build → Orderings**
-lists every symmetry-distinct ordering (both need the `alloys` extra).
+**Build → SQS** searches for special quasirandom structures on the lattice of the
+open crystal. Type the composition (`Co Cr Fe Ni` for equal parts, `Co 1 Cr 1 Fe 2`
+or `Ni0.75Al0.25` otherwise), choose all sites or those of one element, and the
+supercell as repeats of the open cell; the dialog shows how many atoms of each
+element that makes. The search runs in the background of its tab, with its progress
+and a Stop button in the status bar, and you can go on working. When it ends, the
+candidates are listed best first with a picture of each; open the ones you want as
+new tabs. Two methods: the built-in one (icet, several annealing runs from
+different seeds) and ATAT's `mcsqs` through pymatgen, for which ATAT must be
+installed separately and its folder given in the dialog. Candidates of either are
+ranked the same way: by how far out the pair correlations are exactly those of the
+random alloy, then by how near the rest are.
+
+**Build → Orderings** lists every symmetry-distinct ordering. Both need icet, which
+is inside the installers (the `alloys` extra for a pip install).
 **Surface → Chemical Ordering** and **Surface → Genetic Algorithm** arrange the
 elements of a slab or a particle.
 

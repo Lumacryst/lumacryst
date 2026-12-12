@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import time
 from dataclasses import replace
 from pathlib import Path
 from typing import ClassVar
@@ -304,6 +305,11 @@ class MainWindow(QMainWindow):
         self._jobs: dict = {}  # Session -> _JobRecord
         self._reports: dict = {}  # Session -> the last relax report of that tab
         self._old_jobs: list = []  # stopped jobs still finishing their last step
+        self._sqs_jobs: dict = {}  # Session -> SqsJob (does not lock the tab)
+        self._sqs_results: dict = {}  # Session -> the candidates of its last search
+        self._job_clock = QTimer(self)  # the elapsed time of a search, once a second
+        self._job_clock.setInterval(1000)
+        self._job_clock.timeout.connect(self._show_job)
         self.job_box = QWidget()
         row = QHBoxLayout(self.job_box)
         row.setContentsMargins(0, 0, 0, 0)
@@ -313,11 +319,15 @@ class MainWindow(QMainWindow):
         self.job_bar.setTextVisible(False)
         self.job_stop = QPushButton("Stop")
         self.job_stop.setToolTip("Stop the relaxation and keep the structure it has reached")
-        self.job_stop.clicked.connect(self.stop_relax)
+        self.job_stop.clicked.connect(lambda: self.stop_job())
         self.job_report = QPushButton("Relax Report")
         self.job_report.setToolTip("What the last relaxation of this tab did")
         self.job_report.clicked.connect(self.show_relax_report)
-        for widget in (self.job_label, self.job_bar, self.job_stop, self.job_report):
+        self.job_sqs = QPushButton("SQS Candidates")
+        self.job_sqs.setToolTip("The structures the last SQS search of this tab found")
+        self.job_sqs.clicked.connect(lambda: self.show_sqs_results())
+        for widget in (self.job_label, self.job_bar, self.job_stop, self.job_report,
+                       self.job_sqs):  # fmt: skip
             row.addWidget(widget)
         self.statusBar().addPermanentWidget(self.job_box)
         self.job_box.hide()
@@ -893,10 +903,23 @@ class MainWindow(QMainWindow):
             self.job_label.setText("Stopping after this step...")
             self.job_stop.setEnabled(False)
 
+    def stop_job(self) -> None:
+        """The Stop button of the status bar: the relaxation of the showing tab if
+        there is one, else its SQS search."""
+        if self._job() is not None:
+            self.stop_relax()
+        else:
+            self.stop_sqs()
+
     def _drop_job(self, session) -> None:
         """A tab is going away: stop its calculation and forget the result."""
         record = self._jobs.pop(session, None)
         self._reports.pop(session, None)
+        search = self._sqs_jobs.pop(session, None)
+        self._sqs_results.pop(session, None)
+        if search is not None:
+            search.stop()
+            self._old_jobs = [j for j in self._old_jobs if j.isRunning()] + [search]
         if record is not None:
             record.job.stop()
             self._old_jobs = [j for j in self._old_jobs if j.isRunning()] + [record.job]
@@ -909,13 +932,20 @@ class MainWindow(QMainWindow):
     def _show_job(self) -> None:
         """Put the showing tab's calculation, or its last report, in the status bar."""
         record, report = self._job(), self._reports.get(self._session)
-        self.job_box.setVisible(record is not None or report is not None)
+        search = self._sqs_jobs.get(self._session)
+        found = self._sqs_results.get(self._session)
+        self.job_box.setVisible(any(x is not None for x in (record, report, search, found)))
         for widget in (self.job_label, self.job_bar, self.job_stop):
-            widget.setVisible(record is not None)
+            widget.setVisible(record is not None or search is not None)
         self.job_report.setVisible(record is None and report is not None)
+        self.job_sqs.setVisible(search is None and bool(found))
+        if record is None and search is not None:
+            self._show_search(search)
+            return
         if record is None:
             return
         self.job_stop.setEnabled(not record.job._stop)
+        self.job_stop.setToolTip("Stop the relaxation and keep the structure it has reached")
         self.job_bar.setRange(0, max(1, record.total))
         self.job_bar.setValue(min(record.step, max(1, record.total)))
         if record.job._stop:
@@ -927,6 +957,23 @@ class MainWindow(QMainWindow):
                 f"Relaxing: step {record.step} of at most {record.total}, "
                 f"largest force {record.force:.4f} eV/Å"
             )
+
+    def _show_search(self, job) -> None:
+        self.job_stop.setEnabled(not job._stop)
+        self.job_stop.setToolTip("Stop the search and keep what it has found so far")
+        spent = time.monotonic() - job.started_at
+        clock = f"{int(spent) // 60}:{int(spent) % 60:02d}"
+        if job._stop:
+            self.job_label.setText("SQS: stopping...")
+        elif job.seconds:
+            self.job_bar.setRange(0, int(job.seconds))
+            self.job_bar.setValue(min(int(spent), int(job.seconds)))
+            limit = int(job.seconds)
+            self.job_label.setText(f"SQS: {job.text} ({clock} of {limit // 60}:{limit % 60:02d})")
+        else:
+            self.job_bar.setRange(0, max(1, job.total))
+            self.job_bar.setValue(min(job.done_count, max(1, job.total)))
+            self.job_label.setText(f"SQS: {job.text} ({clock})")
 
     def _update_tab_titles(self) -> None:
         with contextlib.suppress(Exception):
@@ -1064,10 +1111,110 @@ class MainWindow(QMainWindow):
 
         if self.data is None or self.data.structure is None:
             return
+        if self._session in self._sqs_jobs:
+            self.statusBar().showMessage(
+                "An SQS search is already running for this tab: wait for it, or press Stop", 8000
+            )
+            return
         dialog = SqsDialog(self.data.structure, self)
-        if exec_modal(dialog) and dialog.result is not None:
-            self.show_atoms(dialog.result, dialog.result.get_chemical_formula() + " (SQS)")
-            self.note_use("B09")
+        if exec_modal(dialog):
+            self.start_sqs(**dialog.settings())
+
+    # --------------------------------------------------------- background SQS
+    def start_sqs(self, **settings):
+        """Search for quasirandom structures on the lattice of the showing tab, in the
+        background. The tab stays usable (the search makes new structures and edits
+        nothing); the status bar shows progress and Stop; the candidates open in a
+        window of their own when it ends. Returns the job, or None."""
+        from lumacryst.gui.sqs_job import SqsJob
+
+        session = self._session
+        if session is None or self.data is None or self.data.structure is None:
+            return None
+        if session in self._sqs_jobs:
+            return None
+        job = SqsJob(self.data.structure, settings, self)
+        job.progressed.connect(self._sqs_progressed)
+        job.done.connect(self._sqs_done)
+        job.failed.connect(self._sqs_failed)
+        job.text, job.done_count, job.total = "starting...", 0, 0
+        self._sqs_jobs[session] = job
+        self._sqs_results.pop(session, None)
+        self._show_job()
+        self._job_clock.start()
+        job.start()
+        return job
+
+    def _sqs_session(self, job):
+        for session, running in self._sqs_jobs.items():
+            if running is job:
+                return session
+        return None
+
+    def _sqs_progressed(self, job, done: int, total: int, text: str) -> None:
+        job.done_count, job.total, job.text = done, total, text
+        if self._sqs_session(job) is self._session:
+            self._show_job()
+
+    def _sqs_ended(self, job):
+        session = self._sqs_session(job)
+        if session is not None:
+            del self._sqs_jobs[session]
+        if not self._sqs_jobs:
+            self._job_clock.stop()
+        self._show_job()
+        return session
+
+    def _sqs_done(self, job, candidates) -> None:
+        session = self._sqs_ended(job)
+        if session is None:  # its tab was closed while it ran
+            return
+        if not candidates:
+            self.statusBar().showMessage(
+                f"{session.title}: the SQS search was stopped before it had a structure", 12000
+            )
+            return
+        self._sqs_results[session] = list(candidates)
+        best = candidates[0].report
+        self.statusBar().showMessage(
+            f"{session.title}: {len(candidates)} SQS candidate(s); the best matches "
+            f"{best.matched} of {len(best.deviations)} orbits. SQS Candidates in the status "
+            "bar shows them.",
+            15000,
+        )
+        self._show_job()
+        if session is self._session:
+            self.show_sqs_results()
+
+    def _sqs_failed(self, job, why: str) -> None:
+        session = self._sqs_ended(job)
+        if session is None:
+            return
+        if session is self._session:
+            QMessageBox.warning(self, "Special Quasirandom Structure", why)
+        else:
+            self.statusBar().showMessage(f"{session.title}: {why.splitlines()[-1]}", 15000)
+
+    def stop_sqs(self) -> None:
+        """Stop the search of the showing tab; what it has found so far is kept."""
+        job = self._sqs_jobs.get(self._session)
+        if job is not None:
+            job.stop()
+            self._show_job()
+
+    def show_sqs_results(self):
+        """The candidates of the showing tab's last search, in their window."""
+        from lumacryst.gui.alloy_dialogs import SqsResultsWindow
+
+        candidates = self._sqs_results.get(self._session)
+        if not candidates:
+            return None
+        old = getattr(self, "sqs_window", None)
+        if old is not None:
+            old.close()
+        self.sqs_window = SqsResultsWindow(self, candidates, self._session.title)
+        self.sqs_window.show()
+        return self.sqs_window
 
     def enumerate_dialog(self) -> None:
         """Every distinct ordering of this lattice (B10)."""
