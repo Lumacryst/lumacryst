@@ -2033,3 +2033,103 @@ def test_the_grain_boundary_tools_work_together(window, tmp_path):
         new[1:], turned.cell[1:]
     )
     window.close_all_tabs()
+
+
+def _wait_until(done, seconds=90.0):
+    import time
+
+    from PySide6.QtWidgets import QApplication
+
+    end = time.monotonic() + seconds
+    while not done() and time.monotonic() < end:
+        QApplication.processEvents()
+        time.sleep(0.01)
+    QApplication.processEvents()
+    return done()
+
+
+def test_the_search_runs_in_the_background_of_its_tab(window, tmp_path):
+    pytest.importorskip("icet")
+    from lumacryst.gui.alloy_dialogs import SqsDialog, SqsResultsWindow
+    from lumacryst.gui.dialogs import exec_modal
+
+    window.close_all_tabs()
+    path = tmp_path / "ni.vasp"
+    write(path, bulk("Ni", cubic=True, a=3.56), format="vasp")
+    window.open_file(path)
+
+    dialog = SqsDialog(window.data.structure, window)
+    assert not dialog.buttons.button(dialog.buttons.StandardButton.Ok).isEnabled()  # one element
+    dialog.composition.setText("Co Cr Fe Ni")
+    assert "Co 8 (25.0 %)" in dialog.preview.text() and "32 atoms" in dialog.preview.text()
+    dialog.composition.setText("Co 1 Cr 1 Fe 1")
+    assert "rounded to whole atoms" in dialog.preview.text()
+    dialog.engine.setCurrentIndex(1)  # ATAT, which this machine does not have
+    dialog.atat.setText(str(tmp_path))
+    assert "not found" in dialog.preview.text() and not dialog.steps.isEnabled()
+    dialog.engine.setCurrentIndex(0)
+    dialog.composition.setText("Co Cr Fe Ni")
+    dialog.pair_cutoff.setValue(5.0)
+    dialog.triplet_cutoff.setValue(0.0)
+    dialog.steps.setValue(400)
+    settings = dialog.settings()
+    assert settings["engine"] == "icet" and settings["cutoffs"] == [5.0] and settings["count"] == 3
+    # a dialog that keeps something in ``result`` no longer breaks the blocking call
+    from PySide6.QtCore import QTimer
+
+    dialog.result = "anything"
+    QTimer.singleShot(0, dialog.accept)
+    assert exec_modal(dialog) is True
+
+    job = window.start_sqs(**settings)
+    assert job is not None and window.start_sqs(**settings) is None  # one search per tab
+    assert window.job_box.isVisibleTo(window) and window.job_label.text().startswith("SQS:")
+    assert not window._busy()  # the tab is not locked: a search edits nothing
+    assert _wait_until(lambda: window._session not in window._sqs_jobs)
+    found = window._sqs_results[window._session]
+    assert len(found) == 3 and found[0].atoms.get_chemical_formula() == "Co8Cr8Fe8Ni8"
+    results = window.sqs_window
+    assert isinstance(results, SqsResultsWindow) and results.table.rowCount() == 3
+    assert results.last_image is not None and "32 atoms" in results.details.text()
+    assert window.job_sqs.isVisibleTo(window) and not window.job_stop.isVisibleTo(window)
+    tabs = window.doc_tabs.count()
+    results.table.selectRow(1)
+    assert results.open_selected() and window.doc_tabs.count() == tabs + 1
+    assert len(window.data.structure) == 32 and "SQS 2" in window._session.title
+    results.close()
+    job.wait(5000)
+    assert not job.folder.exists()  # the helper's files are cleaned up
+
+    # Stop ends it at once and leaves nothing half made
+    window.doc_tabs.setCurrentIndex(0)
+    slow = window.start_sqs(**{**settings, "steps": 400_000, "repeat": [3, 3, 3]})
+    assert slow is not None
+    assert _wait_until(lambda: slow.isRunning() and (slow.folder / "request.json").exists())
+    window.job_stop.click()
+    assert _wait_until(lambda: window._session not in window._sqs_jobs, 30.0)
+    slow.wait(5000)
+    window.close_all_tabs()
+
+
+def test_the_add_ons_window_removes_the_selected_one(window, tmp_path, monkeypatch):
+    from lumacryst.core import addons
+    from lumacryst.gui.addons_dialog import AddonsDialog
+
+    folder = tmp_path / "addons" / "py"
+    (folder / "rdkit").mkdir(parents=True)
+    (folder / "rdkit" / "__init__.py").write_text("")
+    info = folder / "rdkit-1.0.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text("Metadata-Version: 2.1\nName: rdkit\nVersion: 1.0\n")
+    (info / "RECORD").write_text("rdkit/__init__.py,,\nrdkit-1.0.dist-info/METADATA,,\n")
+    monkeypatch.setattr(addons, "folder", lambda: folder)
+    dialog = AddonsDialog(window)
+    keys = [a.key for a in dialog.addons]
+    dialog.table.selectRow(keys.index("phonopy"))
+    assert not dialog.remove_one_button.isEnabled()  # part of LumaCryst, not an add-on here
+    dialog.table.selectRow(keys.index("rdkit"))
+    assert dialog.remove_one_button.isEnabled()
+    dialog.remove_selected(ask=False)
+    assert "RDKit is removed (1 packages)" in dialog.status.text()
+    assert not (folder / "rdkit").exists() and not dialog.remove_one_button.isEnabled()
+    dialog.close()

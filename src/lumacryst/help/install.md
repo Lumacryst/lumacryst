@@ -66,8 +66,9 @@ phonopy and icet (**Build → SQS**, **Build → Orderings**) are already inside
 installers. Nothing is downloaded until you press
 Install and confirm; the window shows the command it runs and what the installer
 reports. Add-ons go into a folder in your settings directory, after the app's own
-packages, so one can never replace something the app shipped with. *Remove All
-Add-ons* deletes that folder.
+packages, so one can never replace something the app shipped with. *Remove* takes
+out the selected add-on and what only it needed (a package another add-on also
+uses stays); *Remove All Add-ons* deletes the folder.
 
 Only what the app lacks is fetched. If an add-on asks for another version of a
 package the app already has, the app's is kept and the report says so. A package

@@ -83,7 +83,9 @@ def exec_modal(dialog: QDialog, parent: QWidget | None = None) -> bool:
             app.removeEventFilter(block)
         with contextlib.suppress(RuntimeError, TypeError):
             dialog.finished.disconnect(loop.quit)
-    return dialog.result() == QDialog.DialogCode.Accepted
+    # QDialog's own result: several dialogs keep what they made in an attribute
+    # called ``result``, which hides the method (the SQS dialog raised here)
+    return QDialog.result(dialog) == QDialog.DialogCode.Accepted
 
 
 _BLOCKED = frozenset(

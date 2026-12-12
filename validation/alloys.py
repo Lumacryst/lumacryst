@@ -26,6 +26,19 @@ that does not come from icet:
    leads with the matched count for the same reason.
 5. **An SQS honours the composition** when the cell can hold it, and says so when it
    cannot.
+6. **Candidates of a multicomponent alloy.** For equiatomic CoCrFeNi and for a 3:1
+   alloy, every candidate has exactly the whole-atom composition, they come back best
+   first by icet's own measure (the summed distance from the random correlations less
+   the radius out to which the pairs match exactly), the best beats every one of 200
+   random decorations of its own cell on it, and its nearest-neighbour correlation
+   is exactly random. Ranking by the plain mean was tried first and was wrong: an
+   SQS gives up the far shells to match the near ones, so on the mean a 3:1 SQS
+   lost to random decorations.
+7. **The random alloy's correlations are not assumed.** Away from an equal binary
+   alloy the cluster vector of a random alloy is not zero, so candidates are measured
+   against icet's vector for the infinite random alloy. That vector is checked here
+   by averaging the cluster vectors of 400 random decorations of a large cell: the
+   two must agree within the scatter of the average.
 
 Published counts of derivative superstructures (Hart & Forcade 2008) are deliberately
 *not* asserted here: their table counts structures up to exchange of the two species
@@ -266,9 +279,81 @@ def sqs_compositions() -> bool:
     return ok
 
 
+def candidates() -> bool:
+    from mchammer.calculators.target_vector_calculator import compare_cluster_vectors
+
+    from lumacryst.builders import alloys
+
+    parent = Structure.from_ase(bulk("Ni", cubic=True, a=3.56))
+    rng = np.random.default_rng(7)
+    ok = True
+    for text, cuts, repeat in (
+        ("Co Cr Fe Ni", (5.0, 3.0), (2, 2, 2)),
+        ("Ni 3 Al 1", (6.0,), (2, 2, 2)),
+    ):
+        composition = alloys.parse_composition(text)
+        names = tuple(composition)
+        found = alloys.sqs_candidates(parent, composition, repeat=repeat, cutoffs=cuts, count=3,
+                                      steps=3000, seed=1)  # fmt: skip
+        sites = 4 * int(np.prod(repeat))
+        want = {e: round(composition[e] * sites) for e in names}
+        exact = all(c.atoms.get_chemical_symbols().count(e) == n for c in found
+                    for e, n in want.items())  # fmt: skip
+        ok &= check(f"{text}: composition of every candidate", str(want),
+                    "exact" if exact else "off", exact)  # fmt: skip
+        scores = [c.report.score for c in found]
+        ok &= check(f"{text}: best first", "ascending", ", ".join(f"{m:.4f}" for m in scores),
+                    scores == sorted(scores))  # fmt: skip
+        space = alloys._cluster_space(parent.to_ase(), names, [0, 1, 2, 3], cuts)
+        target = alloys._random_vector(space, composition)
+        drawn = []
+        for _ in range(200):
+            atoms = found[0].atoms.copy()
+            atoms.set_chemical_symbols(list(rng.permutation(atoms.get_chemical_symbols())))
+            vector = space.get_cluster_vector(atoms)
+            drawn.append(float(compare_cluster_vectors(vector, target, space.as_list)))
+        ok &= check(f"{text}: best against 200 random decorations", "better than all",
+                    f"{scores[0]:.4f} < {min(drawn):.4f}", scores[0] < min(drawn))  # fmt: skip
+        reach = found[0].report.pair_range
+        ok &= check(f"{text}: pairs exactly random out to", "≥ the first shell, 2.52 Å",
+                    f"{reach:.2f} Å", reach >= 2.51)  # fmt: skip
+    return ok
+
+
+def random_reference() -> bool:
+    from lumacryst.builders import alloys
+
+    parent = Structure.from_ase(bulk("Ni", cubic=True, a=3.56))
+    rng = np.random.default_rng(11)
+    ok = True
+    for text in ("Ni 3 Al 1", "Co 2 Cr 1 Fe 1"):
+        composition = alloys.parse_composition(text)
+        names = tuple(composition)
+        space = alloys._cluster_space(parent.to_ase(), names, [0, 1, 2, 3], (4.0,))
+        target = alloys._random_vector(space, composition)
+        cell = parent.to_ase().repeat((5, 5, 5))
+        counts = alloys.whole_counts(composition, len(cell))
+        pool = [e for e, n in counts.items() for _ in range(n)]
+        vectors = []
+        for _ in range(400):
+            cell.set_chemical_symbols(list(rng.permutation(pool)))
+            vectors.append(np.asarray(space.get_cluster_vector(cell), float))
+        vectors = np.array(vectors)
+        mean = vectors.mean(axis=0)
+        error = vectors.std(axis=0) / np.sqrt(len(vectors))
+        # a finite cell at fixed composition is anticorrelated by about 1/N, so allow that
+        worst = float(np.max(np.abs(mean - target) - 4 * error - 2.0 / len(cell)))
+        nonzero = int(np.sum(np.abs(target[1:]) > 1e-6))
+        ok &= check(f"{text}: random vector, sampled against icet's", "within 4 errors + 2/N",
+                    f"worst excess {worst:+.4f}; {nonzero} entries not zero",
+                    worst < 0 and nonzero > 0)  # fmt: skip
+    return ok
+
+
 def main() -> int:
     ok = all_distinct() & complete_for_one_cell() & sizes_and_compositions()
     ok &= sqs_is_quasirandom() & sqs_compositions()
+    ok &= candidates() & random_reference()
     width = max(len(r[0]) for r in rows)
     ref = max(len(r[1]) for r in rows)
     for name, reference, ours, good in rows:

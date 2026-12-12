@@ -41,7 +41,8 @@ far only seen files written in the documented layout rather than real output
   interfaces by lattice matching, van der Waals stacks.
 - Point defects, interstitials with a live preview, grain boundaries,
   dislocations, cracks, polycrystals, bicrystals at any angle (axis by [u v w],
-  rigid shifts, grain-boundary energy); special quasirandom structures and
+  rigid shifts, grain-boundary energy); special quasirandom structures (any composition, in the
+  background, several ranked candidates, by icet or ATAT's mcsqs) and
   enumerated orderings; core–shell models.
 - Editing by numbers or with the mouse, constraints, strain and stress, filling a
   region with molecules or a molten salt, passivation, tidy-up tools.

@@ -18,6 +18,7 @@ Add-ons window, on a button press, after the command has been shown.
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import importlib.util
 import shutil
@@ -244,6 +245,123 @@ def shown_command(addon: Addon | str) -> str:
     where = f' --target "{folder()}"' if into_app() else ""
     text = f"pip install{where} {' '.join((*addon.packages, *addon.no_deps))}"
     return f"{text}\n{addon.then_says}" if addon.then_says else text
+
+
+def _name(text: str) -> str:
+    import re
+
+    return re.sub(r"[-_.]+", "-", text).lower()
+
+
+def _folder_packages(path: Path) -> dict:
+    """Every package in the add-ons folder, by normalised name."""
+    found = {}
+    for dist in metadata.distributions(path=[str(path)]):
+        name = dist.metadata["Name"] if dist.metadata else None
+        if name:
+            found.setdefault(_name(name), dist)
+    return found
+
+
+def _needs(dist, there: dict) -> set[str]:
+    """The packages of the folder that ``dist`` requires (extras left out)."""
+    from packaging.requirements import InvalidRequirement, Requirement
+
+    out = set()
+    for line in dist.requires or ():
+        try:
+            requirement = Requirement(line)
+        except InvalidRequirement:
+            continue
+        try:
+            if requirement.marker is not None and not requirement.marker.evaluate({"extra": ""}):
+                continue
+        except Exception:  # a marker this Python cannot judge: keep what it names
+            pass
+        if _name(requirement.name) in there:
+            out.add(_name(requirement.name))
+    return out
+
+
+def _with_requirements(names, there: dict) -> set[str]:
+    todo, seen = [n for n in names if n in there], set()
+    while todo:
+        name = todo.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        todo.extend(_needs(there[name], there) - seen)
+    return seen
+
+
+def _roots(addon: Addon) -> set[str]:
+    from packaging.requirements import Requirement
+
+    return {_name(Requirement(text).name) for text in (*addon.packages, *addon.no_deps)}
+
+
+def in_folder(addon: Addon | str) -> bool:
+    """Whether this add-on is one the Add-ons window put into the app's folder (and
+    so can be removed there), not one that came with LumaCryst."""
+    addon = by_key(addon) if isinstance(addon, str) else addon
+    path = folder()
+    if not path.is_dir():
+        return False
+    return bool(_roots(addon) & set(_folder_packages(path)))
+
+
+def remove(addon: Addon | str) -> tuple[list[str], list[str]]:
+    """Delete one add-on from the app's folder: its packages and what only it needed.
+
+    A package another installed add-on also needs stays (PyTorch, when MACE is
+    removed and CHGNet is not). Returns (removed, kept) as lists of package names.
+    The app's own packages are never touched: only the add-ons folder is read.
+    Modules already imported stay in memory until LumaCryst is restarted.
+    """
+    addon = by_key(addon) if isinstance(addon, str) else addon
+    path = folder()
+    if not path.is_dir():
+        return [], []
+    there = _folder_packages(path)
+    mine = _with_requirements(_roots(addon), there)
+    others: set[str] = set()
+    for other in ADDONS:
+        if other.key != addon.key and _roots(other) & set(there):
+            others |= _with_requirements(_roots(other), there)
+    root = path.resolve()
+    removed = []
+    kept = sorted(there[name].metadata["Name"] for name in mine & others)
+    for name in sorted(mine - others):
+        dist = there[name]
+        title = dist.metadata["Name"]  # before its files, the metadata among them, go
+        folders = set()
+        for item in dist.files or ():
+            target = Path(str(dist.locate_file(item)))
+            try:
+                target.resolve().relative_to(root)
+            except (ValueError, OSError):
+                continue  # a script outside the folder, or a path that escapes it
+            if target.suffix == ".py":
+                for cached in target.parent.glob(f"__pycache__/{target.stem}.*.pyc"):
+                    cached.unlink(missing_ok=True)
+            with contextlib.suppress(OSError):
+                target.unlink(missing_ok=True)
+            folders.add(target.parent)
+        for directory in sorted(folders, key=lambda d: len(d.parts), reverse=True):
+            current = directory
+            while current != path and current.is_dir():
+                cache = current / "__pycache__"
+                if cache.is_dir() and not any(cache.iterdir()):
+                    with contextlib.suppress(OSError):
+                        cache.rmdir()
+                try:
+                    current.rmdir()  # only when empty
+                except OSError:
+                    break
+                current = current.parent
+        removed.append(title)
+    importlib.invalidate_caches()
+    return removed, kept
 
 
 def remove_all() -> bool:
