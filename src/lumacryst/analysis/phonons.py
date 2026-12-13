@@ -128,7 +128,26 @@ def _path_for(atoms):
             return kp, np.round(p * 12) / 12
     except Exception as e:  # an unusual cell: fall through to its own path
         log.info("standard k-path not usable for phonons: %s", e)
-    return standard_kpath(s, "latimer_munro"), None
+    try:
+        return standard_kpath(s, "latimer_munro"), None
+    except Exception as e:
+        # pymatgen's Latimer-Munro search gives up on some cells ("Failed to find
+        # rotation boundaries", met on an fcc tungsten cell). A path is only where
+        # the bands are drawn: the calculation must not stop for want of one.
+        log.info("Latimer-Munro k-path failed too: %s", e)
+    return plain_kpath(s), None
+
+
+def plain_kpath(structure):
+    """A path along the cell's own reciprocal vectors, for a cell no standard path
+    could be found for: Γ to the zone faces and edges it certainly has."""
+    from lumacryst.analysis.kpath import KPath
+
+    points = (("Γ", (0.0, 0.0, 0.0)), ("X", (0.5, 0.0, 0.0)), ("M", (0.5, 0.5, 0.0)),
+              ("Γ", (0.0, 0.0, 0.0)), ("Z", (0.0, 0.0, 0.5)), ("R", (0.5, 0.5, 0.5)),
+              ("Γ", (0.0, 0.0, 0.0)), ("Y", (0.0, 0.5, 0.0)))  # fmt: skip
+    segment = tuple((label, np.array(frac, float)) for label, frac in points)
+    return KPath(np.asarray(structure.cell, float), (segment,), "cell", None)
 
 
 def forces_from_calculator(setup_: PhononSetup, key: str = "emt", structure=None,
@@ -141,6 +160,8 @@ def forces_from_calculator(setup_: PhononSetup, key: str = "emt", structure=None
     except CalculatorError as e:
         raise PhononError(str(e)) from e
     out = []
+    if progress is not None:
+        progress(0, len(setup_.supercells))  # may raise Cancelled, like the calls below
     for k, cell in enumerate(setup_.supercells):
         cell = cell.copy()
         plain_info(cell).calc = calc
@@ -291,6 +312,45 @@ def _segments(kp, points: int = 51) -> dict:
             paths.append([qa + (qb - qa) * t for t in np.linspace(0, 1, points)])
             labels.append((la, lb))
     return {"paths": paths, "labels": labels}
+
+
+def write_modes(result: PhononResult, folder, amplitude: float = 0.25, n_frames: int = 20,
+                animations: bool = True) -> list[Path]:  # fmt: skip
+    """Every mode at Γ, written out: ``modes.csv`` (frequency of each mode and the
+    displacement of each atom in it) and, with ``animations``, one
+    ``mode-NNN.extxyz`` per mode to play in any viewer.
+
+    The displacement is the eigenvector divided by the square root of the mass (what
+    the atoms actually do), scaled so the largest is 1; real and imaginary parts are
+    both given, although at Γ the imaginary part is zero.
+    """
+    from ase.io import write
+
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    ph = result.phonopy
+    freqs, vecs = ph.get_frequencies_with_eigenvectors([0.0, 0.0, 0.0])
+    unit = _to_ase(ph.primitive)
+    masses = unit.get_masses()
+    symbols = unit.get_chemical_symbols()
+    lines = ["mode,frequency_THz,frequency_cm-1,atom,element,dx_re,dy_re,dz_re,dx_im,dy_im,dz_im"]
+    for band, freq in enumerate(freqs):
+        e = vecs[:, band].reshape(-1, 3) / np.sqrt(masses)[:, None]
+        e = e / (np.abs(e).max() or 1.0)
+        for atom, (symbol, row) in enumerate(zip(symbols, e, strict=True)):
+            lines.append(
+                f"{band + 1},{float(freq):.6f},{float(freq) * THZ_TO_CM:.4f},{atom + 1},{symbol},"
+                + ",".join(f"{v:.6f}" for v in (*row.real, *row.imag))
+            )
+    table = folder / "modes.csv"
+    table.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    paths = [table]
+    if animations:
+        for band in range(len(freqs)):
+            path = folder / f"mode-{band + 1:03d}.extxyz"
+            write(path, mode_frames(result, band, amplitude=amplitude, n_frames=n_frames))
+            paths.append(path)
+    return paths
 
 
 def gamma_modes(result: PhononResult) -> list[tuple[int, float]]:

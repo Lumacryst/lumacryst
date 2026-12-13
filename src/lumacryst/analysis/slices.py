@@ -212,6 +212,9 @@ class FittedPlane:
     angle: float  # degrees between the lattice plane and the best-fit plane
     farthest: float  # Å: the atom furthest from the lattice plane that was chosen
     spread: float  # Å: the atom furthest from the best-fit plane (0 for three atoms)
+    #: h·f averaged over the points as they were given (not folded into 0..1): the
+    #: distance, in units of d_hkl, of the plane through those very points.
+    level: float = 0.0
 
     @property
     def text(self) -> str:
@@ -222,8 +225,13 @@ class FittedPlane:
         return note + f"; the farthest of them is {self.farthest:.2f} Å from it"
 
 
-def plane_through(structure: Structure, indices, max_index: int = 9) -> FittedPlane:
+def plane_through(structure: Structure, indices, max_index: int = 9, points=None) -> FittedPlane:
     """The lattice plane that best passes through the chosen atoms (three or more).
+
+    ``points`` gives the positions to fit instead of the atoms' own: the periodic
+    images that were clicked. Two corners of the cell are one atom, so which corner
+    was meant cannot be worked out from the atom alone; with only indices every atom
+    is taken at the image nearest the first, which collapses such a choice.
 
     A slice is a lattice plane, (h k l) at a position, so that the picture is periodic.
     The plane of best fit through the atoms (least squares) has some normal n; the
@@ -234,15 +242,22 @@ def plane_through(structure: Structure, indices, max_index: int = 9) -> FittedPl
     """
     from ase.geometry import find_mic
 
-    chosen = [int(i) for i in indices]
-    if len(set(chosen)) < 3:
-        raise ValueError("select three or more atoms: two only fix a line")
     if not structure.has_cell:
         raise ValueError("a slice needs a unit cell")
     cell = np.asarray(structure.cell, float)
-    positions = np.asarray(structure.positions, float)[chosen]
-    steps, _ = find_mic(positions - positions[0], cell, pbc=True)
-    points = positions[0] + steps
+    if points is not None:
+        points = np.asarray(points, float).reshape(-1, 3)
+        distinct = np.unique(np.round(points, 3), axis=0)
+        if len(distinct) < 3:
+            raise ValueError("select three or more atoms: two only fix a line")
+        points = distinct
+    else:
+        chosen = [int(i) for i in indices]
+        if len(set(chosen)) < 3:
+            raise ValueError("select three or more atoms: two only fix a line")
+        positions = np.asarray(structure.positions, float)[chosen]
+        steps, _ = find_mic(positions - positions[0], cell, pbc=True)
+        points = positions[0] + steps
     centre = points.mean(axis=0)
     _u, weights, vt = np.linalg.svd(points - centre)
     if weights[1] < 1e-6 * max(weights[0], 1e-12):
@@ -271,4 +286,5 @@ def plane_through(structure: Structure, indices, max_index: int = 9) -> FittedPl
         float(angles[np.all(hkls == best, axis=1) | np.all(hkls == -best, axis=1)].min()),
         float(np.abs(levels - level).max() * d_hkl),
         spread,
+        level,
     )

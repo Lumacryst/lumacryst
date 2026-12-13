@@ -1861,7 +1861,6 @@
  "Rank": "Rang",
  "Runs side by side (ATAT)": "Körningar sida vid sida (ATAT)",
  "SQS Candidates": "SQS-kandidater",
- "SQS: stopping...": "SQS: stoppar...",
  "Score": "Poäng",
  "Search time (ATAT)": "Söktid (ATAT)",
  "Seed (built in)": "Frö (inbyggd)",
@@ -1872,5 +1871,11 @@
  "Stop the search and keep what it has found so far": "Stoppa sökningen och behåll det som hittats hittills",
  "The elements to mix, each with its share. Shares are relative: 1 1 2 and 0.25 0.25 0.5 are the same. Without numbers the parts are equal": "Grundämnena som ska blandas, vart och ett med sin andel. Andelarna är relativa: 1 1 2 och 0.25 0.25 0.5 är samma sak. Utan tal är delarna lika",
  "The structures the last SQS search of this tab found": "Strukturerna som den här flikens senaste SQS-sökning hittade",
- "folder holding mcsqs and str2cif; empty: look on the PATH": "mapp med mcsqs och str2cif; tomt: sök i PATH"
+ "folder holding mcsqs and str2cif; empty: look on the PATH": "mapp med mcsqs och str2cif; tomt: sök i PATH",
+ "Export Modes…": "Exportera moder…",
+ "Reset": "Återställ",
+ "Clear the results and plots, to start another calculation": "Rensa resultat och diagram för att starta en ny beräkning",
+ "Forces from the chosen calculator, in the background: the progress and Stop are here and in the main window's status bar": "Krafter från vald kalkylator, i bakgrunden: förloppet och Stoppa finns här och i huvudfönstrets statusfält",
+ "Stopped. Nothing was computed to the end.": "Stoppad. Inget beräknades till slutet.",
+ "Write every mode at Γ into a folder: a table of frequencies and atomic displacements, and one animation file per mode": "Skriv alla moder vid Γ till en mapp: en tabell med frekvenser och atomförskjutningar samt en animationsfil per mod"
 }

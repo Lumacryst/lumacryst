@@ -1861,7 +1861,6 @@
  "Rank": "Puesto",
  "Runs side by side (ATAT)": "Ejecuciones en paralelo (ATAT)",
  "SQS Candidates": "Candidatos SQS",
- "SQS: stopping...": "SQS: deteniendo...",
  "Score": "Puntuación",
  "Search time (ATAT)": "Tiempo de búsqueda (ATAT)",
  "Seed (built in)": "Semilla (integrado)",
@@ -1872,5 +1871,11 @@
  "Stop the search and keep what it has found so far": "Detener la búsqueda y conservar lo encontrado hasta ahora",
  "The elements to mix, each with its share. Shares are relative: 1 1 2 and 0.25 0.25 0.5 are the same. Without numbers the parts are equal": "Los elementos que se mezclan, cada uno con su parte. Las partes son relativas: 1 1 2 y 0.25 0.25 0.5 son lo mismo. Sin números, las partes son iguales",
  "The structures the last SQS search of this tab found": "Las estructuras que encontró la última búsqueda SQS de esta pestaña",
- "folder holding mcsqs and str2cif; empty: look on the PATH": "carpeta con mcsqs y str2cif; vacío: buscar en el PATH"
+ "folder holding mcsqs and str2cif; empty: look on the PATH": "carpeta con mcsqs y str2cif; vacío: buscar en el PATH",
+ "Export Modes…": "Exportar modos…",
+ "Reset": "Restablecer",
+ "Clear the results and plots, to start another calculation": "Borrar los resultados y las gráficas para iniciar otro cálculo",
+ "Forces from the chosen calculator, in the background: the progress and Stop are here and in the main window's status bar": "Fuerzas del calculador elegido, en segundo plano: el progreso y Detener están aquí y en la barra de estado de la ventana principal",
+ "Stopped. Nothing was computed to the end.": "Detenido. Ningún cálculo llegó al final.",
+ "Write every mode at Γ into a folder: a table of frequencies and atomic displacements, and one animation file per mode": "Escribir todos los modos en Γ en una carpeta: una tabla de frecuencias y desplazamientos atómicos, y un archivo de animación por modo"
 }

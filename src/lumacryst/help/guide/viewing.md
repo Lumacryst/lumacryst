@@ -25,7 +25,11 @@ gets written to a file stay as they are.
   **View → Lattice Planes** draws (hkl) planes; **View → Display Options** gathers
   these settings in one dialog. On its Lattice Planes page, *Preview* shows a plane
   before it is added, and *Through Selected Atoms* finds the lattice plane that
-  best passes through three or more atoms selected in the view.
+  best passes through three or more atoms selected in the view. An atom on a
+  corner, edge or face of the cell is drawn several times; a click selects it where
+  it was clicked, and only that copy is highlighted. Shift-click another copy of the
+  same atom to add it too, so a plane can run through two corners and the centre.
+  Box, lasso and expression selections choose whole atoms.
 - **View → Vectors** draws arrows for forces, velocities, magnetic moments or any
   three-component property the file carries.
 - **View → Thermal Ellipsoids** draws the displacement ellipsoids of a refined CIF.

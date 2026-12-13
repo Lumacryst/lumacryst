@@ -1861,7 +1861,6 @@
  "Rank": "排名",
  "Runs side by side (ATAT)": "并行运行数（ATAT）",
  "SQS Candidates": "SQS 候选",
- "SQS: stopping...": "SQS：正在停止...",
  "Score": "评分",
  "Search time (ATAT)": "搜索时间（ATAT）",
  "Seed (built in)": "种子（内置）",
@@ -1872,5 +1871,11 @@
  "Stop the search and keep what it has found so far": "停止搜索并保留目前已找到的结果",
  "The elements to mix, each with its share. Shares are relative: 1 1 2 and 0.25 0.25 0.5 are the same. Without numbers the parts are equal": "要混合的元素及各自的份额。份额是相对的：1 1 2 与 0.25 0.25 0.5 相同。不写数字则等比例",
  "The structures the last SQS search of this tab found": "此标签页上次 SQS 搜索找到的结构",
- "folder holding mcsqs and str2cif; empty: look on the PATH": "包含 mcsqs 和 str2cif 的文件夹；留空：在 PATH 中查找"
+ "folder holding mcsqs and str2cif; empty: look on the PATH": "包含 mcsqs 和 str2cif 的文件夹；留空：在 PATH 中查找",
+ "Export Modes…": "导出振动模式…",
+ "Reset": "重置",
+ "Clear the results and plots, to start another calculation": "清除结果和图表，以便开始新的计算",
+ "Forces from the chosen calculator, in the background: the progress and Stop are here and in the main window's status bar": "使用所选计算器在后台计算力：进度和停止按钮在此处及主窗口状态栏中",
+ "Stopped. Nothing was computed to the end.": "已停止。没有计算完成。",
+ "Write every mode at Γ into a folder: a table of frequencies and atomic displacements, and one animation file per mode": "将 Γ 点的所有模式写入文件夹：频率与原子位移表，以及每个模式一个动画文件"
 }

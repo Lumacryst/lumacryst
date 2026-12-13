@@ -1861,7 +1861,6 @@
  "Rank": "순위",
  "Runs side by side (ATAT)": "동시 실행 수 (ATAT)",
  "SQS Candidates": "SQS 후보",
- "SQS: stopping...": "SQS: 중지하는 중...",
  "Score": "점수",
  "Search time (ATAT)": "탐색 시간 (ATAT)",
  "Seed (built in)": "시드 (내장)",
@@ -1872,5 +1871,11 @@
  "Stop the search and keep what it has found so far": "탐색을 중지하고 지금까지 찾은 것을 유지합니다",
  "The elements to mix, each with its share. Shares are relative: 1 1 2 and 0.25 0.25 0.5 are the same. Without numbers the parts are equal": "섞을 원소와 각각의 비율. 비율은 상대적입니다: 1 1 2 와 0.25 0.25 0.5 는 같습니다. 숫자가 없으면 같은 비율입니다",
  "The structures the last SQS search of this tab found": "이 탭의 마지막 SQS 탐색이 찾은 구조",
- "folder holding mcsqs and str2cif; empty: look on the PATH": "mcsqs와 str2cif가 있는 폴더; 비워 두면 PATH에서 찾음"
+ "folder holding mcsqs and str2cif; empty: look on the PATH": "mcsqs와 str2cif가 있는 폴더; 비워 두면 PATH에서 찾음",
+ "Export Modes…": "모드 내보내기…",
+ "Reset": "초기화",
+ "Clear the results and plots, to start another calculation": "다른 계산을 시작하도록 결과와 그래프를 지웁니다",
+ "Forces from the chosen calculator, in the background: the progress and Stop are here and in the main window's status bar": "선택한 계산기로 힘을 백그라운드에서 계산합니다. 진행 상황과 중지는 여기와 주 창의 상태 표시줄에 있습니다",
+ "Stopped. Nothing was computed to the end.": "중지되었습니다. 끝까지 계산된 것이 없습니다.",
+ "Write every mode at Γ into a folder: a table of frequencies and atomic displacements, and one animation file per mode": "Γ점의 모든 모드를 폴더에 씁니다: 진동수와 원자 변위 표, 그리고 모드마다 애니메이션 파일 하나"
 }
