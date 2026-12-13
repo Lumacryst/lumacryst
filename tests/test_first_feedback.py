@@ -2138,3 +2138,153 @@ def test_the_add_ons_window_removes_the_selected_one(window, tmp_path, monkeypat
     assert "RDKit is removed (1 packages)" in dialog.status.text()
     assert not (folder / "rdkit").exists() and not dialog.remove_one_button.isEnabled()
     dialog.close()
+
+
+def test_a_plane_goes_through_the_corners_that_were_clicked(window, tmp_path):
+    """Asked by the owner with a picture from VESTA: a plane through the centre of
+    the cell and two of its corners. The corners are one atom, drawn eight times; the
+    selection knew the atom and not which corner, so the plane collapsed onto a face.
+    A click now remembers the image clicked, and only that image is highlighted."""
+    from lumacryst.analysis.slices import plane_through
+    from lumacryst.gui.display_dialog import DisplayOptionsDialog
+    from lumacryst.visual.build import build_scene
+
+    window.close_all_tabs()
+    path = tmp_path / "bcc.vasp"
+    write(path, bulk("Fe", cubic=True, a=2.87), format="vasp")  # corner atom 0, centre atom 1
+    window.open_file(path)
+    window.set_style(boundary=True, repeat=(1, 1, 1))
+    a = 2.87
+    corner, opposite, centre = np.zeros(3), np.array([a, a, 0.0]), np.array([a, a, a]) / 2
+
+    window._click_select(0, corner, extend=False)
+    assert window.selection == {0} and len(window._picked[0]) == 1
+    window._click_select(0, opposite, extend=True)  # the same atom, another corner
+    assert window.selection == {0} and len(window._picked[0]) == 2
+    window._click_select(1, centre, extend=True)
+    points = window.picked_points()
+    assert [i for i, _ in points] == [0, 0, 1]
+
+    # only the two clicked corners carry the highlight, not all eight
+    scene = build_scene(window.data, window.style_, window.selection, picked=window._picked)
+    plain = build_scene(window.data, window.style_)
+    batch, bare = scene.spheres[0], plain.spheres[0]
+    corners = np.flatnonzero(batch.ids == 0)
+    lit = [k for k in corners if not np.allclose(batch.colors[k], bare.colors[k])]
+    assert len(corners) == 8 and len(lit) == 2
+    where = sorted(tuple(round(float(v), 2) for v in batch.centers[k]) for k in lit)
+    assert where == [(0.0, 0.0, 0.0), (a, a, 0.0)]
+    everywhere = build_scene(window.data, window.style_, window.selection)
+    assert not any(np.allclose(everywhere.spheres[0].colors[k], bare.colors[k]) for k in corners)
+
+    found = plane_through(window.data.structure, [0, 0, 1], points=[p for _, p in points])
+    assert found.plane.hkl == (1, -1, 0) and found.level == pytest.approx(0.0, abs=1e-9)
+    with pytest.raises(ValueError, match="three or more"):
+        plane_through(window.data.structure, [0, 0], points=[corner, opposite])
+    dialog = DisplayOptionsDialog(window)
+    dialog.through.click()
+    assert (dialog.h.value(), dialog.k.value(), dialog.l.value()) == (1, -1, 0)
+    assert dialog.distance.value() == pytest.approx(0.0, abs=1e-6)
+    dialog.reject()
+
+    # the same image clicked again goes out; the last one deselects the atom
+    window._click_select(0, opposite, extend=True)
+    assert window.selection == {0, 1} and len(window._picked[0]) == 1
+    window._click_select(0, corner, extend=True)
+    assert window.selection == {1} and 0 not in window._picked
+    # a box, an expression or Select All choose whole atoms: every image is lit again
+    window.select_all()
+    assert window._picked == {}
+    # and a real click in the view records where it landed
+    window.set_selection([])
+    window.set_style(mode="space-filling")
+    from PySide6.QtWidgets import QApplication
+
+    window.canvas.force_draw()
+    QApplication.processEvents()
+    spot = np.append(window.data.structure.positions[1], 1.0)  # the centre atom
+    ndc = window.camera.camera_matrix @ spot
+    ndc = ndc[:3] / ndc[3]
+    width, height = window.canvas.get_logical_size()
+    window.click((ndc[0] + 1) / 2 * width, (1 - ndc[1]) / 2 * height)
+    assert len(window.selection) == 1
+    (atom,) = window.selection
+    assert len(window._picked[atom]) == 1 and window._picked[atom][0].shape == (3,)
+    window.close_all_tabs()
+
+
+def test_phonons_run_in_the_background_and_never_stop_for_a_path(window, tmp_path, monkeypatch):
+    """From the owner's test: the window froze while a 2x2x2 supercell was computed
+    with MACE; three button labels were cut off; there was no way to clear the plots
+    or to export the modes; and an fcc tungsten cell stopped with pymatgen's "Failed
+    to find rotation boundaries", which is only about where the bands are drawn."""
+    pytest.importorskip("phonopy")
+    from lumacryst.analysis import kpath
+    from lumacryst.analysis import phonons as ph
+    from lumacryst.gui.phonon_window import PhononWindow
+
+    # no standard path at all: the cell's own is used, and the calculation goes on
+    real = kpath.standard_kpath
+
+    def refuses(structure, convention="setyawan_curtarolo"):
+        raise RuntimeError("Failed to find rotation boundaries.")
+
+    monkeypatch.setattr(kpath, "standard_kpath", refuses)
+    from lumacryst.core.data import Structure
+
+    crystal = Structure.from_ase(bulk("Cu", cubic=True))
+    setup = ph.setup(crystal, (2, 2, 2), 0.01)
+    assert setup.kpath.convention == "cell" and setup.n_displacements >= 1
+    result = ph.compute(setup, ph.forces_from_calculator(setup, "emt", crystal))
+    assert [label for _, label in result.labels][:3] == ["Γ", "X", "M"]
+    assert np.isfinite(result.frequencies).all()
+    monkeypatch.setattr(kpath, "standard_kpath", real)
+
+    window.close_all_tabs()
+    path = tmp_path / "cu.vasp"
+    write(path, bulk("Cu", cubic=True), format="vasp")
+    window.open_file(path)
+    phonons = PhononWindow(window)
+    phonons.set_data(window.data)
+    phonons.show()
+    # the four buttons are one under the other and wide enough for their labels
+    for button in (phonons.run_button, phonons.reset_button):
+        needed = button.fontMetrics().horizontalAdvance(button.text())
+        assert button.width() >= needed + 8, button.text()
+    for box in phonons.cells:
+        box.setValue(2)
+    phonons.calculator.setCurrentIndex(phonons.calculator.findData("emt"))
+    job = phonons.start()
+    assert job is not None and phonons.start() is None  # one at a time
+    assert not phonons.run_button.isEnabled() and phonons.stop_button.isVisibleTo(phonons)
+    assert window.job_label.text().startswith("Phonons:")  # and in the main status bar
+    assert not window._busy()
+    assert _wait_until(lambda: phonons.job is None)
+    job.wait(5000)
+    assert phonons.result is not None and phonons.modes.count() == 3
+    assert phonons.run_button.isEnabled() and not phonons.progress.isVisibleTo(phonons)
+    assert _wait_until(lambda: window._session not in window._sqs_jobs, 5.0)
+
+    paths = phonons.export_modes(str(tmp_path / "modes"))
+    names = sorted(p.name for p in paths)
+    assert names == ["mode-001.extxyz", "mode-002.extxyz", "mode-003.extxyz", "modes.csv"]
+    rows = (tmp_path / "modes" / "modes.csv").read_text().splitlines()
+    assert rows[0].startswith("mode,frequency_THz") and len(rows) == 1 + 3 * 1
+    assert "3 modes written" in phonons.summary.text()
+
+    phonons.reset_button.click()
+    assert phonons.result is None and phonons.modes.count() == 0
+    assert not phonons.bands_figure.axes and phonons.summary.text() == ""
+    assert phonons.export_modes(str(tmp_path / "none")) is None  # nothing to export
+
+    # Stop ends it between two cells and leaves no result
+    for box in phonons.cells:
+        box.setValue(3)
+    slow = phonons.start()
+    phonons.stop_button.click()
+    assert _wait_until(lambda: phonons.job is None, 60.0)
+    slow.wait(5000)
+    assert phonons.result is None and "Stopped" in phonons.summary.text()
+    phonons.close()
+    phonons.deleteLater()
+    window.close_all_tabs()

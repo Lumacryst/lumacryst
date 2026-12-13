@@ -80,6 +80,8 @@ far only seen files written in the documented layout rather than real output
 - Equations of state, elastic constants and anisotropy, phonons, optical
   constants, piezoelectric tensors, magnetic moments, anisotropy and exchange
   constants, defect formation energies, phase and Pourbaix diagrams.
+- Phonons computed in the app run in the background with a progress bar and
+  Stop; every mode at Γ can be exported as a table and as animations.
 
 ### Trajectories and dynamics
 - Playback with a timeline; RDF, MSD and diffusion, displacements, bond

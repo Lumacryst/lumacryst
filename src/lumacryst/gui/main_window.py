@@ -239,6 +239,11 @@ class MainWindow(QMainWindow):
         self.compare_window = None
         self.msd_window = None
         self._selection_order: list[int] = []
+        #: For atoms selected by a click: the periodic image(s) that were clicked, as
+        #: positions. Only those images are highlighted, and a lattice plane through
+        #: the selection passes through them (a corner atom is one atom drawn eight
+        #: times; which corner was meant is only known from the click).
+        self._picked: dict[int, list[np.ndarray]] = {}
         #: Atoms not drawn (E11); display only, forgotten when the atom count changes.
         self.hidden: set[int] = set()
         #: (structure, mode, align) drawn behind this one for comparison (E13).
@@ -963,17 +968,20 @@ class MainWindow(QMainWindow):
         self.job_stop.setToolTip("Stop the search and keep what it has found so far")
         spent = time.monotonic() - job.started_at
         clock = f"{int(spent) // 60}:{int(spent) % 60:02d}"
+        name = getattr(job, "label", "SQS")
         if job._stop:
-            self.job_label.setText("SQS: stopping...")
+            self.job_label.setText(f"{name}: stopping...")
         elif job.seconds:
             self.job_bar.setRange(0, int(job.seconds))
             self.job_bar.setValue(min(int(spent), int(job.seconds)))
             limit = int(job.seconds)
-            self.job_label.setText(f"SQS: {job.text} ({clock} of {limit // 60}:{limit % 60:02d})")
+            self.job_label.setText(
+                f"{name}: {job.text} ({clock} of {limit // 60}:{limit % 60:02d})"
+            )
         else:
             self.job_bar.setRange(0, max(1, job.total))
             self.job_bar.setValue(min(job.done_count, max(1, job.total)))
-            self.job_label.setText(f"SQS: {job.text} ({clock})")
+            self.job_label.setText(f"{name}: {job.text} ({clock})")
 
     def _update_tab_titles(self) -> None:
         with contextlib.suppress(Exception):
@@ -1113,7 +1121,9 @@ class MainWindow(QMainWindow):
             return
         if self._session in self._sqs_jobs:
             self.statusBar().showMessage(
-                "An SQS search is already running for this tab: wait for it, or press Stop", 8000
+                "A background calculation is already running for this tab: wait for it, or "
+                "press Stop",
+                8000,
             )
             return
         dialog = SqsDialog(self.data.structure, self)
@@ -1144,6 +1154,24 @@ class MainWindow(QMainWindow):
         self._job_clock.start()
         job.start()
         return job
+
+    def watch_job(self, job) -> None:
+        """Show a background job of another window (Phonons) in the status bar of the
+        showing tab: its progress, and Stop. The window that started it takes the
+        result; a tab already running a search keeps showing that one."""
+        session = self._session
+        if session is None or session in self._sqs_jobs:
+            return
+        self._sqs_jobs[session] = job
+        job.progressed.connect(self._sqs_progressed)
+        job.finished.connect(self._watched_over)  # a bound method: runs in this thread
+        self._show_job()
+        self._job_clock.start()
+
+    def _watched_over(self) -> None:
+        job = self.sender()
+        if job is not None and self._sqs_session(job) is not None:
+            self._sqs_ended(job)
 
     def _sqs_session(self, job):
         for session, running in self._sqs_jobs.items():
@@ -1451,7 +1479,7 @@ class MainWindow(QMainWindow):
         if self._plane_preview is not None:  # Display Options → Lattice Planes → Preview
             drawn = replace(drawn, planes=(*drawn.planes, self._plane_preview))
         rs = build_scene(self._drawn_data(), drawn, self.selection, markers, self.hidden,
-                         reference=self.reference)  # fmt: skip
+                         reference=self.reference, picked=self._picked)  # fmt: skip
         if preview is not None:
             rs.spheres.append(preview)  # what a live session would add, not yet real
         if self._manip is not None and self.data is not None:
@@ -2848,6 +2876,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(m.text, 10000)
 
     def _forget_picks(self) -> None:
+        self._picked = {}  # positions clicked before the edit mean nothing after it
         if self.measure_panel is not None:
             self.measure_panel.blockSignals(True)
             self.measure_panel.reset()
@@ -3414,7 +3443,7 @@ class MainWindow(QMainWindow):
             self.open_log_folder()
 
     # ------------------------------------------------------------------ selection
-    def set_selection(self, indices, mode: str = "replace") -> None:
+    def set_selection(self, indices, mode: str = "replace", keep_picks: bool = False) -> None:
         """mode: 'replace', 'add' or 'toggle'."""
         n = len(self.data.structure) if self.data else 0
         given = [int(i) for i in indices if 0 <= int(i) < n]
@@ -3434,7 +3463,55 @@ class MainWindow(QMainWindow):
         order = [i for i in self._selection_order if i in self.selection]
         self._selection_order = order + [i for i in dict.fromkeys(given)
                                          if i in self.selection and i not in order]  # fmt: skip
+        if mode == "replace" and not keep_picks:
+            self._picked = {}  # a box, an expression, Select All: whole atoms
+        self._picked = {i: p for i, p in self._picked.items() if i in self.selection}
         self._selection_changed()
+
+    def _click_select(self, atom: int, position, extend: bool) -> None:
+        """Select by a click, remembering which periodic image was clicked.
+
+        Shift-clicking another image of an atom already selected adds that image (two
+        corners of the cell are the same atom, and both may be wanted for a plane);
+        shift-clicking the same image again takes it out."""
+        point = None if position is None else np.asarray(position, float)
+        if not extend:
+            self._picked = {atom: [point]} if point is not None else {}
+            self.set_selection([atom], "replace", keep_picks=True)
+            return
+        images = self._picked.get(atom, [])
+        if atom not in self.selection:
+            if point is not None:
+                self._picked[atom] = [point]
+            self.set_selection([atom], "add", keep_picks=True)
+            return
+        same = [k for k, p in enumerate(images) if point is not None
+                and np.linalg.norm(p - point) < 0.05]  # fmt: skip
+        if point is not None and images and not same:
+            images.append(point)  # another image of the same atom
+            self._selection_changed()
+            return
+        if same and len(images) > 1:
+            del images[same[0]]
+            self._selection_changed()
+            return
+        self._picked.pop(atom, None)
+        self.set_selection([atom], "toggle", keep_picks=True)
+
+    def picked_points(self, indices=None) -> list[tuple[int, np.ndarray]]:
+        """(atom, position) for the selection, in the order selected: the clicked
+        image(s) of an atom selected by a click, else its position in the cell."""
+        if self.data is None or self.data.structure is None:
+            return []
+        if indices is None:
+            indices = [i for i in self._selection_order if i in self.selection]
+        positions = np.asarray(self.data.structure.positions, float)
+        out = []
+        for i in indices:
+            images = self._picked.get(int(i))
+            for p in images or [None]:
+                out.append((int(i), positions[int(i)] if p is None else np.asarray(p, float)))
+        return out
 
     def clear_selection(self) -> None:
         if self._manip is not None:  # Esc while moving atoms cancels the move
@@ -3564,7 +3641,7 @@ class MainWindow(QMainWindow):
                 if not extend:
                     self.clear_selection()
             else:
-                self.set_selection([atom], "toggle" if extend else "replace")
+                self._click_select(atom, self.graph.pick_position(info), extend)
         elif button == 2:
             if atom is not None and atom not in self.selection:
                 self.set_selection([atom])
@@ -4696,6 +4773,7 @@ class MainWindow(QMainWindow):
         s.document, s.title, s.project_path = self.document, self._title, self.project_path
         s.style, s.clean = self.style_, self._clean
         s.selection, s.selection_order = set(self.selection), list(self._selection_order)
+        s.picked = {i: list(p) for i, p in self._picked.items()}
         s.hidden = set(self.hidden)
         s.ribbon_tab = self.ribbon.current_tab()
         s.layout = self.layout_name
@@ -4726,6 +4804,7 @@ class MainWindow(QMainWindow):
         self.document, self._title = session.document, session.title
         self.project_path, self.style_, self._clean = (session.project_path, session.style,
                                                        session.clean)  # fmt: skip
+        self._picked = dict(getattr(session, "picked", {}) or {})
         self.selection, self._selection_order = set(session.selection), list(
             session.selection_order)  # fmt: skip
         self.hidden = set(session.hidden)
@@ -4777,6 +4856,7 @@ class MainWindow(QMainWindow):
         """No tab left: an empty view and tools that need a structure greyed out."""
         self.document = None
         self.selection, self._selection_order, self.hidden = set(), [], set()
+        self._picked = {}
         self.project_path, self._title, self._clean = None, "", None
         self._forget_picks()
         self._reset_panels()

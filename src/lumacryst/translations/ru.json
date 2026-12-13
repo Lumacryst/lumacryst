@@ -1861,7 +1861,6 @@
  "Rank": "Место",
  "Runs side by side (ATAT)": "Параллельных запусков (ATAT)",
  "SQS Candidates": "Кандидаты SQS",
- "SQS: stopping...": "SQS: остановка...",
  "Score": "Оценка",
  "Search time (ATAT)": "Время поиска (ATAT)",
  "Seed (built in)": "Зерно (встроенный)",
@@ -1872,5 +1871,11 @@
  "Stop the search and keep what it has found so far": "Остановить поиск и сохранить найденное к этому моменту",
  "The elements to mix, each with its share. Shares are relative: 1 1 2 and 0.25 0.25 0.5 are the same. Without numbers the parts are equal": "Смешиваемые элементы, каждый со своей долей. Доли относительны: 1 1 2 и 0.25 0.25 0.5 — одно и то же. Без чисел доли равны",
  "The structures the last SQS search of this tab found": "Структуры, найденные последним поиском SQS в этой вкладке",
- "folder holding mcsqs and str2cif; empty: look on the PATH": "папка с mcsqs и str2cif; пусто: искать в PATH"
+ "folder holding mcsqs and str2cif; empty: look on the PATH": "папка с mcsqs и str2cif; пусто: искать в PATH",
+ "Export Modes…": "Экспорт мод…",
+ "Reset": "Сбросить",
+ "Clear the results and plots, to start another calculation": "Очистить результаты и графики, чтобы начать новый расчёт",
+ "Forces from the chosen calculator, in the background: the progress and Stop are here and in the main window's status bar": "Силы от выбранного калькулятора, в фоне: ход расчёта и «Стоп» находятся здесь и в строке состояния главного окна",
+ "Stopped. Nothing was computed to the end.": "Остановлено. Ничего не было досчитано до конца.",
+ "Write every mode at Γ into a folder: a table of frequencies and atomic displacements, and one animation file per mode": "Записать все моды в точке Γ в папку: таблицу частот и атомных смещений и по одному файлу анимации на моду"
 }

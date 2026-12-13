@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QListWidget,
+    QProgressBar,
     QPushButton,
     QSpinBox,
     QTabWidget,
@@ -63,15 +64,33 @@ class PhononWindow(QWidget):
         form.addRow("Supercell", cells)
         form.addRow("Displacement", self.amplitude)
         form.addRow("Calculator", self.calculator)
-        run = QPushButton("Compute in the App")
-        run.clicked.connect(self.compute_here)
+        self.run_button = QPushButton("Compute in the App")
+        self.run_button.setToolTip(
+            "Forces from the chosen calculator, in the background: the progress and Stop "
+            "are here and in the main window's status bar"
+        )
+        self.run_button.clicked.connect(lambda: self.start())
         write = QPushButton("Write Displaced Cells…")
         write.clicked.connect(lambda: self.write_inputs())
         read = QPushButton("Read Forces from Runs…")
         read.clicked.connect(lambda: self.read_runs())
-        buttons = QHBoxLayout()
-        for b in (run, write, read):
+        self.reset_button = QPushButton("Reset")
+        self.reset_button.setToolTip("Clear the results and plots, to start another calculation")
+        self.reset_button.clicked.connect(lambda: self.reset())
+        # one under the other: side by side, three labels did not fit and were cut off
+        buttons = QVBoxLayout()
+        for b in (self.run_button, write, read, self.reset_button):
             buttons.addWidget(b)
+        self.progress = QProgressBar()
+        self.progress.setTextVisible(True)
+        self.progress.setVisible(False)
+        self.stop_button = QPushButton("Stop")
+        self.stop_button.setVisible(False)
+        self.stop_button.clicked.connect(lambda: self.stop())
+        running = QHBoxLayout()
+        running.addWidget(self.progress, 1)
+        running.addWidget(self.stop_button)
+        self.job = None
         self.summary = QLabel("")
         self.summary.setWordWrap(True)
         self.summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -88,6 +107,12 @@ class PhononWindow(QWidget):
         self.mode_amplitude.setSuffix(" Å")
         animate = QPushButton("Animate in a New Tab")
         animate.clicked.connect(lambda: self.animate())
+        export_modes = QPushButton("Export Modes…")
+        export_modes.setToolTip(
+            "Write every mode at Γ into a folder: a table of frequencies and atomic "
+            "displacements, and one animation file per mode"
+        )
+        export_modes.clicked.connect(lambda: self.export_modes())
         mode_tab = QWidget()
         mode_lay = QVBoxLayout(mode_tab)
         mode_lay.addWidget(QLabel("Modes at Γ"))
@@ -96,16 +121,18 @@ class PhononWindow(QWidget):
         mode_form.addRow("Largest displacement", self.mode_amplitude)
         mode_lay.addLayout(mode_form)
         mode_lay.addWidget(animate)
+        mode_lay.addWidget(export_modes)
         self.tabs = QTabWidget()
         self.tabs.addTab(self.bands_canvas, "Bands and DOS")
         self.tabs.addTab(self.thermo_canvas, "Thermal Properties")
         self.tabs.addTab(mode_tab, "Modes")
         save = QPushButton("Export Figure…")
-        save.clicked.connect(self.export_figure)
+        save.clicked.connect(lambda: self.export_figure())
 
         left = QVBoxLayout()
         left.addLayout(form)
         left.addLayout(buttons)
+        left.addLayout(running)
         left.addWidget(self.summary, 1)
         note = QLabel(
             theme.span(
@@ -119,7 +146,7 @@ class PhononWindow(QWidget):
         left.addWidget(save)
         left_widget = QWidget()
         left_widget.setLayout(left)
-        left_widget.setFixedWidth(330)
+        left_widget.setFixedWidth(360)
         lay = QHBoxLayout(self)
         lay.addWidget(left_widget)
         lay.addWidget(self.tabs, 1)
@@ -146,7 +173,20 @@ class PhononWindow(QWidget):
     def _fail(self, error) -> None:
         self.summary.setText(theme.span(str(error), "error"))
 
+    def reset(self) -> None:
+        """Forget the results and clear the plots, ready for another calculation."""
+        if self.job is not None:
+            return
+        self.setup, self.result = None, None
+        for figure, canvas in ((self.bands_figure, self.bands_canvas),
+                               (self.thermo_figure, self.thermo_canvas)):  # fmt: skip
+            figure.clear()
+            canvas.draw_idle()
+        self.modes.clear()
+        self.summary.setText("")
+
     def compute_here(self):
+        """Compute now, in this thread (scripts and tests; the button uses start)."""
         try:
             self.setup = self._setup()
             forces = ph.forces_from_calculator(self.setup, self.calculator.currentData(),
@@ -157,6 +197,83 @@ class PhononWindow(QWidget):
             return None
         self._show(calculators.caveat(self.calculator.currentData()))
         return self.result
+
+    # ------------------------------------------------------------------ background
+    def start(self):
+        """Compute in the background: the window, and the rest of the program, stay
+        usable; progress and Stop are here and in the main window's status bar."""
+        from lumacryst.gui.phonon_job import PhononJob
+
+        if self.job is not None or self.structure is None:
+            return None
+        try:
+            self.setup = self._setup()
+        except ph.PhononError as e:
+            self._fail(e)
+            return None
+        key = self.calculator.currentData()
+        job = PhononJob(self.setup, key, self.structure, self)
+        job.progressed.connect(self._job_progressed)
+        job.done.connect(self._job_done)
+        job.failed.connect(self._job_failed)
+        job.stopped.connect(self._job_stopped)
+        self.job = job
+        self._busy(True)
+        self.progress.setRange(0, self.setup.n_displacements)
+        self.progress.setValue(0)
+        self.progress.setFormat(f"0 of {self.setup.n_displacements} displaced cells")
+        self.summary.setText(
+            f"Computing the forces on {self.setup.n_displacements} displaced supercells of "
+            f"{len(self.setup.supercells[0])} atoms. You can go on working meanwhile."
+        )
+        if self.main is not None:
+            self.main.watch_job(job)
+        job.start()
+        return job
+
+    def stop(self) -> None:
+        if self.job is not None:
+            self.job.stop()
+            self.stop_button.setEnabled(False)
+            self.progress.setFormat("stopping after this cell...")
+
+    def _busy(self, on: bool) -> None:
+        self.run_button.setEnabled(not on)
+        self.reset_button.setEnabled(not on)
+        self.progress.setVisible(on)
+        self.stop_button.setVisible(on)
+        self.stop_button.setEnabled(on)
+
+    def _job_progressed(self, job, done: int, total: int, text: str) -> None:
+        if job is self.job:
+            self.progress.setRange(0, max(1, total))
+            self.progress.setValue(done)
+            self.progress.setFormat(f"{done} of {total} displaced cells")
+
+    def _job_over(self, job) -> bool:
+        if job is not self.job:
+            return False
+        self.job = None
+        self._busy(False)
+        return True
+
+    def _job_done(self, job, result) -> None:
+        if self._job_over(job):
+            self.result = result
+            self._show(calculators.caveat(job.calculator))
+
+    def _job_failed(self, job, why: str) -> None:
+        if self._job_over(job):
+            self._fail(why)
+
+    def _job_stopped(self, job) -> None:
+        if self._job_over(job):
+            self.summary.setText("Stopped. Nothing was computed to the end.")
+
+    def closeEvent(self, event) -> None:
+        if self.job is not None:
+            self.job.stop()
+        super().closeEvent(event)
 
     def write_inputs(self, folder: str | None = None):
         try:
@@ -237,6 +354,25 @@ class PhononWindow(QWidget):
         write(path, frames)
         self.main.open_file(path)
         return path
+
+    def export_modes(self, folder: str | None = None):
+        """Write every mode at Γ into a folder (table and animations)."""
+        if self.result is None:
+            self.summary.setText(theme.span("Compute the phonons first.", "error"))
+            return None
+        folder = folder or QFileDialog.getExistingDirectory(self, "Folder for the Modes")
+        if not folder:
+            return None
+        try:
+            paths = ph.write_modes(self.result, folder, amplitude=self.mode_amplitude.value())
+        except (ph.PhononError, OSError) as e:
+            self._fail(e)
+            return None
+        self.summary.setText(
+            f"{len(paths) - 1} modes written to {Path(folder).name}: modes.csv (frequencies "
+            "and the displacement of each atom) and mode-001.extxyz ... to play."
+        )
+        return paths
 
     def export_figure(self) -> None:
         path, _ = QFileDialog.getSaveFileName(self, "Export Figure", "phonons.png",

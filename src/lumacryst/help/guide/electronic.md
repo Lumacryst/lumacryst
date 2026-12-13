@@ -78,7 +78,7 @@ Open a CHGCAR, LOCPOT, ELFCAR, PARCHG or cube file.
 | **Electronic → Equation of State** | Energies at several volumes | V₀, B₀, B₀′; also writes the strained inputs |
 | **Electronic → Elastic Constants** | Strained runs | Cᵢⱼ, moduli, Born stability; also writes the strained inputs |
 | **Electronic → Elastic Anisotropy** | Cᵢⱼ | Young's modulus and others in every direction, as 3D surfaces |
-| **Electronic → Phonons** | Forces from the app or DFT (needs the `phonons` extra) | Bands, DOS, thermal properties, animated modes |
+| **Electronic → Phonons** | Forces from the app or DFT (needs the `phonons` extra) | Bands, DOS, thermal properties, animated modes, modes exported to a folder |
 | **Electronic → Optical** | A run with the dielectric function | Absorption, refractive index, reflectivity |
 | **Electronic → Piezoelectric** | A LEPSILON run | e and d tensors |
 | **Electronic → Magnetism** | A spin-polarised OUTCAR | Site moments and the magnetic order |
@@ -89,3 +89,13 @@ Open a CHGCAR, LOCPOT, ELFCAR, PARCHG or cube file.
 
 Boltzmann transport (Seebeck coefficient, conductivity) is a separate plugin; see
 [Scripting → Plugins](scripting.md#plugins).
+
+**Phonons in the background.** *Compute in the App* runs in the background: the
+progress bar counts the displaced supercells, *Stop* ends the run after the cell
+being computed, and the same progress is in the status bar of the main window, so
+you can go on working in the tab. *Reset* clears the results and plots for another
+calculation. *Export Modes…* writes every mode at Γ into a folder: `modes.csv`
+(frequency of each mode and the displacement of each atom) and one
+`mode-NNN.extxyz` animation per mode. When no standard band path exists for a cell,
+the bands are drawn along the cell's own reciprocal axes (Γ–X–M–Γ–Z–R–Γ–Y) rather
+than the calculation stopping.

@@ -168,24 +168,33 @@ class DisplayOptionsDialog(QDialog):
         data = self.main.data
         if data is None or data.structure is None:
             return False
+        structure = data.structure
+        clicked = None
         if indices is None:
             order = getattr(self.main, "_selection_order", None) or sorted(self.main.selection)
             indices = list(order)
-        structure = data.structure
+            # atoms selected by a click are taken where they were clicked: two corners
+            # of the cell are one atom, and only the click says which was meant
+            if getattr(self.main, "_picked", None):
+                clicked = [p for _, p in self.main.picked_points(indices)]
         try:
-            found = plane_through(structure, indices)
+            found = plane_through(structure, indices, points=clicked)
         except ValueError as e:
             self.through_note.setText(theme.span(str(e).capitalize() + ".", "error"))
             return False
-        # The distance that puts the plane through these very atoms, as they are drawn
-        # (wrapped into the cell), not through an equivalent plane a lattice vector away.
-        cell = np.asarray(structure.cell, float)
-        positions = np.asarray(structure.positions, float)[[int(i) for i in indices]]
-        steps, _ = find_mic(positions - positions[0], cell, pbc=True)
-        first = (positions[0] @ np.linalg.inv(cell)) % 1.0
-        fractional = first + steps @ np.linalg.inv(cell)
-        hkl = np.asarray(found.plane.hkl, float)
-        distance = float(np.mean(fractional @ hkl))
+        if clicked is not None:
+            distance = found.level
+        else:
+            # The distance that puts the plane through these very atoms, as they are
+            # drawn (wrapped into the cell), not through an equivalent plane a lattice
+            # vector away.
+            cell = np.asarray(structure.cell, float)
+            positions = np.asarray(structure.positions, float)[[int(i) for i in indices]]
+            steps, _ = find_mic(positions - positions[0], cell, pbc=True)
+            first = (positions[0] @ np.linalg.inv(cell)) % 1.0
+            fractional = first + steps @ np.linalg.inv(cell)
+            hkl = np.asarray(found.plane.hkl, float)
+            distance = float(np.mean(fractional @ hkl))
         boxes = (self.h, self.k, self.l, self.distance)
         for box in boxes:
             box.blockSignals(True)

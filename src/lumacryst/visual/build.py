@@ -594,9 +594,12 @@ def _apply_materials(scene, style) -> None:
 
 def build_scene(
     data: DataCollection, style: Style | None = None, selection=None, markers=None,
-    hidden=None, reference=None,
+    hidden=None, reference=None, picked=None,
 ) -> RenderScene:  # fmt: skip
     """Build the scene.
+
+    ``picked``: for selected atoms, {atom: [positions]} of the periodic images that
+    are to carry the highlight (the others are drawn plain).
 
     ``selection``: atom indices to highlight. ``markers``: an extra SphereBatch
     (role "site") such as adsorption-site markers, drawn with the atoms. ``hidden``:
@@ -620,6 +623,7 @@ def build_scene(
     if style.show_fixed and fixed.any():
         colors[fixed, :3] = (1 - FIXED_MIX) * colors[fixed, :3] + FIXED_MIX * FIXED_COLOR
     bond_colors = colors
+    plain_colors, plain_radii = colors, radii
     if selection:
         sel = np.fromiter((i for i in selection if 0 <= i < len(s)), dtype=np.int64)
         colors = colors.copy()
@@ -658,14 +662,29 @@ def build_scene(
     if not keep.all():
         disp, dbonds = _without(disp, dbonds, keep)
     a = disp.atom
+    drawn_colors, drawn_radii = colors[a], radii[a]
+    if picked and selection:
+        # An atom selected by a click is highlighted where it was clicked, not at
+        # every periodic image of it (a corner atom is drawn at up to eight corners).
+        for atom, points in picked.items():
+            mine = np.flatnonzero(a == int(atom))
+            if not len(mine) or not points:
+                continue
+            gaps = disp.positions[mine][:, None, :] - np.asarray(points, float)[None, :, :]
+            away = np.min(np.linalg.norm(gaps, axis=2), axis=1)
+            if away.min() > 0.05:
+                continue  # the atom has moved since the click: light all of it
+            other = mine[away > 0.05]
+            drawn_colors[other] = plain_colors[int(atom)]
+            drawn_radii[other] = plain_radii[int(atom)]
     pies = _occupancy_meshes(data, style, disp, radii, colors)
     if pies:
         scene.meshes.extend(pies)
         shown = ~np.isin(a, np.fromiter(sites_from(data.metadata), dtype=np.int64))
-        scene.spheres.append(SphereBatch(disp.positions[shown], radii[a][shown],
-                                         colors[a][shown], a[shown]))  # fmt: skip
+        scene.spheres.append(SphereBatch(disp.positions[shown], drawn_radii[shown],
+                                         drawn_colors[shown], a[shown]))  # fmt: skip
     else:
-        scene.spheres.append(SphereBatch(disp.positions, radii[a], colors[a], a))
+        scene.spheres.append(SphereBatch(disp.positions, drawn_radii, drawn_colors, a))
     if markers is not None and len(markers):
         scene.spheres.append(markers)
 
