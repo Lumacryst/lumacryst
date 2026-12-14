@@ -1877,5 +1877,6 @@
  "Clear the results and plots, to start another calculation": "清除结果和图表，以便开始新的计算",
  "Forces from the chosen calculator, in the background: the progress and Stop are here and in the main window's status bar": "使用所选计算器在后台计算力：进度和停止按钮在此处及主窗口状态栏中",
  "Stopped. Nothing was computed to the end.": "已停止。没有计算完成。",
- "Write every mode at Γ into a folder: a table of frequencies and atomic displacements, and one animation file per mode": "将 Γ 点的所有模式写入文件夹：频率与原子位移表，以及每个模式一个动画文件"
+ "Write every mode at Γ into a folder: a table of frequencies and atomic displacements, and one animation file per mode": "将 Γ 点的所有模式写入文件夹：频率与原子位移表，以及每个模式一个动画文件",
+ "Choose the element from the periodic table; elements that cannot be built are greyed out": "从元素周期表中选择元素；无法构建的元素显示为灰色"
 }

@@ -62,14 +62,16 @@ def is_dark() -> bool:
 #: How the window chrome is coloured (O11). "system" follows the desktop.
 MODES = ("system", "light", "dark")
 SETTING = "theme"
+#: The theme of a first start (the owner's choice, 14 Dec 2026).
+DEFAULT = "dark"
 
 
 def mode() -> str:
     """The theme the user chose: "system", "light" or "dark"."""
     from lumacryst.core import settings
 
-    value = str(settings.get(SETTING, "system"))
-    return value if value in MODES else "system"
+    value = str(settings.get(SETTING, DEFAULT))
+    return value if value in MODES else DEFAULT
 
 
 def set_mode(value: str) -> str:

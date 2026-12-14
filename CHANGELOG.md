@@ -82,6 +82,8 @@ far only seen files written in the documented layout rather than real output
   constants, defect formation energies, phase and Pourbaix diagrams.
 - Phonons computed in the app run in the background with a progress bar and
   Stop; every mode at Γ can be exported as a table and as animations.
+- Path tracing no longer slows down with the number of atoms: a structure of
+  tens of thousands of atoms starts rendering in seconds.
 
 ### Trajectories and dynamics
 - Playback with a timeline; RDF, MSD and diffusion, displacements, bond

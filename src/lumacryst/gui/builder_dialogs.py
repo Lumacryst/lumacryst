@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QPushButton,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -779,6 +780,12 @@ class LowDimensionalDialog(_BuilderDialog):
         self.kind.setCurrentIndex(max(0, self.kind.findData(kind)))
 
         self.symbol = QLineEdit("C")
+        # The tube and the ribbon share the element, on two pages: one widget cannot
+        # sit on both (the tube page had a label and no field), so the ribbon has its
+        # own, kept the same.
+        self.ribbon_symbol = QLineEdit("C")
+        self.symbol.textChanged.connect(self.ribbon_symbol.setText)
+        self.ribbon_symbol.textChanged.connect(self.symbol.setText)
         self.n, self.m = _ispin(1, 60, 6), _ispin(0, 60, 6)
         self.length = _ispin(1, 40, 2)
         self.width = _ispin(1, 40, 3)
@@ -812,15 +819,20 @@ class LowDimensionalDialog(_BuilderDialog):
 
         self.pages = QStackedWidget()
         for rows in (
-            (("Element", self.symbol), ("n", self.n), ("m", self.m), ("Length", self.length)),
             (
-                ("Element", self.symbol),
+                ("Element", self._with_table(self.symbol, "sheet")),
+                ("n", self.n),
+                ("m", self.m),
+                ("Length", self.length),
+            ),
+            (
+                ("Element", self._with_table(self.ribbon_symbol, "sheet")),
                 ("Width", self.width),
                 ("Length", self.ribbon_length),
                 ("Edge", self.edge),
             ),
             (
-                ("Element", self.wire_symbol),
+                ("Element", self._with_table(self.wire_symbol, "wire")),
                 ("Crystal", self.structure),
                 ("a", self.a),
                 ("Along [uvw]", direction_row),
@@ -851,6 +863,58 @@ class LowDimensionalDialog(_BuilderDialog):
             widget.textChanged.connect(self._update)
         self.cap.toggled.connect(self._update)
         self._update()
+
+    def _with_table(self, field, what: str) -> QWidget:
+        """The element field with a button that opens the periodic table beside it."""
+        holder = QWidget()
+        row = QHBoxLayout(holder)
+        row.setContentsMargins(0, 0, 0, 0)
+        button = QPushButton("Periodic Table…")
+        button.setToolTip("Choose the element from the periodic table; elements that "
+                          "cannot be built are greyed out")  # fmt: skip
+        button.clicked.connect(lambda: self.choose_element(what))
+        row.addWidget(field, 1)
+        row.addWidget(button)
+        self.table_buttons = {**getattr(self, "table_buttons", {}), what: button}
+        return holder
+
+    def allowed_elements(self, what: str) -> set[str]:
+        from lumacryst.builders.lowdim import SHEET_ELEMENTS, wire_elements
+
+        return set(wire_elements()) if what == "wire" else set(SHEET_ELEMENTS)
+
+    def choose_element(self, what: str, symbol: str | None = None) -> str | None:
+        """Pick the element from the periodic table (``symbol`` skips the dialog). For
+        a wire the element's usual crystal and lattice constant are filled in too."""
+        from lumacryst.builders.lowdim import wire_elements
+        from lumacryst.gui.dialogs import exec_modal
+        from lumacryst.gui.periodic_table import PeriodicTableDialog
+
+        allowed = self.allowed_elements(what)
+        field = self.wire_symbol if what == "wire" else self.symbol
+        if symbol is None:
+            prompt = ("Elements with an fcc, bcc, hcp, diamond or simple cubic crystal."
+                      if what == "wire" else
+                      "Elements that form a honeycomb sheet with a known bond length.")  # fmt: skip
+            dialog = PeriodicTableDialog(self, current=field.text().strip(), allowed=allowed,
+                                         prompt=prompt)  # fmt: skip
+            symbol = dialog.symbol if exec_modal(dialog) else None
+            dialog.deleteLater()
+        if symbol is None or symbol not in allowed:
+            return None
+        if what == "wire":
+            name, a = wire_elements()[symbol]
+            for box in (self.wire_symbol, self.structure, self.a):
+                box.blockSignals(True)
+            self.wire_symbol.setText(symbol)
+            self.structure.setCurrentIndex(max(0, self.structure.findData(name)))
+            self.a.setValue(a)
+            for box in (self.wire_symbol, self.structure, self.a):
+                box.blockSignals(False)
+            self._update()
+        else:
+            field.setText(symbol)
+        return symbol
 
     def _use_open_crystal(self):
         """Start the wire from the crystal that is open, when it is one the dialog can

@@ -93,6 +93,7 @@ from lumacryst.visual.build import (
     STYLES,
     Style,
     build_scene,
+    first_style,
     remembered,
     style_from_settings,
 )
@@ -168,7 +169,7 @@ class MainWindow(QMainWindow):
         #: Why the last quiet step was refused (the console reads this).
         self.last_step_error: str | None = None
         self.selection: set[int] = set()
-        self.style_ = style_from_settings()
+        self.style_ = style_from_settings(first_style())
         self._warned: set[str] = set()  # scene warnings already shown
         #: Project file (A07) the session was opened from or saved to, and what it held.
         self.project_path: Path | None = None
@@ -246,6 +247,11 @@ class MainWindow(QMainWindow):
         self._picked: dict[int, list[np.ndarray]] = {}
         #: Atoms not drawn (E11); display only, forgotten when the atom count changes.
         self.hidden: set[int] = set()
+        #: Hide and Show All, to undo and redo: (hidden before, hidden after, the
+        #: document's undo depth when it was done, label). They are not edits of the
+        #: structure, so the document's history does not hold them.
+        self._view_undo: list[tuple[set[int], set[int], int, str]] = []
+        self._view_redo: list[tuple[set[int], set[int], int, str]] = []
         #: (structure, mode, align) drawn behind this one for comparison (E13).
         #: View state like the selection: not undoable, not saved.
         self.reference: tuple | None = None
@@ -1352,23 +1358,59 @@ class MainWindow(QMainWindow):
         self._after_edit(step.describe())
         return True
 
+    def _view_step(self, stack) -> bool:
+        """Whether the newest entry of a hide/show stack is the latest thing done at
+        this point of the document's history."""
+        return bool(stack) and self.document is not None and (
+            stack[-1][2] == self.document.undo_depth
+        )  # fmt: skip
+
+    def _hide_changed(self, before: set[int], label: str) -> None:
+        depth = self.document.undo_depth if self.document is not None else 0
+        self._view_undo.append((set(before), set(self.hidden), depth, label))
+        self._view_redo.clear()
+
     def undo(self) -> None:
         if self._busy():
+            return
+        if self._view_step(self._view_undo):  # hiding atoms is undone like an edit
+            entry = self._view_undo.pop()
+            self._view_redo.append(entry)
+            self.hidden = set(entry[0])
+            self.refresh()
+            self.update_commands()
+            self.statusBar().showMessage(f"Undo: {entry[3]}", 4000)
             return
         if self.document and self.data is not None:
             self._atoms_before = len(self.data.structure)
         if self.document and (label := self.document.undo()):
-            self._after_edit(f"Undo: {label}")
+            self._after_edit(f"Undo: {label}", history=True)
 
     def redo(self) -> None:
         if self._busy():
             return
+        if self._view_step(self._view_redo):
+            entry = self._view_redo.pop()
+            self._view_undo.append(entry)
+            self.hidden = set(entry[1])
+            self.selection -= self.hidden
+            self.refresh()
+            self.update_commands()
+            self.statusBar().showMessage(f"Redo: {entry[3]}", 4000)
+            return
         if self.document and self.data is not None:
             self._atoms_before = len(self.data.structure)
         if self.document and (label := self.document.redo()):
-            self._after_edit(f"Redo: {label}")
+            self._after_edit(f"Redo: {label}", history=True)
 
-    def _after_edit(self, message: str) -> None:
+    def _after_edit(self, message: str, history: bool = False) -> None:
+        depth = self.document.undo_depth if self.document is not None else 0
+        if history:  # a step back or forward: what was hidden at that point stays
+            self._view_undo = [e for e in self._view_undo if e[2] <= depth]
+            self._view_redo = [e for e in self._view_redo if e[2] >= depth]
+        else:  # a new edit: nothing hidden later can be redone
+            self._view_undo = [e for e in self._view_undo if e[2] < depth]
+            self._view_redo.clear()
         if self.hidden and self.data is not None and self._n_atoms != len(self.data.structure):
             self.hidden.clear()  # indices moved: show everything again
         self.selection.clear()  # indices are not stable across edits
@@ -3850,17 +3892,22 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ editing (B05, B28, E11)
     def hide_selected(self) -> None:
         if self.selection:
+            before = set(self.hidden)
             self.hidden |= self.selection
             n = len(self.selection)
+            self._hide_changed(before, f"Hide {n} atom(s)")
             self.selection.clear()
             self._selection_changed()
-            self.statusBar().showMessage(f"{n} atom(s) hidden; Show All (Shift+H) brings them "
-                                         "back", 6000)  # fmt: skip
+            self.statusBar().showMessage(f"{n} atom(s) hidden; Undo or Show All (Shift+H) "
+                                         "brings them back", 6000)  # fmt: skip
 
     def show_all(self) -> None:
         if self.hidden:
+            before = set(self.hidden)
             self.hidden.clear()
+            self._hide_changed(before, "Show All")
             self.refresh()
+            self.update_commands()
 
     def select_expression_dialog(self):
         from lumacryst.gui.edit_dialogs import SelectExpressionDialog
@@ -4775,6 +4822,7 @@ class MainWindow(QMainWindow):
         s.selection, s.selection_order = set(self.selection), list(self._selection_order)
         s.picked = {i: list(p) for i, p in self._picked.items()}
         s.hidden = set(self.hidden)
+        s.view_undo, s.view_redo = list(self._view_undo), list(self._view_redo)
         s.ribbon_tab = self.ribbon.current_tab()
         s.layout = self.layout_name
         from lumacryst.visual.build import json_ready
@@ -4804,11 +4852,13 @@ class MainWindow(QMainWindow):
         self.document, self._title = session.document, session.title
         self.project_path, self.style_, self._clean = (session.project_path, session.style,
                                                        session.clean)  # fmt: skip
-        self._picked = dict(getattr(session, "picked", {}) or {})
         self.selection, self._selection_order = set(session.selection), list(
             session.selection_order)  # fmt: skip
         self.hidden = set(session.hidden)
+        self._view_undo = list(getattr(session, "view_undo", []) or [])
+        self._view_redo = list(getattr(session, "view_redo", []) or [])
         self._forget_picks()
+        self._picked = dict(getattr(session, "picked", {}) or {})
         self._reset_panels()
         self._sync_timeline()
         self._update_adsorption_sites(fresh=True)
@@ -4856,6 +4906,7 @@ class MainWindow(QMainWindow):
         """No tab left: an empty view and tools that need a structure greyed out."""
         self.document = None
         self.selection, self._selection_order, self.hidden = set(), [], set()
+        self._view_undo, self._view_redo = [], []
         self._picked = {}
         self.project_path, self._title, self._clean = None, "", None
         self._forget_picks()
@@ -5341,7 +5392,6 @@ class MainWindow(QMainWindow):
         not touched; their look goes back to the defaults at once."""
         from lumacryst.core import settings
         from lumacryst.gui import ribbon as ribbon_module
-        from lumacryst.visual.build import Style
 
         if everything is None:
             box = QMessageBox(self)
@@ -5372,9 +5422,9 @@ class MainWindow(QMainWindow):
         except OSError as e:
             QMessageBox.warning(self, "Restore Defaults", f"The settings could not be written: {e}")
             return []
-        fresh = Style()
+        fresh = first_style()
         self.style_ = replace(self.style_, **{f: getattr(fresh, f) for f in REMEMBERED_FIELDS})
-        theme.apply_mode("system")
+        theme.apply_mode()  # nothing is remembered now: the theme of a first start
         self.ribbon.set_labels(ribbon_module.DEFAULT_LABELS, remember=False)
         if everything:
             self._fill_recent_menu()
@@ -5948,9 +5998,10 @@ class MainWindow(QMainWindow):
         self._label_fix_action()  # so the ribbon says Fix or Unfix, like the menu
         self._group_layout_actions()  # once, as soon as the actions exist
         doc = self.document
-        if availability["edit.undo"][0] and not (doc and doc.can_undo):
+        view_undo, view_redo = self._view_step(self._view_undo), self._view_step(self._view_redo)
+        if availability["edit.undo"][0] and not (view_undo or (doc and doc.can_undo)):
             availability["edit.undo"] = (False, "Nothing to undo.")
-        if availability["edit.redo"][0] and not (doc and doc.can_redo):
+        if availability["edit.redo"][0] and not (view_redo or (doc and doc.can_redo)):
             availability["edit.redo"] = (False, "Nothing to redo.")
         for cid, (ok, reason) in availability.items():
             cmd = self.registry[cid]
@@ -5966,9 +6017,9 @@ class MainWindow(QMainWindow):
             elif cmd.planned:
                 tip += f"<br><i style='color:{c.muted}'>Coming soon (feature {cmd.planned})</i>"
             if cid == "edit.undo" and ok:
-                tip += f"<br>{doc.undo_label}"
+                tip += f"<br>{self._view_undo[-1][3] if view_undo else doc.undo_label}"
             if cid == "edit.redo" and ok:
-                tip += f"<br>{doc.redo_label}"
+                tip += f"<br>{self._view_redo[-1][3] if view_redo else doc.redo_label}"
             a.setToolTip(tip)
             a.setStatusTip(tr(reason) if reason else tr(cmd.tooltip))
         self._sync_checks()

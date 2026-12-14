@@ -1451,6 +1451,7 @@
   "Charges from the basins of the density, through your own bader program (F08)",
   "Choose a WAVECAR, then ask what is in it or run a state straight off.",
   "Choose the element from a periodic table",
+  "Choose the element from the periodic table; elements that cannot be built are greyed out",
   "Cij from strained runs, moduli, Born stability; and the strained inputs (K01, K02)",
   "Clear the results and plots, to start another calculation",
   "Click a site to place a molecule",

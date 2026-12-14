@@ -1877,5 +1877,6 @@
  "Clear the results and plots, to start another calculation": "다른 계산을 시작하도록 결과와 그래프를 지웁니다",
  "Forces from the chosen calculator, in the background: the progress and Stop are here and in the main window's status bar": "선택한 계산기로 힘을 백그라운드에서 계산합니다. 진행 상황과 중지는 여기와 주 창의 상태 표시줄에 있습니다",
  "Stopped. Nothing was computed to the end.": "중지되었습니다. 끝까지 계산된 것이 없습니다.",
- "Write every mode at Γ into a folder: a table of frequencies and atomic displacements, and one animation file per mode": "Γ점의 모든 모드를 폴더에 씁니다: 진동수와 원자 변위 표, 그리고 모드마다 애니메이션 파일 하나"
+ "Write every mode at Γ into a folder: a table of frequencies and atomic displacements, and one animation file per mode": "Γ점의 모든 모드를 폴더에 씁니다: 진동수와 원자 변위 표, 그리고 모드마다 애니메이션 파일 하나",
+ "Choose the element from the periodic table; elements that cannot be built are greyed out": "주기율표에서 원소를 선택합니다. 만들 수 없는 원소는 회색으로 표시됩니다"
 }

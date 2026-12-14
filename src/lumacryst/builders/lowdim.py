@@ -294,6 +294,26 @@ def _neighbours(atoms: Atoms, slack: float) -> list[list[int]]:
     return [list(found.get_neighbors(k)[0]) for k in range(len(atoms))]
 
 
+def wire_elements() -> dict[str, tuple[str, float]]:
+    """{element: (structure name, a in Å)} for every element whose usual crystal is
+    one a wire can be cut from here (fcc, bcc, hcp, diamond, simple cubic), from
+    ASE's table of reference states."""
+    from ase.data import chemical_symbols, reference_states
+
+    out = {}
+    for z, state in enumerate(reference_states):
+        if state and state.get("symmetry") in ("fcc", "bcc", "hcp", "diamond", "sc") and (
+            "a" in state
+        ):  # fmt: skip
+            out[chemical_symbols[z]] = (state["symmetry"], float(state["a"]))
+    return out
+
+
+#: Elements a nanotube or a nanoribbon can be rolled or cut from: the honeycomb
+#: sheets whose bond length is known here.
+SHEET_ELEMENTS = tuple(TUBE_BONDS)
+
+
 #: Space groups of the elemental crystals the wire dialog can name, with the number of
 #: atoms in their primitive cell (which tells diamond from fcc-derived compounds).
 _ELEMENTAL = {225: ("fcc", 1), 229: ("bcc", 1), 221: ("sc", 1), 227: ("diamond", 2),

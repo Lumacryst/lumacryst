@@ -43,7 +43,9 @@ def main() -> int:
     # started with a flag: run what it asks for and never open a window.
     _cache_bytecode()
     from lumacryst.core import addons
-    from lumacryst.core.child import dispatch
+    from lumacryst.core.child import dispatch, ensure_streams
+
+    ensure_streams()  # a windowed start on Windows has no stdout or stderr at all
 
     addons.activate()  # packages added from Help -> Add-ons, also for a helper
     code = dispatch(sys.argv)

@@ -183,3 +183,17 @@ def dispatch(argv: list[str]) -> int | None:
     except SystemExit as e:
         return _exit_code(e)
     return 0
+
+
+def ensure_streams() -> None:
+    """Give the process somewhere to print when it has no console.
+
+    A windowed program on Windows starts with ``sys.stdout`` and ``sys.stderr`` set
+    to None. Libraries that draw a progress bar (tqdm, inside pymatgen's OPTIMADE
+    client) then fail on the first write; pymatgen takes that for a provider that
+    did not answer, and every OPTIMADE search on Windows came back empty."""
+    import os
+
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name, None) is None:
+            setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))  # noqa: SIM115

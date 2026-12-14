@@ -43,5 +43,4 @@ With atoms selected, **G** moves them and **R** turns them with the mouse (no bu
 | **Ctrl+Shift+S** | Save As | Home | Save under a new name |
 | **Ctrl+Shift+Z** | Redo | Home | Redo |
 | **Ctrl+Tab**, **Ctrl+Shift+Tab** | Next and previous tab | | Switch between open structures |
-| **Ctrl+Shift+N** | New Window | File menu | A second window with its own tabs |
 | **Left**, **Right**, **Enter** | | Adsorption and Interstitials panels | Step through the sites; place |

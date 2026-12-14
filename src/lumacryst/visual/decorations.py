@@ -180,13 +180,16 @@ def plane_polygon(cell: np.ndarray, plane: LatticePlane, repeat=(1, 1, 1)) -> np
     corners = np.array([[i, j, k] for i in (0, 1) for j in (0, 1) for k in (0, 1)], float) * r
     edges = [(a, b) for a in range(8) for b in range(a + 1, 8)
              if np.sum(np.abs(corners[a] - corners[b]) > 0) == 1]  # fmt: skip
-    pts = []
+    # Every corner the plane passes through, then every edge it crosses strictly
+    # between its ends. The corners used to be tested only as the first end of an
+    # edge, and the last corner (1 1 1) is the first end of none: a plane through
+    # two opposite edges of the cell was drawn as a triangle missing that corner.
+    side = corners @ h - plane.distance
+    side[np.abs(side) < 1e-9] = 0.0
+    pts = [corners[a] for a in range(8) if side[a] == 0.0]
     for a, b in edges:
-        fa, fb = h @ corners[a] - plane.distance, h @ corners[b] - plane.distance
-        if abs(fa) < 1e-12:
-            pts.append(corners[a])
-        if fa * fb < 0:
-            t = fa / (fa - fb)
+        if side[a] * side[b] < 0:
+            t = side[a] / (side[a] - side[b])
             pts.append(corners[a] + t * (corners[b] - corners[a]))
     if len(pts) < 3:
         return np.zeros((0, 3))

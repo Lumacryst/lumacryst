@@ -511,6 +511,11 @@ class Document:
         return bool(self._undo)
 
     @property
+    def undo_depth(self) -> int:
+        """How many edits can be undone: where in the history the document stands."""
+        return len(self._undo)
+
+    @property
     def can_redo(self) -> bool:
         return bool(self._redo)
 

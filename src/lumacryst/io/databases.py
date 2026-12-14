@@ -184,11 +184,19 @@ def search_optimade(
     except ImportError as e:
         raise DatabaseError("searching OPTIMADE needs pymatgen's ext module") from e
 
+    from lumacryst.core.child import ensure_streams
+
+    ensure_streams()  # pymatgen draws a progress bar: it needs somewhere to write
     asked = parse_query(query)
     wanted = list(providers) or list(OPTIMADE_PROVIDERS)
     report = SearchReport(source=f"OPTIMADE ({', '.join(wanted)})", query=query.strip())
     filters = [asked.filter] + ([asked.wider] if asked.wider else [])
     found: dict = {}
+    # pymatgen catches whatever goes wrong with a provider and only logs it, so a
+    # failure and "nothing matched" looked the same. Its log is listened to here.
+    failures = _Failures()
+    listened = logging.getLogger("pymatgen.ext.optimade")
+    listened.addHandler(failures)
     try:
         with OptimadeRester(wanted, timeout=OPTIMADE_TIMEOUT) as rester:
             for text in filters:
@@ -197,6 +205,8 @@ def search_optimade(
                     break
     except Exception as e:
         raise DatabaseError(f"OPTIMADE could not be searched: {e}") from e
+    finally:
+        listened.removeHandler(failures)
 
     for provider, items in found.items():
         kept = 0
@@ -219,12 +229,45 @@ def search_optimade(
             kept += 1
     if asked.note:
         report.notes.append(asked.note)
+    answered = set(found)
+    for provider, why in failures.reasons(wanted).items():
+        if provider not in answered:
+            report.notes.append(f"{provider} could not be searched: {why}")
     if not report.entries:
+        if failures.records and not answered and len(failures.reasons(wanted)) >= len(wanted):
+            raise DatabaseError(
+                "OPTIMADE could not be searched: "
+                + "; ".join(f"{p}: {w}" for p, w in failures.reasons(wanted).items())
+            )
         report.notes.append(
-            "nothing matched. OPTIMADE providers differ in what they index, and one "
-            "being down looks the same as one having nothing: try another."
+            "nothing matched. OPTIMADE providers differ in what they index: try another."
         )
     return report
+
+
+class _Failures(logging.Handler):
+    """What pymatgen's OPTIMADE client logged about providers it gave up on."""
+
+    def __init__(self):
+        super().__init__(logging.WARNING)
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record) -> None:
+        self.records.append(record)
+
+    def reasons(self, providers) -> dict[str, str]:
+        """{provider: the last line of what went wrong with it}."""
+        out: dict[str, str] = {}
+        for record in self.records:
+            text = record.getMessage()
+            why = text
+            if record.exc_info and record.exc_info[1] is not None:
+                error = record.exc_info[1]
+                why = f"{type(error).__name__}: {error}"
+            for provider in providers:
+                if f"provider {provider} " in text or f"{provider}:" in text:
+                    out[provider] = why[:300]
+        return out
 
 
 #: Seconds a provider is given to answer (pymatgen's own default of 5 is short for COD).
