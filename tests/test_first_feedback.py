@@ -18,10 +18,16 @@ UNCHECKED = Qt.CheckState.Unchecked
 
 @pytest.fixture(scope="module")
 def window():
+    from dataclasses import replace
+
     from lumacryst.gui.app import create_window
+    from lumacryst.visual.build import BACKGROUNDS
 
     app, win = create_window()
     win.confirm_discard = False  # no "save changes?" boxes between tests
+    # A first start has a dark canvas (14 Dec 2026); the tests here that measure
+    # what is drawn count dark pixels on a white one.
+    win.style_ = replace(win.style_, background_mode="white", background=BACKGROUNDS["white"])
     win.resize(900, 650)
     win.show()
     app.processEvents()
