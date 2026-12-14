@@ -81,9 +81,13 @@ def set_app_icon(app) -> bool:
     return True
 
 
-def create_window(files=(), safe_mode: bool = False):
-    """Create QApplication (if needed) and the main window, without entering the event loop."""
+def create_window(files=(), safe_mode: bool = False, note=None):
+    """Create QApplication (if needed) and the main window, without entering the event loop.
+
+    ``note(text)`` is told what is being loaded, for the splash screen."""
     from PySide6.QtWidgets import QApplication
+
+    note = note or (lambda text: None)
 
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName("LumaCryst")
@@ -100,11 +104,14 @@ def create_window(files=(), safe_mode: bool = False):
     from lumacryst.core import plugins
 
     plugins.load_all()  # third-party tools, readers and steps (O04)
+    note("Starting the graphics…")
     active = gpu.configure(safe_mode)
     log.info("Starting GUI (safe mode: %s)", active)
 
+    note("Loading the structure libraries…")
     from lumacryst.gui.main_window import MainWindow
 
+    note("Building the window…")
     window = MainWindow()
     for f in files:
         window.open_file(f)
@@ -134,7 +141,8 @@ def run(files=(), safe_mode: bool = False) -> int:
             return 0
         listener = single_instance.Listener(first)
     splash = _splash(first)
-    app, window = create_window(files, safe_mode or safe_mode_asked_for())
+    app, window = create_window(files, safe_mode or safe_mode_asked_for(),
+                                note=lambda text: _splash_note(splash, first, text))  # fmt: skip
     if listener is not None:
         listener.asked.connect(window.second_start)
     window.show()
@@ -166,8 +174,47 @@ def _splash(app):
             int(Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter),
         )
         splash.show()
-        app.processEvents()
+        _let_it_show(app, splash)
         return splash
     except Exception:
         log.debug("no splash screen", exc_info=True)
         return None
+
+
+def _let_it_show(app, splash, seconds: float = 0.4) -> None:
+    """Run the event loop until the splash is really on screen.
+
+    One ``processEvents`` is enough on Windows. On Linux (Wayland above all) and macOS
+    a window is only drawn after the display has answered, several events later; the
+    long imports that follow then kept it from ever appearing, and the program
+    seemed not to have started."""
+    import time
+
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        app.processEvents()
+        handle = splash.windowHandle()
+        if handle is not None and handle.isExposed():
+            splash.repaint()
+            app.processEvents()
+            return
+        time.sleep(0.01)
+
+
+def _splash_note(splash, app, text: str) -> None:
+    """Say on the splash what is being loaded."""
+    if splash is None:
+        return
+    try:
+        from PySide6.QtCore import Qt
+
+        import lumacryst
+        from lumacryst.core.i18n import tr
+
+        splash.showMessage(
+            f"LumaCryst {lumacryst.__version__}\n{tr(text)}",
+            int(Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter),
+        )
+        app.processEvents()
+    except Exception:
+        log.debug("no splash message", exc_info=True)

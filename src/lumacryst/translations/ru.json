@@ -1877,5 +1877,6 @@
  "Clear the results and plots, to start another calculation": "Очистить результаты и графики, чтобы начать новый расчёт",
  "Forces from the chosen calculator, in the background: the progress and Stop are here and in the main window's status bar": "Силы от выбранного калькулятора, в фоне: ход расчёта и «Стоп» находятся здесь и в строке состояния главного окна",
  "Stopped. Nothing was computed to the end.": "Остановлено. Ничего не было досчитано до конца.",
- "Write every mode at Γ into a folder: a table of frequencies and atomic displacements, and one animation file per mode": "Записать все моды в точке Γ в папку: таблицу частот и атомных смещений и по одному файлу анимации на моду"
+ "Write every mode at Γ into a folder: a table of frequencies and atomic displacements, and one animation file per mode": "Записать все моды в точке Γ в папку: таблицу частот и атомных смещений и по одному файлу анимации на моду",
+ "Choose the element from the periodic table; elements that cannot be built are greyed out": "Выберите элемент в периодической таблице; элементы, которые нельзя построить, показаны серым"
 }

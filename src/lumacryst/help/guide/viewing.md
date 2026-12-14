@@ -77,7 +77,8 @@ smaller structures still open in the style you last chose.
 ## Hiding atoms
 
 **Home → Hide Selected** (H) hides the selected atoms, **Home → Show All** (Shift+H)
-brings them back. Hidden atoms stay hidden in saved pictures.
+brings them back, and **Undo** (Ctrl+Z) takes back the last hiding. Hidden atoms stay
+hidden in saved pictures.
 
 ## Saving what you see
 

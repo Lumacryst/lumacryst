@@ -72,7 +72,6 @@ def shortcuts_page() -> str:
         out.append(f"| **{_cell(shortcut)}** | {name} | {tab} | {_cell(tooltip)} |")
     out += ["| **Ctrl+Tab**, **Ctrl+Shift+Tab** | Next and previous tab | | "
             "Switch between open structures |",
-            "| **Ctrl+Shift+N** | New Window | File menu | A second window with its own tabs |",
             "| **Left**, **Right**, **Enter** | | Adsorption and Interstitials panels | "
             "Step through the sites; place |"]  # fmt: skip
     return "\n".join(out) + "\n"

@@ -1877,5 +1877,6 @@
  "Clear the results and plots, to start another calculation": "Ergebnisse und Diagramme löschen, um eine neue Rechnung zu beginnen",
  "Forces from the chosen calculator, in the background: the progress and Stop are here and in the main window's status bar": "Kräfte mit dem gewählten Rechner, im Hintergrund: Fortschritt und Stopp stehen hier und in der Statusleiste des Hauptfensters",
  "Stopped. Nothing was computed to the end.": "Angehalten. Nichts wurde zu Ende gerechnet.",
- "Write every mode at Γ into a folder: a table of frequencies and atomic displacements, and one animation file per mode": "Alle Moden bei Γ in einen Ordner schreiben: eine Tabelle der Frequenzen und Atomauslenkungen sowie eine Animationsdatei je Mode"
+ "Write every mode at Γ into a folder: a table of frequencies and atomic displacements, and one animation file per mode": "Alle Moden bei Γ in einen Ordner schreiben: eine Tabelle der Frequenzen und Atomauslenkungen sowie eine Animationsdatei je Mode",
+ "Choose the element from the periodic table; elements that cannot be built are greyed out": "Element aus dem Periodensystem wählen; Elemente, die sich nicht bauen lassen, sind ausgegraut"
 }

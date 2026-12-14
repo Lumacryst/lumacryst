@@ -66,8 +66,10 @@ class PeriodicTable(QWidget):
     picked = Signal(str)
 
     def __init__(self, scheme: str = "jmol", present=(), current: str | None = None,
-                 parent=None):  # fmt: skip
+                 parent=None, allowed=None):  # fmt: skip
         super().__init__(parent)
+        #: The elements that may be picked (None: all). The others are greyed out.
+        self.allowed = None if allowed is None else set(allowed)
         from lumacryst.visual.elements import COLOR_SCHEMES
 
         colours = COLOR_SCHEMES.get(scheme, COLOR_SCHEMES["jmol"])
@@ -95,6 +97,13 @@ class PeriodicTable(QWidget):
                             f"border: {border}; border-radius: 4px; font-weight: {weight}; }}"
                             "QToolButton:hover { border: 2px solid "
                             f"{accent}; }}")  # fmt: skip
+            if self.allowed is not None and sym not in self.allowed:
+                b.setEnabled(False)
+                b.setToolTip(b.toolTip() + "<br><i>Cannot be used here</i>")
+                b.setStyleSheet("QToolButton { background: transparent; color: "
+                                f"{theme.colours().muted}; "
+                                "border: 1px dashed rgba(128,128,128,90); "
+                                "border-radius: 4px; }")  # fmt: skip
             b.clicked.connect(lambda _c=False, s=sym: self.picked.emit(s))
             grid.addWidget(b, row - 1, col - 1)
             self.buttons[sym] = b
@@ -110,11 +119,12 @@ class PeriodicTable(QWidget):
 
 class PeriodicTableDialog(QDialog):
     def __init__(self, parent=None, title: str = "Choose an Element", current=None,
-                 present=(), scheme: str = "jmol", prompt: str = ""):  # fmt: skip
+                 present=(), scheme: str = "jmol", prompt: str = "", allowed=None):  # fmt: skip
         super().__init__(parent)
         self.setWindowTitle(title)
         self.symbol: str | None = None
-        self.table = PeriodicTable(scheme, present, current, self)
+        self.allowed = None if allowed is None else set(allowed)
+        self.table = PeriodicTable(scheme, present, current, self, allowed=allowed)
         self.table.picked.connect(self.choose)
         self.typed = QLineEdit()
         self.typed.setPlaceholderText("Type a symbol, e.g. Fe")
@@ -131,8 +141,8 @@ class PeriodicTableDialog(QDialog):
         bottom.addWidget(legend, 1)
         bottom.addWidget(bb)
         lay = QVBoxLayout(self)
-        if prompt:
-            lay.addWidget(self.message)
+        lay.addWidget(self.message)
+        self.message.setVisible(bool(prompt))
         lay.addWidget(self.table)
         lay.addLayout(bottom)
 
@@ -142,6 +152,10 @@ class PeriodicTableDialog(QDialog):
         if s not in chemical_symbols[1 : N_ELEMENTS + 1]:
             self.message.setText(theme.span(f"{symbol.strip() or '(empty)'} is not an element.",
                                             "error"))  # fmt: skip
+            self.message.show()
+            return False
+        if self.allowed is not None and s not in self.allowed:
+            self.message.setText(theme.span(f"{s} cannot be used here.", "error"))
             self.message.show()
             return False
         self.symbol = s

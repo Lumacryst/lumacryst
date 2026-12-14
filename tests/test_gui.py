@@ -1644,6 +1644,8 @@ def test_dark_desktop_theme(window):
         for role in ("accent", "warn", "error", "ok", "icon_disabled"):
             assert theme.contrast(getattr(c, role), c.background) >= 2.5, role
 
+    theme.apply_mode("light")  # a first start is dark since 14 Dec 2026
+    qapp.processEvents()
     original = qapp.palette()
     assert not theme.is_dark()
     light_icon = iconset.icon("box").pixmap(24).toImage()
@@ -2049,12 +2051,20 @@ def test_dark_canvas_and_command_palette(window, h2o_file):
     """A dark canvas (with readable cell lines and labels) and the Ctrl+K palette."""
     from dataclasses import replace
 
+    from PySide6.QtWidgets import QApplication
+
+    from lumacryst.gui import theme
     from lumacryst.gui.color_dialog import ColorDialog
     from lumacryst.gui.palette import CommandPalette, score
     from lumacryst.visual.build import BACKGROUNDS, foreground_for, is_dark
 
     assert window.open_file(h2o_file)
-    assert window.style_.background_mode == "white"
+    # a first start is dark, window and canvas (the owner's choice, 14 Dec 2026)
+    assert theme.DEFAULT == "dark"  # (earlier tests here may have chosen a canvas already)
+    theme.apply_mode("light")
+    QApplication.processEvents()
+    window.set_style(background_mode="white", background=BACKGROUNDS["white"])
+    window.update_commands()
     assert not window.actions["view.dark_canvas"].isChecked()
 
     window.actions["view.dark_canvas"].trigger()

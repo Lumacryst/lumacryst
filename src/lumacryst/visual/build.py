@@ -233,6 +233,13 @@ def remembered(style: Style) -> dict:
     return {k: v for k, v in whole.items() if k in REMEMBERED_FIELDS}
 
 
+def first_style() -> Style:
+    """The look of the program before the user has chosen one: a dark canvas, to go
+    with the dark theme it starts in. Pictures made without the window (scripts, the
+    command line) keep the white of ``Style()``."""
+    return Style(background_mode="dark", background=BACKGROUNDS["dark"])
+
+
 def style_from_settings(style: Style | None = None) -> Style:
     """``style`` (or the defaults) with the user's remembered canvas settings."""
     from lumacryst.core import settings
@@ -376,6 +383,15 @@ def shading_for(style: Style) -> Shading:
     return material_library.shading_for(atoms, Shading())
 
 
+def solid_shading(base: Shading) -> Shading:
+    """The lighting of a solid drawn as touching spheres (a polycrystal, a bicrystal,
+    any space-filling crystal): more even light, a faint wide highlight and darker
+    rims. The glossy default, made for a few balls and sticks, put a hard bright spot
+    on each of ten thousand atoms and the whole looked like rubber."""
+    return replace(base, ambient=0.42, diffuse=0.62, specular=0.18, shininess=24.0,
+                   edge_darkening=0.5)  # fmt: skip
+
+
 def _occupancy_meshes(data, style, disp, radii, colors):
     """Pie spheres for disordered sites (E14), in the colours the atoms would have."""
     if not style.show_occupancy or style.mode == "wireframe":
@@ -445,10 +461,14 @@ SOLID_FROM_ATOMS = 10_000
 #: How many atoms, around the middle of the structure, the neighbour distances are
 #: measured on.
 _TOUCH_SAMPLE = 4000
-#: Which neighbour distance sets the size, in percent of the atoms sampled: in a
-#: crystal all are equal; in a grain boundary or a glass a fifth of the atoms sit
-#: closer than this and overlap slightly, as they do with fixed radii in OVITO.
-_TOUCH_PERCENTILE = 20.0
+#: Which neighbour distance sets the size, in percent of the atoms sampled. In a
+#: crystal all are equal. The *nearest* of an atom's neighbours is the shortest of
+#: eight or twelve, so in a relaxed or thermal structure most of these distances are
+#: shorter than the lattice's own; taking a high percentile brings the size back to
+#: it, and the atoms inside the grains touch as they do in OVITO, while those in a
+#: boundary overlap a little. (At 20, used until 14 Dec 2026, no two atoms of a
+#: polycrystal touched.)
+_TOUCH_PERCENTILE = 80.0
 
 
 def touching_scale(structure) -> float | None:
@@ -609,7 +629,17 @@ def build_scene(
     because a whole structure does not belong in something a recipe serialises.
     """
     style = style or Style()
-    scene = RenderScene(background=style.background, shading=shading_for(style),
+    s = data.structure
+    shading = shading_for(style)
+    if (
+        style.mode == "space-filling"
+        and style.render_mode == "shaded"
+        and s is not None
+        and is_solid(s)
+        and shading == shading_for(replace(style, materials=Style().materials))
+    ):
+        shading = solid_shading(shading)  # only while the atoms' material is the default
+    scene = RenderScene(background=style.background, shading=shading,
                         materials=material_library.as_pairs(style.materials),
                         background_top=background_top(style))  # fmt: skip
     s = data.structure

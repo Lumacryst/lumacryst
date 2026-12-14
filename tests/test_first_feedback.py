@@ -2288,3 +2288,138 @@ def test_phonons_run_in_the_background_and_never_stop_for_a_path(window, tmp_pat
     phonons.close()
     phonons.deleteLater()
     window.close_all_tabs()
+
+
+def test_final_corrections_of_14_december(window, tmp_path, monkeypatch):
+    """The owner's last list before 0.1.0."""
+    import logging
+    import sys
+
+    from lumacryst.builders.lowdim import SHEET_ELEMENTS, wire_elements
+    from lumacryst.core import child
+    from lumacryst.gui import theme
+    from lumacryst.gui.builder_dialogs import LowDimensionalDialog
+    from lumacryst.gui.periodic_table import PeriodicTableDialog
+    from lumacryst.io import databases
+    from lumacryst.visual.build import BACKGROUNDS, Style, build_scene, first_style
+    from lumacryst.visual.decorations import LatticePlane, plane_polygon
+
+    # a plane through four corners of a primitive bcc cell is a four-sided figure: the
+    # corner (1 1 1) used to be left out and a triangle was drawn
+    cell = bulk("Fe").cell.array
+    assert len(plane_polygon(cell, LatticePlane((1, -1, 0), 0.0))) == 4
+    assert len(plane_polygon(cell, LatticePlane((1, 1, 1), 3.0))) == 0  # only touches a corner
+    assert len(plane_polygon(np.eye(3) * 3, LatticePlane((1, 1, 1), 1.0))) == 3
+    assert len(plane_polygon(np.eye(3) * 3, LatticePlane((1, 1, 0), 1.0))) == 4
+
+    # hiding atoms can be undone and redone, and takes its turn with real edits
+    window.close_all_tabs()
+    path = tmp_path / "cu.vasp"
+    write(path, bulk("Cu", cubic=True) * (2, 1, 1), format="vasp")
+    window.open_file(path)
+    undo, redo = window.actions["edit.undo"], window.actions["edit.redo"]
+    assert not undo.isEnabled()
+    window.set_selection([0, 1])
+    window.hide_selected()
+    assert window.hidden == {0, 1} and undo.isEnabled()
+    window.set_selection([2])
+    window.hide_selected()
+    undo.trigger()
+    assert window.hidden == {0, 1}
+    undo.trigger()
+    assert window.hidden == set() and not undo.isEnabled() and redo.isEnabled()
+    redo.trigger()
+    assert window.hidden == {0, 1}
+    window.show_all()
+    assert window.hidden == set()
+    undo.trigger()
+    assert window.hidden == {0, 1}
+    window.set_selection([5])
+    window.delete_selected()  # a real edit after the hiding
+    n = len(window.data.structure)
+    undo.trigger()  # first the edit...
+    assert len(window.data.structure) == n + 1
+    undo.trigger()  # ...then the hiding before it
+    assert window.hidden == set()
+    window.close_all_tabs()
+
+    # the reference no longer lists a shortcut for a second window
+    from importlib import resources
+
+    shortcuts = (resources.files("lumacryst.help") / "reference" / "shortcuts.md").read_text(
+        encoding="utf-8"
+    )
+    assert "Ctrl+Shift+N" not in shortcuts
+
+    # a first start is dark, window and canvas; scripts keep the white canvas
+    assert theme.DEFAULT == "dark" and theme.mode() in theme.MODES
+    assert first_style().background == BACKGROUNDS["dark"] and Style().background_mode == "white"
+
+    # a windowed program on Windows has no stdout or stderr; pymatgen's OPTIMADE
+    # client draws a progress bar on stderr, failed, and reported nothing found
+    monkeypatch.setattr(sys, "stderr", None)
+    monkeypatch.setattr(sys, "stdout", None)
+    child.ensure_streams()
+    sys.stderr.write("x")
+    sys.stdout.write("x")
+    monkeypatch.undo()
+
+    class Silent:  # every provider fails the way pymatgen reports it: in its log only
+        def __init__(self, providers, timeout=0):
+            self.providers = providers
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def get_structures_with_filter(self, text):
+            for name in self.providers:
+                try:
+                    raise AttributeError("'NoneType' object has no attribute 'write'")
+                except AttributeError:
+                    logging.getLogger("pymatgen.ext.optimade").exception(
+                        f"Could not retrieve required information from provider {name} and url=x"
+                    )
+            return {}
+
+    import pymatgen.ext.optimade as optimade
+
+    monkeypatch.setattr(optimade, "OptimadeRester", Silent)
+    with pytest.raises(databases.DatabaseError, match=r"mp: AttributeError.*write"):
+        databases.search_optimade("Si", providers=("mp", "cod"))
+    monkeypatch.undo()
+
+    # the periodic table in the wire and ribbon dialogs
+    wires = wire_elements()
+    assert wires["Fe"] == ("bcc", 2.87) and wires["Si"][0] == "diamond" and "N" not in wires
+    dialog = LowDimensionalDialog(window, "wire")
+    assert set(dialog.table_buttons) == {"sheet", "wire"}
+    assert dialog.choose_element("wire", "W") == "W"
+    assert dialog.wire_symbol.text() == "W" and dialog.structure.currentData() == "bcc"
+    assert dialog.a.value() == pytest.approx(wires["W"][1])
+    assert dialog.params()["bulk_name"] == "W"
+    assert dialog.choose_element("wire", "N") is None and dialog.wire_symbol.text() == "W"
+    assert dialog.choose_element("sheet", "Si") == "Si"
+    assert dialog.symbol.text() == dialog.ribbon_symbol.text() == "Si"
+    assert dialog.choose_element("sheet", "Fe") is None
+    table = PeriodicTableDialog(dialog, allowed=set(SHEET_ELEMENTS))
+    assert table.table.buttons["C"].isEnabled() and not table.table.buttons["Fe"].isEnabled()
+    assert table.choose("Fe") is False and table.symbol is None
+    table.deleteLater()
+    dialog.reject()
+    dialog.deleteLater()
+
+    # atoms of a solid touch, and it is lit evenly instead of glossily
+    iron = bulk("Fe", cubic=True, a=2.87) * (3, 3, 3)
+    from lumacryst.core.data import DataCollection, Structure
+
+    def _collection(atoms):
+        return DataCollection(structure=Structure.from_ase(atoms))
+
+    solid = build_scene(_collection(iron), Style(mode="space-filling"))
+    assert float(solid.spheres[0].radii[0]) == pytest.approx(2.87 * 3**0.5 / 4, rel=0.01)
+    sticks = build_scene(_collection(iron), Style())
+    assert solid.shading.specular < sticks.shading.specular
+    assert solid.shading.ambient > sticks.shading.ambient

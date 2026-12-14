@@ -190,12 +190,10 @@ def build_mitsuba_scene(
     cam: ViewCamera,
     settings: PathTraceSettings,
     metal_mask: np.ndarray | None = None,
-    instanced: bool | None = None,
     structure: bool = True,
     ground: bool | None = None,
 ) -> dict:
     """Mitsuba scene dict. ``metal_mask[atom]`` marks metals for the metallic material.
-    ``instanced`` defaults to True except on the scalar variant (see below).
     ``structure=False`` leaves the atoms out and ``ground`` overrides whether the
     floor is there: the floor's shadow is found by rendering it with and without the
     structure (see :func:`render`)."""
@@ -256,64 +254,28 @@ def build_mitsuba_scene(
     if not structure:
         return scene
 
-    # ---- shapes: instances of one unit shape per colour; plain shapes on the scalar
-    # variant, whose instancing crashes in Mitsuba 3.9
-    if instanced is None:
-        instanced = not str(mi.variant()).startswith("scalar")
-    groups: dict[tuple, str] = {}
+    # ---- shapes: ONE shape per colour and material, however many atoms it holds.
+    # Until 14 Dec 2026 every atom was an instance of a unit sphere. Mitsuba's
+    # vectorised variants pay for every separate shape in the scene, and far more
+    # for every instance: 512 atoms took 20 s before the first pass, 4096 took seven
+    # minutes, and a polycrystal never started. All spheres of one material are now
+    # one "ellipsoids" shape and all cylinders one triangle mesh, and the time no
+    # longer depends on the number of atoms (46 000 spheres: 0.15 s a pass).
     from lumacryst.visual import materials as library
 
     surfaces = library.as_dict(settings.materials) if settings.materials else {}
     if not settings.materials:  # one material for the whole picture, as before
         surfaces = {"atoms": settings.material, "bonds": settings.material}
+    balls: dict[tuple, list] = {}
+    tubes: dict[tuple, list] = {}
 
-    def material(shape: str, rgba, metal: bool) -> str:
-        surface = "bonds" if shape == "cylinder" else "atoms"
-        name = surfaces.get(surface, settings.material)
-        key = (shape if instanced else "", tuple(np.round(np.asarray(rgba[:3], float), 4)),
-               metal, name)  # fmt: skip
-        if key not in groups:
-            gid = f"g{len(groups)}"
-            bsdf = _bsdf(rgba, name, metal)
-            if instanced:
-                if shape == "sphere":
-                    unit = {"type": "sphere", "radius": 1.0}
-                else:
-                    unit = {"type": "cylinder", "p0": [0, 0, 0], "p1": [0, 0, 1], "radius": 1.0}
-                unit["bsdf"] = bsdf
-                scene[gid] = {"type": "shapegroup", "shape": unit}
-            else:
-                scene[gid] = {**bsdf, "id": gid}
-            groups[key] = gid
-        return groups[key]
+    def group(store: dict, shape: str, rgba, metal: bool) -> list:
+        name = surfaces.get("bonds" if shape == "cylinder" else "atoms", settings.material)
+        key = (tuple(np.round(np.asarray(rgba[:3], float), 4)), bool(metal), name)
+        if key not in store:
+            store[key] = [_bsdf(rgba, name, metal), [], [], []]
+        return store[key]
 
-    def sphere(key: str, c, rad: float, rgba, metal: bool) -> None:
-        gid = material("sphere", rgba, metal)
-        if instanced:
-            to_world = T().translate(c.tolist()) @ T().scale(float(rad))
-            scene[key] = {"type": "instance", "shapegroup": {"type": "ref", "id": gid},
-                          "to_world": to_world}  # fmt: skip
-        else:
-            scene[key] = {"type": "sphere", "center": c.tolist(), "radius": float(rad),
-                          "bsdf": {"type": "ref", "id": gid}}  # fmt: skip
-
-    def cylinder(key: str, p, q, rad: float, rgba, metal: bool = False) -> None:
-        d = q - p
-        L = float(np.linalg.norm(d))
-        if L < 1e-6:
-            return
-        gid = material("cylinder", rgba, metal)
-        if instanced:
-            M = np.eye(4)
-            M[:3, :3] = _rotation_to(d / L) @ np.diag([rad, rad, L])
-            M[:3, 3] = p
-            scene[key] = {"type": "instance", "shapegroup": {"type": "ref", "id": gid},
-                          "to_world": T(M.tolist())}  # fmt: skip
-        else:
-            scene[key] = {"type": "cylinder", "p0": p.tolist(), "p1": q.tolist(),
-                          "radius": float(rad), "bsdf": {"type": "ref", "id": gid}}  # fmt: skip
-
-    k = 0
     for batch in rs.spheres:
         if batch.role != "atom":
             continue  # site markers etc. are not part of publication figures
@@ -321,14 +283,36 @@ def build_mitsuba_scene(
         if metal_mask is not None:
             metal = np.asarray(metal_mask, bool)[batch.ids]
         for c, rad, col, m in zip(batch.centers, batch.radii, batch.colors, metal, strict=True):
-            sphere(f"s{k}", c, rad, col, bool(m))
-            k += 1
+            entry = group(balls, "sphere", col, bool(m))
+            entry[1].append(c)
+            entry[2].append(rad)
+
+    def cylinder(p, q, rad: float, rgba) -> None:
+        if float(np.linalg.norm(np.asarray(q, float) - np.asarray(p, float))) < 1e-6:
+            return
+        entry = group(tubes, "cylinder", rgba, False)
+        entry[1].append(p)
+        entry[2].append(q)
+        entry[3].append(rad)
+
     for cb in rs.cylinders:
         mid = (cb.p0 + cb.p1) / 2
-        for half, (a, b, col) in enumerate(((cb.p0, mid, cb.colors0), (mid, cb.p1, cb.colors1))):
+        for a, b, col in ((cb.p0, mid, cb.colors0), (mid, cb.p1, cb.colors1)):
             for p, q, rad, cc in zip(a, b, cb.radii, col, strict=True):
-                cylinder(f"c{k}_{half}", p, q, float(rad), cc)
-                k += 1
+                cylinder(p, q, float(rad), cc)
+    # ---- unit-cell lines as thin dark cylinders
+    line_r = max(0.012 * radius / 4, 0.02)
+    for ls in rs.lines:
+        if ls.on_top:  # screen overlays (measurements) are not part of the picture
+            continue
+        for a, b in ls.points.reshape(-1, 2, 3):
+            cylinder(a, b, line_r, (0.12, 0.12, 0.12, 1.0))
+
+    for k, (bsdf, centres, radii, _) in enumerate(balls.values()):
+        scene[f"s{k}"] = _spheres(mi, np.asarray(centres, float), np.asarray(radii, float), bsdf)
+    for k, (bsdf, starts, ends, radii) in enumerate(tubes.values()):
+        scene[f"c{k}"] = _tubes(mi, np.asarray(starts, float), np.asarray(ends, float),
+                                np.asarray(radii, float), bsdf)  # fmt: skip
     # ---- isosurfaces: in-memory triangle meshes; translucency as a stochastic mask,
     # which matches the viewport's blended look
     for j, m in enumerate(rs.meshes):
@@ -338,16 +322,73 @@ def build_mitsuba_scene(
     # ---- fields drawn as clouds (F07): one box of scattering medium per copy
     for j, cloud in enumerate(getattr(rs, "volumes", None) or []):
         scene.update(_cloud(mi, cloud, f"v{j}"))
-    # ---- unit-cell lines as thin dark cylinders
-    line_r = max(0.012 * radius / 4, 0.02)
-    for ls in rs.lines:
-        if ls.on_top:  # screen overlays (measurements) are not part of the picture
-            continue
-        for a, b in ls.points.reshape(-1, 2, 3):
-            cylinder(f"l{k}", a, b, line_r, (0.12, 0.12, 0.12, 1.0))
-            k += 1
-
     return scene
+
+
+def _spheres(mi, centres: np.ndarray, radii: np.ndarray, bsdf: dict) -> dict:
+    """Every sphere of one material as a single shape."""
+    n = len(centres)
+    turn = np.tile(np.array([0.0, 0.0, 0.0, 1.0], np.float32), (n, 1))  # none: a sphere
+    return {
+        "type": "ellipsoids",
+        "centers": mi.TensorXf(np.ascontiguousarray(centres, np.float32)),
+        "scales": mi.TensorXf(np.repeat(radii.astype(np.float32)[:, None], 3, axis=1)),
+        "quaternions": mi.TensorXf(turn),
+        "extent": 1.0,  # the scales are the radii themselves
+        "bsdf": bsdf,
+    }
+
+
+#: Sides of a cylinder drawn as a mesh; with smooth normals it reads as round.
+TUBE_SIDES = 24
+
+
+def tube_mesh(starts, ends, radii, sides: int = TUBE_SIDES):
+    """(vertices, faces, normals) of capped cylinders from ``starts`` to ``ends``."""
+    p, q = np.asarray(starts, float), np.asarray(ends, float)
+    r = np.asarray(radii, float)
+    axis = q - p
+    axis /= np.linalg.norm(axis, axis=1)[:, None]
+    helper = np.where(np.abs(axis[:, [2]]) < 0.9, [[0.0, 0.0, 1.0]], [[1.0, 0.0, 0.0]])
+    e1 = np.cross(axis, helper)
+    e1 /= np.linalg.norm(e1, axis=1)[:, None]
+    e2 = np.cross(axis, e1)
+    angle = np.linspace(0.0, 2 * np.pi, sides, endpoint=False)
+    ring = (np.cos(angle)[None, :, None] * e1[:, None, :]
+            + np.sin(angle)[None, :, None] * e2[:, None, :])  # (n, sides, 3), unit  # fmt: skip
+    wall = ring * r[:, None, None]
+    along = np.broadcast_to(axis[:, None, :], ring.shape)
+    # per cylinder: side rings at p and q, cap rings at p and q, cap centres p and q
+    vertices = np.concatenate([p[:, None] + wall, q[:, None] + wall, p[:, None] + wall,
+                               q[:, None] + wall, p[:, None], q[:, None]], axis=1)  # fmt: skip
+    normals = np.concatenate([ring, ring, -along, along, -axis[:, None], axis[:, None]], axis=1)
+    k = np.arange(sides)
+    nxt = (k + 1) % sides
+    one = np.concatenate([
+        np.stack([k, nxt, sides + k], axis=1),
+        np.stack([nxt, sides + nxt, sides + k], axis=1),
+        np.stack([np.full(sides, 4 * sides), 2 * sides + nxt, 2 * sides + k], axis=1),
+        np.stack([np.full(sides, 4 * sides + 1), 3 * sides + k, 3 * sides + nxt], axis=1),
+    ])  # fmt: skip
+    per = 4 * sides + 2
+    faces = (one[None, :, :] + (np.arange(len(p)) * per)[:, None, None]).reshape(-1, 3)
+    return vertices.reshape(-1, 3), faces, normals.reshape(-1, 3)
+
+
+def _tubes(mi, starts, ends, radii, bsdf: dict):
+    """Every cylinder of one material as a single triangle mesh."""
+    vertices, faces, normals = tube_mesh(starts, ends, radii)
+    props = mi.Properties()
+    props["bsdf"] = mi.load_dict(bsdf)
+    mesh = mi.Mesh(f"tubes_{len(vertices)}_{id(bsdf)}", len(vertices), len(faces), props=props,
+                   has_vertex_normals=True)  # fmt: skip
+    params = mi.traverse(mesh)
+    for key, arr in (("vertex_positions", vertices.astype(np.float32)),
+                     ("faces", faces.astype(np.uint32)),
+                     ("vertex_normals", normals.astype(np.float32))):  # fmt: skip
+        params[key] = type(params[key])(np.ascontiguousarray(arr).ravel())
+    params.update()
+    return mesh
 
 
 def ground_normal(forward, up) -> np.ndarray:

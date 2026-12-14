@@ -156,17 +156,18 @@ rs.spheres.append(SphereBatch(np.zeros((5, 3)), np.ones(5), np.ones((5, 4)), np.
 vc = ViewCamera((0, 0, 30), (0, 0, -1), (0, 1, 0), fov_y=30)
 mb.select_variant()
 r = {"atoms": int(rs.n_spheres)}
-for mode in (True, False):
-    d = mb.build_mitsuba_scene(rs, vc, mb.PathTraceSettings(size=(32, 24)), instanced=mode)
-    kinds = [v.get("type") for v in d.values() if isinstance(v, dict)]
-    r[str(mode)] = {k: kinds.count(k) for k in ("shapegroup", "instance", "sphere")}
+d = mb.build_mitsuba_scene(rs, vc, mb.PathTraceSettings(size=(32, 24)))
+shapes = [v for v in d.values() if isinstance(v, dict)]
+kinds = [v.get("type") for v in shapes]
+r["kinds"] = {k: kinds.count(k) for k in ("shapegroup", "instance", "sphere", "ellipsoids")}
+r["held"] = [int(v["centers"].shape[0]) for v in shapes if v.get("type") == "ellipsoids"]
 print(json.dumps(r), flush=True)
 from lumacryst.core.exit import hard_exit
 hard_exit(0)  # Dr.Jit crashes during process teardown on Windows
 """
 
 
-def test_scene_instancing_modes_and_marker_skipping():
+def test_scene_is_one_shape_per_material_and_markers_are_skipped():
     import json
     import os
     import subprocess
@@ -181,9 +182,27 @@ def test_scene_instancing_modes_and_marker_skipping():
     assert lines, f"no result (exit {p.returncode})\n{p.stderr[-3000:]}"
     r = json.loads(lines[-1])
     n = r["atoms"] - 5  # markers are left out
-    assert r["True"] == {"shapegroup": 1, "instance": n, "sphere": 0}  # one group for Cu
-    # Plain shapes for the scalar variant, whose instancing crashes in Mitsuba 3.9.
-    assert r["False"] == {"shapegroup": 0, "instance": 0, "sphere": n}
+    # One shape for all the copper atoms, never one per atom: Mitsuba's time before
+    # the first pass grows with the number of shapes, and steeply with instances
+    # (seven minutes for 4096 atoms, which is why a polycrystal never started).
+    assert r["kinds"] == {"shapegroup": 0, "instance": 0, "sphere": 0, "ellipsoids": 1}
+    assert r["held"] == [n]
+
+
+def test_cylinders_become_one_closed_mesh():
+    starts = np.array([[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]])
+    ends = np.array([[0.0, 0.0, 2.0], [3.0, 1.0, 1.0]])
+    vertices, faces, normals = mb.tube_mesh(starts, ends, [0.5, 0.25], sides=12)
+    assert vertices.shape == normals.shape == (2 * (4 * 12 + 2), 3)
+    assert faces.shape == (2 * 4 * 12, 3) and faces.max() == len(vertices) - 1
+    assert np.allclose(np.linalg.norm(normals, axis=1), 1.0)
+    first = vertices[:24]  # the wall of the first: 0.5 from the z axis, at z = 0 and 2
+    assert np.allclose(np.hypot(first[:, 0], first[:, 1]), 0.5)
+    assert set(np.round(first[:, 2], 6)) == {0.0, 2.0}
+    # every triangle faces outwards: its normal agrees with the normals at its corners
+    tri = vertices[faces]
+    out = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    assert (np.einsum("ij,ij->i", out, normals[faces].sum(axis=1)) > 0).all()
 
 
 def test_metal_mask():
