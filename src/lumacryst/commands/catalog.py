@@ -312,6 +312,10 @@ def standard_commands() -> list[Command]:
           "Fix the selected atoms (selective dynamics)", "B13", SEL),
         C("build.transform", "Move / Rotate / Mirror", "Build", "Edit", "rotate-3d",
           "Move, rotate or mirror the selected atoms", SEL, size="small"),
+        C("build.set_geometry", "Set Distance / Angle", "Build", "Edit", "ruler-dimension-line",
+          "Set the distance, angle or dihedral of two, three or four atoms picked in "
+          "order to a typed value; the last atom moves, alone or with what is bonded to "
+          "it (R29)", (needs_selection(2),), size="small"),
         C("build.cell", "Edit Cell", "Build", "Edit", "scaling",
           "Set the cell's lengths and angles, with the atoms carried along or left "
           "where they are (B12)", S),
@@ -358,6 +362,9 @@ def standard_commands() -> list[Command]:
           "Fix bottom layers (selective dynamics)", "B13", SLAB),
         P("surface.vacuum", "Vacuum", "Surface", "Slab", "move-vertical",
           "Set the vacuum thickness", "B14", SLAB),
+        C("surface.rectangular", "Rectangular Cell", "Surface", "Slab", "rectangle-horizontal",
+          "Change a hexagonal or oblique surface cell into the smallest rectangular one, "
+          "keeping the slab (R35)", CELL, size="small"),
         P("surface.polarity", "Polarity Check", "Surface", "Slab", "magnet",
           "Polar and symmetric slab checks", "D03", SLAB),
         P("surface.sites", "Adsorption Sites", "Surface", "Adsorption", "target",

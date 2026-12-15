@@ -2648,3 +2648,187 @@ def test_radiation_damage_tools_in_the_window(window, tmp_path):
     assert "not an element" in cascade.dpa_summary.text() and cascade.report is None
     cascade.close()
     window.close_all_tabs()
+
+
+def test_small_items_of_0_1_1(window, tmp_path):
+    """R29 set a distance or angle, R30 vibrations in the background, R34 a wire or
+    ribbon from the open structure, R35 a rectangular cell for a hexagonal surface."""
+    from ase.build import fcc111, molecule, mx2
+    from ase.neighborlist import natural_cutoffs, neighbor_list
+
+    from lumacryst.builders import geometry, lowdim
+    from lumacryst.builders.orient import rectangular_surface_cell
+    from lumacryst.gui.builder_dialogs import LowDimensionalDialog
+    from lumacryst.gui.calculate_dialogs import VibrationsDialog
+    from lumacryst.gui.edit_dialogs import GeometryDialog
+    from lumacryst.pipeline.steps import CutRibbon, CutWire, SetGeometry
+
+    # ---------------------------------------------------------------- R29
+    ethanol = molecule("CH3CH2OH")
+    i, j = neighbor_list("ij", ethanol, natural_cutoffs(ethanol, mult=1.1))
+    bonds = np.c_[i, j][i < j]
+    assert geometry.measure(ethanol, (0, 1)) == ("distance", pytest.approx(1.5119, abs=1e-3))
+    longer = geometry.set_geometry(ethanol, (0, 1), 1.80, "fragment", bonds)
+    assert longer.get_distance(0, 1) == pytest.approx(1.80)
+    assert longer.get_distance(1, 2) == pytest.approx(ethanol.get_distance(1, 2))  # O came along
+    assert np.allclose(longer.positions[[0, 6, 7, 8]], ethanol.positions[[0, 6, 7, 8]])
+    alone = geometry.set_geometry(ethanol, (0, 1), 1.80, "atom", bonds)
+    assert alone.get_distance(1, 2) != pytest.approx(ethanol.get_distance(1, 2))
+    bent = geometry.set_geometry(ethanol, (0, 1, 2), 100.0, "fragment", bonds)
+    assert bent.get_angle(0, 1, 2) == pytest.approx(100.0)
+    assert bent.get_distance(2, 3) == pytest.approx(ethanol.get_distance(2, 3))  # H with its O
+    turned = geometry.set_geometry(ethanol, (3, 2, 1, 0), 60.0, "fragment", bonds)
+    assert turned.get_dihedral(3, 2, 1, 0) == pytest.approx(60.0)
+    assert turned.get_distance(0, 6) == pytest.approx(ethanol.get_distance(0, 6))
+    benzene = molecule("C6H6")
+    ring = np.c_[neighbor_list("ij", benzene, natural_cutoffs(benzene, mult=1.1))]
+    with pytest.raises(geometry.GeometryError, match="ring"):
+        geometry.set_geometry(benzene, (0, 1), 1.6, "fragment", ring)
+    assert geometry.set_geometry(benzene, (0, 1), 1.6, "atom", ring).get_distance(0, 1) == (
+        pytest.approx(1.6)
+    )
+    with pytest.raises(geometry.GeometryError, match="two atoms for a distance"):
+        geometry.measure(ethanol, (0,))
+    # across a periodic boundary the nearest images are used
+    cell = bulk("NaCl", "rocksalt", a=5.64, cubic=True)
+    assert geometry.measure(cell, (0, 1))[1] == pytest.approx(2.82)
+    assert geometry.set_geometry(cell, (0, 1), 2.5, "atom").get_distance(0, 1, mic=True) == (
+        pytest.approx(2.5)
+    )
+
+    window.close_all_tabs()
+    path = tmp_path / "ethanol.xyz"
+    write(path, ethanol)
+    window.open_file(path)
+    assert not window.actions["build.set_geometry"].isEnabled()
+    window.set_selection([0])
+    window.set_selection([1], "add")
+    assert window.actions["build.set_geometry"].isEnabled()
+    dialog = GeometryDialog(window)
+    assert dialog.kind == "distance" and "1.5119" in dialog.now.text()
+    assert "5 atoms will move" in dialog.note.text()
+    dialog.value.setValue(1.75)
+    step = dialog.step()
+    assert step == SetGeometry((0, 1), 1.75, "fragment")
+    dialog.move.setCurrentIndex(dialog.move.findData("atom"))
+    assert "1 atom will move" in dialog.note.text()
+    dialog.reject()
+    dialog.deleteLater()
+    window.apply_step(step)
+    assert window.data.structure.to_ase().get_distance(0, 1) == pytest.approx(1.75)
+    assert window.document.undo_label == "Set distance 1-2 to 1.75 Å"
+    window.undo()
+    assert window.data.structure.to_ase().get_distance(0, 1) == pytest.approx(1.5119, abs=1e-3)
+    scope = {"atoms": ethanol.copy()}
+    exec("\n".join(step.python()), scope)
+    assert scope["atoms"].get_distance(0, 1) == pytest.approx(1.75)
+
+    # ---------------------------------------------------------------- R30
+    water = tmp_path / "h2o.xyz"
+    write(water, molecule("H2O"))
+    window.open_file(water)
+    vib = window.vibrations_dialog()
+    assert isinstance(vib, VibrationsDialog) and not vib.isModal()
+    vib.calculator.setCurrentIndex(vib.calculator.findData("emt"))
+    vib.run_button.click()
+    assert vib.job is not None and not vib.run_button.isEnabled()
+    assert vib.stop_button.isVisibleTo(vib)
+    assert window.job_label.text().startswith("Vibrations:")
+    job = vib.job
+    assert _wait_until(lambda: vib.job is None, 60.0)
+    job.wait(5000)
+    assert vib.report is not None and len(vib.report.real) + len(vib.report.imaginary) == 9
+    assert vib.run_button.isEnabled() and "moving atom(s), with emt" in vib.output.toPlainText()
+    assert job.total == 6 * 3 + 1
+    slow = vib.start()
+    vib.stop_button.click()
+    assert _wait_until(lambda: vib.job is None, 60.0)
+    slow.wait(5000)
+    assert "Stopped" in vib.output.toPlainText() or vib.report is not None
+    assert vib.compute_here() is not None  # the direct way, for scripts
+    vib.close()
+    vib.deleteLater()
+    assert _wait_until(lambda: window._session not in window._sqs_jobs, 5.0)
+
+    # ---------------------------------------------------------------- R34
+    salt = bulk("NaCl", "rocksalt", a=5.64, cubic=True)
+    wire = lowdim.wire_from(salt, (0, 0, 1), 14.0, 2)
+    assert set(wire.get_chemical_symbols()) == {"Na", "Cl"} and wire.pbc.tolist() == [
+        False, False, True]  # fmt: skip
+    assert wire.get_chemical_symbols().count("Na") == wire.get_chemical_symbols().count("Cl")
+    sheet = mx2("MoS2", vacuum=8.0)
+    sheet.pbc = True  # as it comes from a file
+    assert lowdim.as_sheet(sheet).pbc.tolist() == [True, True, False]
+    assert lowdim.as_sheet(salt) is None
+    ribbon = lowdim.ribbon_from(sheet, width=4, length=3, axis=0)
+    assert ribbon.get_chemical_formula() == "Mo12S24" and int(ribbon.pbc.sum()) == 1
+    with pytest.raises(lowdim.BuildError, match="sheet"):
+        lowdim.ribbon_from(salt)
+    with pytest.raises(lowdim.BuildError, match="all three"):
+        lowdim.wire_from(molecule("H2O"))
+
+    salt_file = tmp_path / "nacl.vasp"
+    write(salt_file, salt, format="vasp")
+    window.open_file(salt_file)
+    nano = LowDimensionalDialog(window, kind="wire")
+    assert nano.wire_source.count() == 2 and nano.wire_source.currentData() == "open"
+    assert "ClNa" in nano.wire_source.currentText() or "NaCl" in nano.wire_source.currentText()
+    assert not nano.wire_symbol.isEnabled() and not nano.a.isEnabled()
+    nano.diameter.setValue(14.0)
+    cut = nano.step()
+    assert isinstance(cut, CutWire) and cut.diameter == 14.0 and cut.direction == (0, 0, 1)
+    assert "Cl" in nano.preview.text() and "Na" in nano.preview.text()
+    nano.wire_source.setCurrentIndex(nano.wire_source.findData("element"))
+    assert nano.step() is None and nano.wire_symbol.isEnabled()
+    nano.reject()
+    nano.deleteLater()
+    window.apply_step(cut)
+    made = window.data.structure.to_ase()
+    assert set(made.get_chemical_symbols()) == {"Na", "Cl"} and made.pbc.tolist()[:2] == [
+        False, False]  # fmt: skip
+    assert window.document.undo_label == "Cut a 14 Å wire along [0 0 1]"
+
+    sheet_file = tmp_path / "mos2.vasp"
+    write(sheet_file, sheet, format="vasp")
+    window.open_file(sheet_file)
+    nano = LowDimensionalDialog(window, kind="ribbon")
+    assert nano.wire_source.count() == 1  # a sheet is not a crystal to cut a wire from
+    assert nano.ribbon_source.currentData() == "open" and not nano.edge.isEnabled()
+    strip = nano.step()
+    assert isinstance(strip, CutRibbon) and strip.width == nano.width.value()
+    nano.reject()
+    nano.deleteLater()
+    window.apply_step(strip)
+    assert int(window.data.structure.to_ase().pbc.sum()) == 1
+
+    # with an element crystal open, or nothing, the dialog is as it was
+    window.close_all_tabs()
+    plain = LowDimensionalDialog(window, kind="wire")
+    assert plain.wire_source.count() == 1 and plain.ribbon_source.count() == 1
+    assert plain.step() is None and plain.params()["bulk_name"] == "Si"
+    plain.reject()
+    plain.deleteLater()
+
+    # ---------------------------------------------------------------- R35
+    slab = fcc111("Pt", (1, 1, 4), vacuum=8.0)
+    assert rectangular_surface_cell(slab.cell.array) == ((1, 0, 0), (-1, 2, 0), (0, 0, 1))
+    assert rectangular_surface_cell(np.diag([3.0, 4.0, 20.0])) is None
+    slab_file = tmp_path / "pt111.vasp"
+    write(slab_file, slab, format="vasp")
+    window.open_file(slab_file)
+    assert window.actions["surface.rectangular"].isEnabled()
+    found = window.rectangular_surface()
+    assert found == ((1, 0, 0), (-1, 2, 0), (0, 0, 1))
+    after = window.data.structure.to_ase()
+    assert len(after) == 8 and np.allclose(after.cell.angles(), 90.0, atol=1e-6)
+    lengths = after.cell.lengths()
+    a = slab.cell.lengths()[0]
+    assert lengths[0] == pytest.approx(a) and lengths[1] == pytest.approx(a * 3**0.5)
+    assert lengths[2] == pytest.approx(slab.cell.lengths()[2])
+    layers = np.unique(np.round(after.positions[:, 2] - after.positions[:, 2].min(), 3))
+    assert len(layers) == 4  # the four layers, each now with two atoms
+    assert window.rectangular_surface() is None  # rectangular already
+    assert "rectangular already" in window.statusBar().currentMessage()
+    window.undo()
+    assert len(window.data.structure) == 4
+    window.close_all_tabs()

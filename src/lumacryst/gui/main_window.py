@@ -71,6 +71,7 @@ from lumacryst.pipeline.steps import (
     FixAtoms,
     FixLayers,
     GrainBoundary,
+    OrientCrystal,
     ProcessTrajectory,
     Roll,
     SetElement,
@@ -1039,14 +1040,18 @@ class MainWindow(QMainWindow):
         dialog.show()
         return dialog
 
-    def vibrations_dialog(self) -> None:
+    def vibrations_dialog(self):
         """Frequencies in the app, and the thermochemistry from them (K06)."""
         from lumacryst.gui.calculate_dialogs import VibrationsDialog
 
         if self.data is None or self.data.structure is None:
             return
-        exec_modal(VibrationsDialog(self.data.structure, self))
+        # not modal: the Hessian is computed in the background (R30) and the rest of
+        # the program stays usable while it is
+        self._vibrations_dialog = VibrationsDialog(self.data.structure, self)
+        self._vibrations_dialog.show()
         self.note_use("K06")
+        return self._vibrations_dialog
 
     def bader_window(self) -> None:
         """Bader charges through the user's own program (F08)."""
@@ -3972,6 +3977,44 @@ class MainWindow(QMainWindow):
             self.apply_step(dlg.step())
         return dlg
 
+    def rectangular_surface(self):
+        """Surface → Rectangular Cell (R35): the smallest rectangular surface cell of
+        a slab whose cell is hexagonal or oblique in the plane."""
+        from lumacryst.builders.orient import rectangular_surface_cell
+
+        if not self.data or not self.data.structure.has_cell:
+            return None
+        found = rectangular_surface_cell(np.asarray(self.data.structure.cell, float))
+        if found is None:
+            self.statusBar().showMessage(
+                "The surface cell is rectangular already, or the lattice has no "
+                "rectangular cell of a small size", 8000)  # fmt: skip
+            return None
+        a, b, c = found
+        before = len(self.data.structure)
+        self.apply_step(OrientCrystal(a=a, b=b, c=c, standard_orientation=True))
+        self.statusBar().showMessage(
+            f"Rectangular cell along {list(a)} and {list(b)}: {before} atoms became "
+            f"{len(self.data.structure)}", 8000)  # fmt: skip
+        return found
+
+    def geometry_dialog(self):
+        """Set the distance, angle or dihedral of the atoms picked (R29)."""
+        from lumacryst.gui.edit_dialogs import GeometryDialog
+
+        if not self.data or not 2 <= len(self.selection) <= 4:
+            self.statusBar().showMessage(
+                "Pick two atoms for a distance, three for an angle or four for a dihedral, "
+                "in order", 8000)  # fmt: skip
+            return None
+        dlg = GeometryDialog(self)
+        done = exec_modal(dlg)
+        step = dlg.step()
+        dlg.deleteLater()
+        if done:
+            self.apply_step(step)
+        return done
+
     def delete_selected(self) -> None:
         if self.selection:
             self.apply_step(DeleteAtoms(tuple(sorted(self.selection))))
@@ -5062,7 +5105,11 @@ class MainWindow(QMainWindow):
 
         dlg = LowDimensionalDialog(self, kind=kind)
         if exec_modal(dlg):
-            self.build_new("lowdim", **dlg.params())
+            step = dlg.step()
+            if step is not None:  # cut from the structure that is open (R34)
+                self.apply_step(step)
+            else:
+                self.build_new("lowdim", **dlg.params())
         return dlg
 
     def passivate_structure(self) -> None:
@@ -5815,6 +5862,8 @@ class MainWindow(QMainWindow):
         r.bind("dyn.run_md", self.md_dialog)
         r.bind("dyn.clusters", self.show_clusters)
         r.bind("dyn.recoil", self.recoil_dialog)
+        r.bind("build.set_geometry", self.geometry_dialog)
+        r.bind("surface.rectangular", self.rectangular_surface)
         r.bind("dyn.cascade", self.show_cascade)
         r.bind("dyn.vdos", self.show_vdos)
         r.bind("dyn.structure_factor", self.show_structure_factor)

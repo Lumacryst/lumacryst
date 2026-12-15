@@ -13,7 +13,9 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFormLayout,
+    QHBoxLayout,
     QPlainTextEdit,
+    QProgressBar,
     QPushButton,
     QVBoxLayout,
 )
@@ -125,14 +127,98 @@ class VibrationsDialog(_CalcDialog):
         self.form.addRow("Displacement", self.delta)
         self.form.addRow("Thermochemistry", self.kind)
         self.form.addRow("Temperature", self.temperature)
+        self.progress = QProgressBar()
+        self.progress.setVisible(False)
+        self.stop_button = QPushButton("Stop")
+        self.stop_button.setVisible(False)
+        self.stop_button.clicked.connect(lambda: self.stop())
+        running = QHBoxLayout()
+        running.addWidget(self.progress, 1)
+        running.addWidget(self.stop_button)
+        self.layout().insertLayout(2, running)
+        self.job = None
         self.say(
             "Finite differences over the atoms the structure leaves free: a slab held "
             "with Fix Layers keeps its substrate out of the Hessian.\n\nRelax first. "
             "A Hessian at a geometry that is not a stationary point has imaginary "
             "modes that say more about the forces left in it than about the structure."
+            "\n\nIt runs in the background: you can go on working, and the progress is "
+            "here and in the status bar."
         )
 
     def _run(self) -> None:
+        self.start()
+
+    # ------------------------------------------------------------------ background
+    def start(self):
+        """Compute in the background (R30); the window and the program stay usable."""
+        from lumacryst.gui.vibrations_job import VibrationsJob
+
+        if self.job is not None:
+            return None
+        job = VibrationsJob(self.structure, self.calculator.currentData(), self.delta.value(),
+                            self)  # fmt: skip
+        job.progressed.connect(self._job_progressed)
+        job.done.connect(self._job_done)
+        job.failed.connect(self._job_failed)
+        job.stopped.connect(self._job_stopped)
+        self.job = job
+        self._busy(True)
+        self.progress.setRange(0, 0)
+        self.say("Computing the Hessian. You can go on working meanwhile.")
+        if self.main is not None and hasattr(self.main, "watch_job"):
+            self.main.watch_job(job)
+        job.start()
+        return job
+
+    def stop(self) -> None:
+        if self.job is not None:
+            self.job.stop()
+            self.stop_button.setEnabled(False)
+
+    def _busy(self, on: bool) -> None:
+        self.run_button.setEnabled(not on)
+        self.progress.setVisible(on)
+        self.stop_button.setVisible(on)
+        self.stop_button.setEnabled(on)
+
+    def _job_progressed(self, job, done: int, total: int, text: str) -> None:
+        if job is self.job:
+            self.progress.setRange(0, max(1, total))
+            self.progress.setValue(done)
+
+    def _job_over(self, job) -> bool:
+        if job is not self.job:
+            return False
+        self.job = None
+        self._busy(False)
+        return True
+
+    def _job_done(self, job, report) -> None:
+        if self._job_over(job):
+            self.show_report(report)
+
+    def _job_failed(self, job, why: str) -> None:
+        if self._job_over(job):
+            self.report = None
+            self.say(why)
+
+    def _job_stopped(self, job) -> None:
+        if self._job_over(job):
+            self.say("Stopped. Nothing was computed to the end.")
+
+    def closeEvent(self, event) -> None:
+        if self.job is not None:
+            self.job.stop()
+        super().closeEvent(event)
+
+    def reject(self) -> None:
+        if self.job is not None:
+            self.job.stop()
+        super().reject()
+
+    def compute_here(self):
+        """Compute now, in this thread (scripts and tests; Run uses :meth:`start`)."""
         try:
             report = vibrations.frequencies(
                 self.structure,
@@ -142,7 +228,11 @@ class VibrationsDialog(_CalcDialog):
         except Exception as e:  # reported here, not raised at the user
             self.report = None
             self.say(str(e))
-            return
+            return None
+        self.show_report(report)
+        return report
+
+    def show_report(self, report) -> None:
         self.report = report
         text = report.text()
         try:

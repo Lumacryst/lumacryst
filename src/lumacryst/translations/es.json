@@ -1906,5 +1906,17 @@
  "Nothing is taken off for electronic losses. An MD cascade run without electronic stopping is started with the damage energy.": "No se resta nada por pérdidas electrónicas. Una cascada de dinámica molecular sin frenado electrónico se inicia con la energía de daño.",
  "Select, in the frame that is shown, the atoms that share a site of the reference with another atom": "Seleccionar, en el fotograma mostrado, los átomos que comparten un sitio de la referencia con otro átomo",
  "The primary knock-on atom. It starts as the selected atom, or the atom nearest the middle of the cell.": "El átomo primario de retroceso. Empieza siendo el átomo seleccionado, o el más cercano al centro de la celda.",
- "Time between two frames of the file, for a time axis. With a variable time step, leave it: the axis is then the frame.": "Tiempo entre dos fotogramas del archivo, para un eje de tiempo. Con paso de tiempo variable, déjelo: el eje es entonces el fotograma."
+ "Time between two frames of the file, for a time axis. With a variable time step, leave it: the axis is then the frame.": "Tiempo entre dos fotogramas del archivo, para un eje de tiempo. Con paso de tiempo variable, déjelo: el eje es entonces el fotograma.",
+ "An element (below)": "Un elemento (abajo)",
+ "Rectangular Cell": "Celda rectangular",
+ "Set Distance / Angle": "Fijar distancia / ángulo",
+ "Set to": "Fijar en",
+ "The last atom alone": "Solo el último átomo",
+ "Wide along the first in-plane axis": "Ancho a lo largo del primer eje del plano",
+ "Wide along the second in-plane axis": "Ancho a lo largo del segundo eje del plano",
+ "A honeycomb sheet of an element (below)": "Una lámina en panal de un elemento (abajo)",
+ "Change a hexagonal or oblique surface cell into the smallest rectangular one, keeping the slab (R35)": "Convertir una celda de superficie hexagonal u oblicua en la rectangular más pequeña, conservando la lámina (R35)",
+ "Computing the Hessian. You can go on working meanwhile.": "Calculando el hessiano. Mientras tanto puede seguir trabajando.",
+ "Set the distance, angle or dihedral of two, three or four atoms picked in order to a typed value; the last atom moves, alone or with what is bonded to it (R29)": "Fijar en un valor escrito la distancia, el ángulo o el diedro de dos, tres o cuatro átomos elegidos en orden; el último átomo se mueve, solo o con lo que está enlazado a él (R29)",
+ "The last atom with everything bonded to it": "El último átomo con todo lo enlazado a él"
 }

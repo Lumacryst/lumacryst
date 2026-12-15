@@ -56,6 +56,43 @@ def shortest_along(cell: np.ndarray, direction, max_index: int = 6) -> np.ndarra
     return None if best is None else best.astype(int)
 
 
+def rectangular_surface_cell(cell: np.ndarray, max_index: int = 4):
+    """In-plane lattice directions (a, b) that make the surface cell of a slab
+    rectangular, keeping c (R35): for a hexagonal surface, [1 0 0] and [1 2 0].
+
+    Returns integer triples (a, b, c), or None when the surface cell is rectangular
+    already or the lattice has no rectangular cell up to ``max_index``."""
+    cell = np.asarray(cell, float)
+    a, b = cell[0], cell[1]
+    cos = a @ b / (np.linalg.norm(a) * np.linalg.norm(b))
+    if abs(np.degrees(np.arccos(np.clip(cos, -1, 1))) - 90.0) < TOLERANCE:
+        return None
+    best = None
+    for u1 in range(0, max_index + 1):
+        for v1 in range(-max_index, max_index + 1):
+            if (u1, v1) == (0, 0) or (u1 == 0 and v1 < 0):
+                continue
+            p = u1 * a + v1 * b
+            for u2 in range(-max_index, max_index + 1):
+                for v2 in range(-max_index, max_index + 1):
+                    area = u1 * v2 - v1 * u2
+                    if area <= 0:
+                        continue
+                    q = u2 * a + v2 * b
+                    lp, lq = np.linalg.norm(p), np.linalg.norm(q)
+                    angle = np.degrees(np.arccos(np.clip(p @ q / (lp * lq), -1, 1)))
+                    if abs(angle - 90.0) > TOLERANCE:
+                        continue
+                    # smallest cell first, then the one nearest a square, then with
+                    # the first vector along a
+                    key = (area, round(max(lp, lq) / min(lp, lq), 6), abs(v1), u1)
+                    if best is None or key < best[0]:
+                        best = (key, (u1, v1, 0), (u2, v2, 0))
+    if best is None:
+        return None
+    return best[1], best[2], (0, 0, 1)
+
+
 def orthogonal_cell(cell: np.ndarray, axis, max_index: int = 6,
                     angle_tolerance: float = TOLERANCE):  # fmt: skip
     """Three lattice directions, as close to orthogonal as the lattice allows, with the

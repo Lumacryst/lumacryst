@@ -28,9 +28,9 @@ molecule in 2D and builds it in 3D.
 |---|---|
 | **Build → Nanoparticle** | Icosahedra, decahedra, octahedra, Wulff shapes, spheres |
 | **Build → Nanocrystal** | A faceted crystal carved out of *any* crystal by Wulff's construction |
-| **Build → Nanowire** | A wire along [uvw], round, hexagonal or square. With an fcc, bcc, hcp, diamond or simple cubic element open, the wire starts from that crystal and its lattice constant *Periodic Table…* beside the element picks it and fills in its crystal and lattice constant; elements that cannot be built are greyed out (the same button is on Nanotube and Nanoribbon). |
+| **Build → Nanowire** | A wire along [uvw], round, hexagonal or square. With an fcc, bcc, hcp, diamond or simple cubic element open, the wire starts from that crystal and its lattice constant. *Periodic Table…* beside the element picks it and fills in its crystal and lattice constant; elements that cannot be built are greyed out (the same button is on Nanotube and Nanoribbon). From version 0.1.1, with any crystal open, *From: The open structure* cuts the wire from that crystal itself, a compound as well as an element. |
 | **Build → Nanotube** | An (n, m) tube |
-| **Build → Nanoribbon** | A ribbon of graphene or of any 2D sheet you have open |
+| **Build → Nanoribbon** | A ribbon of graphene or, from version 0.1.1, of the 2D sheet you have open (*From: The open sheet*), whatever it is made of |
 
 ## Layers and interfaces
 
@@ -90,6 +90,7 @@ Select atoms first where a tool acts on a selection.
 | **Build → Add Atom** | Adds an atom at coordinates, or above the selection |
 | **Build → Replace Element** | Changes the element of the selection, from a periodic table |
 | **Build → Move / Rotate / Mirror** | Moves, turns or mirrors the selection by numbers |
+| **Build → Set Distance / Angle** | From version 0.1.1. Pick two atoms for a distance, three for an angle or four for a dihedral, in order, and type the value. The first atoms stay; the last moves, alone or with everything bonded to it |
 | **G** and **R** in the view | Move and turn the selection with the mouse (Enter accepts, Esc cancels) |
 | **Build → Fix Selected**, **Build → Constraints** | Fixes atoms, or holds them to a line, a plane or a spring |
 | **Build → Edit Cell** | Sets a, b, c and the three angles directly, carrying the atoms along or leaving them where they are |

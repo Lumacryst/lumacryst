@@ -1906,5 +1906,17 @@
  "Nothing is taken off for electronic losses. An MD cascade run without electronic stopping is started with the damage energy.": "Inget dras av för elektroniska förluster. En MD-kaskad utan elektronisk bromsning startas med skadeenergin.",
  "Select, in the frame that is shown, the atoms that share a site of the reference with another atom": "Markera, i den visade bildrutan, de atomer som delar en plats i referensen med en annan atom",
  "The primary knock-on atom. It starts as the selected atom, or the atom nearest the middle of the cell.": "Den primära rekylatomen. Från början den markerade atomen, eller atomen närmast cellens mitt.",
- "Time between two frames of the file, for a time axis. With a variable time step, leave it: the axis is then the frame.": "Tiden mellan två bildrutor i filen, för en tidsaxel. Lämna det vid variabelt tidssteg: axeln blir då bildrutan."
+ "Time between two frames of the file, for a time axis. With a variable time step, leave it: the axis is then the frame.": "Tiden mellan två bildrutor i filen, för en tidsaxel. Lämna det vid variabelt tidssteg: axeln blir då bildrutan.",
+ "An element (below)": "Ett grundämne (nedan)",
+ "Rectangular Cell": "Rektangulär cell",
+ "Set Distance / Angle": "Ange avstånd / vinkel",
+ "Set to": "Ange till",
+ "The last atom alone": "Endast den sista atomen",
+ "Wide along the first in-plane axis": "Bred längs den första axeln i planet",
+ "Wide along the second in-plane axis": "Bred längs den andra axeln i planet",
+ "A honeycomb sheet of an element (below)": "Ett bikakeskikt av ett grundämne (nedan)",
+ "Change a hexagonal or oblique surface cell into the smallest rectangular one, keeping the slab (R35)": "Gör om en hexagonal eller sned ytcell till den minsta rektangulära, med skivan bevarad (R35)",
+ "Computing the Hessian. You can go on working meanwhile.": "Hessianen beräknas. Du kan fortsätta arbeta under tiden.",
+ "Set the distance, angle or dihedral of two, three or four atoms picked in order to a typed value; the last atom moves, alone or with what is bonded to it (R29)": "Ange avståndet, vinkeln eller dihedralvinkeln för två, tre eller fyra atomer valda i ordning till ett inskrivet värde; den sista atomen flyttas, ensam eller med det som är bundet till den (R29)",
+ "The last atom with everything bonded to it": "Den sista atomen med allt som är bundet till den"
 }

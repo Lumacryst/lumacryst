@@ -810,6 +810,32 @@ class LowDimensionalDialog(_BuilderDialog):
         self.cap = QCheckBox("Cap the dangling bonds with hydrogen")
         #: What was read from the structure that is open, or None (see below).
         self.from_open = self._use_open_crystal()
+        # A wire from the open crystal, a ribbon from the open sheet (R34): compounds
+        # as well as elements. Offered when the open structure is one or the other.
+        from lumacryst.builders.lowdim import as_sheet
+
+        data = getattr(parent, "data", None)
+        opened = data.structure.to_ase() if data is not None and data.structure else None
+        self.open_atoms = opened
+        is_crystal = opened is not None and len(opened) > 0 and bool(all(opened.pbc))
+        self.open_sheet = as_sheet(opened) if opened is not None else None
+        if self.open_sheet is not None:
+            is_crystal = False  # vacuum one way: a sheet, not a crystal to cut a wire from
+        formula = opened.get_chemical_formula("metal", empirical=True) if opened else ""
+        self.wire_source = QComboBox()
+        self.wire_source.addItem("An element (below)", "element")
+        if is_crystal:
+            self.wire_source.addItem(f"The open structure ({formula})", "open")
+            if self.from_open is None:  # not an element the dialog can name: use it as it is
+                self.wire_source.setCurrentIndex(1)
+        self.ribbon_source = QComboBox()
+        self.ribbon_source.addItem("A honeycomb sheet of an element (below)", "element")
+        if self.open_sheet is not None:
+            self.ribbon_source.addItem(f"The open sheet ({formula})", "open")
+            self.ribbon_source.setCurrentIndex(1)
+        self.ribbon_axis = QComboBox()
+        self.ribbon_axis.addItem("Wide along the first in-plane axis", 0)
+        self.ribbon_axis.addItem("Wide along the second in-plane axis", 1)
 
         direction_row = QWidget()
         row = QHBoxLayout(direction_row)
@@ -826,12 +852,15 @@ class LowDimensionalDialog(_BuilderDialog):
                 ("Length", self.length),
             ),
             (
+                ("From", self.ribbon_source),
                 ("Element", self._with_table(self.ribbon_symbol, "sheet")),
+                ("Cut", self.ribbon_axis),
                 ("Width", self.width),
                 ("Length", self.ribbon_length),
                 ("Edge", self.edge),
             ),
             (
+                ("From", self.wire_source),
                 ("Element", self._with_table(self.wire_symbol, "wire")),
                 ("Crystal", self.structure),
                 ("a", self.a),
@@ -857,7 +886,8 @@ class LowDimensionalDialog(_BuilderDialog):
                        self.a, self.diameter, self.wire_length, self.vacuum,
                        *self.direction):  # fmt: skip
             widget.valueChanged.connect(self._update)
-        for widget in (self.kind, self.edge, self.structure, self.section):
+        for widget in (self.kind, self.edge, self.structure, self.section, self.wire_source,
+                       self.ribbon_source, self.ribbon_axis):  # fmt: skip
             widget.currentIndexChanged.connect(self._update)
         for widget in (self.symbol, self.wire_symbol):
             widget.textChanged.connect(self._update)
@@ -956,15 +986,48 @@ class LowDimensionalDialog(_BuilderDialog):
                 "length": self.wire_length.value(),
                 "section": self.section.currentData()}  # fmt: skip
 
+    def step(self):
+        """The step that cuts the open structure, or None when the dialog builds from
+        an element (a new structure, from :meth:`params`)."""
+        from lumacryst.pipeline.steps import CutRibbon, CutWire
+
+        kind = self.kind.currentData()
+        common = {"vacuum": round(self.vacuum.value(), 3), "passivate": self.cap.isChecked()}
+        if kind == "wire" and self.wire_source.currentData() == "open":
+            return CutWire(direction=tuple(box.value() for box in self.direction),
+                           diameter=round(self.diameter.value(), 3),
+                           length=self.wire_length.value(),
+                           section=self.section.currentData(), **common)  # fmt: skip
+        if kind == "ribbon" and self.ribbon_source.currentData() == "open":
+            return CutRibbon(width=self.width.value(), length=self.ribbon_length.value(),
+                             axis=int(self.ribbon_axis.currentData()), **common)  # fmt: skip
+        return None
+
+    def _sync_sources(self) -> None:
+        """Grey out what does not apply to the source chosen."""
+        from_element = self.wire_source.currentData() == "element"
+        for widget in (self.wire_symbol, self.structure, self.a, self.table_buttons["wire"]):
+            widget.setEnabled(from_element)
+        sheet_element = self.ribbon_source.currentData() == "element"
+        self.ribbon_symbol.setEnabled(sheet_element)
+        self.edge.setEnabled(sheet_element)
+        self.ribbon_axis.setEnabled(not sheet_element)
+
     def _update(self, *_):
         from lumacryst.builders.lowdim import BuildError as LowDimError
         from lumacryst.builders.lowdim import build_from_params, tube_diameter
+        from lumacryst.pipeline.steps import StepError
 
         self.pages.setCurrentIndex(self.kind.currentIndex())
+        self._sync_sources()
         params = self.params()
+        step = self.step()
         try:
-            atoms = build_from_params(**params)
-        except (LowDimError, BuildError, ValueError, RuntimeError) as e:
+            if step is not None:
+                atoms = step.apply(self.main.data).structure.to_ase()
+            else:
+                atoms = build_from_params(**params)
+        except (LowDimError, BuildError, StepError, ValueError, RuntimeError) as e:
             self._show(False, str(e))
             return
         note = f"{atoms.get_chemical_formula()} · {len(atoms)} atoms"

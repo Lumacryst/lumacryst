@@ -241,6 +241,84 @@ class AddAtomDialog(QDialog):
         return AddAtoms((self.element.text().strip(),), (tuple(p),), frac)
 
 
+class GeometryDialog(QDialog):
+    """Set the distance, angle or dihedral of the atoms picked, in the order picked
+    (R29)."""
+
+    def __init__(self, main, indices=None):
+        from lumacryst.builders import geometry
+
+        super().__init__(main)
+        self.main = main
+        self.setWindowTitle("Set Distance / Angle")
+        order = [i for i in getattr(main, "_selection_order", []) if i in main.selection]
+        self.indices = tuple(int(i) for i in (indices if indices is not None else order))
+        self.atoms = main.data.structure.to_ase()
+        bonds = main.data.bonds
+        self.pairs = bonds.pairs if bonds is not None else None
+        self.kind, self.current, self.problem = None, None, ""
+        try:
+            self.kind, self.current = geometry.measure(self.atoms, self.indices)
+        except geometry.GeometryError as error:
+            self.problem = str(error)
+        symbols = self.atoms.get_chemical_symbols()
+        names = " – ".join(f"{symbols[i]}{i + 1}" for i in self.indices if i < len(symbols))
+        unit = geometry.UNITS.get(self.kind, "")
+        self.what = QLabel(f"{(self.kind or 'geometry').capitalize()} {names}")
+        self.now = QLabel("" if self.current is None else f"{self.current:.4f} {unit}")
+        limits = {"distance": (0.05, 1000.0), "angle": (0.1, 180.0), "dihedral": (-360.0, 360.0)}
+        low, high = limits.get(self.kind, (0.0, 1.0))
+        self.value = _spin(low, high, self.current or low, 0.01 if self.kind == "distance" else 1.0,
+                           f" {unit}", 4)  # fmt: skip
+        self.move = QComboBox()
+        self.move.addItem("The last atom with everything bonded to it", "fragment")
+        self.move.addItem("The last atom alone", "atom")
+        self.note = QLabel("")
+        self.note.setWordWrap(True)
+        form = QFormLayout()
+        form.addRow(self.what)
+        form.addRow("Now", self.now)
+        form.addRow("Set to", self.value)
+        form.addRow("Move", self.move)
+        form.addRow(self.note)
+        self.buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        lay = QVBoxLayout(self)
+        lay.addLayout(form)
+        lay.addWidget(self.buttons)
+        self.value.valueChanged.connect(lambda *_: self.check())
+        self.move.currentIndexChanged.connect(lambda *_: self.check())
+        self.check()
+
+    def step(self):
+        from lumacryst.pipeline.steps import SetGeometry
+
+        return SetGeometry(self.indices, float(self.value.value()), self.move.currentData())
+
+    def check(self) -> bool:
+        """Say what will move, or why the value cannot be set."""
+        from lumacryst.builders import geometry
+
+        ok, text = False, self.problem
+        if not self.problem:
+            try:
+                group = geometry.moving_group(len(self.atoms), self.pairs, self.indices,
+                                              self.move.currentData())  # fmt: skip
+                geometry.set_geometry(self.atoms, self.indices, self.value.value(),
+                                      self.move.currentData(), self.pairs)  # fmt: skip
+                ok = True
+                text = (f"{len(group)} atom{'s' if len(group) != 1 else ''} will move; the "
+                        "first atoms picked stay where they are.")  # fmt: skip
+            except geometry.GeometryError as error:
+                text = str(error)
+        self.note.setText(text if ok else theme.span(text, "error"))
+        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(ok)
+        return ok
+
+
 class TransformDialog(QDialog):
     """Move, rotate or mirror the selected atoms."""
 

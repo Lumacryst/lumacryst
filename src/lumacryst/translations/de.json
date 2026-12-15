@@ -1906,5 +1906,17 @@
  "Nothing is taken off for electronic losses. An MD cascade run without electronic stopping is started with the damage energy.": "Für elektronische Verluste wird nichts abgezogen. Eine MD-Kaskade ohne elektronische Abbremsung wird mit der Schädigungsenergie gestartet.",
  "Select, in the frame that is shown, the atoms that share a site of the reference with another atom": "Im angezeigten Bild die Atome auswählen, die sich einen Platz der Referenz mit einem anderen Atom teilen",
  "The primary knock-on atom. It starts as the selected atom, or the atom nearest the middle of the cell.": "Das primäre Rückstoßatom. Voreingestellt ist das ausgewählte Atom oder das Atom, das der Zellmitte am nächsten liegt.",
- "Time between two frames of the file, for a time axis. With a variable time step, leave it: the axis is then the frame.": "Zeit zwischen zwei Bildern der Datei, für eine Zeitachse. Bei variablem Zeitschritt leer lassen: die Achse ist dann das Bild."
+ "Time between two frames of the file, for a time axis. With a variable time step, leave it: the axis is then the frame.": "Zeit zwischen zwei Bildern der Datei, für eine Zeitachse. Bei variablem Zeitschritt leer lassen: die Achse ist dann das Bild.",
+ "An element (below)": "Ein Element (unten)",
+ "Rectangular Cell": "Rechteckige Zelle",
+ "Set Distance / Angle": "Abstand / Winkel setzen",
+ "Set to": "Setzen auf",
+ "The last atom alone": "Nur das letzte Atom",
+ "Wide along the first in-plane axis": "Breit entlang der ersten Achse in der Ebene",
+ "Wide along the second in-plane axis": "Breit entlang der zweiten Achse in der Ebene",
+ "A honeycomb sheet of an element (below)": "Eine Wabenschicht eines Elements (unten)",
+ "Change a hexagonal or oblique surface cell into the smallest rectangular one, keeping the slab (R35)": "Eine hexagonale oder schiefwinklige Oberflächenzelle in die kleinste rechteckige umwandeln, die Schicht bleibt erhalten (R35)",
+ "Computing the Hessian. You can go on working meanwhile.": "Die Hesse-Matrix wird berechnet. Sie können währenddessen weiterarbeiten.",
+ "Set the distance, angle or dihedral of two, three or four atoms picked in order to a typed value; the last atom moves, alone or with what is bonded to it (R29)": "Abstand, Winkel oder Diederwinkel von zwei, drei oder vier der Reihe nach gewählten Atomen auf einen eingegebenen Wert setzen; das letzte Atom bewegt sich, allein oder mit allem, was daran gebunden ist (R29)",
+ "The last atom with everything bonded to it": "Das letzte Atom mit allem, was daran gebunden ist"
 }

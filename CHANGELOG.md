@@ -15,6 +15,13 @@ version is 0, a minor bump may change behaviour.
   vacancy and interstitial clusters, and estimates displacements per atom by NRT
   and arc-dpa.
 
+- **Build → Set Distance / Angle**: type the distance, angle or dihedral of the
+  atoms picked; the last atom moves, alone or with what is bonded to it.
+- **Nanowire** and **Nanoribbon** can be cut from the structure that is open, a
+  compound as well as an element.
+- **Surface → Rectangular Cell** for hexagonal and oblique surface cells.
+- Vibrations run in the background, with progress and Stop.
+- The user guide is online at <https://lumacryst.github.io/lumacryst/>.
 - The two GPL plugins (TEM / STEM images with abTEM, Boltzmann transport with
   BoltzTraP2) are on PyPI and can be installed from **Help → Add-ons**.
 - Version 0.1.0 is archived on Zenodo, doi:10.5281/zenodo.25225680; the DOI is in
