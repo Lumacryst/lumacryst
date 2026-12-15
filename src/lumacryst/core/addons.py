@@ -57,7 +57,7 @@ class Addon:
 #: when the repository is made public (``docs/publishing.md``); until then pip
 #: could not find them, so the Add-ons window does not offer them. Set this to True
 #: in the release that follows their publication.
-PLUGINS_ON_PYPI = False
+PLUGINS_ON_PYPI = True
 
 # Version floors matter here: in a packaged app only ready-made packages are taken,
 # and without a floor pip quietly falls back to a years-old release that has one
