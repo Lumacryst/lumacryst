@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from lumacryst.gui import theme
-from lumacryst.io.readers import FILE_FILTER
+from lumacryst.io.readers import file_filter
 
 SIZES = {"800 × 600": (800, 600), "1200 × 900": (1200, 900), "1600 × 1200": (1600, 1200),
          "2400 × 1800": (2400, 1800), "3200 × 2400": (3200, 2400)}  # fmt: skip
@@ -109,7 +109,7 @@ class BatchRenderDialog(QDialog):
         self._update()
 
     def add_dialog(self) -> list[str]:
-        paths, _ = QFileDialog.getOpenFileNames(self, "Add Files", "", FILE_FILTER)
+        paths, _ = QFileDialog.getOpenFileNames(self, "Add Files", "", file_filter())
         self.add(paths)
         return list(paths)
 

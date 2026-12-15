@@ -16,7 +16,6 @@ from dataclasses import asdict, dataclass, replace
 
 import numpy as np
 from ase.data import atomic_numbers, covalent_radii
-from ase.neighborlist import neighbor_list
 
 from lumacryst.core.data import Bonds, Structure
 
@@ -150,6 +149,10 @@ def detect_bonds(structure: Structure, rule: BondRule | None = None,
     symbols = np.array(atoms.get_chemical_symbols())
     radii = covalent_radii[numbers] * rule.factor
     cuts = _cutoffs(radii, symbols, numbers, rule)
+    # imported here: ase.neighborlist brings scipy.sparse with it, a quarter of a
+    # second of every start for something only needed once a structure is open (R43)
+    from ase.neighborlist import neighbor_list
+
     i, j, d, S = neighbor_list("ijdS", atoms, cuts, self_interaction=False)
 
     # Each bond appears twice (i→j and j→i); keep one copy.

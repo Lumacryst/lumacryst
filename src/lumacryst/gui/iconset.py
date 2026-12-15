@@ -12,15 +12,24 @@ from PySide6.QtSvg import QSvgRenderer
 ICON_DIR = Path(__file__).parent / "icons" / "lucide"
 
 
-def _pixmap(svg: str, color: str, size: int) -> QPixmap:
-    data = QByteArray(svg.replace("currentColor", color).encode())
-    renderer = QSvgRenderer(data)
+SIZES = (16, 24, 32, 48, 64)
+
+
+def _renderer(svg: str, color: str) -> QSvgRenderer:
+    return QSvgRenderer(QByteArray(svg.replace("currentColor", color).encode()))
+
+
+def _draw(renderer: QSvgRenderer, size: int) -> QPixmap:
     pm = QPixmap(QSize(size, size))
     pm.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pm)
     renderer.render(painter)
     painter.end()
     return pm
+
+
+def _pixmap(svg: str, color: str, size: int) -> QPixmap:
+    return _draw(_renderer(svg, color), size)
 
 
 def icon(name: str | None) -> QIcon:
@@ -41,10 +50,16 @@ def _icon(name: str | None, dark: bool) -> QIcon:
     if not path.exists():
         return QIcon()
     svg = path.read_text(encoding="utf-8")
+    # The file is parsed once for each colour and the disabled picture is drawn once
+    # for both states. It used to be parsed and drawn afresh for every one of twenty
+    # pixmaps: 3760 of them for the ribbon, 0.4 s of every start (R43).
     ic = QIcon()
-    for size in (16, 24, 32, 48, 64):
-        ic.addPixmap(_pixmap(svg, c.icon, size), QIcon.Mode.Normal, QIcon.State.Off)
-        ic.addPixmap(_pixmap(svg, c.icon_active, size), QIcon.Mode.Normal, QIcon.State.On)
-        ic.addPixmap(_pixmap(svg, c.icon_disabled, size), QIcon.Mode.Disabled, QIcon.State.Off)
-        ic.addPixmap(_pixmap(svg, c.icon_disabled, size), QIcon.Mode.Disabled, QIcon.State.On)
+    normal, active, disabled = (_renderer(svg, colour) for colour in
+                                (c.icon, c.icon_active, c.icon_disabled))  # fmt: skip
+    for size in SIZES:
+        ic.addPixmap(_draw(normal, size), QIcon.Mode.Normal, QIcon.State.Off)
+        ic.addPixmap(_draw(active, size), QIcon.Mode.Normal, QIcon.State.On)
+        grey = _draw(disabled, size)
+        ic.addPixmap(grey, QIcon.Mode.Disabled, QIcon.State.Off)
+        ic.addPixmap(grey, QIcon.Mode.Disabled, QIcon.State.On)
     return ic

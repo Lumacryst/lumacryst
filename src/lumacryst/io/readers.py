@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import warnings
+from functools import lru_cache
 from pathlib import Path
 
 from lumacryst.analysis.bonding import bond_limit, detect_bonds, too_many_for_bonds
@@ -58,6 +59,7 @@ OWN_PATTERNS = (
 )
 
 
+@lru_cache(maxsize=1)
 def file_filter() -> str:
     """Filters for the Open dialog: everything LumaCryst reads (A01).
 
@@ -78,8 +80,13 @@ def file_filter() -> str:
     return f"{everything};;{ours}{rest}"
 
 
-#: Kept as a name for the dialogs that import it; built once, when first asked for.
-FILE_FILTER = file_filter()
+def __getattr__(name: str):
+    """``FILE_FILTER``, for the dialogs that use it: built when first asked for, not
+    when this module is imported. Building it loads ASE's table of formats, a third
+    of a second of every start for a list only the Open dialog shows (R43)."""
+    if name == "FILE_FILTER":
+        return file_filter()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 class ReadError(Exception):
