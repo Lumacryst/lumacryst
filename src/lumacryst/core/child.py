@@ -104,6 +104,31 @@ def _exit_code(error: SystemExit) -> int:
     return int(error.code) if isinstance(error.code, int) else (0 if error.code is None else 1)
 
 
+def _holds_compiled_modules(folder: str) -> bool:
+    from importlib import machinery
+
+    try:
+        return any(name.endswith(tuple(machinery.EXTENSION_SUFFIXES))
+                   for name in os.listdir(folder))  # fmt: skip
+    except OSError:
+        return False
+
+
+def _keep_the_standard_library(before: list[str]) -> None:
+    """Put back the folders pip's build environment took off ``sys.path`` that hold
+    the standard library's compiled modules.
+
+    pip hides the interpreter's "site" folders from a build so that only the build's
+    own requirements are seen. On Windows the first of those is the installation
+    folder itself, and in the installed app that is where ``_socket.pyd`` and its
+    like are: with it gone, setuptools could not be imported ("No module named
+    '_socket'") and python-hostlist, which MACE needs, could not be prepared. They
+    go back at the end of the path, after the build's own folders."""
+    for folder in before:
+        if folder and folder not in sys.path and _holds_compiled_modules(folder):
+            sys.path.append(folder)
+
+
 def _as_python(argv: list[str]) -> int:
     """Run ``argv`` the way ``python`` would: ``script.py args``, ``-m module args``
     or ``-c code args``.
@@ -134,8 +159,10 @@ def _as_python(argv: list[str]) -> int:
         sys.path[:0] = [p for p in extra if p not in sys.path]
         if extra and "sitecustomize" not in sys.modules:
             # pip's build environment is switched on by one of these
+            before = list(sys.path)
             with contextlib.suppress(ImportError):
                 import sitecustomize  # noqa: F401
+            _keep_the_standard_library(before)
     try:
         if args[0] == "-m" and len(args) > 1:
             sys.argv = args[1:]
