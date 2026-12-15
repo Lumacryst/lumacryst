@@ -14,6 +14,7 @@ bulk crystal: cut a slab first.
 | **Surface → Reconstruction** | Missing-row or dimer-row reconstruction of the top layer |
 | **Surface → Vacuum** | Sets the vacuum thickness |
 | **Surface → Fix Layers** | Fixes the bottom layers, as before a relaxation |
+| **Surface → Rectangular Cell** | From version 0.1.1. Changes a hexagonal or oblique surface cell into the smallest rectangular one, keeping the slab: a (111) or (0001) slab becomes a 1 × √3 cell with twice the atoms |
 | **Surface → Polarity Check** | Says whether the slab is polar and what to do about it |
 
 ## Adsorbates

@@ -1906,5 +1906,17 @@
  "Nothing is taken off for electronic losses. An MD cascade run without electronic stopping is started with the damage energy.": "不扣除电子损失。不含电子阻止的分子动力学级联以损伤能量启动。",
  "Select, in the frame that is shown, the atoms that share a site of the reference with another atom": "在当前显示的帧中，选择与另一个原子共用参考结构同一格点的原子",
  "The primary knock-on atom. It starts as the selected atom, or the atom nearest the middle of the cell.": "初级离位原子。默认是所选原子，或最靠近晶胞中心的原子。",
- "Time between two frames of the file, for a time axis. With a variable time step, leave it: the axis is then the frame.": "文件中两帧之间的时间，用于时间轴。若时间步长可变，请留空：此时横轴为帧。"
+ "Time between two frames of the file, for a time axis. With a variable time step, leave it: the axis is then the frame.": "文件中两帧之间的时间，用于时间轴。若时间步长可变，请留空：此时横轴为帧。",
+ "An element (below)": "一种元素（见下）",
+ "Rectangular Cell": "矩形晶胞",
+ "Set Distance / Angle": "设定距离 / 角度",
+ "Set to": "设为",
+ "The last atom alone": "仅最后一个原子",
+ "Wide along the first in-plane axis": "沿面内第一轴方向取宽度",
+ "Wide along the second in-plane axis": "沿面内第二轴方向取宽度",
+ "A honeycomb sheet of an element (below)": "某元素的蜂窝状单层（见下）",
+ "Change a hexagonal or oblique surface cell into the smallest rectangular one, keeping the slab (R35)": "将六方或斜交表面晶胞变为最小的矩形晶胞，并保持板层不变 (R35)",
+ "Computing the Hessian. You can go on working meanwhile.": "正在计算 Hessian 矩阵。您可以同时继续工作。",
+ "Set the distance, angle or dihedral of two, three or four atoms picked in order to a typed value; the last atom moves, alone or with what is bonded to it (R29)": "将按顺序选取的两个、三个或四个原子的距离、键角或二面角设为输入的数值；最后一个原子单独移动，或连同与其成键的部分一起移动 (R29)",
+ "The last atom with everything bonded to it": "最后一个原子及与其成键的所有原子"
 }

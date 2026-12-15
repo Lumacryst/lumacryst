@@ -39,7 +39,7 @@ the structure it has reached. The result is applied as one step that
 can. On a computer whose graphics card PyTorch cannot use, a machine-learned
 potential runs on the CPU and the report says so.
 **Electronic → Vibrations** computes frequencies by finite differences and the
-thermochemistry from them.
+thermochemistry from them. From version 0.1.1 it runs in the background: the window shows the progress and a Stop button, the status bar shows it too, and you can go on working.
 
 ## Bands and densities of states
 

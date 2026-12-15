@@ -1906,5 +1906,17 @@
  "Nothing is taken off for electronic losses. An MD cascade run without electronic stopping is started with the damage energy.": "전자적 손실은 빼지 않습니다. 전자 저지 없이 실행하는 MD 캐스케이드는 손상 에너지로 시작합니다.",
  "Select, in the frame that is shown, the atoms that share a site of the reference with another atom": "표시된 프레임에서 기준 구조의 한 자리를 다른 원자와 함께 차지하는 원자를 선택합니다",
  "The primary knock-on atom. It starts as the selected atom, or the atom nearest the middle of the cell.": "1차 충돌 원자입니다. 처음에는 선택한 원자, 또는 셀 중앙에 가장 가까운 원자입니다.",
- "Time between two frames of the file, for a time axis. With a variable time step, leave it: the axis is then the frame.": "시간축을 위한, 파일의 두 프레임 사이 시간입니다. 가변 시간 간격이면 비워 두세요. 그러면 축은 프레임이 됩니다."
+ "Time between two frames of the file, for a time axis. With a variable time step, leave it: the axis is then the frame.": "시간축을 위한, 파일의 두 프레임 사이 시간입니다. 가변 시간 간격이면 비워 두세요. 그러면 축은 프레임이 됩니다.",
+ "An element (below)": "원소 (아래)",
+ "Rectangular Cell": "직사각형 셀",
+ "Set Distance / Angle": "거리 / 각도 설정",
+ "Set to": "설정값",
+ "The last atom alone": "마지막 원자만",
+ "Wide along the first in-plane axis": "면내 첫째 축 방향으로 폭",
+ "Wide along the second in-plane axis": "면내 둘째 축 방향으로 폭",
+ "A honeycomb sheet of an element (below)": "원소의 벌집 시트 (아래)",
+ "Change a hexagonal or oblique surface cell into the smallest rectangular one, keeping the slab (R35)": "육방 또는 사각(斜角) 표면 셀을 슬래브를 유지한 채 가장 작은 직사각형 셀로 바꿉니다 (R35)",
+ "Computing the Hessian. You can go on working meanwhile.": "헤시안을 계산하는 중입니다. 그동안 계속 작업할 수 있습니다.",
+ "Set the distance, angle or dihedral of two, three or four atoms picked in order to a typed value; the last atom moves, alone or with what is bonded to it (R29)": "순서대로 고른 두, 세 또는 네 원자의 거리, 각도 또는 이면각을 입력한 값으로 설정합니다. 마지막 원자가 단독으로, 또는 결합된 부분과 함께 움직입니다 (R29)",
+ "The last atom with everything bonded to it": "마지막 원자와 그에 결합된 모든 것"
 }

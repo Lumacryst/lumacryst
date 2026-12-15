@@ -174,18 +174,33 @@ def frequencies(
 
     from ase.vibrations import Vibrations
 
+    from lumacryst.core.cancel import Cancelled
+
+    total = 6 * len(moving) + 1  # two displacements along each axis, and the start
+    done = [0]
+
+    class Counted(Vibrations):
+        """Tells ``progress`` after every displaced geometry; ``progress`` may raise
+        Cancelled, which stops the run between two of them."""
+
+        def calculate(self, displaced, disp):
+            if progress is not None:
+                progress(done[0], total)
+            result = super().calculate(displaced, disp)
+            done[0] += 1
+            return result
+
     with tempfile.TemporaryDirectory() as folder:
-        runner = Vibrations(
-            atoms, indices=moving, delta=float(delta), name=str(Path(folder) / "vib")
-        )
+        runner = Counted(atoms, indices=moving, delta=float(delta), name=str(Path(folder) / "vib"))
         try:
             runner.run()
             energies = np.asarray(runner.get_energies())  # eV, complex for imaginary
+        except Cancelled:
+            raise
         except Exception as e:
             raise VibrationError(f"the Hessian could not be built ({e})") from e
-        finally:
-            if progress is not None:
-                progress(1, 1)
+        if progress is not None:
+            progress(total, total)
 
     real = sorted(
         (float(np.real(e)) * 1000.0 for e in energies if abs(np.imag(e)) < 1e-12),
