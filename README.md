@@ -102,7 +102,7 @@ LumaCryst is released under the [BSD 3-Clause License](LICENSE).
 
 LumaCryst is written by Dennis Boakye ([ORCID 0009-0000-5394-058X](https://orcid.org/0009-0000-5394-058X)).
 
-If LumaCryst helps your research, please cite it using the metadata in [`CITATION.cff`](CITATION.cff). LumaCryst can also generate citations for the methods and libraries you used in a session.
+If LumaCryst helps your research, please cite it using the metadata in [`CITATION.cff`](CITATION.cff). Version 0.1.0 is archived on Zenodo: [doi:10.5281/zenodo.25225680](https://doi.org/10.5281/zenodo.25225680). LumaCryst can also generate citations for the methods and libraries you used in a session.
 
 ## Acknowledgements
 

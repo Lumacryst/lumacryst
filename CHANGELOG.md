@@ -7,6 +7,9 @@ version is 0, a minor bump may change behaviour.
 
 ## [Unreleased]
 
+- Version 0.1.0 is archived on Zenodo, doi:10.5281/zenodo.25225680; the DOI is in
+  `CITATION.cff` and the README.
+
 ## [0.1.0] — 2026-12-15
 
 The first release. Every one of the 233 features in the project's inventory is
