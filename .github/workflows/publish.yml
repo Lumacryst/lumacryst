@@ -39,12 +39,21 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Only a tagged release is published
+      - name: Build the tagged release, wherever this was started from
+        # The source that is published is always the tag of the version in the
+        # source. (Until 15 Dec 2026 this step compared HEAD with the tag after
+        # "git fetch --tags", which fails on an annotated tag that the checkout
+        # has already fetched, so the first publish of 0.1.0 stopped here.)
         run: |
-          version="$(python -c "import re,pathlib; print(re.search(r'__version__ = \"(.+?)\"', pathlib.Path('src/lumacryst/__init__.py').read_text()).group(1))")"
-          git fetch --tags --quiet
-          test "$(git rev-parse HEAD)" = "$(git rev-parse "v${version}^{commit}")" \
-            || { echo "::error::Run this on the tag v${version}, not on ${GITHUB_REF_NAME}."; exit 1; }
+          read_version() { python -c "import re,pathlib; print(re.search(r'__version__ = \"(.+?)\"', pathlib.Path('src/lumacryst/__init__.py').read_text()).group(1))"; }
+          version="$(read_version)"
+          git fetch --quiet --no-tags --depth=1 origin "refs/tags/v${version}" \
+            || { echo "::error::There is no tag v${version}: publish the GitHub release first."; exit 1; }
+          git checkout --quiet --detach FETCH_HEAD
+          tagged="$(read_version)"
+          test "${tagged}" = "${version}" \
+            || { echo "::error::The tag v${version} holds version ${tagged}."; exit 1; }
+          echo "Building v${version} at $(git rev-parse --short HEAD)"
       - run: python -m pip install build twine
       - run: python -m build
       - run: python -m twine check --strict dist/*
