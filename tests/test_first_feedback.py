@@ -652,13 +652,14 @@ def test_ilmlip_is_cited_when_it_was_used():
 
 # ------------------------------------------------------------------ plugins as add-ons
 def test_the_gpl_plugins_are_offered_only_once_they_are_published(monkeypatch):
-    """They are not on PyPI until the repository is public; an entry pip cannot find
-    would be a button that always fails."""
+    """An entry pip cannot find would be a button that always fails, so the plugins
+    were hidden until they were on PyPI: published on 15 December 2026."""
     from lumacryst.core import addons
 
-    assert addons.PLUGINS_ON_PYPI is False
+    monkeypatch.setattr(addons, "PLUGINS_ON_PYPI", False)
     assert not any(a.plugin for a in addons.listed())
-    monkeypatch.setattr(addons, "PLUGINS_ON_PYPI", True)
+    monkeypatch.undo()
+    assert addons.PLUGINS_ON_PYPI is True
     offered = {a.key: a for a in addons.listed() if a.plugin}
     assert set(offered) == {"plugin-abtem", "plugin-boltztrap"}
     assert all("GPL-3.0-or-later" in a.note for a in offered.values())

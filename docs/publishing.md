@@ -49,15 +49,15 @@ Publish `lumacryst` before the plugins: both plugins require it.
 
 ## After the plugins are on PyPI
 
-Set `PLUGINS_ON_PYPI = True` in `src/lumacryst/core/addons.py`. From the next
-release, **Help → Add-ons** offers the two plugins, and
+Both were published on 15 December 2026 and `PLUGINS_ON_PYPI` in
+`src/lumacryst/core/addons.py` is `True` since then: from 0.1.1, **Help → Add-ons**
+offers the two plugins, and
 
 ```bash
 pip install lumacryst-abtem lumacryst-boltztrap
 ```
 
-works for a pip install. Until then the window does not list them, because pip
-could not find them.
+works for a pip install.
 
 In the installed app a plugin is installed without its requirements, after the
 library it wraps: its one other requirement is LumaCryst, which the app already

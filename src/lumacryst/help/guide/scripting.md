@@ -108,17 +108,21 @@ versions.
 
 Two features rest on GPL-licensed software. LumaCryst itself is BSD-licensed and
 never depends on GPL code, so these are separate packages with their own licence
-(GPL-3.0-or-later), in the `plugins` folder of the source:
+(GPL-3.0-or-later):
 
 | Package | Adds | Uses |
 |---|---|---|
 | `lumacryst-abtem` | A *TEM / STEM Image* tool on the Analyze tab: HRTEM images, diffraction patterns, STEM images by multislice | abTEM |
 | `lumacryst-boltztrap` | A *Transport* tool on the Electronic tab: Seebeck coefficient, conductivity and thermal conductivity against chemical potential | BoltzTraP2 |
 
-```bash
-pip install ./plugins/lumacryst-abtem
-pip install ./plugins/lumacryst-boltztrap
-```
+In the app from an installer (from version 0.1.1): **Help → Add-ons**, choose *TEM /
+STEM plugin* or *Transport plugin*, press Install, and restart LumaCryst. The
+transport plugin builds BoltzTraP2 from source and needs a C++ compiler on the
+machine.
 
-That needs LumaCryst installed with pip. The app from an installer cannot take them
-yet: they will be offered under **Help → Add-ons** once they are published on PyPI.
+With LumaCryst installed by pip:
+
+```bash
+pip install lumacryst-abtem
+pip install lumacryst-boltztrap
+```
