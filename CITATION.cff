@@ -8,6 +8,7 @@ authors:
     orcid: "https://orcid.org/0009-0000-5394-058X"
 license: BSD-3-Clause
 repository-code: "https://github.com/Lumacryst/lumacryst"
+doi: "10.5281/zenodo.25225680"
 version: "0.1.0"
 date-released: "2026-12-15"
 keywords:
