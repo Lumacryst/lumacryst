@@ -7,8 +7,18 @@
 #
 # The navigation repeats lumacryst.help.NAV; a test keeps the two the same.
 site_name: LumaCryst
-site_description: User guide for LumaCryst, a program for building, viewing and analysing crystal structures
+site_description: >-
+  LumaCryst is a free, open-source desktop application for building, visualising and
+  analysing crystal structures: slabs, interfaces, grain boundaries, defects, VASP and
+  LAMMPS inputs, band structures, phonons, trajectories and publication figures.
+site_author: Dennis Boakye
+# Published by .github/workflows/docs.yml (GitHub Pages). With a site_url, MkDocs
+# also writes sitemap.xml and canonical links, which is how search engines find
+# the pages.
+site_url: https://lumacryst.github.io/lumacryst/
 repo_url: https://github.com/Lumacryst/lumacryst
+repo_name: Lumacryst/lumacryst
+copyright: "LumaCryst is BSD-3-Clause licensed. Cite it: doi:10.5281/zenodo.25225680"
 docs_dir: src/lumacryst/help
 exclude_docs: |
   *.py

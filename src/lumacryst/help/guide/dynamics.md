@@ -45,7 +45,7 @@ LAMMPS or a similar code, for which **Electronic → Other Codes** writes the in
 
 ## Radiation damage
 
-Two tools prepare and read displacement cascades. The cascade itself is run in
+*From version 0.1.1.* Two tools prepare and read displacement cascades. The cascade itself is run in
 LAMMPS or a similar code, with a potential that has a proper short-range part.
 
 | Tool | Does |
