@@ -6,6 +6,8 @@
 
 LumaCryst brings structure building, visualization, calculation setup and post-processing together in one application for Windows, Linux and macOS. It is built on [ASE](https://wiki.fysik.dtu.dk/ase/), [pymatgen](https://pymatgen.org) and [spglib](https://spglib.readthedocs.io), which do the science they already do well; LumaCryst adds the window, the renderers and the analyses they lack.
 
+**User guide:** <https://lumacryst.github.io/lumacryst/> · **Download:** [latest release](https://github.com/Lumacryst/lumacryst/releases/latest) · **pip:** `pip install lumacryst`
+
 ![The LumaCryst window: CO on a Pt(111) slab](src/lumacryst/help/images/window.png)
 
 ## What it does

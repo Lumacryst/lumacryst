@@ -1,0 +1,51 @@
+# The user guide as a public website: https://lumacryst.github.io/lumacryst/
+#
+# The pages are the ones the app shows under Home → User Guide (src/lumacryst/help).
+# Needs, once: repository Settings → Pages → Source: "GitHub Actions".
+name: User guide website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/lumacryst/help/**"
+      - "mkdocs.yml"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install "mkdocs>=1.6,<2" "mkdocs-material>=9.5"
+      - name: Build the site, failing on a broken link
+        run: mkdocs build --strict
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
