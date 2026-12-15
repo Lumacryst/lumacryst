@@ -358,6 +358,9 @@ def standard_commands() -> list[Command]:
           "Fix bottom layers (selective dynamics)", "B13", SLAB),
         P("surface.vacuum", "Vacuum", "Surface", "Slab", "move-vertical",
           "Set the vacuum thickness", "B14", SLAB),
+        C("surface.rectangular", "Rectangular Cell", "Surface", "Slab", "rectangle-horizontal",
+          "Change a hexagonal or oblique surface cell into the smallest rectangular one, "
+          "keeping the slab (R35)", CELL, size="small"),
         P("surface.polarity", "Polarity Check", "Surface", "Slab", "magnet",
           "Polar and symmetric slab checks", "D03", SLAB),
         P("surface.sites", "Adsorption Sites", "Surface", "Adsorption", "target",
@@ -501,6 +504,11 @@ def standard_commands() -> list[Command]:
         C("analyze.surface_mesh", "Surface Mesh", "Analyze", "Geometry", "mountain",
           "The surface as a mesh: area, solid volume, empty fraction and closed voids "
           "(E16)", S, size="small"),
+        C("analyze.set_geometry", "Set Distance / Angle", "Analyze", "Geometry",
+          "ruler-dimension-line",
+          "Set the distance, angle or dihedral of two, three or four atoms picked in "
+          "order to a typed value; the last atom moves, alone or with what is bonded to "
+          "it (R29)", (needs_selection(2),), size="small"),
         # ================================================================ Electronic
         C("analyze.sro", "Short-Range Order", "Analyze", "Local Order", "blend",
           "Warren-Cowley parameters of an alloy: which elements seek or avoid each other, "

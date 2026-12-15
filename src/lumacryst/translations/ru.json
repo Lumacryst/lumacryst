@@ -1906,5 +1906,17 @@
  "Nothing is taken off for electronic losses. An MD cascade run without electronic stopping is started with the damage energy.": "На электронные потери ничего не вычитается. МД-каскад без электронного торможения запускают с энергией повреждения.",
  "Select, in the frame that is shown, the atoms that share a site of the reference with another atom": "Выбрать в показанном кадре атомы, которые делят узел эталона с другим атомом",
  "The primary knock-on atom. It starts as the selected atom, or the atom nearest the middle of the cell.": "Первично выбитый атом. Изначально это выбранный атом или атом, ближайший к центру ячейки.",
- "Time between two frames of the file, for a time axis. With a variable time step, leave it: the axis is then the frame.": "Время между двумя кадрами файла, для оси времени. При переменном шаге оставьте пустым: тогда ось — номер кадра."
+ "Time between two frames of the file, for a time axis. With a variable time step, leave it: the axis is then the frame.": "Время между двумя кадрами файла, для оси времени. При переменном шаге оставьте пустым: тогда ось — номер кадра.",
+ "An element (below)": "Элемент (ниже)",
+ "Rectangular Cell": "Прямоугольная ячейка",
+ "Set Distance / Angle": "Задать расстояние / угол",
+ "Set to": "Задать",
+ "The last atom alone": "Только последний атом",
+ "Wide along the first in-plane axis": "Ширина вдоль первой оси в плоскости",
+ "Wide along the second in-plane axis": "Ширина вдоль второй оси в плоскости",
+ "A honeycomb sheet of an element (below)": "Сотовый слой элемента (ниже)",
+ "Change a hexagonal or oblique surface cell into the smallest rectangular one, keeping the slab (R35)": "Преобразовать гексагональную или косоугольную поверхностную ячейку в наименьшую прямоугольную, сохранив слой (R35)",
+ "Computing the Hessian. You can go on working meanwhile.": "Вычисляется гессиан. Тем временем можно продолжать работу.",
+ "Set the distance, angle or dihedral of two, three or four atoms picked in order to a typed value; the last atom moves, alone or with what is bonded to it (R29)": "Задать введённое значение расстояния, угла или двугранного угла для двух, трёх или четырёх атомов, выбранных по порядку; последний атом перемещается один или вместе со всем, что с ним связано (R29)",
+ "The last atom with everything bonded to it": "Последний атом со всем, что с ним связано"
 }

@@ -2,7 +2,7 @@
 
 # Every tool
 
-All 251 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
+All 253 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
 
 Tools that cannot be used on what is open are greyed out; their tooltip says what they need. **Ctrl+K** (Find Tool) searches all of them by name.
 
@@ -261,6 +261,7 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 | **Standard Surface** | fcc(111), fcc(211), bcc(110), hcp(0001), ... |  |
 | **Fix Layers** | Fix bottom layers (selective dynamics) |  |
 | **Vacuum** | Set the vacuum thickness |  |
+| **Rectangular Cell** | Change a hexagonal or oblique surface cell into the smallest rectangular one, keeping the slab (R35) |  |
 | **Polarity Check** | Polar and symmetric slab checks |  |
 
 ### Surface: Adsorption
@@ -333,6 +334,7 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 | **Polyhedron Metrics** | Volume, distortion index, quadratic elongation, angle variance (H03) |  |
 | **Bond Valence** | Bond-valence sums and a charge-balanced oxidation state guess (H04) |  |
 | **Surface Mesh** | The surface as a mesh: area, solid volume, empty fraction and closed voids (E16) |  |
+| **Set Distance / Angle** | Set the distance, angle or dihedral of two, three or four atoms picked in order to a typed value; the last atom moves, alone or with what is bonded to it (R29) |  |
 
 ### Analyze: Crystallography
 

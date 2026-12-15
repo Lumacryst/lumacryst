@@ -134,6 +134,72 @@ def ribbon_from_sheet(sheet: Atoms, width: int = 4, length: int = 1, axis: int =
     return made
 
 
+#: A gap this wide along one cell vector makes a periodic structure a sheet.
+SHEET_GAP = 6.0
+
+
+def as_sheet(atoms: Atoms) -> Atoms | None:
+    """``atoms`` as a 2D sheet (periodic two ways), or None when it is not one.
+
+    A sheet read from a file is usually periodic all three ways, with vacuum along
+    the third: it counts as a sheet when exactly one cell direction has an empty
+    gap of ``SHEET_GAP`` or more."""
+    if atoms is None or not len(atoms):
+        return None
+    pbc = np.asarray(atoms.pbc, bool)
+    if pbc.sum() == 2:
+        return atoms.copy()
+    if pbc.sum() != 3:
+        return None
+    cell = np.asarray(atoms.cell, float)
+    if abs(np.linalg.det(cell)) < 1e-9:
+        return None
+    scaled = atoms.get_scaled_positions(wrap=True)
+    gaps = []
+    for k in range(3):
+        f = np.sort(scaled[:, k])
+        widest = float(np.max(np.diff(np.concatenate([f, [f[0] + 1.0]]))))
+        normal = np.cross(cell[(k + 1) % 3], cell[(k + 2) % 3])
+        height = abs(cell[k] @ normal) / np.linalg.norm(normal)
+        gaps.append(widest * height)
+    open_ways = [k for k in range(3) if gaps[k] >= SHEET_GAP]
+    if len(open_ways) != 1:
+        return None
+    sheet = atoms.copy()
+    flags = [True, True, True]
+    flags[open_ways[0]] = False
+    sheet.pbc = tuple(flags)
+    return sheet
+
+
+def wire_from(crystal: Atoms, direction=(0, 0, 1), diameter: float = 10.0, length: int = 1,
+              section: str = "round", vacuum: float = 10.0,
+              saturate: bool = False) -> Atoms:  # fmt: skip
+    """A wire cut from any crystal that is open, a compound as well as an element
+    (R34): :func:`nanowire` on the structure itself."""
+    if crystal is None or not len(crystal) or not all(crystal.pbc):
+        raise BuildError("a wire is cut from a crystal that is periodic in all three "
+                         "directions")  # fmt: skip
+    made, _report = nanowire(crystal, direction=direction, diameter=diameter, length=length,
+                             section=section, vacuum=vacuum)  # fmt: skip
+    return passivate(made) if saturate else made
+
+
+def ribbon_from(structure: Atoms, width: int = 4, length: int = 1, axis: int = 0,
+                vacuum: float = 10.0, saturate: bool = False) -> Atoms:  # fmt: skip
+    """A ribbon cut from the open sheet, whatever it is made of (R34). ``axis`` is
+    the in-plane cell vector the ribbon is ``width`` cells wide along (0 or 1 of the
+    sheet's two periodic directions)."""
+    sheet = as_sheet(structure)
+    if sheet is None:
+        raise BuildError("a ribbon is cut from a sheet: a structure periodic two ways, "
+                         "or with vacuum along one cell direction")  # fmt: skip
+    periodic = [k for k in range(3) if sheet.pbc[k]]
+    made = ribbon_from_sheet(sheet, width=width, length=length, axis=periodic[int(axis) % 2],
+                             vacuum=vacuum)  # fmt: skip
+    return passivate(made) if saturate else made
+
+
 def _along_z(bulk: Atoms, direction, max_index: int = 6) -> Atoms:
     """``bulk`` re-cut so that the lattice direction ``direction`` runs along z.
 

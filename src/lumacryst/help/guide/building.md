@@ -28,9 +28,9 @@ molecule in 2D and builds it in 3D.
 |---|---|
 | **Build → Nanoparticle** | Icosahedra, decahedra, octahedra, Wulff shapes, spheres |
 | **Build → Nanocrystal** | A faceted crystal carved out of *any* crystal by Wulff's construction |
-| **Build → Nanowire** | A wire along [uvw], round, hexagonal or square. With an fcc, bcc, hcp, diamond or simple cubic element open, the wire starts from that crystal and its lattice constant *Periodic Table…* beside the element picks it and fills in its crystal and lattice constant; elements that cannot be built are greyed out (the same button is on Nanotube and Nanoribbon). |
+| **Build → Nanowire** | A wire along [uvw], round, hexagonal or square. With an fcc, bcc, hcp, diamond or simple cubic element open, the wire starts from that crystal and its lattice constant. *Periodic Table…* beside the element picks it and fills in its crystal and lattice constant; elements that cannot be built are greyed out (the same button is on Nanotube and Nanoribbon). From version 0.1.1, with any crystal open, *From: The open structure* cuts the wire from that crystal itself, a compound as well as an element. |
 | **Build → Nanotube** | An (n, m) tube |
-| **Build → Nanoribbon** | A ribbon of graphene or of any 2D sheet you have open |
+| **Build → Nanoribbon** | A ribbon of graphene or, from version 0.1.1, of the 2D sheet you have open (*From: The open sheet*), whatever it is made of |
 
 ## Layers and interfaces
 

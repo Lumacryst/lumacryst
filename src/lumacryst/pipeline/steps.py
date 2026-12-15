@@ -803,6 +803,120 @@ class SetVelocities(Step):
 
 @register_step
 @dataclass(frozen=True)
+class CutWire(Step):
+    """A wire cut from the crystal that is open, an element or a compound (R34)."""
+
+    type_name: ClassVar[str] = "cut_wire"
+    direction: tuple[int, int, int] = (0, 0, 1)
+    diameter: float = 12.0
+    length: int = 2
+    section: str = "round"
+    vacuum: float = 10.0
+    passivate: bool = False
+
+    def _arguments(self) -> dict:
+        return {"direction": tuple(int(x) for x in self.direction),
+                "diameter": float(self.diameter), "length": int(self.length),
+                "section": self.section, "vacuum": float(self.vacuum),
+                "saturate": bool(self.passivate)}  # fmt: skip
+
+    def apply(self, data):
+        from lumacryst.builders.lowdim import BuildError as WireError
+        from lumacryst.builders.lowdim import wire_from
+
+        try:
+            out = wire_from(_structure(data).to_ase(), **self._arguments())
+        except WireError as error:
+            raise StepError(str(error)) from error
+        return _rebuild(data, out)
+
+    def python(self):
+        return ["from lumacryst.builders.lowdim import wire_from",
+                f"atoms = wire_from(atoms, **{self._arguments()!r})"]  # fmt: skip
+
+    def describe(self):
+        d = " ".join(str(int(x)) for x in self.direction)
+        return f"Cut a {float(self.diameter):g} Å wire along [{d}]"
+
+
+@register_step
+@dataclass(frozen=True)
+class CutRibbon(Step):
+    """A ribbon cut from the sheet that is open, whatever it is made of (R34)."""
+
+    type_name: ClassVar[str] = "cut_ribbon"
+    width: int = 3
+    length: int = 4
+    axis: int = 0
+    vacuum: float = 10.0
+    passivate: bool = False
+
+    def _arguments(self) -> dict:
+        return {"width": int(self.width), "length": int(self.length), "axis": int(self.axis),
+                "vacuum": float(self.vacuum), "saturate": bool(self.passivate)}  # fmt: skip
+
+    def apply(self, data):
+        from lumacryst.builders.lowdim import BuildError as RibbonError
+        from lumacryst.builders.lowdim import ribbon_from
+
+        try:
+            out = ribbon_from(_structure(data).to_ase(), **self._arguments())
+        except RibbonError as error:
+            raise StepError(str(error)) from error
+        return _rebuild(data, out)
+
+    def python(self):
+        return ["from lumacryst.builders.lowdim import ribbon_from",
+                f"atoms = ribbon_from(atoms, **{self._arguments()!r})"]  # fmt: skip
+
+    def describe(self):
+        return f"Cut a ribbon {int(self.width)} cells wide"
+
+
+@register_step
+@dataclass(frozen=True)
+class SetGeometry(Step):
+    """Set the distance (two atoms), angle (three) or dihedral (four) of the picked
+    atoms to a value (R29). The last atom moves, alone or with what is bonded to it."""
+
+    type_name: ClassVar[str] = "set_geometry"
+    indices: tuple[int, ...] = ()
+    value: float = 1.0
+    move: str = "fragment"
+
+    def __post_init__(self):
+        object.__setattr__(self, "indices", tuple(int(i) for i in self.indices))
+
+    def apply(self, data):
+        from lumacryst.builders.geometry import GeometryError, set_geometry
+
+        s = _structure(data)
+        pairs = data.bonds.pairs if data.bonds is not None else None
+        try:
+            out = set_geometry(s.to_ase(), self.indices, float(self.value), self.move, pairs)
+        except GeometryError as error:
+            raise StepError(str(error)) from error
+        return _rebuild(data, out)
+
+    def python(self):
+        return [
+            "from ase.neighborlist import natural_cutoffs, neighbor_list",
+            "from lumacryst.builders.geometry import set_geometry",
+            'bonds = list(zip(*neighbor_list("ij", atoms, natural_cutoffs(atoms, mult=1.1))))',
+            f"atoms = set_geometry(atoms, {tuple(self.indices)!r}, {float(self.value)!r}, "
+            f"{self.move!r}, bonds)",
+        ]
+
+    def describe(self):
+        from lumacryst.builders.geometry import KINDS, UNITS
+
+        kind = KINDS.get(len(self.indices), "geometry")
+        names = "-".join(str(i + 1) for i in self.indices)
+        return f"Set {kind} {names} to {float(self.value):g} {UNITS.get(kind, '')}".rstrip()
+
+
+@register_step
+@dataclass(frozen=True)
 class SetRecoil(Step):
     """Give one atom the recoil that starts a displacement cascade (R37): a primary
     knock-on atom with a kinetic energy and a direction, over whatever velocities the
