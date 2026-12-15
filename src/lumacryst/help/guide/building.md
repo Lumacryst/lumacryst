@@ -90,7 +90,6 @@ Select atoms first where a tool acts on a selection.
 | **Build → Add Atom** | Adds an atom at coordinates, or above the selection |
 | **Build → Replace Element** | Changes the element of the selection, from a periodic table |
 | **Build → Move / Rotate / Mirror** | Moves, turns or mirrors the selection by numbers |
-| **Build → Set Distance / Angle** | From version 0.1.1. Pick two atoms for a distance, three for an angle or four for a dihedral, in order, and type the value. The first atoms stay; the last moves, alone or with everything bonded to it |
 | **G** and **R** in the view | Move and turn the selection with the mouse (Enter accepts, Esc cancels) |
 | **Build → Fix Selected**, **Build → Constraints** | Fixes atoms, or holds them to a line, a plane or a spring |
 | **Build → Edit Cell** | Sets a, b, c and the three angles directly, carrying the atoms along or leaving them where they are |

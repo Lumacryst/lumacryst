@@ -4,6 +4,9 @@
 
 - **Analyze → Measure** (M): click two atoms for a distance, three for an angle,
   four for a dihedral. Periodic images are measured as you clicked them.
+- **Analyze → Set Distance / Angle** (from version 0.1.1): pick two atoms for a
+  distance, three for an angle or four for a dihedral, in order, and type the value.
+  The first atoms stay; the last moves, alone or with everything bonded to it.
 - **Analyze → Coordination**: coordination numbers from the bonds that are drawn.
 - **Analyze → Polyhedron Metrics**: volume, distortion index, quadratic elongation
   and angle variance of each polyhedron.

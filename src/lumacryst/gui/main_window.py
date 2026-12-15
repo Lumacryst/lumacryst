@@ -5862,7 +5862,7 @@ class MainWindow(QMainWindow):
         r.bind("dyn.run_md", self.md_dialog)
         r.bind("dyn.clusters", self.show_clusters)
         r.bind("dyn.recoil", self.recoil_dialog)
-        r.bind("build.set_geometry", self.geometry_dialog)
+        r.bind("analyze.set_geometry", self.geometry_dialog)
         r.bind("surface.rectangular", self.rectangular_surface)
         r.bind("dyn.cascade", self.show_cascade)
         r.bind("dyn.vdos", self.show_vdos)

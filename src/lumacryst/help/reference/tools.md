@@ -235,7 +235,6 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 | **Replace Element** | Change the element of the selected atoms |  |
 | **Fix Selected** | Fix the selected atoms (selective dynamics) |  |
 | **Move / Rotate / Mirror** | Move, rotate or mirror the selected atoms |  |
-| **Set Distance / Angle** | Set the distance, angle or dihedral of two, three or four atoms picked in order to a typed value; the last atom moves, alone or with what is bonded to it (R29) |  |
 | **Edit Cell** | Set the cell's lengths and angles, with the atoms carried along or left where they are (B12) |  |
 | **Strain** | Stretch, compress or shear the cell |  |
 | **Apply Stress** | Strain the cell by what a stress or pressure causes, through the elastic constants (B33) |  |
@@ -335,6 +334,7 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 | **Polyhedron Metrics** | Volume, distortion index, quadratic elongation, angle variance (H03) |  |
 | **Bond Valence** | Bond-valence sums and a charge-balanced oxidation state guess (H04) |  |
 | **Surface Mesh** | The surface as a mesh: area, solid volume, empty fraction and closed voids (E16) |  |
+| **Set Distance / Angle** | Set the distance, angle or dihedral of two, three or four atoms picked in order to a typed value; the last atom moves, alone or with what is bonded to it (R29) |  |
 
 ### Analyze: Crystallography
 

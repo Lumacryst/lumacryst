@@ -312,10 +312,6 @@ def standard_commands() -> list[Command]:
           "Fix the selected atoms (selective dynamics)", "B13", SEL),
         C("build.transform", "Move / Rotate / Mirror", "Build", "Edit", "rotate-3d",
           "Move, rotate or mirror the selected atoms", SEL, size="small"),
-        C("build.set_geometry", "Set Distance / Angle", "Build", "Edit", "ruler-dimension-line",
-          "Set the distance, angle or dihedral of two, three or four atoms picked in "
-          "order to a typed value; the last atom moves, alone or with what is bonded to "
-          "it (R29)", (needs_selection(2),), size="small"),
         C("build.cell", "Edit Cell", "Build", "Edit", "scaling",
           "Set the cell's lengths and angles, with the atoms carried along or left "
           "where they are (B12)", S),
@@ -508,6 +504,11 @@ def standard_commands() -> list[Command]:
         C("analyze.surface_mesh", "Surface Mesh", "Analyze", "Geometry", "mountain",
           "The surface as a mesh: area, solid volume, empty fraction and closed voids "
           "(E16)", S, size="small"),
+        C("analyze.set_geometry", "Set Distance / Angle", "Analyze", "Geometry",
+          "ruler-dimension-line",
+          "Set the distance, angle or dihedral of two, three or four atoms picked in "
+          "order to a typed value; the last atom moves, alone or with what is bonded to "
+          "it (R29)", (needs_selection(2),), size="small"),
         # ================================================================ Electronic
         C("analyze.sro", "Short-Range Order", "Analyze", "Local Order", "blend",
           "Warren-Cowley parameters of an alloy: which elements seek or avoid each other, "

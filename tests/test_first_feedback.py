@@ -2700,10 +2700,10 @@ def test_small_items_of_0_1_1(window, tmp_path):
     path = tmp_path / "ethanol.xyz"
     write(path, ethanol)
     window.open_file(path)
-    assert not window.actions["build.set_geometry"].isEnabled()
+    assert not window.actions["analyze.set_geometry"].isEnabled()
     window.set_selection([0])
     window.set_selection([1], "add")
-    assert window.actions["build.set_geometry"].isEnabled()
+    assert window.actions["analyze.set_geometry"].isEnabled()
     dialog = GeometryDialog(window)
     assert dialog.kind == "distance" and "1.5119" in dialog.now.text()
     assert "5 atoms will move" in dialog.note.text()

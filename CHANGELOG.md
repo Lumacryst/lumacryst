@@ -15,7 +15,7 @@ version is 0, a minor bump may change behaviour.
   vacancy and interstitial clusters, and estimates displacements per atom by NRT
   and arc-dpa.
 
-- **Build → Set Distance / Angle**: type the distance, angle or dihedral of the
+- **Analyze → Set Distance / Angle**: type the distance, angle or dihedral of the
   atoms picked; the last atom moves, alone or with what is bonded to it.
 - **Nanowire** and **Nanoribbon** can be cut from the structure that is open, a
   compound as well as an element.

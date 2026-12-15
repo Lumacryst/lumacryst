@@ -407,7 +407,7 @@ None of these is in 0.1 and none is counted in the tally below. Most read the ou
 | R26 | Constant-potential (grand-canonical) DFT set-up: implicit solvent (VASPsol, Environ) and electron count | Surface → Electrochemistry | writers, on I01 and D25 | example inputs |
 | R27 | Electric double layer: water orientation, potential drop, differential capacitance | Surface → Electrochemistry | ours, on M13 and F05 | an interface trajectory |
 | R28 | GPL plugins (TEM/STEM, Boltzmann transport) installable from Help → Add-ons | Help | built (9 Dec): hidden until `PLUGINS_ON_PYPI` | the owner publishes them (`docs/publishing.md`) |
-| R29 | Set a distance, angle or dihedral: move an atom or a fragment so the value is the one typed ✅ | Analyze → Measure / Build → Edit | `ASE set_distance, set_angle, set_dihedral` | built for 0.1.1 (`builders/geometry.py`, step `SetGeometry`, Build → Set Distance / Angle) |
+| R29 | Set a distance, angle or dihedral: move an atom or a fragment so the value is the one typed ✅ | Analyze → Measure / Build → Edit | `ASE set_distance, set_angle, set_dihedral` | built for 0.1.1 (`builders/geometry.py`, step `SetGeometry`, Analyze → Set Distance / Angle) |
 | R30 | Vibrations and Phonons as background jobs of their tab, like Quick Relax ✅ | Electronic | ours (`gui/relax_job.py` machinery) | built for 0.1.1 (`gui/vibrations_job.py`; phonons since #135) |
 | R31 | Recovery of unsaved tabs after a crash | Home | ours, on the project file (A07) | a decision on how often to save |
 | R32 | Faster turning of very large structures | View | ours (renderer) | frame times measured on the owner's graphics card |
