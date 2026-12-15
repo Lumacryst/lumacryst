@@ -37,9 +37,10 @@ No password or token is stored: PyPI trusts the workflow run itself.
 ## Each time
 
 1. `lumacryst`: publish the GitHub release first, so the tag exists. Then *Actions →
-   Publish to PyPI → Run workflow*, choose the **tag** (not `main`) as the branch,
-   choose `lumacryst`, type `publish`. The workflow refuses to run from anything
-   but the tag of the version in the source.
+   Publish to PyPI → Run workflow*, leave it on `main`, choose `lumacryst`, type
+   `publish`. Whatever it is started from, the workflow checks out and builds the
+   tag of the version in the source (`v0.1.0` while `main` says 0.1.0), so raise
+   the version on `main` only when the next release is tagged.
 2. Plugins: the same, choosing `plugins`, and run from `main` (the plugins have
    their own version numbers and no tag). Raise the `version` in
    `plugins/*/pyproject.toml` first if that version is already on PyPI.
