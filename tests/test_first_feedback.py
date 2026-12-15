@@ -1801,6 +1801,101 @@ def test_the_launcher_stands_in_for_python_while_pip_runs(monkeypatch, tmp_path,
     assert os.environ.get(child.AS_PYTHON_ENV) == "1"
 
 
+def test_a_build_keeps_the_standard_library_and_a_locked_scripts_folder_is_no_failure(
+    tmp_path, monkeypatch, capsys
+):
+    """Windows, the evening before 0.1.0. MACE: pip's build environment takes the
+    interpreter's site folders off the path; on Windows the first is the installation
+    folder, where the installed app keeps _socket.pyd, so setuptools could not be
+    imported and python-hostlist was not prepared. Materials Project: every package
+    was copied, then pip could not delete the old scripts folder ("Access is
+    denied ... bin") and the add-on was reported as failed."""
+    import json
+    import sys
+    from importlib import machinery
+
+    from lumacryst.core import addon_install, child
+
+    for name in ("argv", "path", "executable"):
+        value = getattr(sys, name)
+        monkeypatch.setattr(sys, name, list(value) if isinstance(value, list) else value)
+    monkeypatch.setattr(child, "own_program", lambda: "/opt/app/bin/lumacryst")
+    monkeypatch.setattr(child, "packaged", lambda: True)
+    monkeypatch.setenv(child.AS_PYTHON_ENV, "1")
+    monkeypatch.delitem(sys.modules, "sitecustomize", raising=False)
+
+    home = tmp_path / "install"  # as on Windows: compiled modules in a "site" folder
+    home.mkdir()
+    (home / f"_fast{machinery.EXTENSION_SUFFIXES[0]}").write_bytes(b"")
+    (home / "plainmod.py").write_text("WORD = 'std'\n", encoding="utf-8")
+    other = tmp_path / "site-packages"  # an ordinary site folder: stays hidden
+    other.mkdir()
+    (other / "hidden.py").write_text("", encoding="utf-8")
+    overlay = tmp_path / "overlay"
+    overlay.mkdir()
+    (overlay / "sitecustomize.py").write_text(
+        "import sys\n"
+        f"sys.path[:] = [p for p in sys.path if p not in ({str(home)!r}, {str(other)!r})]\n",
+        encoding="utf-8",
+    )
+    sys.path.extend([str(home), str(other)])
+    monkeypatch.setenv("PYTHONPATH", str(overlay))
+    script = tmp_path / "hook.py"
+    script.write_text(
+        "import sys, plainmod\n"
+        "try:\n    import hidden\n    seen = 'seen'\nexcept ImportError:\n    seen = 'hidden'\n"
+        "print('build', plainmod.WORD, seen, sys.path[-1] == sys.argv[1])\n",
+        encoding="utf-8",
+    )
+    assert child.dispatch(["lumacryst", str(script), str(home)]) == 0
+    assert "build std hidden True" in capsys.readouterr().out
+    monkeypatch.delitem(sys.modules, "sitecustomize", raising=False)
+
+    # the scripts folder is cleared before pip runs, or moved aside
+    target = tmp_path / "addons"
+    (target / "bin").mkdir(parents=True)
+    (target / "bin" / "tool.exe").write_bytes(b"x")
+    (target / "bin.old-1").mkdir()
+    addon_install.clear_scripts(target)
+    assert not (target / "bin").exists() and not (target / "bin.old-1").exists()
+    (target / "bin").mkdir()
+    real = addon_install.Path.rename
+    monkeypatch.setattr("shutil.rmtree", lambda *a, **k: None)  # as when it is in use
+    addon_install.clear_scripts(target)
+    assert not (target / "bin").exists() and (target / "bin.old-1").is_dir()
+    monkeypatch.undo()
+    assert real is addon_install.Path.rename
+
+    # pip failing after every package is in place is an installed add-on
+    info = target / "mp_api-0.45.0.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text("Metadata-Version: 2.1\nName: mp-api\nVersion: 0.45.0\n")
+    assert addon_install.missing(["mp_api==0.45.0"], target) == []
+    assert addon_install.missing(["mp-api==0.46.0", "boto3==1.0"], target) == [
+        "mp-api==0.46.0", "boto3==1.0"]  # fmt: skip
+    report = {"install": [{"metadata": {"name": "mp-api", "version": "0.45.0"}}]}
+    log = tmp_path / "log.txt"
+
+    def pip(code_of_fetch):
+        def run(command):
+            if "--dry-run" in command:
+                at = command.index("--report") + 1
+                addon_install.Path(command[at]).write_text(json.dumps(report), encoding="utf-8")
+                return 0
+            return code_of_fetch
+
+        return run
+
+    monkeypatch.setattr(addon_install, "shipped", lambda target: {})
+    args = ["--target", str(target), "--constraint", str(tmp_path / "c.txt"),
+            "--log", str(log), "mp-api"]  # fmt: skip
+    assert addon_install.main(args, run=pip(2)) == 0
+    assert "the add-on is installed" in log.read_text(encoding="utf-8")
+    report["install"].append({"metadata": {"name": "boto3", "version": "1.0"}})
+    assert addon_install.main(args, run=pip(2)) == 2
+    assert "Missing: boto3==1.0" in log.read_text(encoding="utf-8")
+
+
 def test_space_filling_atoms_touch_in_a_solid():
     """With van der Waals radii the atoms of a metal ran into each other (tungsten
     was drawn 2.6 A wide in a lattice with 1.37 A to the middle of a bond), and a

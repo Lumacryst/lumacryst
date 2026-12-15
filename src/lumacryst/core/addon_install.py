@@ -37,6 +37,7 @@ launcher again; see :func:`lumacryst.core.child.own_program` for how it is found
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import re
 import subprocess
@@ -100,6 +101,47 @@ def kept(report: dict, shipped: dict[str, str]) -> list[str]:
                 f"{mine} and keeps it."
             )
     return lines
+
+
+def missing(wanted, target: str | Path) -> list[str]:
+    """Which of ``wanted`` (``name==version``) are not in the add-ons folder."""
+    have = {}
+    for dist in metadata.distributions(path=[str(target)]):
+        name = dist.metadata["Name"] if dist.metadata else None
+        if name and dist.version:
+            have[_key(name)] = dist.version
+    out = []
+    for item in wanted:
+        name, _, version = item.partition("==")
+        if have.get(_key(name)) != version:
+            out.append(item)
+    return out
+
+
+def clear_scripts(target: str | Path) -> None:
+    """Take the folder of command-line scripts out of pip's way.
+
+    pip puts the ``.exe`` scripts of the packages into ``bin`` and, when it installs
+    again, deletes that folder first. On Windows the deletion is refused while
+    anything has the folder or a script in it open (a virus scanner, a window of the
+    file manager, a helper still running), and pip then ended with an error although
+    every package was in place. The app never uses those scripts, so the folder is
+    removed beforehand, or moved aside when it cannot be removed."""
+    import shutil
+
+    scripts = Path(target) / "bin"
+    if not scripts.exists():
+        return
+    shutil.rmtree(scripts, ignore_errors=True)
+    if scripts.exists():
+        for n in range(1, 50):
+            aside = scripts.with_name(f"bin.old-{n}")
+            if not aside.exists():
+                with contextlib.suppress(OSError):
+                    scripts.rename(aside)
+                break
+    for old in Path(target).glob("bin.old-*"):  # those of earlier runs, now free
+        shutil.rmtree(old, ignore_errors=True)
 
 
 def say(log: str | None, text: str) -> None:
@@ -171,9 +213,23 @@ def _install(args, run) -> int:
         return 0
     say(args.log, f"Installing {len(wanted)} package(s): {' '.join(wanted)}")
     Path(args.target).mkdir(parents=True, exist_ok=True)
+    clear_scripts(args.target)
     code = int(run(fetch_command(wanted, args.target, args.log)))
     if code != 0:
-        say(args.log, f"pip ended with code {code}; the add-on is not complete.")
+        absent = missing(wanted, args.target)
+        if not absent:
+            # pip copies the packages first and the scripts last: it is the scripts
+            # folder it could not replace (see clear_scripts)
+            say(
+                args.log,
+                f"pip ended with code {code} while tidying up, after every package was "
+                "in place: the add-on is installed. Restart LumaCryst before using it.",
+            )
+            return 0
+        say(
+            args.log,
+            f"pip ended with code {code}; the add-on is not complete. Missing: " + " ".join(absent),
+        )
     return code
 
 
