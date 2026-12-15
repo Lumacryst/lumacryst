@@ -803,6 +803,50 @@ class SetVelocities(Step):
 
 @register_step
 @dataclass(frozen=True)
+class SetRecoil(Step):
+    """Give one atom the recoil that starts a displacement cascade (R37): a primary
+    knock-on atom with a kinetic energy and a direction, over whatever velocities the
+    structure has."""
+
+    type_name: ClassVar[str] = "set_recoil"
+    atom: int = 0
+    energy: float = 1000.0  # eV
+    direction: tuple = (1.0, 3.0, 5.0)
+    crystal: bool = True  # the direction is [u v w] of the cell, not Cartesian
+    keep_thermal: bool = True
+
+    def apply(self, data):
+        from lumacryst.analysis.radiation import RadiationError, set_recoil
+
+        s = _structure(data)
+        try:
+            out, report = set_recoil(
+                s.to_ase(), int(self.atom), float(self.energy),
+                tuple(float(v) for v in self.direction), crystal=bool(self.crystal),
+                keep_thermal=bool(self.keep_thermal),
+            )  # fmt: skip
+        except RadiationError as error:
+            raise StepError(str(error)) from error
+        built = _rebuild(data, out)
+        return built.replace(metadata={**built.metadata, "recoil": report.summary()})
+
+    def python(self):
+        direction = tuple(float(v) for v in self.direction)
+        return [
+            "from lumacryst.analysis.radiation import set_recoil",
+            f"atoms, report = set_recoil(atoms, {int(self.atom)}, {float(self.energy)!r}, "
+            f"{direction!r}, crystal={bool(self.crystal)!r}, "
+            f"keep_thermal={bool(self.keep_thermal)!r})",
+        ]
+
+    def describe(self):
+        from lumacryst.analysis.radiation import format_energy
+
+        return f"Recoil of {format_energy(float(self.energy))} on atom {int(self.atom) + 1}"
+
+
+@register_step
+@dataclass(frozen=True)
 class ProcessTrajectory(Step):
     """Unwrap, hold the centre of mass still, smooth or time-average a run (M07).
 

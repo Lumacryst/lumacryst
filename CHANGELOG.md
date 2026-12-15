@@ -7,6 +7,14 @@ version is 0, a minor bump may change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- **Radiation damage** (Dynamics → Radiation). *Recoil Atom* gives a primary
+  knock-on atom its energy and direction to start a displacement cascade. *Cascade
+  Damage* counts Frenkel pairs through a run against a reference crystal, sizes the
+  vacancy and interstitial clusters, and estimates displacements per atom by NRT
+  and arc-dpa.
+
 - Version 0.1.0 is archived on Zenodo, doi:10.5281/zenodo.25225680; the DOI is in
   `CITATION.cff` and the README.
 

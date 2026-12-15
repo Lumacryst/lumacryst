@@ -42,3 +42,39 @@ tab. From a terminal: `lumacryst md`.
 
 This is for short runs that prepare or check a structure. Production runs belong in
 LAMMPS or a similar code, for which **Electronic → Other Codes** writes the input.
+
+## Radiation damage
+
+Two tools prepare and read displacement cascades. The cascade itself is run in
+LAMMPS or a similar code, with a potential that has a proper short-range part.
+
+| Tool | Does |
+|---|---|
+| **Dynamics → Recoil Atom** | Gives one atom (the primary knock-on atom) a recoil energy and a direction, over the thermal velocities |
+| **Dynamics → Cascade Damage** | Counts Frenkel pairs through a run, sizes the defect clusters, and estimates displacements per atom |
+
+**Setting up a cascade.** Build a supercell large enough to hold the cascade, draw
+thermal velocities (**Dynamics → Velocities**), then use **Recoil Atom**. It starts
+on the selected atom, or on the atom nearest the middle of the cell. Give the energy
+in eV or keV and a direction, as a crystal direction [u v w] or in Cartesian
+components; *Random* draws one evenly over the sphere. A direction off the
+close-packed rows, such as [1 3 5], avoids channelling. The dialog shows the atom's
+speed and the longest first time step that keeps it under 0.02 Å a step. Save the
+structure with its velocities as LAMMPS data or extended XYZ.
+
+**Reading a cascade.** Open the trajectory and choose **Cascade Damage**. Each atom
+is assigned to the nearest site of a reference crystal (the first frame of the run,
+or a file of the perfect crystal): a site with no atom is a vacancy, and every atom
+beyond the first on a site is an interstitial. The window plots Frenkel pairs
+against time or frame, reports the peak and the number that survive, and shows the
+size distribution of the vacancy and interstitial clusters in the last frame
+analysed. *Select Interstitial Atoms* selects, in the frame shown, the atoms that
+share a site. *Export Data* writes both tables as CSV.
+
+**Displacements per atom.** The second tab gives the number of displacements a
+recoil produces by the NRT standard and by the arc-dpa model. The recoil energy is
+first reduced to the damage energy (the part not lost to electrons), unless you tick
+that the energy is already the damage energy. The threshold energy E_d and the
+arc-dpa constants b and c are filled in for Fe, Ni, Cu, Pd, W and Pt and can be
+typed for anything else. E_d differs between sources, so check the value for your
+material.

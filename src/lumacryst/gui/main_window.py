@@ -74,6 +74,7 @@ from lumacryst.pipeline.steps import (
     ProcessTrajectory,
     Roll,
     SetElement,
+    SetRecoil,
     SetVacuum,
     SetVelocities,
     StackWith,
@@ -194,6 +195,7 @@ class MainWindow(QMainWindow):
         self.structure_id_panel = None
         self.salt_window = None
         self.clusters_window = None
+        self.cascade_window = None
         self.phonon_window = None
         self.fermi_window = None
         self.unfold_window = None
@@ -2692,6 +2694,33 @@ class MainWindow(QMainWindow):
         self.clusters_window.show()
         self.clusters_window.raise_()
         return self.clusters_window
+
+    def recoil_dialog(self):
+        """A primary knock-on atom for a displacement cascade (R37)."""
+        if not self.data or self.data.structure is None:
+            return None
+        from lumacryst.gui.radiation_windows import RecoilDialog
+
+        chosen = next(iter(self.selection)) if len(self.selection) == 1 else None
+        dlg = RecoilDialog(self.data.structure, self, atom=chosen)
+        done = exec_modal(dlg)
+        params = dlg.params()
+        dlg.deleteLater()
+        if done:
+            self.apply_step(SetRecoil(**params))
+            self.set_selection([params["atom"]])
+        return done
+
+    def show_cascade(self):
+        """Defects through a cascade, their clusters, and dpa (R38, R39, R40)."""
+        from lumacryst.gui.radiation_windows import CascadeWindow
+
+        if self.cascade_window is None:
+            self.cascade_window = CascadeWindow(self)
+        self.cascade_window.set_data(self.data)
+        self.cascade_window.show()
+        self.cascade_window.raise_()
+        return self.cascade_window
 
     def show_atomic_strain(self):
         """Atomic strain against a reference (M05)."""
@@ -5785,6 +5814,8 @@ class MainWindow(QMainWindow):
         r.bind("elec.job_script", self.job_script_dialog)
         r.bind("dyn.run_md", self.md_dialog)
         r.bind("dyn.clusters", self.show_clusters)
+        r.bind("dyn.recoil", self.recoil_dialog)
+        r.bind("dyn.cascade", self.show_cascade)
         r.bind("dyn.vdos", self.show_vdos)
         r.bind("dyn.structure_factor", self.show_structure_factor)
         r.bind("analyze.rings", self.show_rings)
