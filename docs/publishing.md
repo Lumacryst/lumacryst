@@ -17,14 +17,20 @@ There are three projects:
 
 1. Make an account at <https://pypi.org> and turn on two-factor authentication.
 2. Under *Your account → Publishing*, add a **pending publisher** for each of the
-   three project names, with:
-   - Owner: `Lumacryst`
-   - Repository: `lumacryst`
-   - Workflow: `publish.yml`
-   - Environment: `pypi`
-3. In the GitHub repository, *Settings → Environments → New environment*, name it
-   `pypi`. Adding yourself as a required reviewer there means every upload waits
-   for your approval.
+   three project names. Owner `Lumacryst`, repository `lumacryst` and workflow
+   `publish.yml` are the same for all three; the environment is not, because PyPI
+   accepts only one pending publisher for a given repository, workflow and
+   environment:
+
+   | PyPI project name | Environment name |
+   |---|---|
+   | `lumacryst` | `pypi` |
+   | `lumacryst-abtem` | `pypi-lumacryst-abtem` |
+   | `lumacryst-boltztrap` | `pypi-lumacryst-boltztrap` |
+
+3. In the GitHub repository, *Settings → Environments → New environment*, make the
+   three environments of that table. Adding yourself as a required reviewer to one
+   means every upload through it waits for your approval.
 
 No password or token is stored: PyPI trusts the workflow run itself.
 
@@ -34,7 +40,8 @@ No password or token is stored: PyPI trusts the workflow run itself.
    Publish to PyPI → Run workflow*, choose the **tag** (not `main`) as the branch,
    choose `lumacryst`, type `publish`. The workflow refuses to run from anything
    but the tag of the version in the source.
-2. Plugins: the same, choosing `plugins`. Raise the `version` in
+2. Plugins: the same, choosing `plugins`, and run from `main` (the plugins have
+   their own version numbers and no tag). Raise the `version` in
    `plugins/*/pyproject.toml` first if that version is already on PyPI.
 
 Publish `lumacryst` before the plugins: both plugins require it.

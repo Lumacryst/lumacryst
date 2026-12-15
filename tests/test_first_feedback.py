@@ -703,7 +703,14 @@ def test_the_plugins_are_packaged_as_they_will_be_published():
     triggers = workflow.get("on", workflow.get(True))
     assert list(triggers) == ["workflow_dispatch"]  # never by itself
     for job in workflow["jobs"].values():
-        assert "inputs.confirm == 'publish'" in job["if"] and job["environment"] == "pypi"
+        assert "inputs.confirm == 'publish'" in job["if"]
+    # PyPI takes one pending publisher per repository + workflow + environment, so
+    # each of the three projects publishes through an environment of its own
+    assert workflow["jobs"]["lumacryst"]["environment"] == "pypi"
+    assert workflow["jobs"]["plugins"]["environment"] == "pypi-${{ matrix.plugin }}"
+    guide = (root / "docs" / "publishing.md").read_text(encoding="utf-8")
+    for name in workflow["jobs"]["plugins"]["strategy"]["matrix"]["plugin"]:
+        assert f"| `{name}` | `pypi-{name}` |" in guide
 
 
 class _FakeCuda:

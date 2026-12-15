@@ -55,7 +55,10 @@ jobs:
     if: inputs.confirm == 'publish' && startsWith(inputs.what, 'plugins')
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment: pypi
+    # One environment per plugin. PyPI accepts only one *pending* publisher for a
+    # given repository + workflow + environment, so three project names could not be
+    # registered with the one "pypi" environment (found on 15 Dec 2026).
+    environment: pypi-${{ matrix.plugin }}
     permissions:
       id-token: write
     strategy:
