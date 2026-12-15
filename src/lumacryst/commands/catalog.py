@@ -668,6 +668,13 @@ def standard_commands() -> list[Command]:
         C("dyn.atomic_strain", "Atomic Strain", "Dynamics", "Analysis", "move-diagonal",
           "Local shear and volumetric strain and D²min against a reference frame or "
           "structure (M05)", S, size="small"),
+        C("dyn.recoil", "Recoil Atom", "Dynamics", "Radiation", "rocket",
+          "A primary knock-on atom: one atom given a recoil energy and a direction, over "
+          "the thermal velocities, to start a displacement cascade (R37)", S, size="large"),
+        C("dyn.cascade", "Cascade Damage", "Dynamics", "Radiation", "radiation",
+          "Frenkel pairs through a cascade, the sizes of the vacancy and interstitial "
+          "clusters, and displacements per atom by NRT and arc-dpa (R38, R39, R40)",
+          size="large"),
         C("dyn.runlog", "Run Log", "Dynamics", "Plots", "chart-line",
           "Energy, temperature and pressure against time, from an OSZICAR or a LAMMPS "
           "log (M12)", size="large"),

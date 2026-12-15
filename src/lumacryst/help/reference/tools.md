@@ -2,7 +2,7 @@
 
 # Every tool
 
-All 249 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
+All 251 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
 
 Tools that cannot be used on what is open are greyed out; their tooltip says what they need. **Ctrl+K** (Find Tool) searches all of them by name.
 
@@ -488,6 +488,13 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 | **Vibrational DOS** | Vibrational density of states of an MD run, from the velocity autocorrelation (M11) |  |
 | **Structure Factor** | S(q) with partials, and the spatial correlation of any per-atom property (M10) |  |
 | **Atomic Strain** | Local shear and volumetric strain and D²min against a reference frame or structure (M05) |  |
+
+### Dynamics: Radiation
+
+| Tool | What it does | Shortcut |
+|---|---|---|
+| **Recoil Atom** | A primary knock-on atom: one atom given a recoil energy and a direction, over the thermal velocities, to start a displacement cascade (R37) |  |
+| **Cascade Damage** | Frenkel pairs through a cascade, the sizes of the vacancy and interstitial clusters, and displacements per atom by NRT and arc-dpa (R38, R39, R40) |  |
 
 ### Dynamics: Plots
 

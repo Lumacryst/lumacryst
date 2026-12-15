@@ -2524,3 +2524,119 @@ def test_final_corrections_of_14_december(window, tmp_path, monkeypatch):
     sticks = build_scene(_collection(iron), Style())
     assert solid.shading.specular < sticks.shading.specular
     assert solid.shading.ambient > sticks.shading.ambient
+
+
+def test_radiation_damage_tools_in_the_window(window, tmp_path):
+    """R37-R40, asked for by the owner on 13 December: a recoil atom from the ribbon,
+    Frenkel pairs through a run with the clusters of the last frame, and the dpa
+    estimate."""
+    from ase.io import write as write_frames
+
+    from lumacryst.analysis import radiation as rad
+    from lumacryst.gui.radiation_windows import CascadeWindow, RecoilDialog
+
+    window.close_all_tabs()
+    perfect = bulk("Fe", cubic=True, a=2.87) * (4, 4, 4)
+    crystal = tmp_path / "fe.vasp"
+    write(crystal, perfect, format="vasp")
+    window.open_file(crystal)
+    assert window.actions["dyn.recoil"].isEnabled() and window.actions["dyn.cascade"].isEnabled()
+
+    # the dialog starts on the atom nearest the middle, or on the selected one
+    dialog = RecoilDialog(window.data.structure, window)
+    middle = perfect.cell.array.sum(axis=0) / 2
+    nearest = int(np.argmin(np.linalg.norm(perfect.positions - middle, axis=1)))
+    assert dialog.params()["atom"] == nearest and dialog.params()["energy"] == 1000.0
+    dialog.unit.setCurrentIndex(dialog.unit.findText("eV"))
+    dialog.energy.setValue(300.0)
+    assert dialog.params()["energy"] == 300.0 and "300 eV" in dialog.preview.text()
+    dialog.random_direction(seed=1)
+    direction = np.array(dialog.params()["direction"])
+    assert dialog.params()["crystal"] is False and np.linalg.norm(direction) == pytest.approx(
+        1.0, abs=1e-3
+    )
+    dialog.energy.setValue(0.0)
+    assert not dialog.buttons.button(dialog.buttons.StandardButton.Ok).isEnabled()
+    dialog.reject()
+    dialog.deleteLater()
+    chosen = RecoilDialog(window.data.structure, window, atom=7)
+    assert chosen.params()["atom"] == 7
+    params = chosen.params()
+    chosen.reject()
+    chosen.deleteLater()
+
+    from lumacryst.pipeline.steps import SetRecoil
+
+    window.apply_step(SetRecoil(**params))
+    atoms = window.data.structure.to_ase()
+    v = atoms.get_velocities()[7]
+    assert 0.5 * atoms.get_masses()[7] * float(v @ v) == pytest.approx(1000.0)
+    assert "Recoil of 1 keV on atom 8" in window.document.undo_label
+    window.undo()
+    assert window.data.structure.to_ase().get_velocities() is None or not np.any(
+        window.data.structure.to_ase().get_velocities()
+    )
+
+    # a run: nothing, one pair, two pairs, one pair
+    def damaged(atoms, donor, host):
+        out = atoms.copy()
+        p = out.get_positions()
+        p[donor] = p[host] - (0.5, 0, 0)
+        p[host] = p[host] + (0.5, 0, 0)
+        out.set_positions(p)
+        return out
+
+    one = damaged(perfect, 10, 100)
+    two = damaged(one, 12, 102)
+    run = tmp_path / "cascade.extxyz"
+    write_frames(run, [perfect, one, two, one])
+    window.open_file(run)
+    cascade = window.show_cascade()
+    assert isinstance(cascade, CascadeWindow) and cascade.last.value() == 4
+    assert cascade.reference.currentData() == "frame"
+    assert 2.87 < cascade.cutoff.value() < 2.87 * 1.42
+    cascade.dt.setValue(100.0)
+    cascade.run_button.click()
+    assert cascade.series.vacancies.tolist() == [0, 1, 2, 1]
+    assert "peak: 2 Frenkel pairs (frame 3, 0.2 ps)" in cascade.summary.text()
+    assert "surviving at the end: 1" in cascade.summary.text()
+    assert cascade.clusters.vacancy_sizes.tolist() == [1]
+    assert len(cascade.figure.axes) == 2 and cascade.run_button.isEnabled()
+    cascade.log_time.setChecked(True)
+    out = cascade.export_data(tmp_path / "fp.csv")
+    assert out.read_text().splitlines()[0] == "frame,time_ps,vacancies,interstitials"
+    assert (tmp_path / "fp_clusters.csv").is_file()
+    assert cascade.export_figure(tmp_path / "fp.png").stat().st_size > 2000
+
+    window.set_frame(2)
+    cascade.select_button.click()
+    assert window.selection == {10, 12, 100, 102}
+
+    # the perfect crystal from a file as the reference; a wrong name is said, not raised
+    cascade.reference.setCurrentIndex(cascade.reference.findData("file"))
+    cascade.path.setText(str(tmp_path / "nothing.vasp"))
+    cascade.run_button.click()
+    assert "there is no file" in cascade.summary.text()
+    cascade.path.setText(str(crystal))
+    cascade.first.setValue(2)
+    cascade.run_button.click()
+    assert cascade.series.vacancies.tolist() == [1, 2, 1] and cascade.series.frames[0] == 1
+
+    # displacements per atom
+    cascade.tabs.setCurrentIndex(1)
+    cascade.element.setText("fe")
+    cascade.element.editingFinished.emit()
+    assert cascade.threshold.value() == rad.ARC_DPA["Fe"][0] and cascade.use_arc.isChecked()
+    cascade.dpa_energy.setValue(13.7)
+    assert cascade.report.nrt == pytest.approx(100.0, rel=0.005)
+    assert "arc-dpa: 33." in cascade.dpa_summary.text()
+    cascade.is_damage.setChecked(True)
+    assert cascade.report.damage == 13700.0
+    cascade.element.setText("Si")
+    cascade.element.editingFinished.emit()
+    assert not cascade.use_arc.isChecked() and "no constants" in cascade.dpa_summary.text()
+    cascade.element.setText("Qq")
+    cascade.element.editingFinished.emit()
+    assert "not an element" in cascade.dpa_summary.text() and cascade.report is None
+    cascade.close()
+    window.close_all_tabs()

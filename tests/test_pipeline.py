@@ -47,6 +47,7 @@ from lumacryst.pipeline.steps import (
     SetElement,
     SetOrdering,
     SetProperty,
+    SetRecoil,
     SetStructure,
     SetVacuum,
     SetVelocities,
@@ -223,6 +224,7 @@ def test_every_step_type_roundtrips():
         ),
         "identify_structure": IdentifyStructure("cna", 0.0, ""),
         "set_velocities": SetVelocities(300.0, True, False, False, 7),
+        "set_recoil": SetRecoil(3, 750.0, (1.0, 3.0, 5.0), True, False),
         "constrain": Constrain("plane", (0, 1), (0.0, 0.0, 1.0), 5.0, 0.0),
         "fill_region": FillRegion("H2O", 4, (0.0, 0.0, 0.5), (1.0, 1.0, 1.0), 2.0, 3),
         "build_interface": BuildInterface(
