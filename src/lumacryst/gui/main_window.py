@@ -60,8 +60,8 @@ from lumacryst.gui.dialogs import exec_modal, window_modal
 from lumacryst.gui.isosurface_panel import IsosurfacePanel
 from lumacryst.gui.ribbon import Ribbon
 from lumacryst.gui.session import Session
-from lumacryst.io.readers import FILE_FILTER, ReadError
-from lumacryst.io.writers import SAVE_FILTER, WriteError, guess_write_format, write_structure
+from lumacryst.io.readers import ReadError, file_filter
+from lumacryst.io.writers import WriteError, guess_write_format, save_filter, write_structure
 from lumacryst.pipeline.document import Document
 from lumacryst.pipeline.steps import (
     AddAdsorbate,
@@ -1634,7 +1634,7 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ files
     def open_dialog(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Open", "", FILE_FILTER)
+        path, _ = QFileDialog.getOpenFileName(self, "Open", "", file_filter())
         if path:
             self.open_file(path)
 
@@ -5407,7 +5407,7 @@ class MainWindow(QMainWindow):
         if not self.data:
             return
         start = "POSCAR"
-        path, chosen = QFileDialog.getSaveFileName(self, "Export Structure", start, SAVE_FILTER)
+        path, chosen = QFileDialog.getSaveFileName(self, "Export Structure", start, save_filter())
         if not path:
             return
         p = Path(path)

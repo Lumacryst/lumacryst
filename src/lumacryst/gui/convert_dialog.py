@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from lumacryst.gui import theme
-from lumacryst.io.readers import FILE_FILTER
+from lumacryst.io.readers import file_filter
 from lumacryst.io.writers import convert_files, summary
 
 #: Our own names for the formats people reach for; the rest come from ASE (A01).
@@ -114,7 +114,7 @@ class ConvertDialog(QDialog):
         self._update()
 
     def add_dialog(self) -> list[str]:
-        paths, _ = QFileDialog.getOpenFileNames(self, "Add Files", "", FILE_FILTER)
+        paths, _ = QFileDialog.getOpenFileNames(self, "Add Files", "", file_filter())
         self.add(paths)
         return list(paths)
 

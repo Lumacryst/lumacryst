@@ -2650,6 +2650,66 @@ def test_radiation_damage_tools_in_the_window(window, tmp_path):
     window.close_all_tabs()
 
 
+def test_the_start_does_not_wait_for_libraries_it_does_not_need():
+    """R43: the owner wants the window as soon as OVITO's or VESTA's. Importing the
+    main window used to load pymatgen (for one colour table), SciPy's sparse matrices
+    (for bond detection) and ASE's whole table of file formats (for two dialog
+    filters): none is needed before a structure is open or a dialog shown."""
+    import os
+    import subprocess
+    import sys
+
+    code = (
+        "import sys\n"
+        "import lumacryst.gui.main_window\n"
+        "late = [m for m in ('pymatgen', 'scipy.sparse', 'ase.io.formats', 'ase.neighborlist',"
+        " 'matplotlib', 'spglib', 'phonopy', 'torch') if m in sys.modules]\n"
+        "print('loaded:', late)\n"
+        "from lumacryst.io import readers, writers\n"
+        "from lumacryst.visual.elements import COLOR_SCHEMES\n"
+        "assert sorted(COLOR_SCHEMES) == ['cpk', 'jmol', 'vesta']\n"
+        "assert 'pymatgen' not in sys.modules\n"
+        "assert COLOR_SCHEMES['vesta'].shape[1] == 3 and len(COLOR_SCHEMES.items()) == 3\n"
+        "assert 'POSCAR' in readers.FILE_FILTER and readers.FILE_FILTER == readers.file_filter()\n"
+        "assert writers.SAVE_FILTER == writers.save_filter() and '*.cif' in writers.SAVE_FILTER\n"
+        "print('filters ok')\n"
+    )
+    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen"}
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env,
+                         timeout=120)  # fmt: skip
+    assert out.returncode == 0, out.stderr[-800:]
+    assert "loaded: []" in out.stdout and "filters ok" in out.stdout
+
+
+def test_an_icon_is_drawn_in_every_state_from_three_readings_of_its_file(window):
+    from PySide6.QtGui import QIcon
+
+    from lumacryst.gui import iconset
+
+    iconset._icon.cache_clear()
+    made = []
+    real = iconset._renderer
+
+    def counted(svg, colour):
+        made.append(colour)
+        return real(svg, colour)
+
+    iconset._renderer = counted
+    try:
+        icon = iconset.icon("box")
+    finally:
+        iconset._renderer = real
+    assert len(made) == 3  # normal, active, disabled: it was twenty
+    sizes = {s.width() for s in icon.availableSizes()}
+    assert sizes == set(iconset.SIZES)
+    normal = icon.pixmap(24, QIcon.Mode.Normal, QIcon.State.Off).toImage()
+    active = icon.pixmap(24, QIcon.Mode.Normal, QIcon.State.On).toImage()
+    grey = icon.pixmap(24, QIcon.Mode.Disabled, QIcon.State.Off).toImage()
+    grey_on = icon.pixmap(24, QIcon.Mode.Disabled, QIcon.State.On).toImage()
+    assert normal != active and normal != grey and grey == grey_on
+    assert not normal.isNull() and iconset.icon(None).isNull()
+
+
 def test_small_items_of_0_1_1(window, tmp_path):
     """R29 set a distance or angle, R30 vibrations in the background, R34 a wire or
     ribbon from the open structure, R35 a rectangular cell for a hexagonal surface."""

@@ -35,11 +35,33 @@ def _vesta_table() -> np.ndarray:
     return table
 
 
-COLOR_SCHEMES: dict[str, np.ndarray] = {
-    "jmol": np.asarray(jmol_colors, dtype=np.float32),
-    "cpk": np.asarray(cpk_colors, dtype=np.float32),
-    "vesta": _vesta_table(),
-}
+class _Schemes(dict):
+    """The colour tables by name. VESTA's is read from pymatgen the first time it is
+    asked for: importing pymatgen for it when the program starts cost a noticeable
+    part of the start-up for a table most sessions never use (R43)."""
+
+    def __getitem__(self, name):
+        table = super().__getitem__(name)
+        if table is None:
+            table = _vesta_table()
+            super().__setitem__(name, table)
+        return table
+
+    def get(self, name, default=None):
+        return self[name] if name in self else default  # noqa: SIM401 (self[name] fills it)
+
+    def values(self):
+        return [self[name] for name in self]
+
+    def items(self):
+        return [(name, self[name]) for name in self]
+
+
+COLOR_SCHEMES: dict[str, np.ndarray] = _Schemes(
+    jmol=np.asarray(jmol_colors, dtype=np.float32),
+    cpk=np.asarray(cpk_colors, dtype=np.float32),
+    vesta=None,  # filled on first use
+)
 DEFAULT_SCHEME = "jmol"
 #: Colours chosen per structure so that its elements stay distinct for colour-blind
 #: readers and in greyscale (G14); not a fixed table, so it has no entry above.

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -43,6 +44,7 @@ def write_formats() -> dict[str, str]:
     return table
 
 
+@lru_cache(maxsize=1)
 def save_filter() -> str:
     """Filters for the Save dialog: every format the installed ASE can write."""
     from lumacryst.io import formats
@@ -56,7 +58,13 @@ PLUGIN_WRITERS: dict[str, tuple] = {}
 #: Formats that cannot store a molecule without a cell.
 NEEDS_CELL = ("vasp", "xsf", "castep-cell", "struct", "wout", "crystal")
 
-SAVE_FILTER = save_filter()
+
+def __getattr__(name: str):
+    """``SAVE_FILTER``, built when first asked for: it loads ASE's table of formats,
+    which the start of the program should not wait for (R43)."""
+    if name == "SAVE_FILTER":
+        return save_filter()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 class WriteError(Exception):

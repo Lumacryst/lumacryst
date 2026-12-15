@@ -21,6 +21,8 @@ version is 0, a minor bump may change behaviour.
   compound as well as an element.
 - **Surface → Rectangular Cell** for hexagonal and oblique surface cells.
 - Vibrations run in the background, with progress and Stop.
+- The program starts about a third faster: libraries that are only needed once a
+  structure is open are loaded then, not at the start.
 - The user guide is online at <https://lumacryst.github.io/lumacryst/>.
 - The two GPL plugins (TEM / STEM images with abTEM, Boltzmann transport with
   BoltzTraP2) are on PyPI and can be installed from **Help → Add-ons**.

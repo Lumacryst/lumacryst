@@ -421,7 +421,7 @@ None of these is in 0.1 and none is counted in the tally below. Most read the ou
 | R40 | Radiation damage: displacements per atom from a damage energy and a threshold energy (NRT and arc-dpa) ✅ | Dynamics → Radiation Damage | ours (closed forms) | built for 0.1.1 (`radiation.damage_energy`, `nrt`, `arc_dpa`; Dynamics → Cascade Damage, second tab; `validation/radiation.py`) |
 | R41 | Radiation damage: cascade inputs for LAMMPS (adaptive time step, ZBL-splined short range, electronic stopping, thermostatted border) | Dynamics → Radiation Damage | writers | an example of how the owner runs cascades |
 | R42 | Radiation damage: threshold displacement energy over directions (inputs and the map of results) | Dynamics → Radiation Damage | writers + ours | example runs |
-| R43 | Faster start: show the window first and load the structure, analysis and rendering libraries after it (lazy imports, GPU set up in the background) | whole app | ours | timings on the owner's machines |
+| R43 | Faster start: show the window first and load the structure, analysis and rendering libraries after it (lazy imports, GPU set up in the background) | whole app | ours | first part built for 0.1.1: pymatgen, SciPy and ASE's format table are no longer loaded at start, and the ribbon's icons are drawn from 3 readings of each file instead of 20 (warm start here 1.92 s → 1.34 s). Left: graphics set-up (0.5 s) and building the window (0.55 s) |
 
 ## Rough tally
 
