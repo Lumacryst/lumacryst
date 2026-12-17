@@ -631,6 +631,13 @@ def standard_commands() -> list[Command]:
           "Phonon bands, DOS, thermal properties and animated modes by finite "
           "displacements with phonopy, from a potential in the app or your DFT runs "
           "(K05, E17)", CELL),
+        C("elec.soft_modes", "Soft Modes", "Electronic", "Properties", "trending-down",
+          "Follow an imaginary phonon into the structure it leads to: the double-well "
+          "energy curve, the distorted structure and its space group (R19)", CELL,
+          size="small"),
+        C("elec.tc", "Superconducting Tc", "Electronic", "Properties", "thermometer-snowflake",
+          "Tc from the electron-phonon coupling: McMillan and Allen-Dynes, with μ*, "
+          "from typed numbers or an α²F table (R09)", (), size="small"),  # noqa: RUF001
         C("elec.piezo", "Piezoelectric", "Electronic", "Properties", "activity",
           "e and d tensors from a LEPSILON run, with the ionic and electronic parts "
           "apart (K08)",
