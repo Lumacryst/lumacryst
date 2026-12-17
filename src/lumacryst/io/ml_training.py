@@ -29,6 +29,19 @@ MACE_SIZES = {  # hidden_irreps: small, medium and large as in MACE's own exampl
     "large": "128x0e + 128x1o + 128x2e",
 }
 
+#: Foundation models to fine-tune (``--foundation_model``), with the replay data that
+#: multihead fine-tuning keeps the model's general knowledge with: MACE downloads it
+#: itself by these names. Any other name or a .model file is fine-tuned naively.
+FOUNDATIONS = {
+    "small": ("MACE-MP-0 small", None),  # None: MACE picks the Materials Project data
+    "medium": ("MACE-MP-0 medium", None),
+    "large": ("MACE-MP-0 large", None),
+    "medium-mpa-0": ("MACE-MPA-0 medium", ""),  # "": no replay data known here
+    "medium-omat-0": ("MACE-OMAT-0 medium", "omat"),
+    "mace-matpes-pbe-0": ("MACE-MATPES-PBE-0", "matpes_pbe"),
+    "mace-matpes-r2scan-0": ("MACE-MATPES-r2SCAN-0", "matpes_r2scan"),
+}
+
 
 def _save(path: Path, text: str) -> None:
     """UTF-8 with Unix line ends on every system: these files run on a Linux cluster."""
@@ -71,9 +84,27 @@ class MaceSettings:
     forces_key: str = "REF_forces"
     stress_key: str = "REF_stress"
     stress: bool = True
+    #: Fine-tune this foundation model (a name of FOUNDATIONS or a .model file)
+    #: instead of training from scratch; "" trains from scratch.
+    foundation: str = ""
+    #: Multihead fine-tuning (MACE's default): your data trains a head of its own
+    #: while replayed foundation data keeps the rest; False is naive fine-tuning.
+    multihead: bool = True
+
+
+def replay_for(s: MaceSettings) -> str | bool | None:
+    """How multihead fine-tuning gets its replay data: None (MACE's default, the
+    Materials Project set), a dataset name for --pt_train_file, or False (not
+    possible: naive fine-tuning)."""
+    if not s.foundation or not s.multihead:
+        return False
+    replay = FOUNDATIONS.get(s.foundation, ("", ""))[1]
+    return False if replay == "" else replay
 
 
 def mace_command(s: MaceSettings, isolated: bool) -> list[str]:
+    if s.foundation:
+        return _finetune_command(s, isolated)
     if s.size not in MACE_SIZES:
         raise TrainingFilesError(f"size is one of {', '.join(MACE_SIZES)}")
     args = [
@@ -105,6 +136,41 @@ def mace_command(s: MaceSettings, isolated: bool) -> list[str]:
     return args
 
 
+def _finetune_command(s: MaceSettings, isolated: bool) -> list[str]:
+    """mace_run_train fine-tuning ``s.foundation``: the architecture, cutoff and
+    hidden irreps are the foundation model's own, so they are not passed."""
+    replay = replay_for(s)
+    multihead = replay is not False
+    args = [
+        "mace_run_train",
+        f"--name={s.name}",
+        f"--foundation_model={s.foundation}",
+        f"--multiheads_finetuning={multihead}",
+        "--train_file=train.xyz",
+        f"--valid_fraction={s.valid_fraction:g}",
+        "--test_file=test.xyz",
+        f"--energy_key={s.energy_key}",
+        f"--forces_key={s.forces_key}",
+        f"--batch_size={s.batch_size}",
+        f"--max_num_epochs={s.epochs}",
+        # your isolated atoms when the set has them; otherwise fitted to the data
+        # ("average" is refused by multihead fine-tuning)
+        "--E0s=" + ("isolated" if isolated else "estimated"),
+        f"--device={s.device}",
+        f"--default_dtype={s.dtype}",
+        f"--seed={s.seed}",
+        "--ema",
+        "--ema_decay=0.99",
+        "--amsgrad",
+        "--restart_latest",
+    ]
+    if isinstance(replay, str):
+        args.insert(4, f"--pt_train_file={replay}")
+    if s.stress:
+        args.insert(args.index(f"--forces_key={s.forces_key}") + 1, f"--stress_key={s.stress_key}")
+    return args
+
+
 @dataclass
 class Written:
     folder: Path
@@ -120,6 +186,26 @@ def _write_extxyz(frames, path: Path) -> None:
     from ase.io import write
 
     write(path, frames, format="extxyz", write_results=False)
+
+
+def _finetune_comment(s: MaceSettings) -> list[str]:
+    if not s.foundation:
+        return []
+    name = FOUNDATIONS.get(s.foundation, (s.foundation, ""))[0]
+    lines = [f"# Fine-tuning {name}: the cutoff and architecture are the foundation model's."]
+    if s.foundation in FOUNDATIONS:
+        lines.append(
+            "# MACE downloads the model the first time (into ~/.cache/mace). If the GPU "
+            "nodes have no internet, run once on a login node:"
+        )
+        fetch = f"from mace.calculators import mace_mp; mace_mp(model='{s.foundation}')"
+        lines.append(f'#   python -c "{fetch}"')
+    if replay_for(s) is not False:
+        lines.append(
+            "# Multihead fine-tuning also downloads the foundation's replay data the first "
+            "time (several GB, cached in ~/.cache/mace): the first run needs internet."
+        )
+    return lines
 
 
 def write_mace(train, test, folder, settings: MaceSettings | None = None,
@@ -138,12 +224,17 @@ def write_mace(train, test, folder, settings: MaceSettings | None = None,
         notes.append("no isolated atoms in the set: E0s are the average (--E0s=average)")
     if s.stress and not all(s.stress_key in f.info for f in train if len(f) > 1):
         notes.append("some structures have no stress; MACE weights those stresses as zero")
+    if s.foundation and replay_for(s) is False and s.multihead:
+        notes.append(f"{s.foundation}: no replay data is known for it here, so it is "
+                     "fine-tuned naively (--multiheads_finetuning=False); it may forget "
+                     "what it knew outside your data")  # fmt: skip
     command = " \\\n    ".join(mace_command(s, isolated))
     evaluate = (f"mace_eval_configs --configs=test.xyz --model={s.name}.model "
                 f"--output=test_predicted.xyz --device={s.device}")  # fmt: skip
     body = [
         "# MACE training (R02): the model is written as "
         f"{s.name}.model, logs and checkpoints in ./logs and ./checkpoints",
+        *_finetune_comment(s),
         command,
         "",
         "# predictions on the test set, read back by LumaCryst (Dynamics → Model Errors)",

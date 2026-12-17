@@ -29,13 +29,36 @@ isolated atom       each element alone in a 15 Å box (config_type ``IsolatedAto
 ==================  ====================================================================
 
 Optional families, off by default: **substitution** (swap a share of one element for
-another, at the shares given), **grain boundary** (the Σ5 (310) tilt boundary of a
-cubic crystal, which is large), and **md** (snapshots of a short run with a built-in
-calculator at the temperatures given). The supercell is the smallest repeat of the
-open cell at least ``min_length`` (8 Å) across, so atoms do not see their own
-images within a typical 5-6 Å cutoff; structures above ``max_atoms`` (200) are left
-out and named. Every structure carries its family as ``config_type`` and is
-reproducible from the seed.
+another, at the shares given), **random alloy** (see below), **grain boundary** (the
+Σ5 (310) tilt boundary of a cubic crystal, which is large), and **md** (snapshots of
+a short run with a built-in calculator at the temperatures given).
+
+**Random alloys** (for high-entropy and other concentrated alloys). A potential for a
+composition range is not trained on every composition in it: it learns local
+environments, so the set has to cover the environments the range holds. Given a range
+per element (``Nb 5-35 Mo 5-35 Ta 5-35 W 5-35``, in atomic per cent), the family makes
+``alloy_cells`` supercells of the open lattice, each with its own composition drawn
+inside the ranges and summing to 100 %; a third of them (at least one per element) are
+pushed to the edges of the range, each element in turn at its largest share and another
+at its smallest, because those environments are the ones an interpolating model sees
+least. Atoms are placed at random. The lattice sites used are those of the open
+crystal's elements that the ranges name, or every site if they name none (open bcc W for
+a refractory alloy; the cation sites of a compound). Each cell's volume follows Vegard's
+law on atomic volumes (from ASE's reference crystals), scaled from the open cell, so a
+Nb-rich cell is not squeezed into tungsten's volume. Each composition gives four
+structures: as made, rattled (5 %), strained (±2 %) and rattled, and with one vacancy
+(the element taken in turn). With the surface family on, each surface is also made at
+``alloy_surface_cells`` of the compositions (``alloy surface``).
+
+**Vacancies in a disordered cell.** A random alloy has no symmetry, so "one vacancy
+on each distinct site" would be one per atom (162 of 205 structures for a 54-atom
+NbMoTaW cell). When a cell has more than ``vacancy_orbits_max`` (12) distinct sites,
+``vacancies_per_element`` (2) random sites of each element are used instead.
+
+The supercell is the smallest repeat of the open cell at least ``min_length`` (8 Å)
+across, so atoms do not see their own images within a typical 5-6 Å cutoff;
+structures above ``max_atoms`` (200) are left out and named. Every structure carries
+its family as ``config_type`` and is reproducible from the seed.
 """
 
 from __future__ import annotations
@@ -48,7 +71,8 @@ from pathlib import Path
 import numpy as np
 
 FAMILIES = ("equilibrium", "volume", "shear", "rattle", "strain+rattle", "vacancy",
-            "surface", "isolated", "substitution", "grain boundary", "md")  # fmt: skip
+            "surface", "isolated", "substitution", "random alloy", "grain boundary",
+            "md")  # fmt: skip
 DEFAULT_FAMILIES = ("equilibrium", "volume", "shear", "rattle", "strain+rattle", "vacancy",
                     "surface", "isolated")  # fmt: skip
 
@@ -70,10 +94,15 @@ class Recipe:
     rattle_count: int = 4
     strain_rattle_count: int = 6
     vacancy_rattles: int = 2
+    vacancy_orbits_max: int = 12  # more distinct sites than this: a disordered cell
+    vacancies_per_element: int = 2  # ... which gets this many vacancies per element
     surfaces: tuple[tuple[int, int, int], ...] | None = None  # None: low-index by system
     surface_thickness: float = 8.0
     surface_vacuum: float = 12.0
     substitutions: tuple[tuple[str, str, float], ...] = ()  # (host, guest, share)
+    alloy: tuple[tuple[str, float, float], ...] = ()  # (element, lowest %, highest %)
+    alloy_cells: int = 30
+    alloy_surface_cells: int = 2
     md_temperatures: tuple[float, ...] = (600.0, 1200.0)
     md_frames: int = 5
     md_calculator: str = "emt"
@@ -197,12 +226,20 @@ def generate(crystal, recipe: Recipe | None = None) -> TrainingSet:
             strained = _strained(cell, _random_strain(rng, recipe.shear_max))
             add(_rattled(strained, 0.05 * nn, rng), "strain+rattle")
     if "vacancy" in fams:
-        for orbit in site_orbits(Structure.from_ase(cell)):
+        orbits = site_orbits(Structure.from_ase(cell))
+        if len(orbits) > recipe.vacancy_orbits_max:  # disordered: no symmetry to use
+            sites = _sites_per_element(cell, recipe.vacancies_per_element, rng)
+            notes.append(f"vacancy: {len(orbits)} distinct sites (a disordered cell), so "
+                         f"{recipe.vacancies_per_element} random sites per element "
+                         "were used instead of one per site")  # fmt: skip
+        else:
+            sites = [(o.representative, o.label) for o in orbits]
+        for index, label in sites:
             hole = cell.copy()
-            del hole[orbit.representative]
-            add(hole, "vacancy", site=orbit.label)
+            del hole[index]
+            add(hole, "vacancy", site=label)
             for _ in range(recipe.vacancy_rattles):
-                add(_rattled(hole, 0.03 * nn, rng), "vacancy", site=orbit.label)
+                add(_rattled(hole, 0.03 * nn, rng), "vacancy", site=label)
     if "substitution" in fams:
         symbols = np.array(cell.get_chemical_symbols())
         for host, guest, share in recipe.substitutions:
@@ -218,6 +255,24 @@ def generate(crystal, recipe: Recipe | None = None) -> TrainingSet:
             swapped.set_chemical_symbols(list(new))
             add(swapped, "substitution", guest=f"{n} {guest} for {host}")
             add(_rattled(swapped, 0.03 * nn, rng), "substitution", guest=f"{n} {guest} for {host}")
+    alloys: list[tuple[np.ndarray, str]] = []  # (symbols on the sites, label)
+    if "random alloy" in fams:
+        if not recipe.alloy:
+            notes.append("random alloy: no composition ranges given; left out")
+        else:
+            alloys = _alloy_decorations(cell, recipe, rng)
+            for k, (symbols, label) in enumerate(alloys):
+                made = _decorated(cell, symbols)
+                add(made, "random alloy", composition=label)
+                add(_rattled(made, 0.05 * nn, rng), "random alloy", composition=label)
+                strained = _strained(made, _random_strain(rng, recipe.shear_max))
+                add(_rattled(strained, 0.05 * nn, rng), "random alloy", composition=label)
+                kinds = sorted(set(symbols))
+                gone = kinds[k % len(kinds)]
+                hole = made.copy()
+                del hole[int(rng.choice(np.flatnonzero(np.array(symbols) == gone)))]
+                add(_rattled(hole, 0.03 * nn, rng), "random alloy", composition=label,
+                    vacancy=gone)  # fmt: skip
     if "surface" in fams:
         from lumacryst.builders.crystals import BuildError, cleave
 
@@ -234,6 +289,13 @@ def generate(crystal, recipe: Recipe | None = None) -> TrainingSet:
             label = "".join(str(x) for x in hkl)
             add(slab, "surface", miller=label)
             add(_rattled(slab, 0.03 * nn, rng), "surface", miller=label)
+            for composition in _spread(alloys, recipe.alloy_surface_cells):
+                shares = _fractions(composition[0])
+                fractions = np.array([shares.get(e, 0.0) for e, _lo, _hi in recipe.alloy])
+                symbols = _draw(slab, recipe, fractions, rng)
+                made = _decorated(slab, symbols, slab=True)
+                add(_rattled(made, 0.03 * nn, rng), "alloy surface", miller=label,
+                    composition=_label(symbols))  # fmt: skip
     if "grain boundary" in fams:
         _grain_boundary(crystal, add, notes)
     if "md" in fams:
@@ -241,12 +303,194 @@ def generate(crystal, recipe: Recipe | None = None) -> TrainingSet:
     if "isolated" in fams:
         from ase import Atoms
 
-        for element in sorted(set(crystal.get_chemical_symbols())):
+        elements = set(crystal.get_chemical_symbols())
+        elements |= {guest for _host, guest, _share in recipe.substitutions}
+        if "random alloy" in fams:
+            elements |= {element for element, _lo, _hi in recipe.alloy}
+        for element in sorted(elements):
             box = Atoms(element, positions=[[7.5, 7.5, 7.5]], cell=np.eye(3) * 15.0, pbc=True)
             add(box, "IsolatedAtom")
     if not frames:
         raise TrainingSetError("the recipe made no structures")
     return TrainingSet(frames, tuple(int(r) for r in reps), notes)
+
+
+def _sites_per_element(cell, per_element: int, rng) -> list[tuple[int, str]]:
+    symbols = np.array(cell.get_chemical_symbols())
+    out = []
+    for element in sorted(set(symbols)):
+        where = np.flatnonzero(symbols == element)
+        for index in rng.choice(where, min(per_element, len(where)), replace=False):
+            out.append((int(index), f"{element} (random site)"))
+    return out
+
+
+def parse_alloy(text: str) -> tuple[tuple[str, float, float], ...]:
+    """``Nb 5-35 Mo 5-35 Ta 5-35 W 5-35`` (atomic per cent; a single number fixes
+    that element's share) as ``(element, lowest, highest)`` triples."""
+    from ase.data import chemical_symbols
+
+    words = text.replace(",", " ").replace(";", " ").replace("%", " ").split()
+    if len(words) % 2:
+        raise TrainingSetError("give an element and a range for each: Nb 5-35 Mo 5-35 ...")
+    out = []
+    for element, span in zip(words[::2], words[1::2], strict=True):
+        element = element.capitalize()
+        if element not in chemical_symbols[1:]:
+            raise TrainingSetError(f"{element!r} is not an element")
+        try:
+            lo, hi = (float(x) for x in span.split("-")) if "-" in span else (float(span),) * 2
+        except ValueError:
+            raise TrainingSetError(f"{span!r}: a range is two numbers, 5-35") from None
+        if not 0 <= lo <= hi <= 100:
+            raise TrainingSetError(f"{element} {span}: shares are between 0 and 100 %")
+        out.append((element, lo, hi))
+    if len({e for e, _, _ in out}) != len(out):
+        raise TrainingSetError("an element is named twice")
+    _check_box(out)
+    return tuple(out)
+
+
+def _check_box(ranges) -> None:
+    lo = sum(r[1] for r in ranges)
+    hi = sum(r[2] for r in ranges)
+    if len(ranges) < 2:
+        raise TrainingSetError("an alloy needs at least two elements")
+    if lo > 100 + 1e-9 or hi < 100 - 1e-9:
+        raise TrainingSetError(
+            f"no composition fits: the lowest shares add to {lo:g} % and the highest to "
+            f"{hi:g} %, and a composition adds to 100 %"
+        )
+
+
+def _compositions(ranges, count: int, rng) -> list[np.ndarray]:
+    """``count`` compositions (fractions in the order of ``ranges``) inside the box,
+    the first third at its edges."""
+    _check_box(ranges)
+    lo = np.array([r[1] for r in ranges]) / 100.0
+    hi = np.array([r[2] for r in ranges]) / 100.0
+    n = len(ranges)
+    out = []
+    edges = max(count // 3, n) if n > 2 and count >= n else 0
+    for k in range(count):
+        if k < edges:  # element k % n at its largest, the next ones in turn at smallest
+            top = k % n
+            bottom = (top + 1 + (k // n) % (n - 1)) % n
+        for _ in range(100000):
+            x = rng.uniform(lo, hi)
+            order = rng.permutation(n)
+            if k < edges:
+                rest = [i for i in order if i not in (top, bottom)]
+                order = np.array([top, bottom, *rest])
+                x[top], x[bottom] = hi[top], lo[bottom]
+            last = order[-1]
+            x[last] = 1.0 - (x.sum() - x[last])
+            if lo[last] - 1e-12 <= x[last] <= hi[last] + 1e-12:
+                out.append(x)
+                break
+        else:
+            raise TrainingSetError("could not draw compositions inside those ranges")
+    return out
+
+
+def _counts(fractions: np.ndarray, n: int) -> np.ndarray:
+    """Whole atom numbers adding to ``n``, closest to the fractions (largest remainder)."""
+    raw = fractions * n
+    counts = np.floor(raw).astype(int)
+    for i in np.argsort(-(raw - counts))[: n - counts.sum()]:
+        counts[i] += 1
+    return counts
+
+
+def _alloy_sites(atoms, recipe: Recipe) -> np.ndarray:
+    named = {e for e, _lo, _hi in recipe.alloy}
+    symbols = np.array(atoms.get_chemical_symbols())
+    sites = np.flatnonzero(np.isin(symbols, list(named)))
+    return sites if len(sites) else np.arange(len(atoms))
+
+
+def _draw(atoms, recipe: Recipe, fractions: np.ndarray, rng) -> np.ndarray:
+    """The symbols of ``atoms`` with its alloy sites decorated at random."""
+    symbols = np.array(atoms.get_chemical_symbols(), dtype=object)
+    sites = _alloy_sites(atoms, recipe)
+    names = [e for e, _lo, _hi in recipe.alloy]
+    pool = np.repeat(names, _counts(fractions, len(sites)))
+    symbols[sites] = rng.permutation(pool)
+    return symbols
+
+
+def _alloy_decorations(cell, recipe: Recipe, rng) -> list[tuple[np.ndarray, str]]:
+    return [
+        (symbols, _label(symbols))
+        for symbols in (
+            _draw(cell, recipe, x, rng)
+            for x in _compositions(recipe.alloy, recipe.alloy_cells, rng)
+        )
+    ]
+
+
+def _fractions(symbols) -> dict[str, float]:
+    kinds, counts = np.unique(np.asarray(symbols, dtype=str), return_counts=True)
+    return dict(zip(kinds.tolist(), (counts / counts.sum()).tolist(), strict=True))
+
+
+def _label(symbols) -> str:
+    shares = _fractions(symbols)
+    return " ".join(f"{e}{100 * x:.1f}" for e, x in sorted(shares.items()))
+
+
+def _spread(items: list, count: int) -> list:
+    """``count`` of ``items`` spread over the list (the edge ones and the middle ones)."""
+    if not items or count <= 0:
+        return []
+    picks = np.unique(np.linspace(0, len(items) - 1, min(count, len(items))).round().astype(int))
+    return [items[i] for i in picks]
+
+
+_VOLUMES: dict[str, float | None] = {}
+
+
+def atomic_volume(element: str) -> float | None:
+    """Volume per atom of the element's reference crystal (ASE), or None."""
+    if element not in _VOLUMES:
+        from ase.build import bulk
+
+        try:
+            atoms = bulk(element)
+            _VOLUMES[element] = float(atoms.get_volume() / len(atoms))
+        except Exception:  # no reference crystal (F, O, a noble gas ...)
+            _VOLUMES[element] = None
+    return _VOLUMES[element]
+
+
+def _decorated(atoms, symbols, slab: bool = False):
+    """``atoms`` with new symbols, scaled by Vegard's law on atomic volumes: the
+    volume (or, for a slab, the in-plane area and the atoms' spacing) changes by the
+    ratio of the reference volumes of the new and the old atoms."""
+    out = atoms.copy()
+    old = out.get_chemical_symbols()
+    out.set_chemical_symbols(list(symbols))
+    v_old = [atomic_volume(e) for e in old]
+    v_new = [atomic_volume(e) for e in symbols]
+    if any(v is None for v in v_old + v_new):
+        return out  # an element without a reference crystal: keep the volume
+    ratio = (sum(v_new) / sum(v_old)) ** (1.0 / 3.0)
+    if not slab:
+        out.set_cell(out.cell.array * ratio, scale_atoms=True)
+        return out
+    # a and b (in the surface) follow the lattice; heights along the normal are
+    # stretched about the slab's middle; the cell's c, and so the vacuum, stays
+    frac = out.get_scaled_positions(wrap=False)
+    cell = out.cell.array.copy()
+    cell[:2] *= ratio
+    out.set_cell(cell, scale_atoms=False)
+    out.positions = frac @ cell
+    normal = np.cross(cell[0], cell[1])
+    normal /= np.linalg.norm(normal)
+    height = out.positions @ normal
+    middle = 0.5 * (height.min() + height.max())
+    out.positions += np.outer((height - middle) * (ratio - 1.0), normal)
+    return out
 
 
 def _grain_boundary(crystal, add, notes) -> None:
@@ -317,15 +561,51 @@ def write_dft(training: TrainingSet, folder, settings=None, library=None) -> lis
 
 def _result(folder: Path):
     """The last frame of a finished run in ``folder``, with energy and forces."""
+    frames = _results(folder)
+    return frames[-1] if frames else None
+
+
+def _results(folder: Path, every: int = 0, skip: int = 0) -> list:
+    """Frames of the run in ``folder``: the last one (``every`` = 0), or every
+    ``every``-th after the first ``skip`` (an MD run). vasprun.xml is read first and
+    OUTCAR if vasprun.xml is cut short (a run stopped by the queue)."""
     from ase.io import read
 
-    for name in ("vasprun.xml", "OUTCAR"):
-        if (folder / name).is_file():
-            return read(folder / name, index=-1)
+    index = -1 if every <= 0 else slice(max(0, skip), None, every)
+    candidates = [folder / "vasprun.xml", folder / "OUTCAR"]
     for pattern in ("*.extxyz", "*.xyz", "*.traj"):
-        for path in sorted(folder.glob(pattern)):
-            return read(path, index=-1)
-    return None
+        candidates += sorted(folder.glob(pattern))
+    error = None
+    for path in candidates:
+        if not path.is_file():
+            continue
+        try:
+            got = read(path, index=index)
+        except Exception as e:  # cut short: try the next file
+            error = e
+            continue
+        frames = got if isinstance(got, list) else [got]
+        if frames:
+            return frames
+    if error is not None:
+        raise error
+    return []
+
+
+def _family(name: str) -> str:
+    """config_type from a folder's name: ``0012_strain_rattle`` (written here) or the
+    whole name of a folder of the user's own (``flinak_1000K``)."""
+    import re
+
+    match = re.match(r"^\d+_(.+)$", name)
+    if not match:
+        return name
+    family = match.group(1)
+    if family == "IsolatedAtom":
+        return family
+    if family.startswith("strain_rattle"):
+        return "strain+rattle"
+    return family.replace("_", " ")
 
 
 @dataclass
@@ -343,51 +623,98 @@ class Collected:
         return "\n".join(lines + self.notes)
 
 
-def collect(folder, energy_key: str = "REF_energy", forces_key: str = "REF_forces",
-            stress_key: str = "REF_stress") -> Collected:  # fmt: skip
-    """Energies, forces and stresses of the finished runs in the folders
-    :func:`write_dft` wrote, as frames with those keys (and ``config_type`` taken from
-    the folder's name). Folders without a finished run are named and skipped."""
+def collect(
+    folder,
+    energy_key: str = "REF_energy",
+    forces_key: str = "REF_forces",
+    stress_key: str = "REF_stress",
+    every: int = 0,
+    skip: int = 0,
+) -> Collected:
+    """Energies, forces and stresses of the finished runs in the folders of
+    ``folder`` (those :func:`write_dft` wrote, or any of your own, such as ab initio MD
+    runs), as frames with those keys. ``config_type`` is the family of a folder
+    written here and the folder's own name otherwise; ``run`` is the folder's name, so
+    :func:`split` can keep the frames of one run together. With ``every`` > 0 every
+    ``every``-th frame of each run is taken, after the first ``skip`` (equilibration);
+    with 0, the last frame only. A folder that is itself a run is read as one.
+    Folders without a finished run are named and skipped."""
     folder = Path(folder)
     frames, notes = [], []
-    for sub in sorted(p for p in folder.iterdir() if p.is_dir()):
+    subs = sorted(p for p in folder.iterdir() if p.is_dir())
+    if _has_run(folder):
+        subs = [folder, *subs]
+    for sub in subs:
         try:
-            atoms = _result(sub)
+            got = _results(sub, every, skip)
         except Exception as error:  # a broken output file: say which
             notes.append(f"{sub.name}: {error}")
             continue
-        if atoms is None or atoms.calc is None:
+        got = [a for a in got if a.calc is not None]
+        if not got:
             notes.append(f"{sub.name}: no finished run")
             continue
-        out = atoms.copy()
-        out.calc = None
-        out.info = {}
-        family = sub.name.split("_", 1)[1] if "_" in sub.name else "Default"
-        out.info["config_type"] = family.replace("_", " ") if family != "IsolatedAtom" else family
-        if family.startswith("strain_rattle"):
-            out.info["config_type"] = "strain+rattle"
-        out.info[energy_key] = float(atoms.get_potential_energy())
-        out.arrays[forces_key] = np.asarray(atoms.get_forces(), float)
-        with contextlib.suppress(Exception):  # no stress in the output (ISIF = 0)
-            out.info[stress_key] = np.asarray(atoms.get_stress(voigt=False), float).ravel()
-        frames.append(out)
+        family = _family(sub.name)
+        for step, atoms in enumerate(got):
+            out = atoms.copy()
+            out.calc = None
+            out.info = {"config_type": family, "run": sub.name}
+            if every > 0:
+                out.info["frame"] = max(0, skip) + step * every
+            out.info[energy_key] = float(atoms.get_potential_energy())
+            out.arrays[forces_key] = np.asarray(atoms.get_forces(), float)
+            with contextlib.suppress(Exception):  # no stress in the output (ISIF = 0)
+                out.info[stress_key] = np.asarray(atoms.get_stress(voigt=False), float).ravel()
+            frames.append(out)
+        if every > 0 and len(got) > 1:
+            notes.append(f"{sub.name}: {len(got)} frames")
     if not frames:
         raise TrainingSetError("no finished runs in that folder")
     return Collected(frames, notes)
 
 
+def _has_run(folder: Path) -> bool:
+    if any((folder / n).is_file() for n in ("vasprun.xml", "OUTCAR")):
+        return True
+    # a trajectory file only counts when there are no run folders inside
+    has_subfolders = any(p.is_dir() for p in folder.iterdir())
+    return not has_subfolders and any(
+        any(folder.glob(pattern)) for pattern in ("*.extxyz", "*.xyz", "*.traj")
+    )
+
+
 def split(frames, test_share: float = 0.1, seed: int = 0) -> tuple[list, list]:
     """Train and test sets, the share taken from each config_type (isolated atoms
-    always train)."""
+    always train).
+
+    Frames of one MD run are nearly copies of their neighbours, so a test frame
+    picked at random from a run tests little. Frames carrying the same ``run`` are
+    kept together: with several runs of a kind, whole runs go to the test set (never
+    all of them); with a single run, its last frames do, the ones furthest in time
+    from the training frames."""
     rng = np.random.default_rng(seed)
     by_kind: dict[str, list[int]] = {}
     for k, f in enumerate(frames):
         by_kind.setdefault(f.info.get("config_type", "Default"), []).append(k)
-    test = set()
+    test: set[int] = set()
     for kind, members in by_kind.items():
         if kind == "IsolatedAtom" or len(members) < 2:
             continue
         n = max(1, round(test_share * len(members)))
-        test.update(int(i) for i in rng.choice(members, n, replace=False))
+        runs: dict[object, list[int]] = {}
+        for k in members:
+            runs.setdefault(frames[k].info.get("run", ("frame", k)), []).append(k)
+        if all(len(v) == 1 for v in runs.values()):  # single structures: at random
+            test.update(int(i) for i in rng.choice(members, n, replace=False))
+        elif len(runs) == 1:  # one run: its end
+            test.update(members[-n:])
+        else:  # whole runs
+            keys = list(runs)
+            taken = 0
+            for i in rng.permutation(len(keys))[:-1]:
+                if taken >= n:
+                    break
+                test.update(runs[keys[int(i)]])
+                taken += len(runs[keys[int(i)]])
     train = [f for k, f in enumerate(frames) if k not in test]
     return train, [frames[k] for k in sorted(test)]

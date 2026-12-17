@@ -36,7 +36,9 @@ def _calculator_box() -> QComboBox:
         item.setEnabled(there)
         if not there:  # say where to get it, on the entry that is greyed out
             item.setToolTip(calculators.hint(calculator.key))
-    return box
+    from lumacryst.gui.model_choice import offer_models
+
+    return offer_models(box)
 
 
 class _CalcDialog(QDialog):

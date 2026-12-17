@@ -344,10 +344,15 @@ def test_the_add_ons_window_lists_what_is_there_and_asks_before_installing(windo
 def test_tools_that_need_an_add_on_say_where_to_get_it():
     from lumacryst.analysis import calculators
     from lumacryst.gui.calculate_dialogs import _calculator_box
+    from lumacryst.gui.model_choice import CHOOSE
 
     box = _calculator_box()
     for row in range(box.count()):
         key = box.itemData(row)
+        if key == CHOOSE:  # asks for a model file: greyed out with the hint without MACE
+            if not box.model().item(row).isEnabled():
+                assert "Add-ons" in box.itemText(row)
+            continue
         if not calculators.installed(key):
             assert "Add-ons" in box.itemText(row)
             assert "Add-ons" in box.model().item(row).toolTip()
@@ -2798,7 +2803,7 @@ def test_small_items_of_0_1_1(window, tmp_path):
     assert _wait_until(lambda: vib.job is None, 60.0)
     job.wait(5000)
     assert vib.report is not None and len(vib.report.real) + len(vib.report.imaginary) == 9
-    assert vib.run_button.isEnabled() and "moving atom(s), with emt" in vib.output.toPlainText()
+    assert vib.run_button.isEnabled() and "moving atom(s), with EMT" in vib.output.toPlainText()
     assert job.total == 6 * 3 + 1
     slow = vib.start()
     vib.stop_button.click()

@@ -224,18 +224,16 @@ def evaluate(frames, calculator, reference: str = "REF_") -> Parity:
     """Run ``calculator`` (a key of ``analysis.calculators``, a MACE model file, or a
     function of the atoms that returns a calculator) on frames holding reference
     data, and compare."""
-    from lumacryst.analysis.calculators import make, plain_info
+    from lumacryst.analysis.calculators import is_model, make, model_key, plain_info
     from lumacryst.core.data import Structure
 
     def calc_for(atoms):
         if callable(calculator):
             return calculator(atoms)
-        if str(calculator).endswith(".model") or Path(str(calculator)).is_file():
-            from mace.calculators import MACECalculator
-
-            return MACECalculator(model_paths=str(calculator), device="cpu",
-                                  default_dtype="float64")  # fmt: skip
-        return make(calculator, Structure.from_ase(atoms))
+        key = str(calculator)
+        if not is_model(key) and (key.endswith(".model") or Path(key).is_file()):
+            key = model_key(key)  # loaded once, not once per frame
+        return make(key, Structure.from_ase(atoms))
 
     out = []
     for f in frames:

@@ -116,13 +116,26 @@ is the smallest repeat at least 8 Å across. The default recipe:
 | shear | 6 cells, each with a random symmetric strain within ±2 % |
 | rattle | Random displacements of 2 %, 5 % and 10 % of the nearest-neighbour distance, 4 cells each |
 | strain+rattle | 6 cells, a random ±2 % strain and 5 % displacements |
-| vacancy | One vacancy on each symmetry-distinct site, as made and rattled twice |
+| vacancy | One vacancy on each symmetry-distinct site, as made and rattled twice. A disordered cell (more than 12 distinct sites, such as a random alloy) gets 2 vacancies per element instead of one per atom |
 | surface | (100), (110), (111) for a cubic crystal, otherwise (001), (100), (110): at least 8 Å thick with 12 Å of vacuum, as cut and rattled |
 | isolated atoms | Each element alone in a 15 Å box: MACE takes its reference energies E0 from these |
 
-Three more families can be ticked:
+Four more families can be ticked:
 
 - *substitution*: type `host guest share`, for example `Ni Cr 0.1`;
+- *random alloy*: for high-entropy and other concentrated alloys. Type a range in
+  atomic per cent for each element under **Random alloy**, for example
+  `Nb 5-35 Mo 5-35 Ta 5-35 W 5-35`, and how many compositions to make (30 by
+  default). Typing a range ticks the family. Each composition is drawn inside the
+  ranges and adds up to 100 %; a third of them sit at the edges, every element in
+  turn at its largest share and another at its smallest. The atoms go at random on
+  the open lattice (open bcc W for a refractory alloy; for a compound, only the
+  sites of the elements you name), and the cell's volume follows Vegard's law.
+  Each composition gives four structures: as made, rattled, strained and rattled,
+  and with one vacancy. With *surface* ticked, each surface is also made at two of
+  the compositions (`alloy surface`). A potential does not need every composition
+  of your screening range: it learns local environments, and these cells cover
+  the environments the range holds;
 - *grain boundary*: the Σ5 (310) boundary, cubic crystals only;
 - *md*: snapshots of a short run at the temperatures you type, with a built-in
   calculator.
@@ -139,13 +152,33 @@ have finished, *Collect Runs…* reads each folder's `vasprun.xml`, `OUTCAR` or
 extended-XYZ result into `collected.extxyz`. Each structure keeps its family as
 `config_type`, with `REF_energy`, `REF_forces` and `REF_stress`.
 
+Runs of your own can be collected the same way, for example ab initio MD of a molten
+salt or of a salt against a metal slab: put each run in its own folder (its name
+becomes the `config_type`, e.g. `flinak_900K`) and set **Collect every** to take
+every Nth frame of each run, after leaving out the first frames (equilibration).
+With *last frame only* each folder gives one structure, as for the single points.
+
 **2. Dynamics → Training Files** splits the collected set into training and test structures.
 *Test share* is taken from each config type separately, and isolated atoms always
-go to training. It then writes:
+go to training. Frames of one MD run are nearly copies of each other, so they are
+kept together: with several runs of a kind, whole runs go to the test set; with a
+single run, its last frames do. It then writes:
 
 - for **MACE**: `train.xyz`, `test.xyz` and `train.sh`. The script runs
   `mace_run_train` with the reference keys, `--E0s=isolated` and the model size
   chosen (small, medium or large), then `mace_eval_configs` on the test set.
+- **Start from**: *Train from scratch*, or fine-tune a foundation model that already
+  knows the periodic table: MACE-MP-0 (small, medium, large), MACE-MPA-0,
+  MACE-OMAT-0, MACE-MATPES (PBE or r2SCAN), or a model file of your own. Fine-tuning
+  needs far less data and fewer epochs (100 is offered), and is the usual choice
+  for systems with many elements, such as an alloy in a molten salt. The model
+  size and cutoff are then the foundation model's. With *multihead* ticked (MACE's
+  default) your data trains a head of its own while replayed foundation data keeps
+  the model from forgetting the rest; it is used for the models whose replay data
+  MACE knows (MACE-MP-0, OMAT, MATPES) and plain fine-tuning otherwise. MACE
+  downloads the model, and the replay data (several GB), the first time:
+  `train.sh` says how to fetch the model on a login node when the GPU nodes have
+  no internet. Check the licence of the foundation model you choose.
 - for **NEP**: `train.xyz` and `test.xyz` in GPUMD's format, with the virial in eV
   (positive when compressed), `nep.in` and `train.sh` running `nep`.
 
@@ -169,6 +202,13 @@ poor on surfaces says so. The predictions can come from:
 - *Read NEP Output…*: GPUMD's `energy_test.out`, `force_test.out` and
   `virial_test.out`;
 - *Evaluate on a Test Set…*: a built-in calculator or a MACE model file run here.
+
+A model you trained can also be used in the app: every calculator list (Quick Relax,
+Vibrations, Phonons, Run MD, the genetic searches, Soft Modes and the surface
+tools) has **A MACE model file…** and the model files used lately. A model is
+refused for elements it was not trained on, and every report names it and repeats
+that it is only as good as its training data. From a terminal:
+`lumacryst md POSCAR --calculator my.model`.
 
 *Learning Curve…* plots the errors against epoch or generation, from MACE's
 `results/*_train.txt` or GPUMD's `loss.out`.

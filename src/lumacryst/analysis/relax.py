@@ -30,6 +30,7 @@ from lumacryst.analysis.calculators import (
     CalculatorError,
     caveat,
     device_note,
+    display_name,
     make,
     plain_info,
 )
@@ -79,7 +80,7 @@ class RelaxReport:
 
     def text(self) -> str:
         lines = [
-            f"{self.optimiser.upper()} with {self.calculator}: "
+            f"{self.optimiser.upper()} with {display_name(self.calculator)}: "
             f"{self.steps} step(s), "
             + (
                 "converged"

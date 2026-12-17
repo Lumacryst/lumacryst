@@ -645,6 +645,9 @@ class GeneticWindow(_FigureWindow):
         self.calculator = QComboBox()
         for c in calculators.available():
             self.calculator.addItem(c.name, c.key)
+        from lumacryst.gui.model_choice import offer_models
+
+        offer_models(self.calculator)
         self.population = _whole(4, 200, 20)
         self.generations = _whole(1, 1000, 30)
         self.mutation = _spin(0.0, 1.0, 0.3, 0.05)
@@ -741,6 +744,9 @@ class AdlayerSearchWindow(_FigureWindow):
         self.calculator = QComboBox()
         for c in calculators.available():
             self.calculator.addItem(c.name, c.key)
+        from lumacryst.gui.model_choice import offer_models
+
+        offer_models(self.calculator)
         self.population = _whole(4, 200, 16)
         self.generations = _whole(1, 1000, 25)
         self.relax = QCheckBox("Relax the adsorbates of each candidate (much slower)")

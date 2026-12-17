@@ -60,6 +60,9 @@ class PhononWindow(QWidget):
             there = calculators.installed(c.key)
             self.calculator.addItem(c.name if there else f"{c.name} (Help → Add-ons)", c.key)
             self.calculator.model().item(self.calculator.count() - 1).setEnabled(there)
+        from lumacryst.gui.model_choice import offer_models
+
+        offer_models(self.calculator)
         form = QFormLayout()
         form.addRow("Supercell", cells)
         form.addRow("Displacement", self.amplitude)

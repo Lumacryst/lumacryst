@@ -29,7 +29,7 @@ from pathlib import Path
 
 import numpy as np
 
-from lumacryst.analysis.calculators import CalculatorError, caveat, make, plain_info
+from lumacryst.analysis.calculators import CalculatorError, caveat, display_name, make, plain_info
 from lumacryst.core.cancel import Cancelled
 
 log = logging.getLogger(__name__)
@@ -146,7 +146,7 @@ class MDReport:
     def text(self) -> str:
         s = self.settings
         lines = [
-            f"{ENSEMBLES[s.ensemble].split(':')[0]} with {s.calculator}: "
+            f"{ENSEMBLES[s.ensemble].split(':')[0]} with {display_name(s.calculator)}: "
             f"{self.steps_done} step(s) of {s.timestep:g} fs = {self.length_ps:.3f} ps, "
             f"{self.frames} frame(s)" + (" (stopped early)" if self.stopped else ""),
         ]

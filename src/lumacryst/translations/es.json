@@ -2081,5 +2081,19 @@
  "Recover unsaved tabs": "Recuperar las pestañas sin guardar",
  "could not recover %s: %s": "no se pudo recuperar %s: %s",
  "could not keep a recovery copy of %s: %s": "no se pudo guardar una copia de recuperación de %s: %s",
- "Install an add-on": "Instalar un complemento"
+ "Install an add-on": "Instalar un complemento",
+ "A model you trained (Dynamics → ML Potentials), as a .model file": "Un modelo que ha entrenado (Dinámica → Potenciales ML), como archivo .model",
+ "Atomic per cent per element (a single number fixes it). Each random-alloy cell gets its own composition inside these ranges, on the open lattice": "Porcentaje atómico por elemento (un solo número lo fija). Cada celda de aleación aleatoria recibe su propia composición dentro de estos intervalos, sobre la red abierta",
+ "Collect every": "Recoger cada",
+ "Fine-tune a model file…": "Ajustar un archivo de modelo…",
+ "For your own MD runs (ab initio MD of a melt, an interface): take every Nth frame of each run instead of its last one": "Para sus propias simulaciones de MD (MD ab initio de un fundido, de una interfaz): tomar uno de cada N fotogramas de cada simulación en lugar del último",
+ "Frames to leave out at the start of each run (equilibration)": "Fotogramas que se omiten al inicio de cada simulación (equilibrado)",
+ "How many compositions; each gives four structures": "Cuántas composiciones; cada una da cuatro estructuras",
+ "Random alloy": "Aleación aleatoria",
+ "Start from": "Partir de",
+ "Start from a foundation model that already knows the periodic table: far less data and fewer epochs than training from scratch, the usual choice for many elements": "Partir de un modelo fundacional que ya conoce la tabla periódica: muchos menos datos y épocas que entrenar desde cero; la opción habitual con muchos elementos",
+ "Train from scratch": "Entrenar desde cero",
+ "Your data trains a head of its own while replayed foundation data keeps the rest from being forgotten; MACE downloads that data the first time": "Sus datos entrenan una cabeza propia mientras los datos fundacionales repetidos evitan que se olvide el resto; MACE descarga esos datos la primera vez",
+ "e.g. Nb 5-35 Mo 5-35 Ta 5-35 W 5-35": "p. ej. Nb 5-35 Mo 5-35 Ta 5-35 W 5-35",
+ "multihead (keeps what the model knew)": "multicabeza (conserva lo que el modelo sabía)"
 }

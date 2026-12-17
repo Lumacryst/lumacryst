@@ -2081,5 +2081,19 @@
  "Recover unsaved tabs": "Nicht gespeicherte Tabs wiederherstellen",
  "could not recover %s: %s": "%s konnte nicht wiederhergestellt werden: %s",
  "could not keep a recovery copy of %s: %s": "keine Wiederherstellungskopie von %s möglich: %s",
- "Install an add-on": "Ein Add-on installieren"
+ "Install an add-on": "Ein Add-on installieren",
+ "A model you trained (Dynamics → ML Potentials), as a .model file": "Ein selbst trainiertes Modell (Dynamik → ML-Potentiale) als .model-Datei",
+ "Atomic per cent per element (a single number fixes it). Each random-alloy cell gets its own composition inside these ranges, on the open lattice": "Atomprozent je Element (eine einzelne Zahl legt es fest). Jede Zelle der Zufallslegierung erhält eine eigene Zusammensetzung innerhalb dieser Bereiche, auf dem geöffneten Gitter",
+ "Collect every": "Sammeln alle",
+ "Fine-tune a model file…": "Eine Modelldatei feinabstimmen…",
+ "For your own MD runs (ab initio MD of a melt, an interface): take every Nth frame of each run instead of its last one": "Für eigene MD-Läufe (Ab-initio-MD einer Schmelze, einer Grenzfläche): jedes N-te Bild jedes Laufs statt nur des letzten nehmen",
+ "Frames to leave out at the start of each run (equilibration)": "Bilder, die am Anfang jedes Laufs ausgelassen werden (Äquilibrierung)",
+ "How many compositions; each gives four structures": "Wie viele Zusammensetzungen; jede ergibt vier Strukturen",
+ "Random alloy": "Zufallslegierung",
+ "Start from": "Ausgehend von",
+ "Start from a foundation model that already knows the periodic table: far less data and fewer epochs than training from scratch, the usual choice for many elements": "Von einem Foundation-Modell ausgehen, das das Periodensystem bereits kennt: weit weniger Daten und Epochen als ein Training von Grund auf, die übliche Wahl bei vielen Elementen",
+ "Train from scratch": "Von Grund auf trainieren",
+ "Your data trains a head of its own while replayed foundation data keeps the rest from being forgotten; MACE downloads that data the first time": "Ihre Daten trainieren einen eigenen Kopf, während wiederholte Foundation-Daten verhindern, dass der Rest vergessen wird; MACE lädt diese Daten beim ersten Mal herunter",
+ "e.g. Nb 5-35 Mo 5-35 Ta 5-35 W 5-35": "z. B. Nb 5-35 Mo 5-35 Ta 5-35 W 5-35",
+ "multihead (keeps what the model knew)": "Multihead (behält, was das Modell wusste)"
 }
