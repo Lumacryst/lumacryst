@@ -272,9 +272,9 @@ def write(atoms, folder, settings: CascadeSettings) -> CascadeInputs:
     write_lammps_data(buffer, atoms, specorder=order, masses=True, velocities=True,
                       units="metal", atom_style="atomic")  # fmt: skip
     data_path = folder / DATA_NAME
-    data_path.write_text(buffer.getvalue())
+    data_path.write_text(buffer.getvalue(), encoding="utf-8", newline="\n")
     script_path = folder / SCRIPT_NAME
-    script_path.write_text(text)
+    script_path.write_text(text, encoding="utf-8", newline="\n")
     if not settings.stopping_table.strip():
         notes.append(
             "no electronic stopping: above a few keV most studies include it "

@@ -708,6 +708,16 @@ def standard_commands() -> list[Command]:
           "Frenkel pairs through a cascade, the sizes of the vacancy and interstitial "
           "clusters, and displacements per atom by NRT and arc-dpa (R38, R39, R40)",
           size="large"),
+        C("dyn.ml_set", "Training Set", "Dynamics", "ML Potentials", "database",
+          "Structures to train a machine-learned potential on, built from the open crystal "
+          "(strained, rattled, vacancies, surfaces), with DFT inputs for each and the "
+          "finished runs collected (R01)", CELL, size="large"),
+        C("dyn.ml_files", "Training Files", "Dynamics", "ML Potentials", "graduation-cap",
+          "Training files and batch scripts for MACE and GPUMD's NEP, and the files that "
+          "run a trained model in LAMMPS or GPUMD (R02)", size="small"),
+        C("dyn.ml_errors", "Model Errors", "Dynamics", "ML Potentials", "target",
+          "How a trained potential reproduces its reference: energy, force and stress "
+          "parity, errors per structure type, and the learning curve (R03)", size="small"),
         C("dyn.runlog", "Run Log", "Dynamics", "Plots", "chart-line",
           "Energy, temperature and pressure against time, from an OSZICAR or a LAMMPS "
           "log (M12)", size="large"),

@@ -3106,3 +3106,50 @@ def test_soft_mode_window_follows_a_mode(window):
     finally:
         sm._calculator = original
         window.phonon_window = None
+
+
+def test_ml_potentials_window(window, tmp_path):
+    from ase.build import bulk
+    from ase.io import write
+
+    from lumacryst.core.data import DataCollection, Structure
+    from lumacryst.pipeline.document import Document
+    from test_ml_potentials import _fake_runs
+
+    cu = bulk("Cu", "fcc", a=3.61, cubic=True)
+    doc = Document.from_data(DataCollection(structure=Structure.from_ase(cu), source="Cu"), "Cu")
+    window.activate(doc, "Cu")
+    w = window.show_ml_potentials("set")
+    assert w.tabs.currentIndex() == 0
+    for k in range(w.families.count()):  # a small set for the test
+        item = w.families.item(k)
+        keep = item.data(Qt.ItemDataRole.UserRole) in ("equilibrium", "volume", "isolated")
+        item.setCheckState(Qt.CheckState.Checked if keep else Qt.CheckState.Unchecked)
+    assert w.generate() is not None and "volume: 8" in w.set_summary.toPlainText()
+    runs = tmp_path / "runs"
+    assert len(w.write_inputs(runs)) == 10 and (runs / "recipe.json").is_file()
+    _fake_runs(w.training, runs)
+    assert w.collect_runs(runs) is not None and (runs / "collected.extxyz").is_file()
+    window.show_ml_potentials("files")
+    assert w.tabs.currentIndex() == 1
+    w.scheduler.setCurrentIndex(1)  # SLURM
+    assert w.write_training(tmp_path / "mace") is not None
+    assert (tmp_path / "mace" / "job.sh").is_file()
+    w.code.setCurrentIndex(1)  # NEP
+    assert w.write_training(tmp_path / "nep") is not None
+    w.run_kind.setCurrentIndex(1)
+    w.model_path.setText("nep.txt")
+    assert w.write_run(tmp_path / "run") is not None
+    frames = []
+    for f in w.collected:
+        g = f.copy()
+        g.info = dict(f.info)
+        g.arrays["REF_forces"] = f.arrays["REF_forces"]
+        g.info["MACE_energy"] = f.info["REF_energy"] + 0.001 * len(f)
+        g.arrays["MACE_forces"] = f.arrays["REF_forces"]
+        frames.append(g)
+    write(tmp_path / "pred.xyz", frames, format="extxyz", write_results=False)
+    window.show_ml_potentials("errors")
+    p = w.read_predictions(tmp_path / "pred.xyz")
+    assert p is not None and p.energy.stats()["rmse"] == pytest.approx(1.0, abs=1e-6)
+    assert len(w.figure.axes) >= 2

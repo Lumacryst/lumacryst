@@ -1,0 +1,235 @@
+"""Machine-learned potentials: training set (R01), training files (R02), errors (R03)."""
+
+from __future__ import annotations
+
+import json
+
+import numpy as np
+import pytest
+from ase.build import bulk
+from ase.calculators.emt import EMT
+from ase.calculators.singlepoint import SinglePointCalculator
+from ase.io import read, write
+
+from lumacryst.analysis import ml_errors as me
+from lumacryst.builders import training_set as ts
+from lumacryst.io import ml_training as mt
+
+
+@pytest.fixture(scope="module")
+def copper():
+    return bulk("Cu", "fcc", a=3.61, cubic=True)
+
+
+@pytest.fixture(scope="module")
+def default_set(copper):
+    return ts.generate(copper)
+
+
+def test_default_recipe_families_and_sizes(default_set):
+    counts = default_set.counts()
+    expected = {"equilibrium": 1, "volume": 8, "shear": 6, "rattle": 12, "strain+rattle": 6,
+                "vacancy": 3, "surface": 6, "IsolatedAtom": 1}  # fmt: skip
+    assert counts == expected
+    assert default_set.supercell == (3, 3, 3)
+    assert all(len(f) <= 200 for f in default_set.frames)
+    for f in default_set.frames:
+        assert set(f.arrays) == {"numbers", "positions"} and f.calc is None
+
+
+def test_strains_rattles_and_vacancies_are_what_they_say(copper, default_set):
+    v0 = copper.repeat((3, 3, 3)).get_volume()
+    volumes = sorted(f.get_volume() / v0 for f in default_set.frames
+                     if f.info["config_type"] == "volume")  # fmt: skip
+    expected = sorted((1 + s) ** 3 for s in (-0.04, -0.03, -0.02, -0.01, 0.01, 0.02, 0.03, 0.04))
+    assert np.allclose(volumes, expected)
+    ref = copper.repeat((3, 3, 3)).positions
+    nn = 3.61 / np.sqrt(2)
+    for fraction in (0.02, 0.05, 0.10):
+        moves = np.concatenate([f.positions - ref for f in default_set.frames
+                                if f.info["config_type"] == "rattle"
+                                and f.info["sigma"] == round(fraction * nn, 4)])  # fmt: skip
+        assert moves.std() == pytest.approx(fraction * nn, rel=0.1)
+    holes = [f for f in default_set.frames if f.info["config_type"] == "vacancy"]
+    assert all(len(f) == 107 for f in holes)
+    surfaces = [f for f in default_set.frames if f.info["config_type"] == "surface"]
+    assert {f.info["miller"] for f in surfaces} == {"100", "110", "111"}
+    for slab in surfaces:
+        z = slab.positions @ (np.cross(slab.cell[0], slab.cell[1])
+                              / np.linalg.norm(np.cross(slab.cell[0], slab.cell[1])))  # fmt: skip
+        assert slab.cell.lengths()[2] - np.ptp(z) == pytest.approx(12.0, abs=0.6)
+    lone = next(f for f in default_set.frames if f.info["config_type"] == "IsolatedAtom")
+    assert len(lone) == 1 and np.allclose(lone.cell.lengths(), 15.0)
+
+
+def test_seed_makes_it_reproducible(copper):
+    a = ts.generate(copper, ts.Recipe(families=("rattle",), seed=3))
+    b = ts.generate(copper, ts.Recipe(families=("rattle",), seed=3))
+    c = ts.generate(copper, ts.Recipe(families=("rattle",), seed=4))
+    assert all(np.allclose(x.positions, y.positions) for x, y in zip(a.frames, b.frames,
+                                                                    strict=True))  # fmt: skip
+    assert not np.allclose(a.frames[0].positions, c.frames[0].positions)
+
+
+def test_substitutions_and_limits(copper):
+    t = ts.generate(copper, ts.Recipe(families=("substitution",),
+                                      substitutions=(("Cu", "Ni", 0.25),)))  # fmt: skip
+    symbols = t.frames[0].get_chemical_symbols()
+    assert symbols.count("Ni") == 27 and len(t.frames) == 2
+    small = ts.generate(copper, ts.Recipe(families=("equilibrium", "isolated"), max_atoms=50))
+    assert small.counts() == {"IsolatedAtom": 1} and any("limit" in n for n in small.notes)
+    with pytest.raises(ts.TrainingSetError, match="unknown"):
+        ts.generate(copper, ts.Recipe(families=("bogus",)))
+
+
+def _fake_runs(training, folder):
+    """Each structure's folder gets an EMT 'run' in extended XYZ, as a stand-in."""
+    for k, atoms in enumerate(training.frames):
+        x = atoms.copy()
+        x.calc = EMT()
+        results = {"energy": x.get_potential_energy(), "forces": x.get_forces(),
+                   "stress": x.get_stress()}  # fmt: skip
+        x.calc = SinglePointCalculator(x, **results)
+        name = atoms.info["config_type"].replace(" ", "_").replace("+", "_")
+        sub = folder / f"{k:04d}_{name}"
+        sub.mkdir(parents=True, exist_ok=True)
+        write(sub / "result.extxyz", x)
+
+
+def test_dft_folders_collect_and_split(copper, tmp_path):
+    t = ts.generate(copper, ts.Recipe(families=("equilibrium", "volume", "isolated")))
+    written = ts.write_dft(t, tmp_path)
+    assert len(written) == len(t.frames)
+    assert all((p / "INCAR").is_file() and (p / "POSCAR").is_file() for p in written)
+    assert "NSW = 0" in (written[0] / "INCAR").read_text().replace("  ", " ")
+    assert len(read(tmp_path / "structures.extxyz", index=":")) == len(t.frames)
+    _fake_runs(t, tmp_path)
+    (tmp_path / "9999_unfinished").mkdir()
+    got = ts.collect(tmp_path)
+    assert len(got.frames) == len(t.frames) and any("unfinished" in n for n in got.notes)
+    first = got.frames[0]
+    assert {"REF_energy", "REF_stress", "config_type"} <= set(first.info)
+    assert first.arrays["REF_forces"].shape == (len(first), 3)
+    train, test = ts.split(got.frames, 0.25)
+    assert len(test) == 2 and all(f.info["config_type"] == "volume" for f in test)
+    assert any(f.info["config_type"] == "IsolatedAtom" for f in train)
+
+
+@pytest.fixture(scope="module")
+def collected(copper, tmp_path_factory):
+    folder = tmp_path_factory.mktemp("runs")
+    t = ts.generate(copper, ts.Recipe(families=("equilibrium", "volume", "rattle",
+                                                "isolated")))  # fmt: skip
+    _fake_runs(t, folder)
+    return ts.collect(folder).frames
+
+
+def test_mace_files(collected, tmp_path):
+    from lumacryst.io.jobscripts import JobSpec
+
+    train, test = ts.split(collected, 0.2)
+    job = JobSpec(scheduler="slurm", gpus_per_node=1, partition="gpu")
+    written = mt.write_mace(train, test, tmp_path, mt.MaceSettings(size="small", epochs=50), job)
+    script = (tmp_path / "train.sh").read_text()
+    for flag in ("--energy_key=REF_energy", "--forces_key=REF_forces", "--stress_key=REF_stress",
+                 "--E0s=isolated", "--hidden_irreps='64x0e'", "--max_num_epochs=50",
+                 "--start_swa=40", "mace_eval_configs --configs=test.xyz"):  # fmt: skip
+        assert flag in script
+    job = (tmp_path / "job.sh").read_text()
+    assert "#SBATCH --gpus-per-node=1" in job and "bash train.sh" in job
+    assert "#SBATCH --ntasks-per-node=1" in job
+    back = read(tmp_path / "train.xyz", index=":")
+    assert len(back) == len(train) and "REF_energy" in back[0].info
+    assert "REF_forces" in back[1].arrays
+    assert [p.name for p in written.files][:2] == ["train.xyz", "test.xyz"]
+
+
+def test_nep_files_and_virial_sign(collected, tmp_path):
+    train, test = ts.split(collected, 0.2)
+    written = mt.write_nep(train, test, tmp_path, mt.NepSettings(cutoff=(5.0, 4.0)))
+    assert "type        1 Cu" in (tmp_path / "nep.in").read_text()
+    assert any("isolated" in n for n in written.notes)
+    lines = (tmp_path / "train.xyz").read_text().splitlines()
+    n = int(lines[0])
+    assert "properties=species:S:1:pos:R:3:force:R:3" in lines[1]
+    words = dict(w.split("=", 1) for w in lines[1].replace('"', "").replace(
+        "lattice=", "lattice=").split(" ") if "=" in w)  # fmt: skip
+    first = next(f for f in train if len(f) > 1)
+    assert float(words["energy"]) == pytest.approx(first.info["REF_energy"])
+    assert len(lines[2].split()) == 7 and len(lines) >= n + 2
+    # compressed copper: GPUMD's virial is positive when compressed
+    squeezed = next(f for f in collected if f.info["config_type"] == "volume"
+                    and f.get_volume() < 0.95 * first.get_volume())  # fmt: skip
+    text = mt.nep_frame(squeezed)
+    virial = [float(x) for x in text.splitlines()[1].split('virial="')[1].split('"')[0].split()]
+    assert virial[0] > 0 and virial[4] > 0 and virial[8] > 0
+    assert np.allclose(virial[0], -squeezed.get_volume() * squeezed.info["REF_stress"][0])
+
+
+def test_run_files(copper, tmp_path):
+    from lumacryst.io.jobscripts import JobSpec
+
+    script, data = mt.lammps_run(copper, "mace", "cu.model-lammps.pt", ["Cu"])
+    assert "pair_style    mace no_domain_decomposition" in script
+    assert "pair_coeff    * * cu.model-lammps.pt Cu" in script and "1 atom types" in data
+    nep, _ = mt.lammps_run(copper, "nep", "nep.txt", ["Cu"])
+    assert "pair_style    nep nep.txt" in nep
+    with pytest.raises(mt.TrainingFilesError, match="does not know"):
+        mt.lammps_run(copper, "nep", "nep.txt", ["Ni"])
+    w = mt.write_run(copper, tmp_path, "gpumd", "nep.txt", job=JobSpec(gpus_per_node=1))
+    assert (tmp_path / "run.in").read_text().startswith("potential     nep.txt")
+    assert "gpumd" in (tmp_path / "job.sh").read_text() and len(w.files) == 3
+
+
+def test_parity_from_predictions_with_known_errors(collected, tmp_path):
+    rng = np.random.default_rng(1)
+    frames = []
+    for f in collected:
+        g = f.copy()
+        g.info = dict(f.info)
+        g.arrays["REF_forces"] = f.arrays["REF_forces"]
+        g.info["MACE_energy"] = f.info["REF_energy"] + 0.002 * len(f)  # +2 meV/atom
+        g.arrays["MACE_forces"] = f.arrays["REF_forces"] + rng.normal(0, 0.05, (len(f), 3))
+        if "REF_stress" in f.info:
+            g.info["MACE_stress"] = np.asarray(f.info["REF_stress"]) + 0.001
+        frames.append(g)
+    write(tmp_path / "pred.xyz", frames, format="extxyz", write_results=False)
+    p = me.from_extxyz(tmp_path / "pred.xyz")
+    assert p.energy.stats()["rmse"] == pytest.approx(2.0, abs=1e-6)
+    assert p.forces.stats()["rmse"] == pytest.approx(50.0, rel=0.05)
+    assert p.stress.stats()["mae"] == pytest.approx(0.160218, rel=1e-4)
+    assert "by config_type" in p.summary() and "rattle" in p.summary()
+    exact = me.evaluate([f for f in collected if len(f) > 1][:3], "emt")
+    assert exact.energy.stats()["max"] < 1e-6 and exact.forces.stats()["max"] < 1e-3
+
+
+def test_parity_from_gpumd_and_learning_curves(tmp_path):
+    (tmp_path / "test.xyz").write_text(
+        '2\nenergy=-1 lattice="3 0 0 0 3 0 0 0 3" config_type=bulk '
+        "properties=species:S:1:pos:R:3:force:R:3\nCu 0 0 0 0 0 0\nCu 1.5 1.5 1.5 0 0 0\n"
+        '1\nenergy=-1 lattice="3 0 0 0 3 0 0 0 3" config_type=surface_slab '
+        "properties=species:S:1:pos:R:3:force:R:3\nCu 0 0 0 0 0 0\n"
+    )
+    np.savetxt(tmp_path / "energy_test.out", [[-3.01, -3.0], [-2.5, -2.52]])
+    np.savetxt(tmp_path / "force_test.out", [[0.1, 0, 0, 0.0, 0, 0]] * 3)
+    np.savetxt(tmp_path / "virial_test.out", [[0.1] * 6 + [0.12] * 6, [0.0] * 6 + [-1e6] * 6])
+    p = me.from_gpumd(tmp_path)
+    assert p.energy.stats()["rmse"] == pytest.approx(np.sqrt((10**2 + 20**2) / 2))
+    assert set(p.energy.kinds) == {"bulk", "surface slab"}
+    assert p.forces.stats()["n"] == 9 and p.stress.stats()["n"] == 6
+    assert p.stress.stats()["mae"] == pytest.approx(20.0)
+    loss = ("# version 1\n# generation total L1 L2 ...\n"
+            "100 1 0.1 0.1 0.01 0.1 0.02 0.012 0.11 0.03\n"
+            "200 0.5 0.1 0.1 0.005 0.08 0.01 0.006 0.09 0.02\n")  # fmt: skip
+    (tmp_path / "loss.out").write_text(loss)
+    curve = me.learning_curve(tmp_path)
+    assert curve.label == "generation" and curve.series["energy, test"][-1] == 0.006
+    results = tmp_path / "mace" / "results"
+    results.mkdir(parents=True)
+    lines = [{"mode": "opt", "epoch": 0, "loss": 1.0},
+             {"mode": "eval", "epoch": 0, "rmse_e_per_atom": 0.05, "rmse_f": 0.2},
+             {"mode": "eval", "epoch": 10, "rmse_e_per_atom": 0.01, "rmse_f": 0.08}]  # fmt: skip
+    (results / "model_run-1_train.txt").write_text("\n".join(json.dumps(x) for x in lines))
+    curve = me.learning_curve(tmp_path / "mace")
+    assert curve.label == "epoch" and list(curve.x) == [0, 10]
+    assert curve.series["rmse_f"][-1] == 0.08
