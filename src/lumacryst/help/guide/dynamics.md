@@ -98,3 +98,77 @@ that the energy is already the damage energy. The threshold energy E_d and the
 arc-dpa constants b and c are filled in for Fe, Ni, Cu, Pd, W and Pt and can be
 typed for anything else. E_d differs between sources, so check the value for your
 material.
+
+## Machine-learned potentials
+
+*From version 0.1.1.* The ML Potentials group of the Dynamics tab helps with three steps
+of making a potential such as MACE or NEP. Its three tools open one window, a page
+each. Nothing is trained inside LumaCryst: training needs a GPU node, so the window
+writes the files and scripts to run there.
+
+**1. Dynamics → Training Set** builds the structures from the open bulk crystal. Its supercell
+is the smallest repeat at least 8 Å across. The default recipe:
+
+| Family | What is made |
+|---|---|
+| equilibrium | The supercell as it is |
+| volume | Isotropic strains from −4 % to +4 % (linear), 8 cells |
+| shear | 6 cells, each with a random symmetric strain within ±2 % |
+| rattle | Random displacements of 2 %, 5 % and 10 % of the nearest-neighbour distance, 4 cells each |
+| strain+rattle | 6 cells, a random ±2 % strain and 5 % displacements |
+| vacancy | One vacancy on each symmetry-distinct site, as made and rattled twice |
+| surface | (100), (110), (111) for a cubic crystal, otherwise (001), (100), (110): at least 8 Å thick with 12 Å of vacuum, as cut and rattled |
+| isolated atoms | Each element alone in a 15 Å box: MACE takes its reference energies E0 from these |
+
+Three more families can be ticked:
+
+- *substitution*: type `host guest share`, for example `Ni Cr 0.1`;
+- *grain boundary*: the Σ5 (310) boundary, cubic crystals only;
+- *md*: snapshots of a short run at the temperatures you type, with a built-in
+  calculator.
+
+Structures above *Largest structure* (200 atoms) are left out, and the summary
+names them. The same seed always gives the same set. *Open as Frames* shows the set
+as one multi-frame tab, so you can look through it.
+
+*Write DFT Inputs…* writes one single-point VASP folder per structure
+(`0000_equilibrium`, `0001_volume`, …), all with the same settings so the energies
+can be compared. The POTCARs come from your library, set in
+**Electronic → VASP Inputs**. The folder also gets `structures.extxyz` and `recipe.json`. When the runs
+have finished, *Collect Runs…* reads each folder's `vasprun.xml`, `OUTCAR` or
+extended-XYZ result into `collected.extxyz`. Each structure keeps its family as
+`config_type`, with `REF_energy`, `REF_forces` and `REF_stress`.
+
+**2. Dynamics → Training Files** splits the collected set into training and test structures.
+*Test share* is taken from each config type separately, and isolated atoms always
+go to training. It then writes:
+
+- for **MACE**: `train.xyz`, `test.xyz` and `train.sh`. The script runs
+  `mace_run_train` with the reference keys, `--E0s=isolated` and the model size
+  chosen (small, medium or large), then `mace_eval_configs` on the test set.
+- for **NEP**: `train.xyz` and `test.xyz` in GPUMD's format, with the virial in eV
+  (positive when compressed), `nep.in` and `train.sh` running `nep`.
+
+With a scheduler chosen, `job.sh` is a SLURM or PBS script that runs `train.sh`
+once (see [Job Script](electronic.md)). *Write Run Files…* writes the files for an
+NVT run of the open structure with a trained model:
+
+- LAMMPS with `pair_style mace` (the model converted with MACE's
+  `create_lammps_model.py`);
+- LAMMPS with `pair_style nep` (NEP_CPU);
+- GPUMD (`run.in` and `model.xyz`).
+
+Atom types follow the element order of the training set.
+
+**3. Dynamics → Model Errors** compares the potential's energies per atom, force components
+and stresses with the reference values. It gives RMSE, MAE, the largest error and
+R², overall and for each config type, so a potential that is good on the bulk and
+poor on surfaces says so. The predictions can come from:
+
+- *Read Predictions…*: the extended-XYZ file `mace_eval_configs` writes;
+- *Read NEP Output…*: GPUMD's `energy_test.out`, `force_test.out` and
+  `virial_test.out`;
+- *Evaluate on a Test Set…*: a built-in calculator or a MACE model file run here.
+
+*Learning Curve…* plots the errors against epoch or generation, from MACE's
+`results/*_train.txt` or GPUMD's `loss.out`.

@@ -4257,6 +4257,18 @@ class MainWindow(QMainWindow):
         window.raise_()
         return window
 
+    def show_ml_potentials(self, page: str = "set"):
+        """Training set, training files and model errors (R01-R03)."""
+        from lumacryst.gui.ml_windows import MLPotentialsWindow
+
+        if getattr(self, "ml_window", None) is None:
+            self.ml_window = MLPotentialsWindow(self)
+        self.ml_window.set_data(self.data)
+        self.ml_window.show_page(page)
+        self.ml_window.show()
+        self.ml_window.raise_()
+        return self.ml_window
+
     def show_soft_modes(self):
         """Follow an imaginary phonon (R19)."""
         return self._lattice_dynamics_window("soft_mode_window", "SoftModeWindow")
@@ -5880,6 +5892,9 @@ class MainWindow(QMainWindow):
         r.bind("surface.step_paths", self.show_step_paths)
         r.bind("elec.soft_modes", self.show_soft_modes)
         r.bind("elec.tc", self.show_tc)
+        r.bind("dyn.ml_set", lambda: self.show_ml_potentials("set"))
+        r.bind("dyn.ml_files", lambda: self.show_ml_potentials("files"))
+        r.bind("dyn.ml_errors", lambda: self.show_ml_potentials("errors"))
         r.bind("surface.adsorption_energy", self.show_adsorption_energy)
         r.bind("surface.phase_diagram", self.show_surface_phases)
         r.bind("surface.hydrogen_electrode", self.show_hydrogen_electrode)

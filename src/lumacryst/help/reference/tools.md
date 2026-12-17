@@ -2,7 +2,7 @@
 
 # Every tool
 
-All 260 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
+All 263 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
 
 Tools that cannot be used on what is open are greyed out; their tooltip says what they need. **Ctrl+K** (Find Tool) searches all of them by name.
 
@@ -504,6 +504,14 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 | **Recoil Atom** | A primary knock-on atom: one atom given a recoil energy and a direction, over the thermal velocities, to start a displacement cascade (R37) |  |
 | **Cascade Inputs** | LAMMPS inputs for the cascade a recoil starts: variable time step, optional ZBL core, electronic stopping, a thermostatted border, frames at fixed times (R41) |  |
 | **Cascade Damage** | Frenkel pairs through a cascade, the sizes of the vacancy and interstitial clusters, and displacements per atom by NRT and arc-dpa (R38, R39, R40) |  |
+
+### Dynamics: ML Potentials
+
+| Tool | What it does | Shortcut |
+|---|---|---|
+| **Training Set** | Structures to train a machine-learned potential on, built from the open crystal (strained, rattled, vacancies, surfaces), with DFT inputs for each and the finished runs collected (R01) |  |
+| **Training Files** | Training files and batch scripts for MACE and GPUMD's NEP, and the files that run a trained model in LAMMPS or GPUMD (R02) |  |
+| **Model Errors** | How a trained potential reproduces its reference: energy, force and stress parity, errors per structure type, and the learning curve (R03) |  |
 
 ### Dynamics: Plots
 
