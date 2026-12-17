@@ -194,9 +194,8 @@ def dipoles(outcar: str) -> list[float]:
                 last = float(parts[parts.index("dipolmoment") + 3])
             except (ValueError, IndexError):
                 continue
-        elif "TOTAL-FORCE" in line and "POSITION" in line:
-            if last is not None:
-                out.append(last)
+        elif "TOTAL-FORCE" in line and "POSITION" in line and last is not None:
+            out.append(last)
     return out
 
 
