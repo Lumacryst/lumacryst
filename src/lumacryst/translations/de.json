@@ -2080,5 +2080,6 @@
  "the commonest element not H or O": "das häufigste Element außer H und O",
  "Recover unsaved tabs": "Nicht gespeicherte Tabs wiederherstellen",
  "could not recover %s: %s": "%s konnte nicht wiederhergestellt werden: %s",
- "could not keep a recovery copy of %s: %s": "keine Wiederherstellungskopie von %s möglich: %s"
+ "could not keep a recovery copy of %s: %s": "keine Wiederherstellungskopie von %s möglich: %s",
+ "Install an add-on": "Ein Add-on installieren"
 }

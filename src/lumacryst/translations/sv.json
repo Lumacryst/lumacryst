@@ -2080,5 +2080,6 @@
  "the commonest element not H or O": "det vanligaste grundämnet som inte är H eller O",
  "Recover unsaved tabs": "Återställ osparade flikar",
  "could not recover %s: %s": "kunde inte återställa %s: %s",
- "could not keep a recovery copy of %s: %s": "kunde inte spara en återställningskopia av %s: %s"
+ "could not keep a recovery copy of %s: %s": "kunde inte spara en återställningskopia av %s: %s",
+ "Install an add-on": "Installera ett tillägg"
 }

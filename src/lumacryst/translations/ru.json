@@ -2080,5 +2080,6 @@
  "the commonest element not H or O": "самый частый элемент, кроме H и O",
  "Recover unsaved tabs": "Восстановить несохранённые вкладки",
  "could not recover %s: %s": "не удалось восстановить %s: %s",
- "could not keep a recovery copy of %s: %s": "не удалось сохранить резервную копию %s: %s"
+ "could not keep a recovery copy of %s: %s": "не удалось сохранить резервную копию %s: %s",
+ "Install an add-on": "Установить дополнение"
 }

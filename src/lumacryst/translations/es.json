@@ -2080,5 +2080,6 @@
  "the commonest element not H or O": "el elemento más común que no sea H ni O",
  "Recover unsaved tabs": "Recuperar las pestañas sin guardar",
  "could not recover %s: %s": "no se pudo recuperar %s: %s",
- "could not keep a recovery copy of %s: %s": "no se pudo guardar una copia de recuperación de %s: %s"
+ "could not keep a recovery copy of %s: %s": "no se pudo guardar una copia de recuperación de %s: %s",
+ "Install an add-on": "Instalar un complemento"
 }

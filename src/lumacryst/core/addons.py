@@ -23,6 +23,7 @@ import importlib
 import importlib.util
 import shutil
 import sys
+import sysconfig
 import tempfile
 from dataclasses import dataclass
 from importlib import metadata
@@ -51,6 +52,9 @@ class Addon:
     #: plugin itself here.
     no_deps: tuple[str, ...] = ()
     plugin: bool = False  # a LumaCryst plugin (adds tools), not a library
+    #: Built from source on the user's machine: needs a C/C++ compiler and Python's
+    #: header files, which :func:`build_tools_missing` checks before anything runs.
+    compiles: bool = False
 
 
 #: Whether the two GPL plugins are on the Python package index. They are published
@@ -99,8 +103,9 @@ ADDONS: tuple[Addon, ...] = (
           "A plugin: Electronic → Transport, Boltzmann transport coefficients (Seebeck, "
           "conductivity, electronic thermal conductivity) with BoltzTraP2",
           "GPL-3.0-or-later (the plugin and BoltzTraP2). BoltzTraP2 is built from source "
-          "on your machine and needs a C++ compiler. Restart LumaCryst after installing.",
-          no_deps=("lumacryst-boltztrap",), plugin=True),
+          "on your machine and needs a C++ compiler and Python's header files. Restart "
+          "LumaCryst after installing.",
+          no_deps=("lumacryst-boltztrap",), plugin=True, compiles=True),
     Addon("mp-api", "Materials Project client", ("mp-api",), "mp_api",
           "Searching the Materials Project, and its Pourbaix data (needs your API key)",
           "BSD-3-style licence. About 330 MB with what it needs (pyarrow, deltalake, boto3)."),
@@ -147,6 +152,73 @@ def installed(addon: Addon | str) -> bool:
         return importlib.util.find_spec(addon.module) is not None
     except (ImportError, ValueError):
         return False
+
+
+def _os_release() -> dict[str, str]:
+    try:
+        text = Path("/etc/os-release").read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    pairs = (line.split("=", 1) for line in text.splitlines() if "=" in line)
+    return {k: v.strip().strip('"') for k, v in pairs}
+
+
+def _linux_command(compiler: bool, headers: bool) -> str:
+    """The command that installs the missing tools on this distribution."""
+    release = _os_release()
+    family = " ".join((release.get("ID", ""), release.get("ID_LIKE", ""))).lower()
+    if any(name in family for name in ("debian", "ubuntu")):
+        parts = ["python3-dev"] * headers + ["g++"] * compiler
+        return "sudo apt install " + " ".join(parts)
+    if any(name in family for name in ("fedora", "rhel", "centos", "suse")):
+        tool = "zypper install" if "suse" in family else "dnf install"
+        parts = ["python3-devel"] * headers + ["gcc-c++"] * compiler
+        return f"sudo {tool} " + " ".join(parts)
+    if "arch" in family:
+        return "sudo pacman -S base-devel"  # Arch's python package has the headers
+    return ""
+
+
+def build_tools_missing(addon: Addon | str) -> str:
+    """Why an add-on built from source cannot be built here, or "" if it can.
+
+    BoltzTraP2 is compiled on the user's machine. On Ubuntu the compiler is often
+    there and Python's header files (``Python.h``, package python3-dev) are not, and
+    pip only says so after minutes of building (owner's test of 0.1.1, 17 Dec 2026).
+    Both are checked before anything is downloaded. Windows is not checked for a
+    compiler: setuptools finds Microsoft's compiler itself, off the PATH.
+    """
+    addon = by_key(addon) if isinstance(addon, str) else addon
+    if not addon.compiles:
+        return ""
+    include = sysconfig.get_path("include") or ""
+    headers = not (include and (Path(include) / "Python.h").is_file())
+    compiler = sys.platform != "win32" and not any(
+        shutil.which(name) for name in ("c++", "g++", "clang++")
+    )
+    if not (headers or compiler):
+        return ""
+    lacks = " and ".join(
+        ["a C++ compiler"] * compiler
+        + [f"Python's header files (Python.h, for Python {_py()})"] * headers
+    )
+    text = f"{addon.title} is built from source on this computer, which needs {lacks}. "
+    if sys.platform.startswith("linux"):
+        command = _linux_command(compiler, headers)
+        text += (f"Install them in a terminal with:\n\n    {command}\n\n" if command else
+                 "Install them with your distribution's package manager ")  # fmt: skip
+        text += "then press Install again."
+    elif sys.platform == "darwin":
+        text += ("Install Apple's command-line tools in a terminal with:\n\n"
+                 "    xcode-select --install\n\nthen press Install again.")  # fmt: skip
+    elif headers:
+        text += ("This copy of Python has no header files to build with; install "
+                 "LumaCryst with pip in a Python of your own to use this add-on.")  # fmt: skip
+    return text
+
+
+def _py() -> str:
+    return f"{sys.version_info.major}.{sys.version_info.minor}"
 
 
 def can_install() -> bool:

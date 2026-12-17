@@ -2080,5 +2080,6 @@
  "the commonest element not H or O": "H나 O가 아닌 가장 흔한 원소",
  "Recover unsaved tabs": "저장하지 않은 탭 복구",
  "could not recover %s: %s": "%s 복구 실패: %s",
- "could not keep a recovery copy of %s: %s": "%s의 복구용 사본을 저장하지 못함: %s"
+ "could not keep a recovery copy of %s: %s": "%s의 복구용 사본을 저장하지 못함: %s",
+ "Install an add-on": "애드온 설치"
 }

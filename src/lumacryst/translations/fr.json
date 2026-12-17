@@ -2080,5 +2080,6 @@
  "the commonest element not H or O": "l'élément le plus fréquent autre que H ou O",
  "Recover unsaved tabs": "Récupérer les onglets non enregistrés",
  "could not recover %s: %s": "impossible de récupérer %s : %s",
- "could not keep a recovery copy of %s: %s": "impossible de garder une copie de récupération de %s : %s"
+ "could not keep a recovery copy of %s: %s": "impossible de garder une copie de récupération de %s : %s",
+ "Install an add-on": "Installer un module complémentaire"
 }
