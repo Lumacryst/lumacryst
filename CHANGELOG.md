@@ -65,6 +65,13 @@ version is 0, a minor bump may change behaviour.
 
 ### Fixed
 
+- MACE loads again from Help → Add-ons: PyTorch 2.16 removed what e3nn, which MACE
+  uses, needs. MACE, CHGNet and ILMlip are now held below PyTorch 2.16 and share one
+  copy; packages an earlier add-on brought are no longer pinned when the next one is
+  installed.
+- The Transport plugin is marked *Needs a pip install* in Help → Add-ons of an
+  installed app, which cannot compile it, instead of failing after Install.
+- The log records how long each stage of start-up took.
 - Adsorption sites at the foot of a step were missed on terraces wider than about
   five rows.
 - The PotEng and KinEng columns of a LAMMPS log were not recognised.

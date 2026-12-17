@@ -54,20 +54,24 @@ jobs:
           New-Item -ItemType Directory -Force $work | Out-Null
           # the constraints and the add-ons folder, as the app itself has them
           $env:LUMACRYST_AS_PYTHON = "1"
-          $code = "from lumacryst.core import addons; open(r'$work\constraints.txt', 'w', encoding='utf-8').write(addons.constraints()); open(r'$work\folder.txt', 'w', encoding='utf-8').write(str(addons.folder()))"
+          $code = "from lumacryst.core import addons; open(r'$work\folder.txt', 'w', encoding='utf-8').write(str(addons.folder()))"
           Start-Process -FilePath $exe.FullName -ArgumentList "-c", "`"$code`"" -Wait -NoNewWindow
-          Remove-Item Env:\LUMACRYST_AS_PYTHON
           $target = (Get-Content "$work\folder.txt" -Raw).Trim()
           Write-Host "add-ons folder: $target"
           $i = 0
-          foreach ($package in @("ilmlip", "mace-torch>=0.3.10")) {
+          # ILMlip as the 0.1.1 test build installed it (PyTorch 2.16), then MACE as now
+          foreach ($package in @("ilmlip", "mace-torch>=0.3.10 torch<2.16")) {
             $i += 1
             # nothing cached from an earlier step: python-hostlist is built afresh
             Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "$env:LOCALAPPDATA\pip\cache"
+            # the constraints as the running app writes them: after the add-ons folder
+            # is on its path, with whatever an earlier add-on put there
+            $code = "from lumacryst.core import addons; addons.activate(); open(r'$work\constraints.txt', 'w', encoding='utf-8').write(addons.constraints())"
+            Start-Process -FilePath $exe.FullName -ArgumentList "-c", "`"$code`"" -Wait -NoNewWindow
             $log = "$work\log-$i.txt"
             $args = @("--lumacryst-child", "lumacryst.core.addon_install",
                       "--target", "`"$target`"", "--constraint", "`"$work\constraints.txt`"",
-                      "--log", "`"$log`"", "`"$package`"")
+                      "--log", "`"$log`"") + ($package.Split(" ") | ForEach-Object { "`"$_`"" })
             $p = Start-Process -FilePath $exe.FullName -ArgumentList $args -Wait -PassThru -NoNewWindow
             Write-Host "== $package : exit code $($p.ExitCode)"
             if (Test-Path $log) {
@@ -77,6 +81,7 @@ jobs:
             }
             if ($p.ExitCode -ne 0) { exit 1 }
           }
+          Remove-Item Env:\LUMACRYST_AS_PYTHON
           Get-ChildItem $target | Format-Table Name
       - name: Compute an energy with MACE inside the installed app
         shell: pwsh

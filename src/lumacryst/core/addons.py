@@ -63,6 +63,12 @@ class Addon:
 #: in the release that follows their publication.
 PLUGINS_ON_PYPI = True
 
+#: The PyTorch every add-on that uses it is held to. The three share one copy in the
+#: add-ons folder. PyTorch 2.16 removed ``torch.jit.script``, which e3nn 0.4.4 (the
+#: version MACE pins) needs, so MACE stopped loading; ILMlip needs 2.11 or later.
+#: MACE-MP gives the same energy with 2.11 and 2.15 (checked 17 Dec 2026).
+TORCH = "torch<2.16"
+
 # Version floors matter here: in a packaged app only ready-made packages are taken,
 # and without a floor pip quietly falls back to a years-old release that has one
 # (chgnet 0.1.4, from 2023, where the current release publishes only source for some
@@ -71,13 +77,13 @@ ADDONS: tuple[Addon, ...] = (
     Addon("phonopy", "phonopy", ("phonopy>=2.20",), "phonopy",
           "Phonons: bands, density of states, thermal properties, mode animation",
           "BSD-3. Small. Already inside the installers."),
-    Addon("mace", "MACE-MP", ("mace-torch>=0.3.10",), "mace",
+    Addon("mace", "MACE-MP", ("mace-torch>=0.3.10", TORCH), "mace",
           "A machine-learned potential for Quick Relax, Vibrations and Run MD",
           "MIT. Brings PyTorch: about 2 GB or more to download."),
-    Addon("chgnet", "CHGNet", ("chgnet>=0.3.0",), "chgnet",
+    Addon("chgnet", "CHGNet", ("chgnet>=0.3.0", TORCH), "chgnet",
           "A machine-learned potential with magnetic moments, for the same tools",
           "BSD-3. Brings PyTorch: about 2 GB or more to download."),
-    Addon("ilmlip", "ILMlip", ("ilmlip",), "ilmlip",
+    Addon("ilmlip", "ILMlip", ("ilmlip", TORCH), "ilmlip",
           "Fast machine-learned potentials (ILMlip-S and ILMlip-L) for Quick Relax, "
           "Vibrations and Run MD",
           "Free for NONCOMMERCIAL use only (PolyForm Noncommercial 1.0.0). Brings PyTorch: "
@@ -262,12 +268,20 @@ def constraints(everything: bool = False) -> str:
     whatever an add-on asks for (the add-ons folder is last on the import path, and
     ``addon_install`` never fetches what the app ships), and pinning them turned one
     cautious upper bound in an add-on's requirements into an endless search; see
-    ``core.addon_install``."""
+    ``core.addon_install``. Nor what earlier add-ons put in the add-ons folder: ILMlip's
+    PyTorch 2.16 pinned there made MACE, which needs an older one, impossible."""
     seen: dict[str, str] = {}
+    ours = folder().resolve()
     for dist in metadata.distributions():
         name = dist.metadata["Name"] if dist.metadata else None
         if not name or not dist.version or name.lower() in seen:
             continue
+        try:  # what an add-on brought may be replaced by the next one (torch)
+            place = Path(str(dist.locate_file(""))).resolve()
+            if place == ours or ours in place.parents:
+                continue
+        except OSError:
+            pass
         if everything or _compiled(dist):
             seen[name.lower()] = f"{name}=={dist.version}"
     return "\n".join(sorted(seen.values())) + "\n"
@@ -327,7 +341,10 @@ def shown_command(addon: Addon | str) -> str:
     """The command as a user would type it, for the confirmation."""
     addon = by_key(addon) if isinstance(addon, str) else addon
     where = f' --target "{folder()}"' if into_app() else ""
-    text = f"pip install{where} {' '.join((*addon.packages, *addon.no_deps))}"
+    # quoted where a shell would read < or > as a redirection
+    names = [f'"{n}"' if any(c in n for c in "<>") else n
+             for n in (*addon.packages, *addon.no_deps)]  # fmt: skip
+    text = f"pip install{where} {' '.join(names)}"
     return f"{text}\n{addon.then_says}" if addon.then_says else text
 
 

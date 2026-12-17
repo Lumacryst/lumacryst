@@ -128,3 +128,22 @@ def test_an_installed_app_without_headers_says_so_in_the_list(window, monkeypatc
     (tmp_path / "Python.h").write_text("")  # a pip install with headers: offered as before
     assert not addons.not_for_this_install("plugin-boltztrap")
     dialog.close()
+
+
+def test_constraints_leave_out_what_an_addon_brought(monkeypatch, tmp_path):
+    """ILMlip put PyTorch 2.16 into the add-ons folder; pinned as a constraint it made
+    MACE (which needs an older one) impossible to resolve."""
+    target = tmp_path / "addons" / "py313"
+    dist = target / "fakecompiled-1.0.dist-info"
+    dist.mkdir(parents=True)
+    (dist / "METADATA").write_text("Metadata-Version: 2.1\nName: fakecompiled\nVersion: 1.0\n")
+    (dist / "RECORD").write_text("fakecompiled/_core.pyd,,\n")
+    (target / "fakecompiled").mkdir()
+    (target / "fakecompiled" / "_core.pyd").write_bytes(b"")
+    monkeypatch.syspath_prepend(str(target))
+    monkeypatch.setattr(addons, "folder", lambda: tmp_path / "elsewhere")
+    assert "fakecompiled==1.0" in addons.constraints()  # an ordinary compiled package
+    monkeypatch.setattr(addons, "folder", lambda: target)
+    assert "fakecompiled" not in addons.constraints()
+    assert "fakecompiled" not in addons.constraints(everything=True)
+    assert "numpy==" in addons.constraints()  # the app's own compiled packages still are

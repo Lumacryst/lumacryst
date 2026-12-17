@@ -164,8 +164,11 @@ def resolve_command(packages, constraint: str, report: str, log: str | None) -> 
 
 def fetch_command(wanted, target: str, log: str | None) -> list[str]:
     extra = ["--log", log] if log else []
-    return child.command("pip", "install", *COMMON, "--no-deps", "--target", target,
-                         "--upgrade", *extra, *wanted)  # fmt: skip
+    # --no-compile: no .pyc files at install time. LumaCryst keeps them under its own
+    # cache folder, and for PyTorch's deepest modules that path passed Windows' 260
+    # characters, filling the log with hundreds of errors that were not the failure.
+    return child.command("pip", "install", *COMMON, "--no-deps", "--no-compile",
+                         "--target", target, "--upgrade", *extra, *wanted)  # fmt: skip
 
 
 def main(argv=None, run=subprocess.call) -> int:

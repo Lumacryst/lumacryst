@@ -282,7 +282,7 @@ def test_a_packaged_app_installs_add_ons_into_its_own_folder(monkeypatch):
     assert command[:5] == [sys.executable, "-m", "lumacryst", child.CHILD_FLAG,
                            "lumacryst.core.addon_install"]  # fmt: skip
     assert "--target" in command and str(addons.folder()) in command
-    assert "--constraint" in command and command[-1] == "mace-torch>=0.3.10"
+    assert "--constraint" in command and command[-2:] == ["mace-torch>=0.3.10", "torch<2.16"]
     from pathlib import Path
 
     limits = Path(command[command.index("--constraint") + 1]).read_text(encoding="utf-8")
