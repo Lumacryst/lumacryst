@@ -2,7 +2,7 @@
 
 # Every tool
 
-All 265 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
+All 266 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
 
 Tools that cannot be used on what is open are greyed out; their tooltip says what they need. **Ctrl+K** (Find Tool) searches all of them by name.
 
@@ -326,6 +326,7 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 | **Volcano Plot** | Activity against a descriptor for oxygen reduction, oxygen evolution or hydrogen evolution, with your catalysts on it (D27) |  |
 | **Constant Potential** | Slabs in an implicit electrolyte at several electron counts (VASPsol or Environ), and the electrode potential, surface charge and capacitance read from the runs (R26) |  |
 | **Double Layer** | Water density and orientation, charge and potential drop at an electrode-water interface over a run, and the differential capacitance (R27) |  |
+| **Potentiostat** | A metal in water or a melt held at a set voltage during ab initio MD: a charged Ne counter electrode (Surendralal et al. 2018), the VASP run folder and its control loop, and the voltage, charge, current and species read back (R44) |  |
 
 ## Analyze
 

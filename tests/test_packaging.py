@@ -17,7 +17,7 @@ import pytest
 import lumacryst
 
 ROOT = Path(__file__).resolve().parent.parent
-PYPROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text())
+PYPROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 BRIEFCASE = PYPROJECT["tool"]["briefcase"]
 APP = BRIEFCASE["app"]["lumacryst"]
 
@@ -94,7 +94,7 @@ def test_each_platform_is_configured(platform):
 def test_the_release_notes_exist_and_say_the_builds_are_unsigned():
     """The security warning is the first thing a user meets, and a release that
     does not explain it reads like a compromised download."""
-    notes = (ROOT / ".github" / "RELEASE_BODY.md").read_text().lower()
+    notes = (ROOT / ".github" / "RELEASE_BODY.md").read_text(encoding="utf-8").lower()
     assert "not code-signed" in notes or "unsigned" in notes
     for topic in ("smartscreen", "potcar", "safe mode"):
         assert topic in notes, f"the release notes should mention {topic}"
@@ -137,18 +137,18 @@ def test_the_guide_ships_and_the_gpl_plugins_do_not():
     plugins are separate packages and must stay out of what `lumacryst` ships."""
     import tomllib
 
-    config = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     build = config["tool"]["hatch"]["build"]["targets"]
     assert build["wheel"]["packages"] == ["src/lumacryst"]
     assert "/plugins" in build["sdist"]["exclude"]
     help_folder = ROOT / "src" / "lumacryst" / "help"
     assert (help_folder / "index.md").is_file() and list((help_folder / "images").glob("*.png"))
     assert (ROOT / "plugins" / "lumacryst-abtem" / "LICENSE").is_file()
-    notes = (ROOT / ".github" / "RELEASE_BODY.md").read_text()
+    notes = (ROOT / ".github" / "RELEASE_BODY.md").read_text(encoding="utf-8")
     assert ".deb" in notes and "AppImage" not in notes  # what the workflow really builds
-    changelog = (ROOT / "CHANGELOG.md").read_text()
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     assert f"## [{lumacryst.__version__}]" in changelog
-    citation = (ROOT / "CITATION.cff").read_text()
+    citation = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
     assert f'version: "{lumacryst.__version__}"' in citation
     # the author is a person with an ORCID, and the app's own BibTeX names the same one
     from lumacryst.support.citations import REFERENCES

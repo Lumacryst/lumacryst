@@ -4370,6 +4370,18 @@ class MainWindow(QMainWindow):
         """The electric double layer over a run (R27)."""
         return self._double_layer_window("double_layer_window", "DoubleLayerWindow")
 
+    def show_potentiostat(self, page: str = "cell"):
+        """The computational potentiostat: cell, run folder, results (R44)."""
+        from lumacryst.gui.potentiostat_window import PotentiostatWindow
+
+        if getattr(self, "potentiostat_window", None) is None:
+            self.potentiostat_window = PotentiostatWindow(self)
+        self.potentiostat_window.set_data(self.data)
+        self.potentiostat_window.show_page(page)
+        self.potentiostat_window.show()
+        self.potentiostat_window.raise_()
+        return self.potentiostat_window
+
     def show_ml_potentials(self, page: str = "set"):
         """Training set, training files and model errors (R01-R03)."""
         from lumacryst.gui.ml_windows import MLPotentialsWindow
@@ -6009,6 +6021,7 @@ class MainWindow(QMainWindow):
         r.bind("elec.tc", self.show_tc)
         r.bind("surface.constant_potential", self.show_constant_potential)
         r.bind("surface.double_layer", self.show_double_layer)
+        r.bind("surface.potentiostat", lambda: self.show_potentiostat())
         r.bind("dyn.ml_set", lambda: self.show_ml_potentials("set"))
         r.bind("dyn.ml_files", lambda: self.show_ml_potentials("files"))
         r.bind("dyn.ml_errors", lambda: self.show_ml_potentials("errors"))

@@ -449,6 +449,11 @@ def standard_commands() -> list[Command]:
           "battery-charging", "Water density and orientation, charge and potential drop at an "
           "electrode-water interface over a run, and the differential capacitance (R27)", S,
           size="small"),
+        C("surface.potentiostat", "Potentiostat", "Surface", "Electrochemistry", "gauge",
+          "A metal in water or a melt held at a set voltage during ab initio MD: a charged "
+          "Ne counter electrode (Surendralal et al. 2018), the VASP run folder and its "
+          "control loop, and the voltage, charge, current and species read back (R44)",
+          size="small"),
         C("analyze.measure", "Measure", "Analyze", "Geometry", "ruler",
           "Click atoms to measure distances, angles and dihedrals", S, checkable=True,
           shortcut="M"),
