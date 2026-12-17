@@ -441,6 +441,14 @@ def standard_commands() -> list[Command]:
         C("surface.volcano", "Volcano Plot", "Surface", "Electrochemistry", "tent",
           "Activity against a descriptor for oxygen reduction, oxygen evolution or "
           "hydrogen evolution, with your catalysts on it (D27)"),
+        C("surface.constant_potential", "Constant Potential", "Surface", "Electrochemistry",
+          "plug-zap", "Slabs in an implicit electrolyte at several electron counts (VASPsol or "
+          "Environ), and the electrode potential, surface charge and capacitance read from "
+          "the runs (R26)", SLAB, size="small"),
+        C("surface.double_layer", "Double Layer", "Surface", "Electrochemistry",
+          "battery-charging", "Water density and orientation, charge and potential drop at an "
+          "electrode-water interface over a run, and the differential capacitance (R27)", S,
+          size="small"),
         C("analyze.measure", "Measure", "Analyze", "Geometry", "ruler",
           "Click atoms to measure distances, angles and dihedrals", S, checkable=True,
           shortcut="M"),

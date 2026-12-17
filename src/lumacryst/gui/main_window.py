@@ -4257,6 +4257,26 @@ class MainWindow(QMainWindow):
         window.raise_()
         return window
 
+    def _double_layer_window(self, attribute: str, name: str):
+        from lumacryst.gui import double_layer_windows
+
+        window = getattr(self, attribute, None)
+        if window is None:
+            window = getattr(double_layer_windows, name)(self)
+            setattr(self, attribute, window)
+        window.set_data(self.data)
+        window.show()
+        window.raise_()
+        return window
+
+    def show_constant_potential(self):
+        """Constant-potential DFT set-up and read-back (R26)."""
+        return self._double_layer_window("constant_potential_window", "ConstantPotentialWindow")
+
+    def show_double_layer(self):
+        """The electric double layer over a run (R27)."""
+        return self._double_layer_window("double_layer_window", "DoubleLayerWindow")
+
     def show_ml_potentials(self, page: str = "set"):
         """Training set, training files and model errors (R01-R03)."""
         from lumacryst.gui.ml_windows import MLPotentialsWindow
@@ -5892,6 +5912,8 @@ class MainWindow(QMainWindow):
         r.bind("surface.step_paths", self.show_step_paths)
         r.bind("elec.soft_modes", self.show_soft_modes)
         r.bind("elec.tc", self.show_tc)
+        r.bind("surface.constant_potential", self.show_constant_potential)
+        r.bind("surface.double_layer", self.show_double_layer)
         r.bind("dyn.ml_set", lambda: self.show_ml_potentials("set"))
         r.bind("dyn.ml_files", lambda: self.show_ml_potentials("files"))
         r.bind("dyn.ml_errors", lambda: self.show_ml_potentials("errors"))
