@@ -11,7 +11,6 @@ import importlib.util
 
 import numpy as np
 import pytest
-from PySide6.QtCore import Qt
 
 from lumacryst.analysis import calculators as C
 
@@ -20,6 +19,7 @@ HAS_MACE = importlib.util.find_spec("mace") is not None
 
 @pytest.fixture
 def window():
+    pytest.importorskip("PySide6")
     from lumacryst.gui.app import create_window
 
     app, win = create_window()
@@ -125,6 +125,7 @@ def _lj_runs(training, folder):
 
 def test_the_window_builds_alloy_sets_and_fine_tuning_files(window, tmp_path):
     from ase.build import bulk
+    from PySide6.QtCore import Qt
 
     _open(window, bulk("W", "bcc", a=3.17, cubic=True), "W")
     w = window.show_ml_potentials("set")
