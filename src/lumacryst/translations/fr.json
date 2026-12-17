@@ -2077,5 +2077,8 @@
  "Ionic strength of a 1:1 electrolyte; 0 for a dielectric only": "Force ionique d'un électrolyte 1:1 ; 0 pour un diélectrique seul",
  "Slabs in an implicit electrolyte at several electron counts (VASPsol or Environ), and the electrode potential, surface charge and capacitance read from the runs (R26)": "Plaques dans un électrolyte implicite à plusieurs nombres d'électrons (VASPsol ou Environ), et le potentiel d'électrode, la charge de surface et la capacité lus à partir des calculs (R26)",
  "Water density and orientation, charge and potential drop at an electrode-water interface over a run, and the differential capacitance (R27)": "Densité et orientation de l'eau, charge et chute de potentiel à une interface électrode-eau au cours d'un calcul, et la capacité différentielle (R27)",
- "the commonest element not H or O": "l'élément le plus fréquent autre que H ou O"
+ "the commonest element not H or O": "l'élément le plus fréquent autre que H ou O",
+ "Recover unsaved tabs": "Récupérer les onglets non enregistrés",
+ "could not recover %s: %s": "impossible de récupérer %s : %s",
+ "could not keep a recovery copy of %s: %s": "impossible de garder une copie de récupération de %s : %s"
 }

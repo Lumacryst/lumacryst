@@ -2077,5 +2077,8 @@
  "Ionic strength of a 1:1 electrolyte; 0 for a dielectric only": "1:1 电解质的离子强度；仅介电质时为 0",
  "Slabs in an implicit electrolyte at several electron counts (VASPsol or Environ), and the electrode potential, surface charge and capacitance read from the runs (R26)": "隐式电解质中不同电子数的平板（VASPsol 或 Environ），以及从计算读出的电极电位、表面电荷和电容 (R26)",
  "Water density and orientation, charge and potential drop at an electrode-water interface over a run, and the differential capacitance (R27)": "整个模拟中电极-水界面的水密度与取向、电荷与电位降，以及微分电容 (R27)",
- "the commonest element not H or O": "除 H 和 O 外最多的元素"
+ "the commonest element not H or O": "除 H 和 O 外最多的元素",
+ "Recover unsaved tabs": "恢复未保存的标签页",
+ "could not recover %s: %s": "无法恢复 %s：%s",
+ "could not keep a recovery copy of %s: %s": "无法保存 %s 的恢复副本：%s"
 }

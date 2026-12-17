@@ -2077,5 +2077,8 @@
  "Ionic strength of a 1:1 electrolyte; 0 for a dielectric only": "Ионная сила электролита 1:1; 0 — только диэлектрик",
  "Slabs in an implicit electrolyte at several electron counts (VASPsol or Environ), and the electrode potential, surface charge and capacitance read from the runs (R26)": "Пластины в неявном электролите при нескольких числах электронов (VASPsol или Environ) и электродный потенциал, поверхностный заряд и ёмкость из расчётов (R26)",
  "Water density and orientation, charge and potential drop at an electrode-water interface over a run, and the differential capacitance (R27)": "Плотность и ориентация воды, заряд и падение потенциала на границе электрод-вода по ходу расчёта, и дифференциальная ёмкость (R27)",
- "the commonest element not H or O": "самый частый элемент, кроме H и O"
+ "the commonest element not H or O": "самый частый элемент, кроме H и O",
+ "Recover unsaved tabs": "Восстановить несохранённые вкладки",
+ "could not recover %s: %s": "не удалось восстановить %s: %s",
+ "could not keep a recovery copy of %s: %s": "не удалось сохранить резервную копию %s: %s"
 }

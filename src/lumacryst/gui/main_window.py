@@ -321,6 +321,14 @@ class MainWindow(QMainWindow):
         self._old_jobs: list = []  # stopped jobs still finishing their last step
         self._sqs_jobs: dict = {}  # Session -> SqsJob (does not lock the tab)
         self._sqs_results: dict = {}  # Session -> the candidates of its last search
+        # every two minutes, unsaved tabs are written where a crash cannot lose them (R31)
+        from lumacryst.io import recovery
+
+        self._autosave = recovery.Autosave()
+        self._autosave_timer = QTimer(self)
+        self._autosave_timer.setInterval(recovery.EVERY * 1000)
+        self._autosave_timer.timeout.connect(self.autosave)
+        self._autosave_timer.start()
         self._job_clock = QTimer(self)  # the elapsed time of a search, once a second
         self._job_clock.setInterval(1000)
         self._job_clock.timeout.connect(self._show_job)
@@ -3132,6 +3140,8 @@ class MainWindow(QMainWindow):
             return False
         self.project_path = saved
         self._mark_clean()
+        if self._session is not None:
+            self._autosave.forget(str(id(self._session)))
         self.statusBar().showMessage(f"Saved {saved.name}", 4000)
         return True
 
@@ -3211,8 +3221,91 @@ class MainWindow(QMainWindow):
         if not self.maybe_discard_all():
             event.ignore()
             return
+        self._autosave_timer.stop()
+        self._autosave.close()  # a clean exit: nothing to recover next time (R31)
         self._shut_down()
         event.accept()
+
+    # ------------------------------------------------------------ crash recovery (R31)
+    def autosave(self) -> int:
+        """Write every tab with unsaved changes to this run's recovery folder; drop the
+        copies of tabs that are saved or closed. Returns how many were written."""
+        from lumacryst.io import project
+        from lumacryst.visual.build import style_to_dict
+
+        written = 0
+        open_keys = set()
+        for s in self.sessions:
+            key = str(id(s))
+            open_keys.add(key)
+            if s.document is None or not s.is_modified:
+                self._autosave.forget(key)
+                continue
+            view = {"style": style_to_dict(s.style), "camera": s.camera,
+                    "frame": s.document.frame}  # fmt: skip
+            try:
+                token = (s.document.state, s.style)
+                written += self._autosave.save(key, s.document.state, view, s.name,
+                                               s.project_path, token)  # fmt: skip
+            except (project.ProjectError, OSError, ValueError, TypeError) as error:
+                log.warning("could not keep a recovery copy of %s: %s", s.name, error)
+        for key in self._autosave.keys() - open_keys:
+            self._autosave.forget(key)
+        return written
+
+    def offer_recovery(self, answer=None) -> int:
+        """After a run that did not close properly: offer its unsaved tabs back.
+        ``answer`` ("recover", "discard" or "later") skips the question. Returns how
+        many tabs were opened."""
+        from datetime import datetime
+
+        from lumacryst.io import project, recovery
+        from lumacryst.pipeline.steps import StepError
+        from lumacryst.visual.build import style_from_dict
+
+        found = recovery.orphans()
+        if not found:
+            return 0
+        tabs = [e for o in found for e in o.entries]
+        if answer is None:
+            when = datetime.fromtimestamp(found[0].saved_at).strftime("%d %b %Y %H:%M")
+            names = "\n".join(f"  • {e.title}" for e in tabs[:12])
+            more = f"\n  … and {len(tabs) - 12} more" if len(tabs) > 12 else ""
+            reply = QMessageBox.question(
+                self, "Recover unsaved tabs",
+                f"LumaCryst did not close properly last time. {len(tabs)} tab(s) with "
+                f"unsaved changes were kept (last copy {when}):\n\n{names}{more}\n\n"
+                "Yes: open them again.   No: discard them.   Cancel: ask next time.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+                | QMessageBox.StandardButton.Cancel)  # fmt: skip
+            answer = {QMessageBox.StandardButton.Yes: "recover",
+                      QMessageBox.StandardButton.No: "discard"}.get(reply, "later")  # fmt: skip
+        if answer == "later":
+            return 0
+        opened = 0
+        for orphan in found:
+            if answer == "recover":
+                for entry in orphan.entries:
+                    try:
+                        proj = project.load(orphan.path(entry))
+                        document = Document.from_state(proj.state)
+                    except (project.ProjectError, ReadError, StepError, OSError) as e:
+                        log.warning("could not recover %s: %s", entry.title, e)
+                        continue
+                    original = Path(entry.project_path) if entry.project_path else None
+                    self.activate(document, f"{entry.title} (recovered)",
+                                  project_path=original,
+                                  style=style_from_dict(proj.view.get("style", {})),
+                                  frame=int(proj.view.get("frame", 0) or 0),
+                                  camera=proj.view.get("camera"))  # fmt: skip
+                    self._clean = None  # unsaved until the user saves it
+                    self._update_title()
+                    opened += 1
+            recovery.discard(orphan)
+        if opened:
+            self.statusBar().showMessage(f"Recovered {opened} tab(s); save them to keep "
+                                         "them.", 10000)  # fmt: skip
+        return opened
 
     def _shut_down(self) -> None:
         """Let go of the things that outlive the widget tree (A08).
@@ -5144,6 +5237,8 @@ class MainWindow(QMainWindow):
         if not self.maybe_discard():
             return False
         self._drop_job(self._session)
+        if self._session is not None:
+            self._autosave.forget(str(id(self._session)))
         self._session = None  # nothing to store from the tab being closed
         self.doc_tabs.blockSignals(True)
         self.doc_tabs.removeTab(index)

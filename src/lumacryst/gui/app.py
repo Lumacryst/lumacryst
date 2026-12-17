@@ -148,6 +148,9 @@ def run(files=(), safe_mode: bool = False) -> int:
     window.show()
     if splash is not None:
         splash.finish(window)
+    from PySide6.QtCore import QTimer
+
+    QTimer.singleShot(0, window.offer_recovery)  # tabs a crash left unsaved (R31)
     return int(app.exec())
 
 
