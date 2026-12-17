@@ -386,6 +386,9 @@ def standard_commands() -> list[Command]:
         C("surface.ga", "Genetic Algorithm", "Surface", "Alloys", "dna",
           "Search for the lowest-energy arrangement of the elements in an alloy particle "
           "or slab, with the in-app calculators (D12)", S, size="small"),
+        C("surface.near_surface", "Near-Surface Alloy", "Surface", "Alloys", "layers-2",
+          "A solute in chosen layers below the surface, the surface layer kept as it is "
+          "(R23)", SLAB, size="small"),
         C("surface.wulff", "Wulff Shape", "Surface", "Shape", "gem",
           "The equilibrium habit from surface energies, and the atoms it implies (D14)",
           CELL, size="large"),
@@ -411,6 +414,13 @@ def standard_commands() -> list[Command]:
           "thermometer-sun",
           "Which coverage is stable at a temperature and gas pressure: ab initio "
           "thermodynamics (D21)"),
+        C("surface.cleavage", "Cleavage and Adhesion", "Surface", "Energetics",
+          "separator-horizontal",
+          "Open a stack along a plane: work of separation, Griffith toughness and the "
+          "binding-energy curve (R24)", CELL, size="small"),
+        C("surface.stacking_fault", "Stacking Faults", "Surface", "Energetics", "blinds",
+          "Generalised stacking-fault energies of a slip plane: inputs, a quick estimate, "
+          "and the gamma line or surface from finished runs (R33)", CELL, size="small"),
         C("surface.stepped", "Stepped Surface", "Surface", "Steps", "trending-up",
           "A vicinal surface by its terraces and steps, such as 4(111)×(100) (D22)",
           size="large"),

@@ -961,6 +961,76 @@ class SetRecoil(Step):
 
 @register_step
 @dataclass(frozen=True)
+class NearSurfaceAlloy(Step):
+    """Put a solute in chosen layers below the surface of a slab (R23)."""
+
+    type_name: ClassVar[str] = "near_surface_alloy"
+    element: str = "Cu"
+    layers: tuple = (2,)
+    fraction: float = 1.0
+    side: str = "top"
+    host: str = ""  # empty: the commonest element in those layers
+    seed: int = 0
+
+    def apply(self, data):
+        from lumacryst.builders.near_surface import NearSurfaceError, near_surface_alloy
+
+        s = _structure(data)
+        try:
+            out, report = near_surface_alloy(
+                s.to_ase(), self.element, tuple(int(k) for k in self.layers),
+                float(self.fraction), self.side, self.host or None, int(self.seed),
+            )  # fmt: skip
+        except NearSurfaceError as error:
+            raise StepError(str(error)) from error
+        built = _rebuild(data, out)
+        return built.replace(metadata={**built.metadata, "near_surface": report.summary()})
+
+    def python(self):
+        layers = tuple(int(k) for k in self.layers)
+        return [
+            "from lumacryst.builders.near_surface import near_surface_alloy",
+            f"atoms, report = near_surface_alloy(atoms, {self.element!r}, {layers!r}, "
+            f"{float(self.fraction)!r}, {self.side!r}, {self.host or None!r}, {int(self.seed)})",
+        ]
+
+    def describe(self):
+        layers = ", ".join(str(int(k)) for k in self.layers)
+        return f"{self.element} in layer {layers} below the {self.side} surface"
+
+
+@register_step
+@dataclass(frozen=True)
+class CleaveStack(Step):
+    """Open a gap along a plane parallel to the a-b face (R24)."""
+
+    type_name: ClassVar[str] = "cleave_stack"
+    height: float = 5.0  # Å along the normal of the a-b face
+    gap: float = 10.0  # Å
+
+    def apply(self, data):
+        from lumacryst.builders.cleave import CleaveError, cleave
+
+        s = _structure(data)
+        try:
+            out, report = cleave(s.to_ase(), float(self.height), float(self.gap))
+        except CleaveError as error:
+            raise StepError(str(error)) from error
+        built = _rebuild(data, out)
+        return built.replace(metadata={**built.metadata, "cleave": report.summary()})
+
+    def python(self):
+        return [
+            "from lumacryst.builders.cleave import cleave",
+            f"atoms, report = cleave(atoms, {float(self.height)!r}, {float(self.gap)!r})",
+        ]
+
+    def describe(self):
+        return f"Opened {float(self.gap):g} Å at {float(self.height):.2f} Å"
+
+
+@register_step
+@dataclass(frozen=True)
 class ProcessTrajectory(Step):
     """Unwrap, hold the centre of mass still, smooth or time-average a run (M07).
 

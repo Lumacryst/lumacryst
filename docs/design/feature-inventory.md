@@ -403,8 +403,8 @@ None of these is in 0.1 and none is counted in the tally below. Most read the ou
 | R20 | Lattice thermal conductivity | Dynamics → Transport | reads phono3py / ShengBTE output | output files |
 | R21 | Electron–phonon mobility | Dynamics → Transport | reads EPW / Perturbo output | output files |
 | R22 | Semi-infinite slab projector (surface Green's function of a half crystal) | Surface → 2D & Interfaces | ours, shares R04 | a real `_hr.dat` |
-| R23 | Near-surface alloy builder: dopant layers below the surface, skin left as it is | Surface → Alloys | ours, on D11 | nothing: small |
-| R24 | Cleavage and adhesion energy: separate a stack along a plane, work of separation, Griffith toughness (with B32) | Surface → Energetics | ours, on D19 | nothing: small |
+| R23 | Near-surface alloy builder: dopant layers below the surface, skin left as it is ✅ | Surface → Alloys | ours, on D11 | built for 0.1.1 (`builders/near_surface.py`, step `NearSurfaceAlloy`, Surface → Near-Surface Alloy; `validation/surface_tools.py`) |
+| R24 | Cleavage and adhesion energy: separate a stack along a plane, work of separation, Griffith toughness (with B32) ✅ | Surface → Energetics | ours, on D19 | built for 0.1.1 (`builders/cleave.py`, step `CleaveStack`, Surface → Cleavage and Adhesion; binding-energy fit (Rose–Smith–Ferrante); energies typed, read from runs (`io/run_energy.py`) or computed with a built-in calculator; `validation/surface_tools.py`) |
 | R25 | Step-edge diffusion: adatom paths over a step for the Ehrlich–Schwoebel barrier, as NEB inputs | Surface → Steps | ours, on D22 and B16 | nothing |
 | R26 | Constant-potential (grand-canonical) DFT set-up: implicit solvent (VASPsol, Environ) and electron count | Surface → Electrochemistry | writers, on I01 and D25 | example inputs |
 | R27 | Electric double layer: water orientation, potential drop, differential capacitance | Surface → Electrochemistry | ours, on M13 and F05 | an interface trajectory |
@@ -413,7 +413,7 @@ None of these is in 0.1 and none is counted in the tally below. Most read the ou
 | R30 | Vibrations and Phonons as background jobs of their tab, like Quick Relax ✅ | Electronic | ours (`gui/relax_job.py` machinery) | built for 0.1.1 (`gui/vibrations_job.py`; phonons since #135) |
 | R31 | Recovery of unsaved tabs after a crash | Home | ours, on the project file (A07) | a decision on how often to save |
 | R32 | Faster turning of very large structures | View | ours (renderer) | frame times measured on the owner's graphics card |
-| R33 | Generalised stacking-fault (gamma-surface) inputs: slabs displaced over a grid, to run and plot | Surface → Energetics | ours, on B26's shift grid and D19 | a reference gamma surface to validate against |
+| R33 | Generalised stacking-fault (gamma-surface) inputs: slabs displaced over a grid, to run and plot ✅ | Surface → Energetics | ours | built for 0.1.1 (`builders/stacking_fault.py`, Surface → Stacking Faults): a tilted-cell construction rather than slabs, so there is no surface; validated by structure (two hcp layers at the stable fault on fcc {111}, perfect-crystal cells for six planes) rather than against a published gamma surface (`validation/surface_tools.py`) |
 | R34 | A wire or ribbon cut from an open compound (the nanowire dialog builds from an element) ✅ | Build → Nano | ours, on B20 | built for 0.1.1 (`lowdim.wire_from`, `ribbon_from`, `as_sheet`; steps `CutWire`, `CutRibbon`; the nano dialog's *From*) |
 | R35 | One-click rectangular cell for a hexagonal surface ✅ | Surface | ours, on B27 | built for 0.1.1 (`orient.rectangular_surface_cell`; Surface → Rectangular Cell) |
 | R36 | Bicrystal extras: box fitted along the boundary for a coincidence angle; two different crystals; boundary energy read from run folders | Build / Surface | ours, on B26 and D19 | nothing |

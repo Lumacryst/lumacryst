@@ -131,6 +131,8 @@ jobs:
         run: python validation/bicrystal.py
       - name: Radiation damage vs Stoller's table, exact Frenkel-pair counts and a cascade
         run: python validation/radiation.py
+      - name: Near-surface alloys, cleavage against 2 gamma, and stacking-fault cells and lines
+        run: python validation/surface_tools.py
 
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})

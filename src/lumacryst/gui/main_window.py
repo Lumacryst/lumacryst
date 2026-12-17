@@ -4210,6 +4210,41 @@ class MainWindow(QMainWindow):
             self.note_use(feature)
         return window
 
+    def near_surface_dialog(self):
+        """A solute in layers below the surface (R23)."""
+        if not self.data or self.data.structure is None:
+            return None
+        from lumacryst.gui.surface_tools_windows import NearSurfaceDialog
+        from lumacryst.pipeline.steps import NearSurfaceAlloy
+
+        dlg = NearSurfaceDialog(self.data.structure, self)
+        done = exec_modal(dlg)
+        params = dlg.params() if done else None
+        dlg.deleteLater()
+        if done:
+            self.apply_step(NearSurfaceAlloy(**params))
+        return done
+
+    def _surface_tool_window(self, attribute: str, name: str):
+        from lumacryst.gui import surface_tools_windows
+
+        window = getattr(self, attribute, None)
+        if window is None:
+            window = getattr(surface_tools_windows, name)(self)
+            setattr(self, attribute, window)
+        window.set_data(self.data)
+        window.show()
+        window.raise_()
+        return window
+
+    def show_cleavage(self):
+        """Work of separation and toughness of a cut (R24)."""
+        return self._surface_tool_window("cleavage_window", "CleavageWindow")
+
+    def show_stacking_faults(self):
+        """Generalised stacking-fault energies (R33)."""
+        return self._surface_tool_window("stacking_fault_window", "StackingFaultWindow")
+
     def show_boundary_energy(self):
         """Grain-boundary energy from typed energies (D19)."""
         return self._energetics_window("boundary_energy_window", "BoundaryEnergyWindow")
@@ -5815,6 +5850,9 @@ class MainWindow(QMainWindow):
         r.bind("file.recent", self.recent_files_menu)
         r.bind("surface.surface_energy", self.show_surface_energy)
         r.bind("surface.boundary_energy", self.show_boundary_energy)
+        r.bind("surface.near_surface", self.near_surface_dialog)
+        r.bind("surface.cleavage", self.show_cleavage)
+        r.bind("surface.stacking_fault", self.show_stacking_faults)
         r.bind("surface.adsorption_energy", self.show_adsorption_energy)
         r.bind("surface.phase_diagram", self.show_surface_phases)
         r.bind("surface.hydrogen_electrode", self.show_hydrogen_electrode)

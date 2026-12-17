@@ -2,7 +2,7 @@
 
 # Every tool
 
-All 254 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
+All 257 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
 
 Tools that cannot be used on what is open are greyed out; their tooltip says what they need. **Ctrl+K** (Find Tool) searches all of them by name.
 
@@ -281,6 +281,7 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 |---|---|---|
 | **Chemical Ordering** | Random and symmetric alloy orderings, layer by layer or shell by shell (D11) |  |
 | **Genetic Algorithm** | Search for the lowest-energy arrangement of the elements in an alloy particle or slab, with the in-app calculators (D12) |  |
+| **Near-Surface Alloy** | A solute in chosen layers below the surface, the surface layer kept as it is (R23) |  |
 
 ### Surface: Shape
 
@@ -304,6 +305,8 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 | **Grain-Boundary Energy** | Grain-boundary energy from the energies of bicrystal cells and the bulk, for one boundary or a scan of rigid shifts (D19) |  |
 | **Adsorption Energy** | Adsorption energy per adsorbate against coverage, average and differential (D20) |  |
 | **Surface Phase Diagram** | Which coverage is stable at a temperature and gas pressure: ab initio thermodynamics (D21) |  |
+| **Cleavage and Adhesion** | Open a stack along a plane: work of separation, Griffith toughness and the binding-energy curve (R24) |  |
+| **Stacking Faults** | Generalised stacking-fault energies of a slip plane: inputs, a quick estimate, and the gamma line or surface from finished runs (R33) |  |
 
 ### Surface: Steps
 
