@@ -1,0 +1,73 @@
+{#- Extra <head> for the user guide website: what search engines and link previews
+    read. Google, Bing and the rest use the description, the canonical link (from
+    site_url) and the JSON-LD block; Slack, LinkedIn, X and the like use the og:
+    and twitter: tags to show a picture with a shared link. -#}
+{% extends "base.html" %}
+
+{% block htmltitle %}
+  {%- if page and page.file.src_uri == "index.md" %}
+  <title>LumaCryst – free crystal structure software: build, visualise and analyse materials</title>
+  {%- else %}
+  {{ super() }}
+  {%- endif %}
+{% endblock %}
+
+{% block extrahead %}
+  {%- set title = (page.title ~ " – LumaCryst") if page and page.title and page.file.src_uri != "index.md" else "LumaCryst – crystal structure software for building, visualising and analysing materials" %}
+  {%- set description = (page.meta.description if page and page.meta and page.meta.description else config.site_description) | striptags | trim %}
+  {%- set image = config.site_url ~ "images/gallery/social.png" %}
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="LumaCryst">
+  <meta property="og:title" content="{{ title }}">
+  <meta property="og:description" content="{{ description }}">
+  <meta property="og:url" content="{{ page.canonical_url if page else config.site_url }}">
+  <meta property="og:image" content="{{ image }}">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{ title }}">
+  <meta name="twitter:description" content="{{ description }}">
+  <meta name="twitter:image" content="{{ image }}">
+  <meta name="keywords" content="{{ config.extra.keywords }}">
+  {%- if config.extra.google_site_verification %}
+  <meta name="google-site-verification" content="{{ config.extra.google_site_verification }}">
+  {%- endif %}
+  {%- if config.extra.bing_site_verification %}
+  <meta name="msvalidate.01" content="{{ config.extra.bing_site_verification }}">
+  {%- endif %}
+  {%- if page and page.file.src_uri == "index.md" %}
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "LumaCryst",
+    "alternateName": "LumaCryst crystal structure software",
+    "description": {{ config.site_description | striptags | trim | tojson }},
+    "applicationCategory": "ScientificApplication",
+    "applicationSubCategory": "Materials science, crystallography, atomistic simulation",
+    "operatingSystem": "Windows, macOS, Linux",
+    "url": "{{ config.site_url }}",
+    "downloadUrl": "https://github.com/Lumacryst/lumacryst/releases/latest",
+    "installUrl": "https://pypi.org/project/lumacryst/",
+    "softwareVersion": "{{ config.extra.version }}",
+    "license": "https://opensource.org/licenses/BSD-3-Clause",
+    "isAccessibleForFree": true,
+    "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+    "image": "{{ image }}",
+    "screenshot": "{{ config.site_url }}images/gallery/grains.png",
+    "author": {
+      "@type": "Person",
+      "name": "Dennis Boakye",
+      "identifier": "https://orcid.org/0009-0000-5394-058X"
+    },
+    "identifier": "https://doi.org/10.5281/zenodo.25225680",
+    "codeRepository": "https://github.com/Lumacryst/lumacryst",
+    "sameAs": [
+      "https://github.com/Lumacryst/lumacryst",
+      "https://pypi.org/project/lumacryst/",
+      "https://doi.org/10.5281/zenodo.25225680"
+    ]
+  }
+  </script>
+  {%- endif %}
+{% endblock %}

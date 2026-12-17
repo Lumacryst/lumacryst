@@ -11,7 +11,11 @@ license = "BSD-3-Clause"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
 authors = [{ name = "Dennis Boakye" }]
-keywords = ["crystallography", "materials science", "visualization", "DFT", "molecular dynamics"]
+keywords = [
+    "crystallography", "crystal structure", "materials science", "visualization",
+    "DFT", "VASP", "LAMMPS", "molecular dynamics", "atomistic simulation", "surfaces",
+    "grain boundaries", "dislocations", "phonons", "path tracing", "machine-learned potentials",
+]
 classifiers = [
     "Development Status :: 2 - Pre-Alpha",
     "Intended Audience :: Science/Research",
@@ -83,8 +87,13 @@ all = ["lumacryst[gui,pathtrace,catalysis,alloys,phonons]"]
 lumacryst = "lumacryst.cli.main:main"
 
 [project.urls]
-Homepage = "https://github.com/Lumacryst/lumacryst"
+Homepage = "https://lumacryst.github.io/lumacryst/"
+Documentation = "https://lumacryst.github.io/lumacryst/"
+Source = "https://github.com/Lumacryst/lumacryst"
+Download = "https://github.com/Lumacryst/lumacryst/releases/latest"
 Issues = "https://github.com/Lumacryst/lumacryst/issues"
+Changelog = "https://github.com/Lumacryst/lumacryst/blob/main/CHANGELOG.md"
+Citation = "https://doi.org/10.5281/zenodo.25225680"
 
 [tool.hatch.version]
 path = "src/lumacryst/__init__.py"

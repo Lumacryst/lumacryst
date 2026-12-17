@@ -8,9 +8,10 @@
 # The navigation repeats lumacryst.help.NAV; a test keeps the two the same.
 site_name: LumaCryst
 site_description: >-
-  LumaCryst is a free, open-source desktop application for building, visualising and
-  analysing crystal structures: slabs, interfaces, grain boundaries, defects, VASP and
-  LAMMPS inputs, band structures, phonons, trajectories and publication figures.
+  LumaCryst is free, open-source crystal structure software for Windows, macOS and
+  Linux: build, visualise and analyse crystals, slabs, interfaces, grain boundaries,
+  defects and nanostructures; set up VASP and LAMMPS calculations; read band
+  structures, phonons and MD trajectories; and make path-traced publication figures.
 site_author: Dennis Boakye
 # Published by .github/workflows/docs.yml (GitHub Pages). With a site_url, MkDocs
 # also writes sitemap.xml and canonical links, which is how search engines find
@@ -25,6 +26,8 @@ exclude_docs: |
   __pycache__/
 theme:
   name: material
+  # the <head> additions search engines and link previews read (docs/site-overrides)
+  custom_dir: docs/site-overrides
   features:
     - navigation.sections
     - navigation.top
@@ -43,10 +46,31 @@ theme:
       toggle:
         icon: material/weather-sunny
         name: Light
+extra:
+  version: "0.1.0"
+  keywords: >-
+    LumaCryst, crystal structure software, crystal structure visualization,
+    crystallography software, materials science software, atomistic simulation,
+    VESTA alternative, OVITO alternative, VASP input generator, LAMMPS,
+    surface slab builder, grain boundary builder, polycrystal, dislocation analysis,
+    band structure, phonons, molecular dynamics analysis, path tracing, open source
+  # Paste the codes Google Search Console and Bing Webmaster Tools give for the
+  # "HTML tag" check here (the content="..." part only), then push.
+  google_site_verification: ""
+  bing_site_verification: ""
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/Lumacryst/lumacryst
+      name: LumaCryst on GitHub
+    - icon: fontawesome/brands/python
+      link: https://pypi.org/project/lumacryst/
+      name: LumaCryst on PyPI
 markdown_extensions:
   - tables
   - toc:
       permalink: true
+  - attr_list
+  - md_in_html
 nav:
   - Start:
       - Welcome: index.md
