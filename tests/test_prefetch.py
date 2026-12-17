@@ -99,7 +99,7 @@ def test_blocks_helper_walks_the_whole_file(big) -> None:
 
 # ------------------------------------------------------------------ the overlap
 def test_waiting_is_overlapped_when_it_dominates(big) -> None:
-    delay = 0.01
+    delay = 0.03  # well above Windows' 15.6 ms sleep granularity
     chunk = 1 << 18  # 16 blocks
     serial = prefetch.Prefetcher(big, chunk=chunk, workers=1, reader=_slow(big, delay))
     serial.open()

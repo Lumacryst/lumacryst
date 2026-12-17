@@ -194,7 +194,8 @@ class MLPotentialsWindow(QWidget):
             return None
         library = pot.configured_library()
         written = ts.write_dft(self.training, folder, library=library)
-        (Path(folder) / "recipe.json").write_text(self.recipe().to_json() + "\n")
+        (Path(folder) / "recipe.json").write_text(self.recipe().to_json() + "\n",
+                                                  encoding="utf-8")  # fmt: skip
         potcars = "with POTCARs from your library"
         if library is None:
             potcars = "with POTCAR.spec (set your POTCAR folder in Electronic → VASP Inputs)"

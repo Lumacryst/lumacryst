@@ -30,6 +30,11 @@ MACE_SIZES = {  # hidden_irreps: small, medium and large as in MACE's own exampl
 }
 
 
+def _save(path: Path, text: str) -> None:
+    """UTF-8 with Unix line ends on every system: these files run on a Linux cluster."""
+    Path(path).write_text(text, encoding="utf-8", newline="\n")
+
+
 class TrainingFilesError(ValueError):
     """The files cannot be written as asked."""
 
@@ -149,7 +154,7 @@ def write_mace(train, test, folder, settings: MaceSettings | None = None,
     ]
     files = [folder / "train.xyz", folder / "test.xyz"]
     files += _script(folder / "train.sh", body, job, "mace")
-    (folder / "settings.json").write_text(json.dumps(s.__dict__, indent=2) + "\n")
+    _save((folder / "settings.json"), json.dumps(s.__dict__, indent=2) + "\n")
     files.append(folder / "settings.json")
     return Written(folder, files, notes)
 
@@ -160,7 +165,7 @@ def _script(path: Path, body: list[str], job, name: str) -> list[Path]:
     from dataclasses import replace
 
     text = "#!/bin/bash\nset -eo pipefail\n\n" + "\n".join(body) + "\n"
-    path.write_text(text)
+    _save(path, text)
     path.chmod(0o755)
     if job is None:
         return [path]
@@ -169,7 +174,7 @@ def _script(path: Path, body: list[str], job, name: str) -> list[Path]:
     spec = replace(job, code="custom", launcher="bash", command=path.name, nodes=1,
                    tasks_per_node=1, name=job.name or name)  # fmt: skip
     batch = path.with_name("job.sh")
-    batch.write_text(render(spec))
+    _save(batch, render(spec))
     return [path, batch]
 
 
@@ -245,10 +250,10 @@ def write_nep(train, test, folder, settings: NepSettings | None = None, job=None
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     for name, frames in (("train.xyz", train), ("test.xyz", test)):
-        (folder / name).write_text("".join(nep_frame(f, energy_key, forces_key, stress_key)
+        _save((folder / name), "".join(nep_frame(f, energy_key, forces_key, stress_key)
                                            for f in frames))  # fmt: skip
     elements = elements_of(train + test)
-    (folder / "nep.in").write_text(nep_in(elements, s))
+    _save((folder / "nep.in"), nep_in(elements, s))
     if s.cutoff[0] < s.cutoff[1]:
         raise TrainingFilesError("the radial cutoff must not be shorter than the angular one")
     body = ["# NEP training with GPUMD (R02): writes nep.txt, loss.out and the",
@@ -343,14 +348,14 @@ def write_run(atoms, folder, kind: str, model: str, elements=None, job=None,
     files = []
     if kind == "gpumd":
         run_in, model_xyz = gpumd_run(atoms, **run)
-        (folder / "run.in").write_text(run_in)
-        (folder / "model.xyz").write_text(model_xyz)
+        _save((folder / "run.in"), run_in)
+        _save((folder / "model.xyz"), model_xyz)
         files += [folder / "run.in", folder / "model.xyz"]
         command = "gpumd"
     else:
         script, data = lammps_run(atoms, kind, model, elements, **run)
-        (folder / "in.lammps").write_text(script)
-        (folder / "structure.data").write_text(data)
+        _save((folder / "in.lammps"), script)
+        _save((folder / "structure.data"), data)
         files += [folder / "in.lammps", folder / "structure.data"]
         command = ("lmp -k on g 1 -sf kk -in in.lammps" if kind == "mace"
                    else "lmp -in in.lammps")  # fmt: skip
@@ -360,6 +365,6 @@ def write_run(atoms, folder, kind: str, model: str, elements=None, job=None,
         spec = replace(job, code="custom", command=command)
         if kind == "gpumd":  # one process; GPUMD uses the node's GPUs itself
             spec = replace(spec, nodes=1, tasks_per_node=1)
-        (folder / "job.sh").write_text(render(spec))
+        _save((folder / "job.sh"), render(spec))
         files.append(folder / "job.sh")
     return Written(folder, files, [])
