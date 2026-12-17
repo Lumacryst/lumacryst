@@ -1226,6 +1226,13 @@ class BuildBicrystal(Step):
     #: Lattice directions put along the rotation axis and across it first (or None).
     direction: tuple[int, int, int] | None = None
     reference: tuple[int, int, int] | None = None
+    #: Fit the other sides in the boundary plane to a repeat of both grains (R36).
+    coincident: bool = False
+    #: A second crystal for the second grain (R36): empty for the same crystal.
+    second_symbols: tuple = ()
+    second_positions: tuple = ()
+    second_cell: tuple = ()
+    second_name: str = ""
 
     def __post_init__(self):
         object.__setattr__(self, "box", tuple(float(v) for v in self.box))
@@ -1234,6 +1241,19 @@ class BuildBicrystal(Step):
             value = getattr(self, name)
             if value is not None:
                 object.__setattr__(self, name, tuple(int(v) for v in value))
+        object.__setattr__(self, "second_symbols", tuple(str(v) for v in self.second_symbols))
+        for name in ("second_positions", "second_cell"):
+            rows = tuple(tuple(float(x) for x in row) for row in getattr(self, name))
+            object.__setattr__(self, name, rows)
+
+    def second(self):
+        """The second grain's crystal as ase.Atoms, or None."""
+        if not self.second_symbols:
+            return None
+        from ase import Atoms
+
+        return Atoms(symbols=list(self.second_symbols), positions=self.second_positions,
+                     cell=self.second_cell, pbc=True)  # fmt: skip
 
     def _arguments(self) -> dict:
         out = dict(box=self.box, normal=self.normal, axis=self.axis, angle=float(self.angle),
@@ -1245,6 +1265,10 @@ class BuildBicrystal(Step):
             out["direction"] = self.direction
             if self.reference is not None:
                 out["reference"] = self.reference
+        if self.coincident:
+            out["coincident"] = True
+        if self.second_symbols:
+            out["second"] = self.second()
         return out
 
     def apply(self, data):
@@ -1261,18 +1285,30 @@ class BuildBicrystal(Step):
         return out.replace(metadata={**out.metadata, "bicrystal": report.summary()})
 
     def python(self):
-        arguments = ", ".join(f"{k}={v!r}" for k, v in self._arguments().items())
-        return [
-            "from lumacryst.builders.polycrystal import bicrystal",
-            f"atoms, report = bicrystal(atoms, {arguments})",
-        ]
+        arguments = {k: v for k, v in self._arguments().items() if k != "second"}
+        lines = ["from lumacryst.builders.polycrystal import bicrystal"]
+        if self.second_symbols:
+            lines += [
+                "from ase import Atoms",
+                f"second = Atoms(symbols={list(self.second_symbols)!r}, "
+                f"positions={[list(p) for p in self.second_positions]!r}, "
+                f"cell={[list(c) for c in self.second_cell]!r}, pbc=True)",
+            ]
+        text = ", ".join(f"{k}={v!r}" for k, v in arguments.items())
+        if self.second_symbols:
+            text += ", second=second"
+        lines.append(f"atoms, report = bicrystal(atoms, {text})")
+        return lines
 
     def describe(self):
         kind = "Twist" if self.axis == self.normal else "Tilt"
         about = self.axis
         if self.direction is not None:
             about = "[{} {} {}]".format(*self.direction)
-        return f"{kind} bicrystal: {float(self.angle):g}° about {about}"
+        text = f"{kind} bicrystal: {float(self.angle):g}° about {about}"
+        if self.second_symbols:
+            text += f", second grain {self.second_name or 'another crystal'}"
+        return text
 
 
 @register_step

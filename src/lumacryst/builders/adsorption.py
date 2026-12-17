@@ -342,13 +342,30 @@ def _find_sites_generic(structure: Structure, bond_factor: float,
         above = ext_h > h[i] + 0.5
         lateral = np.linalg.norm(ext_2d[above] - home_2d[i], axis=1)
         exposed[i] = not (np.any(lateral < 0.7 * d0) or np.sum(lateral < 0.85 * d0) >= 3)
+    coordination = _coordination(ext, len(sub), shifts, cut)
+    bulk_cn = coordination.max()
+    # The foot of a step on a wide terrace sits under the upper terrace when seen along
+    # the slab's normal, yet faces the vacuum through the riser: an atom missing a
+    # nearest neighbour (first shell only, so a bcc(100) second layer is not one), with
+    # the missing ones above it, is exposed too (R25).
+    # d0 is the shortest distance, which a relaxed or noisy slab pulls low: the first
+    # shell is measured from the typical bond instead
+    first_cut = 1.1 * _typical_bond(ext, len(sub), cut)
+    first_shell = _coordination(ext, len(sub), shifts, first_cut)
+    for i in np.flatnonzero(~exposed & (first_shell < first_shell.max())):
+        p = ext[4 * len(sub) + i]
+        d = np.linalg.norm(ext - p, axis=1)
+        missing = -(ext[(d > 1e-6) & (d < first_cut)] - p).sum(axis=0)
+        if missing @ n < 0.5 * d0:
+            continue
+        # the neighbour's place must really be empty, not a bond stretched past 1.1 d0
+        probe = p + missing / np.linalg.norm(missing) * d0
+        exposed[i] = np.linalg.norm(ext - probe, axis=1).min() > 0.6 * d0
+
     surf_ext = np.isin(ext_id, np.flatnonzero(exposed))
     pts_idx = np.flatnonzero(surf_ext)
     if len(pts_idx) < 3:
         raise SiteError("could not identify the surface layer")
-
-    coordination = _coordination(ext, len(sub), shifts, cut)
-    bulk_cn = coordination.max()
 
     def morph(ids) -> str:
         # Step-edge atoms miss about 5 or more of the bulk neighbours (fcc: CN ≤ 7).
@@ -438,6 +455,17 @@ def _nearest_neighbour_distance(ext, n_home, shifts) -> float:
     if not np.isfinite(best) or best < 0.5:
         raise SiteError("could not determine the nearest-neighbour distance")
     return best
+
+
+def _typical_bond(ext, n_home, cut) -> float:
+    """The median of the distances shorter than ``cut`` from the home atoms."""
+    home = ext[4 * n_home : 5 * n_home]
+    found = []
+    for p in home:
+        d = np.linalg.norm(ext - p, axis=1)
+        found.append(d[(d > 1e-6) & (d < cut)])
+    found = np.concatenate(found)
+    return float(np.median(found)) if len(found) else cut / 1.3
 
 
 def _coordination(ext, n_home, shifts, cut) -> np.ndarray:

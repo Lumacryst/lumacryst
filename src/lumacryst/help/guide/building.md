@@ -47,6 +47,12 @@ molecule in 2D and builds it in 3D.
   *Save a Grid of Shifts* writes the bicrystal at a grid of such shifts to run and
   compare in **Surface → Grain-Boundary Energy**. Such a boundary does not in
   general repeat along itself; **Build → Grain Boundary** makes the ones that do.
+  *From version 0.1.1:* tick *Fit the box to a coincidence of the two grains* and the box along
+  the boundary is made a whole number of repeats of both grains, so the cell closes
+  on itself with no seam; an angle that is not a coincidence angle is said to be
+  one, and a repeat longer than 400 Å is refused with a note. *Second grain* can be
+  another crystal read from a file, for an interface between two phases; each grain
+  keeps its own lattice, and the box is fitted to both where they share a repeat.
 - **Build → Roll / Bend** and **Build → Twist** deform a sheet or a wire.
 
 ## Defects

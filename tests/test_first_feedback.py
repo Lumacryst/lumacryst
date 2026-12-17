@@ -3029,3 +3029,24 @@ def test_near_surface_alloy_cleavage_and_stacking_faults_from_the_window(window,
     cells.close()
     cells.deleteLater()
     window.close_all_tabs()
+
+
+def test_step_paths_window(window, tmp_path):
+    from lumacryst.builders.stepped import build_stepped, stepped_miller
+    from lumacryst.core.data import DataCollection, Structure
+    from lumacryst.pipeline.document import Document
+
+    slab = build_stepped("Pt", stepped_miller("111x100", 4), thickness=8, repeat=(3, 1))
+    doc = Document.from_data(DataCollection(structure=Structure.from_ase(slab), source="Pt"), "Pt")
+    window.activate(doc, "Pt")
+    w = window.show_step_paths()
+    assert w.build() is not None
+    assert "adatom" in w.summary.toPlainText()
+    written = w.write_inputs(tmp_path)
+    assert len(written) == 3 and (tmp_path / "descent_hop" / "00" / "POSCAR").is_file()
+    w.images.setValue(3)
+    w.paths = None
+    result = w.compute()
+    assert result is not None and "Ehrlich-Schwoebel" in w.summary.toPlainText()
+    assert "Estimated with" in w.summary.toPlainText()
+    assert w.figure.axes and len(w.figure.axes[0].lines) == 3

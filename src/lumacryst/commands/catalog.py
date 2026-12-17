@@ -426,6 +426,10 @@ def standard_commands() -> list[Command]:
           size="large"),
         C("surface.kinked", "Kinked Surface", "Surface", "Steps", "corner-right-up",
           "A kinked, chiral surface from its (111), (100) and (110) microfacets (D23)"),
+        C("surface.step_paths", "Step-Edge Paths", "Surface", "Steps", "footprints",
+          "Adatom paths over a step edge for the Ehrlich–Schwoebel barrier: a terrace hop "
+          "and two ways down, as band inputs, a quick estimate, or from finished runs (R25)",
+          SLAB, size="small"),
         C("surface.reconstruct", "Reconstruction", "Surface", "Steps", "rows-3",
           "Missing-row or dimer-row reconstruction of the open slab's top layer (D24)",
           SLAB),

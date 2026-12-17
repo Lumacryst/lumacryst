@@ -1979,5 +1979,21 @@
  "Layer numbers counted from the surface, 1 being the surface layer itself: 2, or 2 3, or 2-4": "从表面数起的层号，1 是表面层本身：2，或 2 3，或 2-4",
  "Open a stack along a plane: work of separation, Griffith toughness and the binding-energy curve (R24)": "沿一个平面打开堆叠：分离功、Griffith 断裂韧性和结合能曲线 (R24)",
  "W_sep = (E_open − E_joined) / A: the energy to make the two new faces. A cut through one crystal gives twice its surface energy; a cut along an interface, its work of adhesion. With four or more openings the universal binding-energy curve is fitted as well. K_Ic = √(E' W_sep), E' = E / (1 − ν²): Griffith, for a perfectly brittle cut.": "W_sep = (E_打开 − E_接合) / A：形成两个新表面所需的能量。切开单晶得到其表面能的两倍；沿界面切开得到黏附功。有四个或更多张开距离时，还会拟合通用结合能曲线。K_Ic = √(E' W_sep)，E' = E / (1 − ν²)：Griffith 公式，适用于完全脆性的切口。",
- "γ = (E(u, v) − E(0, 0)) / A, with the crystal above the slip plane displaced by u a + v b (a tilted cell: one fault per cell, no surface). Along a line the stable fault is the minimum reached over the lowest barrier, and that barrier is the unstable fault energy.": "γ = (E(u, v) − E(0, 0)) / A，滑移面以上的晶体平移 u a + v b（倾斜晶胞：每个晶胞一个层错，没有表面）。沿一条线，越过最低势垒到达的极小值是稳定层错，该势垒即不稳定层错能。"
+ "γ = (E(u, v) − E(0, 0)) / A, with the crystal above the slip plane displaced by u a + v b (a tilted cell: one fault per cell, no surface). Along a line the stable fault is the minimum reached over the lowest barrier, and that barrier is the unstable fault energy.": "γ = (E(u, v) − E(0, 0)) / A，滑移面以上的晶体平移 u a + v b（倾斜晶胞：每个晶胞一个层错，没有表面）。沿一条线，越过最低势垒到达的极小值是稳定层错，该势垒即不稳定层错能。",
+ "Adatom": "吸附原子",
+ "Another crystal, from a file…": "另一种晶体，来自文件…",
+ "Estimate Now": "立即估算",
+ "Fixed part of the slab": "平板的固定部分",
+ "Second grain": "第二个晶粒",
+ "Set Up the Paths": "设置路径",
+ "Step-Edge Paths": "台阶边缘路径",
+ "The same crystal": "同一晶体",
+ "the slab's own element": "平板自身的元素",
+ "Adatom paths over a step edge for the Ehrlich–Schwoebel barrier: a terrace hop and two ways down, as band inputs, a quick estimate, or from finished runs (R25)": "用于 Ehrlich–Schwoebel 势垒的台阶边缘吸附原子路径：平台上的跳跃和两种下行方式，可作为能带输入、快速估算或读取已完成的计算 (R25)",
+ "Fill the table from a folder of finished runs, one sub-folder per cell (vasprun.xml, OUTCAR, OSZICAR or log.lammps)": "从已完成计算的文件夹填充表格，每个晶胞一个子文件夹 (vasprun.xml、OUTCAR、OSZICAR 或 log.lammps)",
+ "Fit the box to a coincidence of the two grains (a Σ angle)": "使盒子适配两个晶粒的重合 (Σ 角)",
+ "Relax the end points and run a climbing-image band for each path with the calculator: seconds with EMT": "弛豫端点，并用计算器对每条路径运行爬坡图像能带：EMT 只需几秒",
+ "Rounds the sides in the boundary plane to a length both grains repeat over, so there are no seams at those faces. It exists only for coincidence angles, such as 36.87° about [0 0 1] (Σ5)": "把晶界面内的边长取为两个晶粒都能重复的长度，使这些面上没有接缝。仅对重合角存在，例如绕 [0 0 1] 的 36.87° (Σ5)",
+ "The share of the slab's height, from the bottom, held fixed": "从底部起保持固定的平板高度比例",
+ "Three nudged-elastic-band paths: a hop on the terrace, a descent over the step edge, and a descent by exchange with an edge atom. The Ehrlich-Schwoebel barrier is the easier descent's barrier minus the terrace hop's. Relax both end points of each path, bottom of the slab fixed, before running the band. Estimate Now does that with the chosen calculator for a first look.": "三条微动弹性带路径：平台上的跳跃、越过台阶边缘的下行，以及与边缘原子交换的下行。Ehrlich-Schwoebel 势垒是较容易的下行势垒减去平台跳跃势垒。运行能带前，固定平板底部并弛豫每条路径的两个端点。“立即估算”用所选计算器完成这一步，供初步查看。"
 }

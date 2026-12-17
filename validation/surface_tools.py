@@ -1,4 +1,5 @@
-"""Validation for near-surface alloys (R23), cleavage (R24) and stacking faults (R33).
+"""Validation for near-surface alloys (R23), cleavage (R24), stacking faults (R33) and
+step-edge paths (R25).
 
 1. **A near-surface alloy fills the layers asked for and no others.** On Pt(111),
    a solute in layer 2 leaves layer 1 (the skin) pure, fills every site of layer 2,
@@ -17,6 +18,14 @@
    the lattice translation, its stable fault sits where two {111} layers are in hcp
    stacking (polyhedral template matching), and the reading is the same whichever
    way along the line the displacement goes.
+7. **Step-edge paths start from the right sites.** On Pt vicinals with {100} and
+   {111} steps the edge site lies one (111) layer, a/sqrt(3), above the foot site
+   along the terrace normal, and every adatom is a nearest-neighbour distance from
+   the slab.
+8. **On a wide terrace the hop is the flat-surface hop.** With EMT, the terrace hop
+   of a Pt(15 13 13) slab (eight-row terraces) matches an fcc-to-hcp band on flat
+   Pt(111) set up independently with ASE's own builders to 0.015 eV, and going down
+   the step costs more than the hop (a positive Ehrlich-Schwoebel barrier).
 
 Run: python validation/surface_tools.py   (exit status 1 on failure)
 """
@@ -148,8 +157,63 @@ def gamma_line() -> bool:
     return ok
 
 
+def step_paths() -> bool:
+    from ase.build import add_adsorbate
+    from ase.constraints import FixAtoms
+    from ase.mep import NEB
+    from ase.optimize import FIRE
+
+    from lumacryst.builders import step_paths as sp
+    from lumacryst.builders.stepped import build_stepped, stepped_miller
+
+    a, nn = 3.92, 3.92 / np.sqrt(2)
+    ok = True
+    for family in ("111x100", "111x111"):
+        slab = build_stepped("Pt", stepped_miller(family, 4), thickness=8, repeat=(3, 1))
+        pairs, found = sp.end_points(slab)
+        ok &= check(f"step drop, {family} step", f"{a / np.sqrt(3):.3f} Å",
+                    f"{found.step_height:.3f} Å",
+                    abs(found.step_height - a / np.sqrt(3)) < 0.01)  # fmt: skip
+        closest = [x.get_distances(len(x) - 1, range(len(slab)), mic=True).min()
+                   for start, _end in pairs.values() for x in (start,)]  # fmt: skip
+        ok &= check(f"adatom contacts, {family} step", f"{nn:.3f} Å",
+                    f"{min(closest):.3f}-{max(closest):.3f} Å",
+                    np.allclose(closest, nn, atol=0.01))  # fmt: skip
+
+    # the flat reference, built with ASE alone
+    flat = fcc111("Pt", (3, 3, 4), vacuum=8.0)
+    fixed = flat.positions[:, 2] < flat.positions[:, 2].min() + 3.0
+    ends = []
+    for site in ("fcc", "hcp"):
+        x = flat.copy()
+        add_adsorbate(x, "Pt", 2.0, site)
+        x.set_constraint(FixAtoms(mask=np.append(fixed, False)))
+        x.calc = EMT()
+        FIRE(x, logfile=None).run(fmax=0.02, steps=1000)
+        ends.append(x)
+    band = [ends[0]] + [ends[0].copy() for _ in range(5)] + [ends[1]]
+    for x in band[1:-1]:
+        x.set_constraint(FixAtoms(mask=np.append(fixed, False)))
+        x.calc = EMT()
+    neb = NEB(band, climb=True, method="improvedtangent")
+    neb.interpolate("idpp")
+    FIRE(neb, logfile=None).run(fmax=0.02, steps=1000)
+    e = [x.get_potential_energy() for x in band]
+    reference = max(e) - e[0]
+
+    slab = build_stepped("Pt", stepped_miller("111x100", 8), thickness=8, repeat=(3, 1))
+    result = sp.estimate(sp.build_paths(slab, images=5), "emt", fmax=0.02, steps=1000)
+    hop = result.barriers["terrace_hop"]
+    ok &= check("terrace hop, 8-row terrace vs flat Pt(111) (EMT)", f"{reference:.3f} eV",
+                f"{hop:.3f} eV", abs(hop - reference) < 0.015)  # fmt: skip
+    es = result.schwoebel
+    ok &= check("Ehrlich-Schwoebel barrier, {100} step (EMT)", "> 0", f"{es:+.3f} eV",
+                es is not None and es > 0 and not result.notes)  # fmt: skip
+    return ok
+
+
 def main() -> int:
-    ok = near_surface() & cleavage() & cells() & gamma_line()
+    ok = near_surface() & cleavage() & cells() & gamma_line() & step_paths()
     width = max(len(r[0]) for r in rows)
     ref = max(len(r[1]) for r in rows)
     for label, reference, ours, good in rows:

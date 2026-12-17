@@ -2,7 +2,7 @@
 
 # Every tool
 
-All 257 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
+All 258 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
 
 Tools that cannot be used on what is open are greyed out; their tooltip says what they need. **Ctrl+K** (Find Tool) searches all of them by name.
 
@@ -314,6 +314,7 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 |---|---|---|
 | **Stepped Surface** | A vicinal surface by its terraces and steps, such as 4(111)×(100) (D22) |  |
 | **Kinked Surface** | A kinked, chiral surface from its (111), (100) and (110) microfacets (D23) |  |
+| **Step-Edge Paths** | Adatom paths over a step edge for the Ehrlich–Schwoebel barrier: a terrace hop and two ways down, as band inputs, a quick estimate, or from finished runs (R25) |  |
 | **Reconstruction** | Missing-row or dimer-row reconstruction of the open slab's top layer (D24) |  |
 
 ### Surface: Electrochemistry

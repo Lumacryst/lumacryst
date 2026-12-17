@@ -41,7 +41,9 @@ KNOWN = {
     "t": ("Temperature", "K"),
     "press": ("Pressure", "bar"),
     "pe": ("Potential energy", "eV"),
+    "poteng": ("Potential energy", "eV"),  # LAMMPS's own header for pe
     "ke": ("Kinetic energy", "eV"),
+    "kineng": ("Kinetic energy", "eV"),
     "etotal": ("Total energy", "eV"),
     "toteng": ("Total energy", "eV"),
     "e0": ("Energy (sigma->0)", "eV"),

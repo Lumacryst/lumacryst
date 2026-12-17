@@ -1,4 +1,5 @@
-"""Near-surface alloys (R23), cleavage and adhesion (R24), and stacking faults (R33)."""
+"""Near-surface alloys (R23), cleavage and adhesion (R24), stacking faults (R33) and
+step-edge paths (R25)."""
 
 from __future__ import annotations
 
@@ -510,3 +511,138 @@ class StackingFaultWindow(_CellWindow):
                 ax.axhline(value, ls=":", c="0.5")
                 ax.annotate(f"{label} {value:.3g}", (0.02, value), xycoords=("axes fraction",
                                                                             "data"))  # fmt: skip
+
+
+# ==================================================================== R25
+class StepPathsWindow(_CellWindow):
+    """Adatom paths over a step edge, and the Ehrlich-Schwoebel barrier (R25)."""
+
+    title = "Step-Edge Paths"
+    button = "Estimate Now"
+    note = (
+        "Three nudged-elastic-band paths: a hop on the terrace, a descent over the step "
+        "edge, and a descent by exchange with an edge atom. The Ehrlich-Schwoebel "
+        "barrier is the easier descent's barrier minus the terrace hop's. Relax both end "
+        "points of each path, bottom of the slab fixed, before running the band. "
+        "Estimate Now does that with the chosen calculator for a first look."
+    )
+
+    def __init__(self, main=None):
+        super().__init__(main)
+        self.run.setToolTip("Relax the end points and run a climbing-image band for each "
+                            "path with the calculator: seconds with EMT")  # fmt: skip
+        self.element = QLineEdit()
+        self.element.setPlaceholderText("the slab's own element")
+        self.element.setMaxLength(2)
+        self.images = _ispin(1, 15, 5)
+        self.fixed = _spin(0.0, 0.9, 0.5, 0.1, "", 2)
+        self.fixed.setToolTip("The share of the slab's height, from the bottom, held fixed")
+        build = QPushButton("Set Up the Paths")
+        build.clicked.connect(lambda: self.build())
+        write = QPushButton("Write Inputs…")
+        write.clicked.connect(lambda: self.write_dialog())
+        read = QPushButton("Read Runs…")
+        read.clicked.connect(lambda: self.read_dialog())
+        actions = QHBoxLayout()
+        for w in (build, write, read):
+            actions.addWidget(w)
+        self.calculator = _calculators()
+        self.form.addRow("Adatom", self.element)
+        self.form.addRow("Images between", self.images)
+        self.form.addRow("Fixed part of the slab", self.fixed)
+        self.form.addRow("", actions)
+        self.form.addRow("Calculator", self.calculator)
+        self.paths = None
+        self._slab = None
+        self._estimated = False
+
+    def set_data(self, data) -> None:
+        super().set_data(data)
+        s = getattr(data, "structure", None)
+        self._slab = s.to_ase() if s is not None and s.has_cell else None
+        self.paths = None
+
+    def build(self):
+        from lumacryst.builders import step_paths as sp
+
+        if self._slab is None:
+            self.summary.setPlainText("Open a stepped slab first (Surface → Stepped Surface).")
+            return None
+        try:
+            self.paths = sp.build_paths(self._slab, self.element.text().strip() or None,
+                                        int(self.images.value()))  # fmt: skip
+        except sp.StepPathError as error:
+            self.paths = None
+            self.summary.setPlainText(str(error))
+            return None
+        self.summary.setPlainText(self.paths.summary())
+        return self.paths
+
+    def _cut(self) -> float:
+        normal = np.cross(self._slab.cell[0], self._slab.cell[1])
+        h = self._slab.positions @ (normal / np.linalg.norm(normal))
+        return float(h.min() + self.fixed.value() * (h.max() - h.min()))
+
+    def write_inputs(self, folder):
+        from lumacryst.builders import step_paths as sp
+
+        if self.paths is None and self.build() is None:
+            return None
+        written = sp.write_paths(self.paths, folder, fixed_below=self._cut())
+        self.summary.setPlainText(
+            f"Wrote {len(written)} paths to {folder}, each with image folders 00, 01, … "
+            "and path.extxyz. Relax the first and last image, copy their OUTCARs into "
+            "00 and the last folder, run the band, then Read Runs."
+        )
+        return written
+
+    def write_dialog(self):
+        folder = QFileDialog.getExistingDirectory(self, "Folder for the paths")
+        return self.write_inputs(folder) if folder else None
+
+    def _show(self, result):
+        self._estimated = False
+        self.result = result
+        self.summary.setPlainText(self._text())
+        self._draw()
+        self.canvas.draw_idle()
+        return result
+
+    def read_runs(self, folder):
+        from lumacryst.builders import step_paths as sp
+
+        try:
+            return self._show(sp.read_runs(folder))
+        except sp.StepPathError as error:
+            self.summary.setPlainText(str(error))
+            return None
+
+    def read_dialog(self):
+        folder = QFileDialog.getExistingDirectory(self, "Folder of the band runs")
+        return self.read_runs(folder) if folder else None
+
+    def _compute(self):
+        from lumacryst.builders import step_paths as sp
+
+        if self.paths is None and self.build() is None:
+            raise ValueError(self.summary.toPlainText())
+        self._estimated = True
+        return sp.estimate(self.paths, self.calculator.currentData(), self.fixed.value())
+
+    def _text(self) -> str:
+        text = self.result.summary()
+        if self._estimated:
+            text += (f"\n\nEstimated with {self.calculator.currentText()}: a first look; "
+                     "report the barriers from the real runs.")  # fmt: skip
+        return text
+
+    def _draw(self) -> None:
+        from lumacryst.builders.step_paths import LABELS
+
+        self.figure.clear()
+        ax = self.figure.add_subplot(111)
+        for name, profile in self.result.profiles.items():
+            ax.plot(np.linspace(0, 1, len(profile)), profile, "o-", label=LABELS[name])
+        ax.set_xlabel("Reaction coordinate (image / last image)")
+        ax.set_ylabel("Energy above the start (eV)")
+        ax.legend(frameon=False)
