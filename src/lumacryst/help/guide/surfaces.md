@@ -1,7 +1,8 @@
 # Surfaces and catalysis
 
-The **Surface** tab works on a slab or a particle. Its tools are greyed out for a
-bulk crystal: cut a slab first.
+The **Surface** tab works on a slab or a particle. Most of its tools are greyed out
+for a bulk crystal: cut a slab first. Cleavage and Adhesion and Stacking Faults work
+on any crystal.
 
 ## Making a slab
 
@@ -51,6 +52,61 @@ paste the numbers; the window shows the formula it uses.
 | **Surface → Reaction Diagram** | A free-energy diagram with barriers and the limiting step |
 | **Surface → d-Band Centre** | Centre, width and filling of a projected band |
 | **Surface → Wulff Shape** | The equilibrium crystal shape from surface energies |
+
+## Near-surface alloys
+
+*From version 0.1.1.* **Surface → Near-Surface Alloy** puts a solute in chosen
+layers below the surface and leaves the surface layer as it is: Cu in the second
+layer of Pt(111), for example. Layers are counted from the surface, 1 being the
+surface layer itself; type `2`, `2 3` or `2-4`. A fraction below 1 replaces that
+share of each layer at random (the seed makes it repeatable), on the top face, the
+bottom face or both. The atoms replaced are the commonest element of those layers
+unless you name another. Adsorbates are not counted as layers.
+
+## Cleavage and adhesion
+
+*From version 0.1.1.* **Surface → Cleavage and Adhesion** opens a stack along a
+plane parallel to the a-b face of the cell. The plane is chosen from the heights
+half way between layers. Every atom above it moves away by the opening, and the cell
+grows by the same amount, so exactly one gap opens.
+
+The **work of separation** is W_sep = (E_open − E_joined) / A, the energy to make the
+two new faces: twice the surface energy for a cut through one crystal, the work of
+adhesion for a cut along an interface. It is also the Griffith energy release rate
+of a perfectly brittle crack; with Young's modulus and Poisson's ratio the window
+gives the fracture toughness K_Ic = √(E' W_sep), E' = E / (1 − ν²) (plane strain).
+With four or more openings it fits the universal binding-energy relation of Rose,
+Smith and Ferrante, E(d) = E_∞ − W A (1 + d/l) e^(−d/l), which also gives the length
+scale l.
+
+The energies can be typed, read from runs (*Write Inputs* makes one folder per
+opening, `gap_0.000` and so on; *Read Runs* reads the final energy of each from
+`vasprun.xml`, `OUTCAR`, `OSZICAR` or `log.lammps`), or computed at once with a
+built-in calculator (*Compute Now*, with the atoms held where they are). *Open in the
+View* applies the opening to the structure as an undoable step.
+
+## Stacking faults
+
+*From version 0.1.1.* **Surface → Stacking Faults** gives the generalised
+stacking-fault energy of a slip plane of the open crystal. *Build the Cell* makes a
+cell with a and b in the plane and c normal to it, a whole number of stacking
+periods high (3 layers for fcc {111}, 2 for bcc {110}), and opens it in a new tab.
+The Miller indices refer to the cell as it is open, so a conventional cubic cell
+gives the usual indices.
+
+A fault is made by shifting the cell vector c by u a + v b: the crystal above the
+top of the cell then meets the periodic image of the bottom displaced by that much.
+There is one fault per cell, no surface and no vacuum. γ(u, v) = (E(u, v) − E(0, 0)) /
+A. Choose a line (along a + b, a, b or a − b) or the whole cell as a grid. Along a
+line, the **stable fault** is the minimum reached over the lowest barrier, and that
+barrier is the **unstable fault energy**; the reading is the same whichever way the
+line runs. On fcc {111} along a + b these are the intrinsic and unstable stacking
+fault energies.
+
+*Write Inputs* writes one folder per displacement with its POSCAR, and a list of the
+displacements; relax the atoms only normal to the plane, or every point relaxes back
+to the perfect crystal. *Read Runs* reads them back. *Compute Now* gives a quick,
+unrelaxed estimate with a built-in calculator.
 
 ## Electrochemistry
 

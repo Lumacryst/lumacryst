@@ -2954,3 +2954,78 @@ def test_cascade_inputs_and_a_dump_that_names_no_elements(window, tmp_path):
     assert tr.remembered_species(dump) == {1: "Fe"}
     assert window.open_file(dump)  # no question the second time
     window.close_all_tabs()
+
+
+def test_near_surface_alloy_cleavage_and_stacking_faults_from_the_window(window, tmp_path):
+    """R23, R24 and R33 through their dialog and windows."""
+    from ase.build import fcc111
+
+    from lumacryst.gui.surface_tools_windows import (
+        CleavageWindow,
+        NearSurfaceDialog,
+        StackingFaultWindow,
+    )
+    from lumacryst.pipeline.steps import NearSurfaceAlloy
+
+    window.close_all_tabs()
+    slab = tmp_path / "pt.vasp"
+    write(slab, fcc111("Pt", (2, 2, 5), vacuum=8.0), format="vasp")
+    window.open_file(slab)
+    for command in ("surface.near_surface", "surface.cleavage", "surface.stacking_fault"):
+        assert window.actions[command].isEnabled(), command
+    dialog = NearSurfaceDialog(window.data.structure, window)
+    dialog.layers.setText("2-3")
+    assert dialog.params()["layers"] == (2, 3)
+    assert "8 Pt → Cu" in dialog.preview.text()
+    dialog.layers.setText("9")
+    assert not dialog.buttons.button(dialog.buttons.StandardButton.Ok).isEnabled()
+    dialog.layers.setText("2")
+    params = dialog.params()
+    dialog.reject()
+    dialog.deleteLater()
+    window.apply_step(NearSurfaceAlloy(**params))
+    assert window.data.structure.symbols.count("Cu") == 4
+    window.undo()
+
+    # cleavage of a fault cell of copper, computed now with EMT
+    cells = StackingFaultWindow(window)
+    cu = tmp_path / "cu.vasp"
+    write(cu, bulk("Cu", "fcc", a=3.61), format="vasp")
+    window.open_file(cu)
+    cells.set_data(window.data)
+    cells.layers.setValue(6)
+    built = cells.build()
+    assert len(built) == 6 and len(window.data.structure) == 6
+    cleave = window.show_cleavage()
+    assert isinstance(cleave, CleavageWindow) and cleave.plane.count() == 5
+    cleave.steps.setValue(6)
+    cleave.youngs.setText("130")
+    result = cleave.compute_now()
+    assert result is not None and 1.5 < result.work < 2.5 and result.toughness > 0
+    assert "unrelaxed" in cleave.summary.toPlainText() and cleave.figure.axes
+    folders = cleave.write_inputs(tmp_path / "gaps")
+    assert len(folders) == 6 and (folders[0] / "POSCAR").is_file()
+    cleave.gap.setValue(12.0)
+    cleave.apply()
+    assert window.data.structure.to_ase().cell[2][2] == pytest.approx(built.cell[2][2] + 12.0)
+    window.undo()
+
+    # the gamma line along a + b of the bulk crystal, and the inputs for it
+    window.open_file(cu)
+    faults = window.show_stacking_faults()
+    faults.set_data(window.data)
+    faults.layers.setValue(6)
+    faults.points.setValue(7)
+    line = faults.compute_now()
+    assert line is not None and line.intrinsic() is not None
+    assert "stable fault energy" in faults.summary.toPlainText()
+    made = faults.write_inputs(tmp_path / "gsf")
+    assert len(made.names) == 7
+    faults.line.setCurrentIndex(faults.line.findText("Whole cell (grid)"))
+    faults.points.setValue(3)
+    assert len(faults.displacements()) == 9
+    assert faults.read_runs(tmp_path / "gsf") is None  # written, not run
+    assert "no finished runs" in faults.summary.toPlainText()
+    cells.close()
+    cells.deleteLater()
+    window.close_all_tabs()
