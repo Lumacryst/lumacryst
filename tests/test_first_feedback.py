@@ -3153,3 +3153,31 @@ def test_ml_potentials_window(window, tmp_path):
     p = w.read_predictions(tmp_path / "pred.xyz")
     assert p is not None and p.energy.stats()["rmse"] == pytest.approx(1.0, abs=1e-6)
     assert len(w.figure.axes) >= 2
+
+
+def test_constant_potential_and_double_layer_windows(window, tmp_path):
+    from lumacryst.core.data import DataCollection, Structure
+    from lumacryst.pipeline.document import Document
+    from test_double_layer import _slab, fake_series, interface
+
+    slab = Structure.from_ase(_slab())
+    window.activate(Document.from_data(DataCollection(structure=slab, source="Pt"), "Pt"), "Pt")
+    w = window.show_constant_potential()
+    assert "Debye length 3.04 Å" in w.debye_label.text()
+    series = w.write_inputs(tmp_path / "series")
+    assert series is not None and (tmp_path / "series" / "dN_+1.000" / "INCAR").is_file()
+    w.code.setCurrentIndex(1)
+    assert w.write_inputs(tmp_path / "environ") is not None
+    fake_series(tmp_path / "runs")
+    result = w.read_runs(tmp_path / "runs")
+    assert result is not None and "/dU 20.00" in w.summary.toPlainText()
+    both = Structure.from_ase(interface())
+    window.activate(Document.from_data(DataCollection(structure=both, source="W"), "W"), "W")
+    d = window.show_double_layer()
+    assert d.compute() and d.result.first_layer.size == 18
+    for k in range(3):
+        d.view.setCurrentIndex(k)
+        assert d.figure.axes
+    d.table.setPlainText("-0.5 -5\n0 2\n0.5 9\n")
+    assert d.capacitance() is not None and "14.00" in d.summary.toPlainText()
+    assert d.export_data(tmp_path / "dl.csv").is_file()

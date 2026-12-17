@@ -320,7 +320,8 @@ def test_commands_are_in_their_new_groups(window):
 
     layout = layout or build_registry().layout()
     assert [c.id for c in layout["Surface"]["Electrochemistry"]] == [
-        "surface.hydrogen_electrode", "surface.pourbaix", "surface.volcano"]  # fmt: skip
+        "surface.hydrogen_electrode", "surface.pourbaix", "surface.volcano",
+        "surface.constant_potential", "surface.double_layer"]  # fmt: skip
     assert [c.id for c in layout["Analyze"]["Spectra"]] == [
         "analyze.pdf", "analyze.exafs", "analyze.infrared"]  # fmt: skip
 

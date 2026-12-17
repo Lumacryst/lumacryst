@@ -137,6 +137,8 @@ jobs:
         run: python validation/lattice_dynamics.py
       - name: ML-potential training sets, training files and parity against built-in offsets
         run: python validation/ml_potentials.py
+      - name: Constant-potential series and double-layer profiles vs closed forms
+        run: python validation/double_layer.py
 
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})

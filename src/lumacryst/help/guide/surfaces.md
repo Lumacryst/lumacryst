@@ -142,6 +142,62 @@ first look in seconds with EMT; report the barriers from the real runs.
 | **Surface → Hydrogen Electrode** | Adsorbate free energies against potential; the oxygen steps and overpotentials |
 | **Surface → Surface Pourbaix** | The stable surface against potential and pH |
 | **Surface → Volcano Plot** | Activity against a descriptor, with your catalysts placed on it |
+| **Surface → Constant Potential** | From version 0.1.1. Inputs for slabs in an implicit electrolyte at several electron counts, and the electrode potential, surface charge and capacitance from the runs |
+| **Surface → Double Layer** | From version 0.1.1. Water density and orientation, charge and potential drop at an electrode–water interface over a run; capacitance from a σ(U) table |
 
-The example numbers in these windows are placeholders. Solvation, field and coverage
-effects are whatever corrections you enter.
+The example numbers in the first three windows are placeholders. Solvation, field and
+coverage effects are whatever corrections you enter.
+
+### Constant-potential calculations
+
+An electrode in an electrolyte is held at a potential, not at a number of
+electrons. **Surface → Constant Potential** sets up the usual way to compute one:
+the open slab in an implicit electrolyte, run once for each electron count
+N₀ + ΔN. Each run's Fermi level, measured against the potential deep in the
+electrolyte, is the electrode potential.
+
+- **VASP with VASPsol** (a VASP built with it): a `vacuum` folder, neutral and
+  without solvent, and one `dN_…` folder per electron count. Each folder has the
+  solvent tags:
+  - `LSOL`;
+  - `EB_K`, the permittivity;
+  - `TAU`, the cavity surface tension, 0 by default, which converges more readily;
+  - `NC_K` and `SIGMA_K`;
+  - `LAMBDA_D_K`, the Debye length of the electrolyte, from its ionic strength:
+    3.04 Å at 1 M;
+  - `NELECT`, from your POTCARs;
+  - `LVHAR`, so that the LOCPOT holds the electrostatic potential.
+
+  Copy the vacuum run's WAVECAR into each folder first.
+- **Quantum ESPRESSO with Environ**: `pw.in` with `tot_charge = −ΔN` and
+  `environ.in` with the solvent, a 1:1 electrolyte and the parabolic correction for
+  a slab.
+
+*Read Runs…* takes a folder of finished VASP runs. From each run it reads the energy
+and E_F (OUTCAR), and the electrolyte's plateau V_sol in the planar-averaged
+LOCPOT. It then gives:
+
+- the electrode potential U = (V_sol − E_F)/e − 4.44 V against the standard hydrogen
+  electrode (*SHE, absolute* can be set to 4.6 V, as some VASPsol work uses);
+- the surface charge per face σ = −ΔN e / 2A;
+- the potential of zero charge;
+- the capacitance, both from dσ/dU and from the curvature of the grand free energy
+  Ω = E + ΔN Φ.
+
+### The double layer from a run
+
+**Surface → Double Layer** reads a trajectory of an electrode with water on it. It
+works along the normal to the axis you choose, with both faces of the electrode
+folded onto one height above the surface:
+
+- **water density and orientation**: <cos θ> of each water's dipole against the
+  outward normal (+1 means its hydrogens point away from the electrode), and the
+  distribution of cos θ in the first layer;
+- **charge and potential**: the charge density from charges per element (SPC/E
+  water by default) or from the run's own charges. Poisson's equation is integrated
+  from the middle of the electrode, treating the charges as sheets, which gives the
+  potential drop from the electrode to the bulk water.
+
+The electrode is the commonest element that is not H or O, unless you name it.
+Type surface charge against potential from runs at several charges, and
+*Capacitance from the Table* gives the differential capacitance dσ/dU.
