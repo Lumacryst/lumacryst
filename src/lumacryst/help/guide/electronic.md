@@ -79,6 +79,8 @@ Open a CHGCAR, LOCPOT, ELFCAR, PARCHG or cube file.
 | **Electronic → Elastic Constants** | Strained runs | Cᵢⱼ, moduli, Born stability; also writes the strained inputs |
 | **Electronic → Elastic Anisotropy** | Cᵢⱼ | Young's modulus and others in every direction, as 3D surfaces |
 | **Electronic → Phonons** | Forces from the app or DFT (needs the `phonons` extra) | Bands, DOS, thermal properties, animated modes, modes exported to a folder |
+| **Electronic → Soft Modes** | The phonons computed in Electronic → Phonons | From version 0.1.1. The structure an imaginary mode leads to, with its energy curve and space group |
+| **Electronic → Superconducting Tc** | λ, μ* and ω_log, or an α²F(ω) table | From version 0.1.1. McMillan and Allen–Dynes estimates of Tc |
 | **Electronic → Optical** | A run with the dielectric function | Absorption, refractive index, reflectivity |
 | **Electronic → Piezoelectric** | A LEPSILON run | e and d tensors |
 | **Electronic → Magnetism** | A spin-polarised OUTCAR | Site moments and the magnetic order |
@@ -99,3 +101,48 @@ calculation. *Export Modes…* writes every mode at Γ into a folder: `modes.csv
 `mode-NNN.extxyz` animation per mode. When no standard band path exists for a cell,
 the bands are drawn along the cell's own reciprocal axes (Γ–X–M–Γ–Z–R–Γ–Y) rather
 than the calculation stopping.
+
+## Soft modes
+
+*From version 0.1.1.* An imaginary phonon frequency means the energy goes down
+when the atoms move along that mode, so the structure is not at a minimum.
+**Electronic → Soft Modes** lists the imaginary modes of the phonons computed in
+**Electronic → Phonons**. It lists those at q-points that a supercell of up to four
+cells a side can hold (Γ, the zone boundary, quarter points), softest first. A
+softer point that no such supercell holds is named, because the distortion there
+is incommensurate.
+
+1. Choose a mode. A mode with partners at the same frequency (the three polar modes
+   of a cubic perovskite, say) can move the atoms in any mixture of them. *Direction*
+   picks the mixture whose displacements lie along x, y, z, [1 1 0] or [1 1 1].
+2. *Energy Curve* freezes the mode in at amplitudes Q and fits E = aQ² + bQ⁴, with
+   Q the largest displacement of any atom in Å. It uses the built-in calculator
+   chosen, in the background. The summary compares a with the value from the
+   phonon frequency. If they differ, the amplitudes are too large for the fit or
+   the calculator is not the one the phonons used. A double well gives its minimum
+   and depth, per supercell and per primitive cell.
+3. *Follow* puts the structure at the bottom of the well and relaxes it, unless you
+   untick *Relax after freezing in*. It then opens the result in a new tab, with
+   the space group before and after (for example Pm-3m → P4mm).
+
+For DFT, *Write Inputs* writes one folder per amplitude (`Q-0.400` … `Q+0.400`,
+each with a POSCAR) and `amplitudes.csv`. Run a single point in each folder, then
+*Read Runs* fits the curve from the energies.
+
+## Superconducting Tc
+
+*From version 0.1.1.* **Electronic → Superconducting Tc** estimates the transition
+temperature of a phonon-mediated superconductor from the electron–phonon coupling
+λ, the Coulomb pseudopotential μ* and the phonon frequencies:
+
+- **McMillan's formula** with the Debye temperature Θ_D;
+- **Allen and Dynes' formula** with ω_log. It is given both without corrections
+  (the "modified McMillan" form most papers quote) and with the strong-coupling
+  factors f1 and f2. f2 needs ω₂ as well.
+
+μ* is not computed: 0.10–0.15 is usual for ordinary metals, and the plot shows Tc
+against λ at 0.10, 0.13 and the μ* you typed. *Read α²F…* takes a table of two
+columns, the frequency in the chosen unit and α²F(ω), and works out λ, ω_log and
+ω₂ from it. *λ for a Tc of* gives the coupling a target Tc would need. For λ
+above 1.5 only the corrected form holds, and a number to publish should come from
+the Eliashberg equations themselves.

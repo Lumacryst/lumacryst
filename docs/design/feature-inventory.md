@@ -389,7 +389,7 @@ None of these is in 0.1 and none is counted in the tally below. Most read the ou
 | R06 | Non-linear optics: second-harmonic generation and shift current | Analyze → Spectra | ours from a Wannier Hamiltonian, or reads Wannier90 / WannierBerri output | a real `_hr.dat` with positions |
 | R07 | Exciton absorption (BSE) | Analyze → Spectra | reads VASP BSE / BerkeleyGW / Yambo output | output files |
 | R08 | Eliashberg spectral function α²F(ω) and λ | Analyze → Superconductivity | reads EPW / Quantum ESPRESSO output | output files |
-| R09 | Interactive Tc estimator (McMillan, Allen–Dynes, with μ*) | Analyze → Superconductivity | ours (closed forms) | nothing: could be first |
+| R09 | Interactive Tc estimator (McMillan, Allen–Dynes, with μ*) ✅ | Electronic → Properties | ours (closed forms) | built for 0.1.1 (`analysis/superconductivity.py`, Electronic → Superconducting Tc: McMillan, modified McMillan and Allen–Dynes with f1, f2; λ, ω_log, ω₂ from an α²F table; the λ a target Tc needs; `validation/lattice_dynamics.py`) |
 | R10 | Anisotropic gap on the Fermi surface | Analyze → Superconductivity | reads EPW output; drawn on J06's Fermi surface | output files |
 | R11 | Isotope effect from a mass change | Analyze → Superconductivity | ours on R08 | R08 |
 | R12 | Quantum metric (with the Berry curvature already in J09) | Electronic → Quantum | ours, on J09 | nothing |
@@ -399,7 +399,7 @@ None of these is in 0.1 and none is counted in the tally below. Most read the ou
 | R16 | Real-space exciton wavefunction (electron density for a fixed hole) | Electronic → Excitons | reads BerkeleyGW / Yambo output; drawn as a cloud (F07) | output files |
 | R17 | Temperature-dependent phonons | Dynamics → Anharmonic | reads TDEP / SSCHA / phonopy-from-MD output | output files |
 | R18 | Zero-point renormalisation of the gap and structure | Dynamics → Anharmonic | reads EPW / special-displacement results | output files |
-| R19 | Soft-mode tracker: follow an unstable mode's eigenvector into the distorted structure | Dynamics → Anharmonic | ours, on K05 | nothing |
+| R19 | Soft-mode tracker: follow an unstable mode's eigenvector into the distorted structure ✅ | Electronic → Properties | ours, on K05 | built for 0.1.1 (`analysis/soft_modes.py`, Electronic → Soft Modes: imaginary modes at commensurate q, the degenerate combination along a chosen direction, E(Q) by a built-in calculator or DFT runs, the distorted structure relaxed with its space group; `validation/lattice_dynamics.py`) |
 | R20 | Lattice thermal conductivity | Dynamics → Transport | reads phono3py / ShengBTE output | output files |
 | R21 | Electron–phonon mobility | Dynamics → Transport | reads EPW / Perturbo output | output files |
 | R22 | Semi-infinite slab projector (surface Green's function of a half crystal) | Surface → 2D & Interfaces | ours, shares R04 | a real `_hr.dat` |

@@ -4245,6 +4245,26 @@ class MainWindow(QMainWindow):
         """Generalised stacking-fault energies (R33)."""
         return self._surface_tool_window("stacking_fault_window", "StackingFaultWindow")
 
+    def _lattice_dynamics_window(self, attribute: str, name: str):
+        from lumacryst.gui import lattice_dynamics_windows
+
+        window = getattr(self, attribute, None)
+        if window is None:
+            window = getattr(lattice_dynamics_windows, name)(self)
+            setattr(self, attribute, window)
+        window.set_data(self.data)
+        window.show()
+        window.raise_()
+        return window
+
+    def show_soft_modes(self):
+        """Follow an imaginary phonon (R19)."""
+        return self._lattice_dynamics_window("soft_mode_window", "SoftModeWindow")
+
+    def show_tc(self):
+        """Superconducting Tc estimates (R09)."""
+        return self._lattice_dynamics_window("tc_window", "TcWindow")
+
     def show_step_paths(self):
         """Adatom paths over a step edge (R25)."""
         return self._surface_tool_window("step_paths_window", "StepPathsWindow")
@@ -5858,6 +5878,8 @@ class MainWindow(QMainWindow):
         r.bind("surface.cleavage", self.show_cleavage)
         r.bind("surface.stacking_fault", self.show_stacking_faults)
         r.bind("surface.step_paths", self.show_step_paths)
+        r.bind("elec.soft_modes", self.show_soft_modes)
+        r.bind("elec.tc", self.show_tc)
         r.bind("surface.adsorption_energy", self.show_adsorption_energy)
         r.bind("surface.phase_diagram", self.show_surface_phases)
         r.bind("surface.hydrogen_electrode", self.show_hydrogen_electrode)

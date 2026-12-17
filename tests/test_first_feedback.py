@@ -3050,3 +3050,59 @@ def test_step_paths_window(window, tmp_path):
     assert result is not None and "Ehrlich-Schwoebel" in w.summary.toPlainText()
     assert "Estimated with" in w.summary.toPlainText()
     assert w.figure.axes and len(w.figure.axes[0].lines) == 3
+
+
+def test_soft_mode_and_tc_windows(window, tmp_path):
+    w = window.show_tc()
+    w.lam.setValue(0.73)
+    w.mu.setValue(0.13)
+    w.omega_log.setValue(60.9)
+    assert w.compute() is not None and "Allen-Dynes" in w.summary.toPlainText()
+    table = tmp_path / "a2f.dat"
+    x = np.linspace(0.5, 40, 400)
+    table.write_text("\n".join(f"{a} {b}" for a, b in zip(x, 0.02 * x, strict=True)))
+    assert w.read_moments(str(table)) is not None and w.use_omega2.isChecked()
+    soft = window.show_soft_modes()
+    assert "Compute the phonons first" in soft.summary.toPlainText()
+
+
+def test_soft_mode_window_follows_a_mode(window):
+    pytest.importorskip("phonopy")
+    from types import SimpleNamespace
+
+    from ase import Atoms
+
+    from lumacryst.analysis import phonons as ph
+    from lumacryst.analysis import soft_modes as sm
+    from lumacryst.core.data import Structure
+    from test_lattice_dynamics import CageModel
+
+    unit = Atoms("BaTi", scaled_positions=[[0, 0, 0], [0.5, 0.5, 0.5]], cell=np.eye(3) * 3.0,
+                 pbc=True)  # fmt: skip
+    setup = ph.setup(Structure.from_ase(unit), (3, 3, 3), amplitude=0.01)
+    forces = []
+    for cell in setup.supercells:
+        cell = cell.copy()
+        cell.calc = CageModel()
+        forces.append(cell.get_forces())
+    result = ph.compute(setup, np.array(forces))
+    window.phonon_window = SimpleNamespace(result=result)
+    w = window.show_soft_modes()
+    assert w.modes and w.modes_list.count() == len(w.modes)
+    # the model is not a built-in calculator: give the window's calls one
+    original = sm._calculator
+    sm._calculator = lambda calculator, atoms: CageModel()
+    try:
+        w.direction.setCurrentIndex(1)  # along x
+        w.largest.setValue(0.6)
+        w.points.setValue(13)
+        w.compute()
+        assert w.wait() and w.result is not None and w.result.double_well
+        tabs = window.doc_tabs.count()
+        w.follow()
+        assert w.wait() and w.followed is not None
+        assert w.followed.after.startswith("P4mm")
+        assert window.doc_tabs.count() == tabs + 1
+    finally:
+        sm._calculator = original
+        window.phonon_window = None
