@@ -44,7 +44,7 @@ jobs:
           $p = Start-Process msiexec -ArgumentList "/i", "`"$($msi.FullName)`"", "/qn", "/l*v", "`"$env:RUNNER_TEMP\msi.log`"" -Wait -PassThru
           Write-Host "msiexec exit code: $($p.ExitCode)"
           if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\msi.log" | Select-Object -Last 60; exit 1 }
-      - name: Install MACE with the installed app's launcher
+      - name: ILMlip first, then MACE, into the app's own add-ons folder (the owner's order)
         shell: pwsh
         run: |
           $exe = Get-ChildItem -Recurse -ErrorAction SilentlyContinue "$env:LOCALAPPDATA\Programs", "$env:ProgramFiles" -Filter "LumaCryst.exe" | Select-Object -First 1
@@ -52,23 +52,55 @@ jobs:
           Write-Host "launcher: $($exe.FullName)"
           $work = Join-Path $env:RUNNER_TEMP "addon-test"
           New-Item -ItemType Directory -Force $work | Out-Null
-          # the constraints the app itself writes (its compiled packages)
+          # the constraints and the add-ons folder, as the app itself has them
           $env:LUMACRYST_AS_PYTHON = "1"
-          $code = "from lumacryst.core import addons; open(r'$work\constraints.txt', 'w', encoding='utf-8').write(addons.constraints())"
+          $code = "from lumacryst.core import addons; open(r'$work\constraints.txt', 'w', encoding='utf-8').write(addons.constraints()); open(r'$work\folder.txt', 'w', encoding='utf-8').write(str(addons.folder()))"
           Start-Process -FilePath $exe.FullName -ArgumentList "-c", "`"$code`"" -Wait -NoNewWindow
           Remove-Item Env:\LUMACRYST_AS_PYTHON
-          Get-Content "$work\constraints.txt"
-          foreach ($package in @("python-hostlist", "mace-torch>=0.3.10")) {
-            $log = "$work\log-$($package.Split('>')[0]).txt"
+          $target = (Get-Content "$work\folder.txt" -Raw).Trim()
+          Write-Host "add-ons folder: $target"
+          $i = 0
+          foreach ($package in @("ilmlip", "mace-torch>=0.3.10")) {
+            $i += 1
+            # nothing cached from an earlier step: python-hostlist is built afresh
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "$env:LOCALAPPDATA\pip\cache"
+            $log = "$work\log-$i.txt"
             $args = @("--lumacryst-child", "lumacryst.core.addon_install",
-                      "--target", "`"$work\addons`"", "--constraint", "`"$work\constraints.txt`"",
+                      "--target", "`"$target`"", "--constraint", "`"$work\constraints.txt`"",
                       "--log", "`"$log`"", "`"$package`"")
             $p = Start-Process -FilePath $exe.FullName -ArgumentList $args -Wait -PassThru -NoNewWindow
             Write-Host "== $package : exit code $($p.ExitCode)"
             if (Test-Path $log) {
-              Select-String -Path $log -Pattern "error|Error|ERROR|failed|LumaCryst:" | Select-Object -Last 60 | ForEach-Object { $_.Line }
-              Get-Content $log | Select-Object -Last 40
+              Select-String -Path $log -Pattern "Error|ERROR|error:|Traceback|failed|LumaCryst:" | Select-Object -Last 80 | ForEach-Object { $_.Line }
+              Write-Host "-- last lines"
+              Get-Content $log | Select-Object -Last 60
             }
             if ($p.ExitCode -ne 0) { exit 1 }
           }
-          Get-ChildItem "$work\addons" | Format-Table Name
+          Get-ChildItem $target | Format-Table Name
+      - name: Compute an energy with MACE inside the installed app
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Recurse -ErrorAction SilentlyContinue "$env:LOCALAPPDATA\Programs", "$env:ProgramFiles" -Filter "LumaCryst.exe" | Select-Object -First 1
+          $script = Join-Path $env:RUNNER_TEMP "mace_check.py"
+          @"
+          import traceback
+          out = open(r'$env:RUNNER_TEMP\mace_check.txt', 'w', encoding='utf-8')
+          try:
+              from lumacryst.core import addons
+              addons.activate()
+              import torch, e3nn
+              out.write(f'torch {torch.__version__}, e3nn {e3nn.__version__}\n')
+              from ase.build import bulk
+              from lumacryst.analysis.calculators import make
+              atoms = bulk('Cu', cubic=True)
+              atoms.calc = make('mace')
+              out.write(f'energy {atoms.get_potential_energy():.4f} eV\n')
+          except BaseException:
+              out.write(traceback.format_exc())
+          out.close()
+          "@ -replace '(?m)^          ', '' | Set-Content -Path $script -Encoding utf8
+          $env:LUMACRYST_AS_PYTHON = "1"
+          Start-Process -FilePath $exe.FullName -ArgumentList "`"$script`"" -Wait -NoNewWindow
+          Get-Content "$env:RUNNER_TEMP\mace_check.txt"
+          if (-not (Select-String -Path "$env:RUNNER_TEMP\mace_check.txt" -Pattern "^energy")) { exit 1 }
