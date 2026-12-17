@@ -377,6 +377,8 @@ This document lists every feature we intend to cover, where the idea comes from 
 
 None of these is in 0.1 and none is counted in the tally below. Most read the output of another code, so each needs a real output file to be built and validated against; the last column says which.
 
+**Release split (decided by the owner, 16 Dec 2026).** What needs no output of another code and builds on code we have goes into **0.1.1**, together with the machine-learned-potential tools and electrochemistry, which the owner moved forward: R01–R03, R09, R19, R23–R27, R31, R33, R36, R41, R43 (second part), the element question for type-only LAMMPS dumps, and the errors reported from testing. Everything else goes into **1.0.0**: R04–R08, R10–R18, R20–R22, R32, R42. Releases between 0.1.1 and 1.0.0 (0.1.2, 0.1.3, …) fix reported bugs and make small changes only; they add no roadmap features. R28 is done (the plugins are on PyPI).
+
 | ID | Feature | Where it would live | Backbone | Needs first |
 |---|---|---|---|---|
 | R01 | Training data for machine-learned potentials: generate sets of structures (bulk, strained, rattled, vacancies, substitutions, surfaces, interfaces, grain boundaries) from the builders that exist, write DFT inputs for all of them, collect the results as extended XYZ | Build / Dynamics → ML Potentials | ours, on the builders and I01–I05 | a decision on the sampling recipes |
@@ -419,7 +421,7 @@ None of these is in 0.1 and none is counted in the tally below. Most read the ou
 | R38 | Radiation damage: Frenkel pairs against time through a cascade (peak and surviving number), from Wigner–Seitz analysis per frame ✅ | Dynamics → Radiation Damage | ours, on N07 | built for 0.1.1 (`radiation.SiteLattice`, `frenkel_pairs`; Dynamics → Cascade Damage; `validation/radiation.py`) |
 | R39 | Radiation damage: size distributions of vacancy and interstitial clusters ✅ | Dynamics → Radiation Damage | ours, on N07 and M09 | built for 0.1.1 (`radiation.defect_clusters`; Dynamics → Cascade Damage; `validation/radiation.py`) |
 | R40 | Radiation damage: displacements per atom from a damage energy and a threshold energy (NRT and arc-dpa) ✅ | Dynamics → Radiation Damage | ours (closed forms) | built for 0.1.1 (`radiation.damage_energy`, `nrt`, `arc_dpa`; Dynamics → Cascade Damage, second tab; `validation/radiation.py`) |
-| R41 | Radiation damage: cascade inputs for LAMMPS (adaptive time step, ZBL-splined short range, electronic stopping, thermostatted border) | Dynamics → Radiation Damage | writers | an example of how the owner runs cascades |
+| R41 | Radiation damage: cascade inputs for LAMMPS (adaptive time step, ZBL short range, electronic stopping, thermostatted border) ✅ | Dynamics → Radiation Damage | writers | built for 0.1.1 (`io/cascade_inputs.py`; Dynamics → Cascade Inputs). ZBL is overlaid with LAMMPS's own switching function, not splined into the potential file; the stopping table is the user's. Also built: LAMMPS dumps that give types only ask for an element per type, once per file (`trajectory.dump_types`, `guess_species`, `remember_species`) |
 | R42 | Radiation damage: threshold displacement energy over directions (inputs and the map of results) | Dynamics → Radiation Damage | writers + ours | example runs |
 | R43 | Faster start: show the window first and load the structure, analysis and rendering libraries after it (lazy imports, GPU set up in the background) | whole app | ours | first part built for 0.1.1: pymatgen, SciPy and ASE's format table are no longer loaded at start, and the ribbon's icons are drawn from 3 readings of each file instead of 20 (warm start here 1.92 s → 1.34 s). Left: graphics set-up (0.5 s) and building the window (0.55 s) |
 
@@ -572,6 +574,7 @@ The heaviest original work is in **E/F/G (rendering)**, **O (pipeline + console)
 
 | Date | Decision |
 |---|---|
+| 16 Dec 2026 | **Release split.** Roadmap features that need no other code's output and build on what exists, plus R01–R03 (ML potentials) and R26–R27 (electrochemistry), go into 0.1.1; the rest into 1.0.0. 0.1.x releases after 0.1.1 are bug fixes and small changes only (section R). |
 | 2 Dec 2026 | **Name changed to LumaCryst** ("luma", light + crystal). PyPI name `lumacryst` free; no existing software or trademark with this name found. GitHub organization and repo: `lumacryst/lumacryst` (fallback `lumacryst-dev` if taken). Python package, CLI command and project-file extension all use `lumacryst`. |
 | 2 Dec 2026 | Working name **Brillia** proposed; superseded by LumaCryst (see above). |
 | 2 Dec 2026 | Project license **BSD-3-Clause**. |

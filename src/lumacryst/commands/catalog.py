@@ -679,6 +679,10 @@ def standard_commands() -> list[Command]:
         C("dyn.recoil", "Recoil Atom", "Dynamics", "Radiation", "rocket",
           "A primary knock-on atom: one atom given a recoil energy and a direction, over "
           "the thermal velocities, to start a displacement cascade (R37)", S, size="large"),
+        C("dyn.cascade_inputs", "Cascade Inputs", "Dynamics", "Radiation", "file-terminal",
+          "LAMMPS inputs for the cascade a recoil starts: variable time step, optional ZBL "
+          "core, electronic stopping, a thermostatted border, frames at fixed times (R41)",
+          S, size="small"),
         C("dyn.cascade", "Cascade Damage", "Dynamics", "Radiation", "radiation",
           "Frenkel pairs through a cascade, the sizes of the vacancy and interstitial "
           "clusters, and displacements per atom by NRT and arc-dpa (R38, R39, R40)",

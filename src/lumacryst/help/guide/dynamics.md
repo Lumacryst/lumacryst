@@ -45,12 +45,13 @@ LAMMPS or a similar code, for which **Electronic → Other Codes** writes the in
 
 ## Radiation damage
 
-*From version 0.1.1.* Two tools prepare and read displacement cascades. The cascade itself is run in
-LAMMPS or a similar code, with a potential that has a proper short-range part.
+*From version 0.1.1.* Three tools prepare and read displacement cascades. The cascade itself is run
+in LAMMPS or a similar code, with a potential that has a proper short-range part.
 
 | Tool | Does |
 |---|---|
 | **Dynamics → Recoil Atom** | Gives one atom (the primary knock-on atom) a recoil energy and a direction, over the thermal velocities |
+| **Dynamics → Cascade Inputs** | Writes the LAMMPS data file and input script for the run |
 | **Dynamics → Cascade Damage** | Counts Frenkel pairs through a run, sizes the defect clusters, and estimates displacements per atom |
 
 **Setting up a cascade.** Build a supercell large enough to hold the cascade, draw
@@ -59,10 +60,29 @@ on the selected atom, or on the atom nearest the middle of the cell. Give the en
 in eV or keV and a direction, as a crystal direction [u v w] or in Cartesian
 components; *Random* draws one evenly over the sphere. A direction off the
 close-packed rows, such as [1 3 5], avoids channelling. The dialog shows the atom's
-speed and the longest first time step that keeps it under 0.02 Å a step. Save the
-structure with its velocities as LAMMPS data or extended XYZ.
+speed and the longest first time step that keeps it under 0.02 Å a step.
 
-**Reading a cascade.** Open the trajectory and choose **Cascade Damage**. Each atom
+**Writing the LAMMPS inputs.** **Cascade Inputs** writes `cascade.data`, which keeps
+every atom's velocity, and `in.lammps` into a folder. Choose the potential (EAM,
+MEAM, Tersoff, Stillinger-Weber, or type the `pair_style` and `pair_coeff` lines
+yourself) and check the type order against the potential file. The script uses
+a variable time step (`fix dt/reset`), so the recoil moves at most 0.02 Å a step at
+the start and the step grows to the longest you allow as the cascade cools; a
+Langevin thermostat on a shell of the box only (*Border thickness*), so the heat
+leaves through the edges while the centre evolves freely; and electronic stopping
+(`fix electron/stopping`, which needs LAMMPS's ELECTRON-STOPPING package) if you give
+a table of stopping power against energy, for example from SRIM. LumaCryst does not
+make that table. *Add ZBL* overlays the ZBL repulsion below a set distance, for a
+potential without a stiffened core; most potentials made for cascades already have
+one. The run stops after the simulated time you set, and the frames go to
+`cascade.dump` at fixed intervals of time, with element names, ready for **Cascade
+Damage**. A job script for a cluster comes from **Electronic → Job Script**.
+
+**Reading a cascade.** Open the trajectory and choose **Cascade Damage**. A LAMMPS
+dump written with `id type x y z` says nothing about which element each type is:
+LumaCryst then asks, once per file, filling in what it finds in the `pair_coeff`
+line of an input script or the commented `Masses` of a data file in the same
+folder. Each atom
 is assigned to the nearest site of a reference crystal (the first frame of the run,
 or a file of the perfect crystal): a site with no atom is a vacancy, and every atom
 beyond the first on a site is an interstitial. The window plots Frenkel pairs

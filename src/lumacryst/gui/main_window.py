@@ -1673,6 +1673,8 @@ class MainWindow(QMainWindow):
                 "COHPCAR.lobster, COOPCAR.lobster and COBICAR.lobster (Electronic → COHP).",
             )  # fmt: skip
             return False
+        if not self.ask_dump_species(path):
+            return False
         if loader.is_small(path):
             try:
                 document = Document.open(path)
@@ -2715,6 +2717,50 @@ class MainWindow(QMainWindow):
             self.apply_step(SetRecoil(**params))
             self.set_selection([params["atom"]])
         return done
+
+    def cascade_inputs_dialog(self, folder=None):
+        """LAMMPS inputs for the cascade the recoil starts (R41)."""
+        if not self.data or self.data.structure is None:
+            return None
+        from lumacryst.gui.radiation_windows import CascadeInputsDialog
+        from lumacryst.io.cascade_inputs import CascadeInputError
+
+        if folder is None and self.data.source:
+            folder = Path(self.data.source).parent / "cascade"
+        dlg = CascadeInputsDialog(self.data.structure, self, folder=folder)
+        done = exec_modal(dlg)
+        result = None
+        if done:
+            try:
+                result = dlg.write()
+            except (CascadeInputError, OSError) as error:
+                QMessageBox.warning(self, "Cascade Inputs", str(error))
+            else:
+                QMessageBox.information(self, "Cascade Inputs", result.summary())
+        dlg.deleteLater()
+        return result
+
+    def ask_dump_species(self, path) -> bool:
+        """Elements for the atom types of a LAMMPS dump that names none.
+
+        Asked once per file; the answer is remembered. False if the user cancels."""
+        from lumacryst.io import trajectory as tr
+
+        types = tr.dump_types(path)
+        if not types:
+            return True
+        known = tr.remembered_species(path) or {}
+        if all(t in known for t in types):
+            return True
+        from lumacryst.gui.radiation_windows import DumpSpeciesDialog
+
+        guess = {**tr.guess_species(path, types), **known}
+        dlg = DumpSpeciesDialog(Path(path).name, types, guess, self)
+        done = exec_modal(dlg)
+        if done:
+            tr.remember_species(path, tr.check_species(dlg.species(), types))
+        dlg.deleteLater()
+        return bool(done)
 
     def show_cascade(self):
         """Defects through a cascade, their clusters, and dpa (R38, R39, R40)."""
@@ -5865,6 +5911,7 @@ class MainWindow(QMainWindow):
         r.bind("analyze.set_geometry", self.geometry_dialog)
         r.bind("surface.rectangular", self.rectangular_surface)
         r.bind("dyn.cascade", self.show_cascade)
+        r.bind("dyn.cascade_inputs", self.cascade_inputs_dialog)
         r.bind("dyn.vdos", self.show_vdos)
         r.bind("dyn.structure_factor", self.show_structure_factor)
         r.bind("analyze.rings", self.show_rings)
