@@ -56,7 +56,8 @@ extra:
     band structure, phonons, molecular dynamics analysis, path tracing, open source
   # Paste the codes Google Search Console and Bing Webmaster Tools give for the
   # "HTML tag" check here (the content="..." part only), then push.
-  google_site_verification: <meta name="google-site-verification" content="RB3UaV_GHYBUmLz5Yj5AjirW43-7yUtFYtVTwQKyThE" />
+  # The code only (content="..."), not the whole <meta> tag: the template writes the tag.
+  google_site_verification: "RB3UaV_GHYBUmLz5Yj5AjirW43-7yUtFYtVTwQKyThE"
   bing_site_verification: ""
   social:
     - icon: fontawesome/brands/github
