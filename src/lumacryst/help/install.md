@@ -94,7 +94,10 @@ pytest
   movies use your own copy if it is installed.
 - **GPL software.** Two features rest on GPL tools and are separate plugins, each
   under its own licence: TEM/STEM image simulation (abTEM) and Boltzmann transport
-  (BoltzTraP2). See [Scripting → Plugins](guide/scripting.md#plugins).
+  (BoltzTraP2). See [Scripting → Plugins](guide/scripting.md#plugins). BoltzTraP2 is
+  compiled on your computer when it is installed, so it needs a C++ compiler and
+  Python's header files: on Ubuntu or Debian `sudo apt install python3-dev g++`, on
+  macOS `xcode-select --install`. The Add-ons window checks for both first.
 
 ## If the window does not start
 

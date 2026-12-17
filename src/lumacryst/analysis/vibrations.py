@@ -33,7 +33,7 @@ from pathlib import Path
 
 import numpy as np
 
-from lumacryst.analysis.calculators import CalculatorError, caveat, make, plain_info
+from lumacryst.analysis.calculators import CalculatorError, caveat, display_name, make, plain_info
 
 log = logging.getLogger(__name__)
 
@@ -103,7 +103,7 @@ class VibrationReport:
     def text(self) -> str:
         lines = [
             f"{len(self.real)} real and {len(self.imaginary)} imaginary mode(s) "
-            f"from {self.moving} moving atom(s), with {self.calculator}",
+            f"from {self.moving} moving atom(s), with {display_name(self.calculator)}",
             f"largest residual force {self.max_force:.4f} eV/Å"
             + ("" if self.stationary else "  — NOT a stationary point"),
             f"zero-point energy {self.zero_point:.4f} eV "

@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from lumacryst.analysis.calculators import display_name
 from lumacryst.analysis.genetic import GeneticCancelled, GeneticError, GeneticSettings
 
 __all__ = ["AdlayerResult", "GeneticCancelled", "GeneticError", "adlayer_energy",
@@ -63,7 +64,8 @@ class AdlayerResult:
                  f"  on: {where}",
                  f"  {self.first - self.energy:.4f} eV below the best random start, "
                  f"{self.worst - self.energy:.4f} eV below the worst arrangement met",
-                 f"  {self.evaluated} arrangements evaluated with {self.calculator}"
+                 f"  {self.evaluated} arrangements evaluated with "
+                 f"{display_name(self.calculator)}"
                  + (" (adsorbates relaxed briefly)" if self.settings.relax
                     else " (single points)")]  # fmt: skip
         if len(self.history) > 5 and self.history[-1][0] < self.history[-6][0] - 1e-6:

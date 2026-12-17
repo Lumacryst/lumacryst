@@ -451,7 +451,7 @@ Run molecular dynamics with EMT or a machine-learned potential.
 | Option | Meaning |
 |---|---|
 | `-o`, `--output` *OUTPUT* | the trajectory to write (default <input>-md.extxyz) |
-| `--calculator` *CALCULATOR* | emt, mace or chgnet |
+| `--calculator` *CALCULATOR* | emt, mace, chgnet, ilmlip, or a MACE model file you trained (a path ending in .model) |
 | `--ensemble` *ENSEMBLE* | one of: nve, langevin, nose_hoover, berendsen, npt_berendsen |
 | `-T`, `--temperature` *TEMPERATURE* | K |
 | `--timestep` *TIMESTEP* | fs |

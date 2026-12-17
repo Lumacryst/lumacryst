@@ -2080,5 +2080,20 @@
  "the commonest element not H or O": "除 H 和 O 外最多的元素",
  "Recover unsaved tabs": "恢复未保存的标签页",
  "could not recover %s: %s": "无法恢复 %s：%s",
- "could not keep a recovery copy of %s: %s": "无法保存 %s 的恢复副本：%s"
+ "could not keep a recovery copy of %s: %s": "无法保存 %s 的恢复副本：%s",
+ "Install an add-on": "安装附加组件",
+ "A model you trained (Dynamics → ML Potentials), as a .model file": "您训练的模型(动力学 → 机器学习势),.model 文件",
+ "Atomic per cent per element (a single number fixes it). Each random-alloy cell gets its own composition inside these ranges, on the open lattice": "每种元素的原子百分比(单个数值表示固定)。每个随机合金晶胞在这些范围内有各自的成分,位于打开的晶格上",
+ "Collect every": "每隔采集",
+ "Fine-tune a model file…": "微调模型文件…",
+ "For your own MD runs (ab initio MD of a melt, an interface): take every Nth frame of each run instead of its last one": "用于您自己的 MD 运行(熔体或界面的从头算 MD):每次运行每隔 N 帧取一帧,而不仅取最后一帧",
+ "Frames to leave out at the start of each run (equilibration)": "每次运行开头舍弃的帧数(平衡阶段)",
+ "How many compositions; each gives four structures": "成分数量;每种成分生成四个结构",
+ "Random alloy": "随机合金",
+ "Start from": "起点",
+ "Start from a foundation model that already knows the periodic table: far less data and fewer epochs than training from scratch, the usual choice for many elements": "从已了解整个周期表的基础模型开始:所需数据和训练轮数远少于从头训练,是多元素体系的常用选择",
+ "Train from scratch": "从头训练",
+ "Your data trains a head of its own while replayed foundation data keeps the rest from being forgotten; MACE downloads that data the first time": "您的数据训练一个独立的输出头,回放的基础数据防止模型遗忘其余知识;MACE 首次运行时会下载这些数据",
+ "e.g. Nb 5-35 Mo 5-35 Ta 5-35 W 5-35": "例如 Nb 5-35 Mo 5-35 Ta 5-35 W 5-35",
+ "multihead (keeps what the model knew)": "多头(保留模型原有知识)"
 }

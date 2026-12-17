@@ -27,6 +27,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from lumacryst.analysis.calculators import display_name
+
 
 class GeneticError(ValueError):
     """The search cannot run."""
@@ -71,7 +73,7 @@ class GeneticResult:
         lines = [
             f"Best ordering after {len(self.history)} generation(s): "
             f"{self.energy:.4f} eV, {gain:.4f} eV below the starting one",
-            f"{self.evaluated} orderings evaluated with {self.calculator}"
+            f"{self.evaluated} orderings evaluated with {display_name(self.calculator)}"
             + (" (each relaxed briefly)" if self.settings.relax else " (single points)"),
         ]
         if len(self.history) > 5 and self.history[-1][0] < self.history[-6][0] - 1e-6:

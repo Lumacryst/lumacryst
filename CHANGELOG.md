@@ -30,7 +30,14 @@ version is 0, a minor bump may change behaviour.
   from the open crystal by a stated recipe, DFT inputs for every structure and the
   finished runs collected; training files and batch scripts for MACE and NEP
   (GPUMD); run files for LAMMPS and GPUMD; energy, force and stress parity and
-  learning curves of a trained model.
+  learning curves of a trained model. For concentrated and high-entropy alloys, a
+  *random alloy* family draws compositions inside ranges per element (for example
+  Nb, Mo, Ta, W each 5-35 at%) with Vegard volumes, alloy vacancies and alloy
+  surfaces. Frames of your own MD runs are collected every Nth step and kept
+  together when the set is split. MACE can be fine-tuned from a foundation model
+  (MACE-MP-0, MPA, OMAT, MATPES, or a file), multihead or plain. A MACE model you
+  trained can be chosen in every calculator list (Quick Relax, Vibrations, Phonons,
+  Run MD and the rest) and on the command line.
 - **Electrochemistry**: Surface → Constant Potential sets up slabs in an implicit
   electrolyte (VASPsol or Environ) and reads the electrode potential, surface charge,
   potential of zero charge and capacitance from the runs; Surface → Double Layer
@@ -59,6 +66,12 @@ version is 0, a minor bump may change behaviour.
   system code page and CRLF line ends; they are UTF-8 with LF now.
 - Buttons in the Cleavage, Stacking Faults, Step-Edge Paths and Soft Modes windows
   had their labels cut short.
+- Installing the transport plugin failed after minutes of compiling when Python's
+  header files were missing; Help → Add-ons now checks for them and for a compiler
+  first, and names the package to install.
+- A random-alloy cell in the training set got one vacancy per atom; disordered
+  cells now get two per element.
+- Evaluating a MACE model file on a test set loaded the model once per structure.
 - Version 0.1.0 is archived on Zenodo, doi:10.5281/zenodo.25225680; the DOI is in
   `CITATION.cff` and the README.
 

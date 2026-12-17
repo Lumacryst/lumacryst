@@ -30,7 +30,8 @@ The same from a terminal: `lumacryst vasp-inputs POSCAR -o relax --task relax`.
 ## Relaxing and vibrating in the app
 
 **Electronic → Quick Relax** pushes a structure downhill with EMT or, if you have
-installed one, a machine-learned potential. It is for settling a hand-built
+installed one, a machine-learned potential, including a MACE model you trained
+yourself (*A MACE model file…* in the list; see Dynamics → Model Errors). It is for settling a hand-built
 structure before writing inputs, not for energies you would quote.
 It runs in the background: the window stays usable, the status bar shows the step
 and the largest force for that tab, and the view follows the atoms. **Stop** keeps

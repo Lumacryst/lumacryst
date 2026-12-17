@@ -191,6 +191,9 @@ class SoftModeWindow(_FigureWindow):
 
         for calc in available():
             self.calculator.addItem(calc.name, calc.key)
+        from lumacryst.gui.model_choice import offer_models
+
+        offer_models(self.calculator)
         self.relax = QCheckBox("Relax after freezing in")
         self.relax.setChecked(True)
         follow = QPushButton("Follow")

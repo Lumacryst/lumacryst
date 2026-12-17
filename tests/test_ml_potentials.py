@@ -233,3 +233,165 @@ def test_parity_from_gpumd_and_learning_curves(tmp_path):
     curve = me.learning_curve(tmp_path / "mace")
     assert curve.label == "epoch" and list(curve.x) == [0, 10]
     assert curve.series["rmse_f"][-1] == 0.08
+
+
+# ---------------------------------------------------- concentrated alloys (17 Dec 2026)
+RHEA = "Nb 5-35 Mo 5-35 Ta 5-35 W 5-35"
+
+
+@pytest.fixture(scope="module")
+def tungsten():
+    return bulk("W", "bcc", a=3.17, cubic=True)
+
+
+@pytest.fixture(scope="module")
+def alloy_set(tungsten):
+    recipe = ts.Recipe(
+        families=(*ts.DEFAULT_FAMILIES, "random alloy"), alloy=ts.parse_alloy(RHEA), alloy_cells=12
+    )
+    return ts.generate(tungsten, recipe)
+
+
+def test_alloy_ranges_are_read_and_checked():
+    assert ts.parse_alloy("Nb 5-35, Mo 5-35; ta 30 W 5-35%") == (
+        ("Nb", 5.0, 35.0), ("Mo", 5.0, 35.0), ("Ta", 30.0, 30.0), ("W", 5.0, 35.0),
+    )  # fmt: skip
+    bad = {
+        "Nb 5-35 Mo": "an element and a range",
+        "Xx 5-35 W 5-35": "not an",
+        "Nb 10-20 W 10-20": "no composition fits",
+        "W 100": "two elements",
+        "Nb 5-35 Nb 5-35": "twice",
+        "Nb 35-5 W 65-95": "between 0 and 100",
+    }
+    for text, why in bad.items():
+        with pytest.raises(ts.TrainingSetError, match=why):
+            ts.parse_alloy(text)
+
+
+def test_random_alloy_cells_stay_inside_the_ranges(alloy_set):
+    cells = [f for f in alloy_set.frames if f.info["config_type"] == "random alloy"]
+    assert len(cells) == 4 * 12  # as made, rattled, strained, with a vacancy
+    made = cells[::4]
+    one_atom = 100 / len(made[0])
+    shares = []
+    for f in made:
+        symbols = np.array(f.get_chemical_symbols())
+        share = {e: 100 * np.mean(symbols == e) for e in ("Nb", "Mo", "Ta", "W")}
+        assert all(5 - one_atom <= x <= 35 + one_atom for x in share.values()), share
+        shares.append(share)
+    # the first third is pushed to the edges: some element at its largest share
+    assert all(max(s.values()) >= 35 - one_atom for s in shares[:4])
+    vacancies = cells[3::4]
+    assert all(len(v) == len(made[0]) - 1 for v in vacancies)
+    assert {v.info["vacancy"] for v in vacancies} == {"Mo", "Nb", "Ta", "W"}
+
+
+def test_random_alloy_volumes_follow_vegard(alloy_set, tungsten):
+    made = [f for f in alloy_set.frames if f.info["config_type"] == "random alloy"][::4]
+    v_w = tungsten.get_volume() / len(tungsten)
+    for f in made:
+        symbols = f.get_chemical_symbols()
+        expected = v_w * np.mean([ts.atomic_volume(e) for e in symbols]) / ts.atomic_volume("W")
+        assert f.get_volume() / len(f) == pytest.approx(expected, rel=1e-9)
+
+
+def test_alloy_surfaces_and_isolated_atoms(alloy_set):
+    surfaces = [f for f in alloy_set.frames if f.info["config_type"] == "alloy surface"]
+    assert len(surfaces) == 3 * 2  # three low-index faces at two compositions
+    for slab in surfaces:
+        assert len(set(slab.get_chemical_symbols())) == 4
+        heights = slab.positions[:, 2]
+        assert heights.max() - heights.min() < slab.cell[2, 2] - 8  # the vacuum is kept
+    isolated = {f.get_chemical_symbols()[0] for f in alloy_set.frames
+                if f.info["config_type"] == "IsolatedAtom"}  # fmt: skip
+    assert isolated == {"Nb", "Mo", "Ta", "W"}
+
+
+def test_alloy_sites_of_a_compound_are_the_named_ones():
+    salt = bulk("NaCl", "rocksalt", a=5.64, cubic=True)
+    recipe = ts.Recipe(families=("random alloy",), alloy=ts.parse_alloy("Na 40-60 K 40-60"),
+                       alloy_cells=3)  # fmt: skip
+    for f in ts.generate(salt, recipe).frames[::4]:
+        symbols = np.array(f.get_chemical_symbols())
+        assert np.sum(symbols == "Cl") == len(f) // 2  # the anions untouched
+        assert set(symbols) == {"Na", "K", "Cl"}
+
+
+def test_a_disordered_cell_gets_vacancies_per_element():
+    cell = bulk("W", "bcc", a=3.22, cubic=True).repeat((3, 3, 3))
+    symbols = np.array(["Nb", "Mo", "Ta", "W"] * 14)[: len(cell)]
+    np.random.default_rng(0).shuffle(symbols)
+    cell.set_chemical_symbols(list(symbols))
+    got = ts.generate(cell, ts.Recipe(families=("vacancy",)))
+    assert got.counts() == {"vacancy": 4 * 2 * 3}  # 2 sites per element, as made + 2 rattles
+    assert any("disordered" in n for n in got.notes)
+    ordered = ts.generate(bulk("Cu", "fcc", a=3.61, cubic=True), ts.Recipe(families=("vacancy",)))
+    assert ordered.counts() == {"vacancy": 3}  # one orbit, as before
+
+
+def _md_run(folder, temperature, frames=30):
+    from ase import units
+    from ase.md.langevin import Langevin
+
+    folder.mkdir(parents=True)
+    atoms = bulk("Cu", "fcc", a=3.61, cubic=True).repeat(2)
+    atoms.calc = EMT()
+    dyn = Langevin(atoms, 2 * units.fs, temperature_K=temperature, friction=0.02,
+                   rng=np.random.default_rng(1))  # fmt: skip
+    out = []
+    for _ in range(frames):
+        dyn.run(3)
+        x = atoms.copy()
+        results = {"energy": atoms.get_potential_energy(), "forces": atoms.get_forces(),
+                   "stress": atoms.get_stress()}  # fmt: skip
+        x.calc = SinglePointCalculator(x, **results)
+        out.append(x)
+    write(folder / "md.extxyz", out)
+
+
+def test_md_runs_are_collected_frame_by_frame_and_split_by_run(tmp_path):
+    for t in (600, 900, 1200, 1500):
+        _md_run(tmp_path / "melt" / f"run_{t}K", t)
+    got = ts.collect(tmp_path / "melt", every=5, skip=10)
+    assert len(got.frames) == 4 * 4  # frames 10, 15, 20, 25 of each run
+    assert {f.info["frame"] for f in got.frames} == {10, 15, 20, 25}
+    assert {f.info["config_type"] for f in got.frames} == {"run_600K", "run_900K", "run_1200K",
+                                                           "run_1500K"}  # fmt: skip
+    for f in got.frames:
+        f.info["config_type"] = "melt"  # one kind with four runs
+    train, test = ts.split(got.frames, 0.25, seed=3)
+    test_runs = {f.info["run"] for f in test}
+    assert len(test_runs) == 1 and len(test) == 4  # one whole run, never parts of runs
+    assert not test_runs & {f.info["run"] for f in train}
+    one = ts.collect(tmp_path / "melt" / "run_600K", every=2)
+    _train, end = ts.split(one.frames, 0.2)
+    assert [f.info["frame"] for f in end] == [f.info["frame"] for f in one.frames][-3:]
+    assert len(ts.collect(tmp_path / "melt").frames) == 4  # the last frame of each
+
+
+def test_finetuning_commands():
+    def command(**kw):
+        return " ".join(mt.mace_command(mt.MaceSettings(epochs=100, **kw), True))
+
+    mp = command(foundation="medium")
+    assert "--foundation_model=medium --multiheads_finetuning=True" in mp
+    assert "--pt_train_file" not in mp and "--hidden_irreps" not in mp and "--r_max" not in mp
+    assert "--E0s=isolated" in mp and "--swa" not in mp
+    assert "--pt_train_file=omat" in command(foundation="medium-omat-0")
+    assert "--pt_train_file=matpes_pbe" in command(foundation="mace-matpes-pbe-0")
+    assert "--multiheads_finetuning=False" in command(foundation="medium-mpa-0")
+    assert "--multiheads_finetuning=False" in command(foundation="medium", multihead=False)
+    assert "--multiheads_finetuning=False" in command(foundation="/models/mine.model")
+    no_atoms = " ".join(mt.mace_command(mt.MaceSettings(foundation="medium"), False))
+    assert "--E0s=estimated" in no_atoms  # multihead refuses "average"
+
+
+def test_finetuning_files_say_what_they_download(collected, tmp_path):
+    train, test = ts.split(collected, 0.2)
+    written = mt.write_mace(train, test, tmp_path / "a", mt.MaceSettings(foundation="medium"))
+    script = (tmp_path / "a" / "train.sh").read_text()
+    assert "mace_mp(model='medium')" in script and "replay data" in script
+    written = mt.write_mace(train, test, tmp_path / "b", mt.MaceSettings(foundation="medium-mpa-0"))
+    assert any("naively" in n for n in written.notes)
+    assert "replay data" not in (tmp_path / "b" / "train.sh").read_text()

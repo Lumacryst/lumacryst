@@ -26,6 +26,29 @@ R03 errors
 9. GPUMD's files are read in the documented column order (prediction first).
 10. A calculator evaluated against its own reference has no error.
 
+Concentrated alloys, MD frames and fine-tuning (17 Dec 2026)
+11. **Compositions stay in their box and reach its edges.** For Nb, Mo, Ta, W each at
+    5-35 at% (30 cells of 54 atoms), every cell is inside the ranges to one atom, and
+    each element reaches both ends of its range to within one atom.
+12. **Vegard volumes.** The equiatomic NbMoTaW cell, scaled from ASE's reference
+    W lattice, has a = 3.232 Å; the measured lattice constant is 3.213 Å (Senkov et
+    al., Intermetallics 19, 698 (2011)): within 1 %, as Vegard's law usually is for
+    these bcc refractory alloys.
+13. **Vacancies in a disordered cell**: 2 per element, not one per atom.
+14. **MD runs are kept whole when split**: no run has frames on both sides.
+15. **Fine-tuning commands are MACE's own**: every generated command is parsed by
+    mace-torch's argument parser into the foundation model, multihead setting and
+    replay data intended (skipped where mace-torch is not installed).
+
+Run here on 17 Dec 2026 with mace-torch 0.3.17 on two CPU cores (not part of this
+script, which must run in minutes): a Cu set of 43 structures labelled with EMT went
+through Training Files to a MACE model trained from scratch (25 epochs, 6.7 min;
+test RMSE 359 meV/atom, 75 meV/Å) and to MACE-MP-0 small fine-tuned naively
+(2 epochs, batch 1: validation RMSE 98 meV/atom, 83 meV/Å, from 2678 and 224 before
+fine-tuning). The trained model then relaxed a rattled Cu cell (BFGS, 15 steps to
+0.02 eV/Å) and ran NVT MD in the app, and its in-app test errors equalled
+mace_eval_configs' to the digits printed.
+
 Run: python validation/ml_potentials.py   (exit status 1 on failure)
 """
 
@@ -36,6 +59,7 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
+from ase import Atoms
 from ase.build import bulk
 from ase.calculators.emt import EMT
 from ase.io import read, write
@@ -195,8 +219,74 @@ def errors() -> bool:
     return ok
 
 
+def alloys() -> bool:
+    ok = True
+    w = bulk("W", "bcc", a=3.16, cubic=True)
+    recipe = ts.Recipe(families=("random alloy",), alloy=ts.parse_alloy(
+        "Nb 5-35 Mo 5-35 Ta 5-35 W 5-35"), alloy_cells=30)  # fmt: skip
+    made = ts.generate(w, recipe).frames[::4]
+    one = 100 / len(made[0])
+    shares = np.array([[100 * np.mean(np.array(f.get_chemical_symbols()) == e)
+                        for e in ("Nb", "Mo", "Ta", "W")] for f in made])  # fmt: skip
+    inside = bool(((shares >= 5 - one) & (shares <= 35 + one)).all())
+    ok &= check("alloy cells inside 5-35 at%", "all 30", f"{int(inside) * 30}/30", inside)
+    reach = bool((shares.min(0) <= 5 + one).all() and (shares.max(0) >= 35 - one).all())
+    ok &= check("each element reaches 5 and 35 at%", "within 1 atom",
+                f"min {shares.min(0).round(1).tolist()}", reach)  # fmt: skip
+    equi = bulk("W", "bcc", a=3.16, cubic=True).repeat((2, 2, 2))
+    symbols = ["Nb", "Mo", "Ta", "W"] * 4
+    scaled = ts._decorated(equi, symbols)
+    a = (2 * scaled.get_volume() / len(scaled)) ** (1 / 3)
+    ok &= check("Vegard a of NbMoTaW", "3.213 Å (measured)", f"{a:.3f} Å",
+                abs(a - 3.2134) / 3.2134 < 0.01)  # fmt: skip
+    cell = bulk("W", "bcc", a=3.22, cubic=True).repeat((3, 3, 3))
+    mixed = np.array(["Nb", "Mo", "Ta", "W"] * 14)[: len(cell)]
+    np.random.default_rng(0).shuffle(mixed)
+    cell.set_chemical_symbols(list(mixed))
+    got = ts.generate(cell, ts.Recipe(families=("vacancy",), vacancy_rattles=0))
+    ok &= check("vacancies in a random 54-atom cell", "2 per element = 8",
+                str(len(got.frames)), len(got.frames) == 8)  # fmt: skip
+    frames = []
+    for run in range(5):
+        for step in range(10):
+            f = Atoms("Cu", cell=np.eye(3) * 3, pbc=True)
+            f.info = {"config_type": "melt", "run": f"run{run}", "frame": step}
+            frames.append(f)
+    train, test = ts.split(frames, 0.2, seed=1)
+    mixed_runs = {f.info["run"] for f in train} & {f.info["run"] for f in test}
+    ok &= check("MD runs split whole", "no run on both sides",
+                f"{len(mixed_runs)} mixed, {len(test)} test frames", not mixed_runs)  # fmt: skip
+    return ok & _finetune_parses()
+
+
+def _finetune_parses() -> bool:
+    import importlib.util
+
+    if importlib.util.find_spec("mace") is None:
+        print("(mace-torch is not installed: the fine-tuning commands are not parsed)")
+        return True
+    from mace.tools import build_default_arg_parser
+
+    parser = build_default_arg_parser()
+    ok = True
+    expected = {
+        "medium": (True, None),
+        "medium-omat-0": (True, "omat"),
+        "mace-matpes-pbe-0": (True, "matpes_pbe"),
+        "medium-mpa-0": (False, None),
+    }
+    for name, (multihead, replay) in expected.items():
+        command = mt.mace_command(mt.MaceSettings(foundation=name), True)
+        args = parser.parse_args([c.replace("'", "") for c in command[1:]])
+        good = (args.foundation_model == name and args.multiheads_finetuning == multihead
+                and args.pt_train_file == replay)  # fmt: skip
+        ok &= check(f"MACE parses fine-tuning {name}", f"multihead {multihead}, {replay}",
+                    f"{args.multiheads_finetuning}, {args.pt_train_file}", good)  # fmt: skip
+    return ok
+
+
 def main() -> int:
-    ok = training_set() & training_files() & errors()
+    ok = training_set() & training_files() & errors() & alloys()
     width = max(len(r[0]) for r in rows)
     ref = max(len(r[1]) for r in rows)
     for label, reference, ours, good in rows:

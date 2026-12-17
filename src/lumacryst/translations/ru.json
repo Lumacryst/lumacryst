@@ -2080,5 +2080,20 @@
  "the commonest element not H or O": "самый частый элемент, кроме H и O",
  "Recover unsaved tabs": "Восстановить несохранённые вкладки",
  "could not recover %s: %s": "не удалось восстановить %s: %s",
- "could not keep a recovery copy of %s: %s": "не удалось сохранить резервную копию %s: %s"
+ "could not keep a recovery copy of %s: %s": "не удалось сохранить резервную копию %s: %s",
+ "Install an add-on": "Установить дополнение",
+ "A model you trained (Dynamics → ML Potentials), as a .model file": "Обученная вами модель (Динамика → ML-потенциалы), файл .model",
+ "Atomic per cent per element (a single number fixes it). Each random-alloy cell gets its own composition inside these ranges, on the open lattice": "Атомные проценты для каждого элемента (одно число фиксирует долю). Каждая ячейка случайного сплава получает свой состав в этих пределах, на открытой решётке",
+ "Collect every": "Собирать каждый",
+ "Fine-tune a model file…": "Дообучить файл модели…",
+ "For your own MD runs (ab initio MD of a melt, an interface): take every Nth frame of each run instead of its last one": "Для собственных расчётов МД (ab initio МД расплава, границы раздела): брать каждый N-й кадр каждого расчёта, а не только последний",
+ "Frames to leave out at the start of each run (equilibration)": "Кадры, отбрасываемые в начале каждого расчёта (уравновешивание)",
+ "How many compositions; each gives four structures": "Сколько составов; каждый даёт четыре структуры",
+ "Random alloy": "Случайный сплав",
+ "Start from": "Начать с",
+ "Start from a foundation model that already knows the periodic table: far less data and fewer epochs than training from scratch, the usual choice for many elements": "Начать с базовой модели, которая уже знает периодическую таблицу: гораздо меньше данных и эпох, чем при обучении с нуля; обычный выбор для многих элементов",
+ "Train from scratch": "Обучить с нуля",
+ "Your data trains a head of its own while replayed foundation data keeps the rest from being forgotten; MACE downloads that data the first time": "Ваши данные обучают собственную «голову», а повторно используемые базовые данные не дают забыть остальное; MACE скачивает эти данные при первом запуске",
+ "e.g. Nb 5-35 Mo 5-35 Ta 5-35 W 5-35": "напр. Nb 5-35 Mo 5-35 Ta 5-35 W 5-35",
+ "multihead (keeps what the model knew)": "многоголовое (сохраняет знания модели)"
 }

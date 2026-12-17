@@ -2080,5 +2080,20 @@
  "the commonest element not H or O": "l'élément le plus fréquent autre que H ou O",
  "Recover unsaved tabs": "Récupérer les onglets non enregistrés",
  "could not recover %s: %s": "impossible de récupérer %s : %s",
- "could not keep a recovery copy of %s: %s": "impossible de garder une copie de récupération de %s : %s"
+ "could not keep a recovery copy of %s: %s": "impossible de garder une copie de récupération de %s : %s",
+ "Install an add-on": "Installer un module complémentaire",
+ "A model you trained (Dynamics → ML Potentials), as a .model file": "Un modèle que vous avez entraîné (Dynamique → Potentiels ML), fichier .model",
+ "Atomic per cent per element (a single number fixes it). Each random-alloy cell gets its own composition inside these ranges, on the open lattice": "Pourcentage atomique par élément (un seul nombre le fixe). Chaque cellule d'alliage aléatoire reçoit sa propre composition dans ces intervalles, sur le réseau ouvert",
+ "Collect every": "Collecter toutes les",
+ "Fine-tune a model file…": "Affiner un fichier de modèle…",
+ "For your own MD runs (ab initio MD of a melt, an interface): take every Nth frame of each run instead of its last one": "Pour vos propres simulations de MD (MD ab initio d'un bain fondu, d'une interface) : prendre une image sur N de chaque simulation au lieu de la dernière",
+ "Frames to leave out at the start of each run (equilibration)": "Images à ignorer au début de chaque simulation (équilibrage)",
+ "How many compositions; each gives four structures": "Nombre de compositions ; chacune donne quatre structures",
+ "Random alloy": "Alliage aléatoire",
+ "Start from": "Partir de",
+ "Start from a foundation model that already knows the periodic table: far less data and fewer epochs than training from scratch, the usual choice for many elements": "Partir d'un modèle de fondation qui connaît déjà le tableau périodique : beaucoup moins de données et d'époques qu'un entraînement depuis zéro, le choix habituel pour de nombreux éléments",
+ "Train from scratch": "Entraîner depuis zéro",
+ "Your data trains a head of its own while replayed foundation data keeps the rest from being forgotten; MACE downloads that data the first time": "Vos données entraînent une tête propre tandis que les données de fondation rejouées évitent d'oublier le reste ; MACE télécharge ces données la première fois",
+ "e.g. Nb 5-35 Mo 5-35 Ta 5-35 W 5-35": "p. ex. Nb 5-35 Mo 5-35 Ta 5-35 W 5-35",
+ "multihead (keeps what the model knew)": "multitête (garde ce que le modèle savait)"
 }

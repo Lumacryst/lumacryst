@@ -2080,5 +2080,20 @@
  "the commonest element not H or O": "det vanligaste grundämnet som inte är H eller O",
  "Recover unsaved tabs": "Återställ osparade flikar",
  "could not recover %s: %s": "kunde inte återställa %s: %s",
- "could not keep a recovery copy of %s: %s": "kunde inte spara en återställningskopia av %s: %s"
+ "could not keep a recovery copy of %s: %s": "kunde inte spara en återställningskopia av %s: %s",
+ "Install an add-on": "Installera ett tillägg",
+ "A model you trained (Dynamics → ML Potentials), as a .model file": "En modell du har tränat (Dynamik → ML-potentialer), som .model-fil",
+ "Atomic per cent per element (a single number fixes it). Each random-alloy cell gets its own composition inside these ranges, on the open lattice": "Atomprocent per grundämne (ett enda tal låser det). Varje cell av slumplegering får en egen sammansättning inom dessa intervall, på det öppna gittret",
+ "Collect every": "Samla var",
+ "Fine-tune a model file…": "Finjustera en modellfil…",
+ "For your own MD runs (ab initio MD of a melt, an interface): take every Nth frame of each run instead of its last one": "För egna MD-körningar (ab initio-MD av en smälta, ett gränssnitt): ta var N:te bild i varje körning i stället för den sista",
+ "Frames to leave out at the start of each run (equilibration)": "Bilder att hoppa över i början av varje körning (jämviktning)",
+ "How many compositions; each gives four structures": "Antal sammansättningar; var och en ger fyra strukturer",
+ "Random alloy": "Slumplegering",
+ "Start from": "Utgå från",
+ "Start from a foundation model that already knows the periodic table: far less data and fewer epochs than training from scratch, the usual choice for many elements": "Utgå från en grundmodell som redan kan periodiska systemet: mycket mindre data och färre epoker än att träna från början, det vanliga valet för många grundämnen",
+ "Train from scratch": "Träna från början",
+ "Your data trains a head of its own while replayed foundation data keeps the rest from being forgotten; MACE downloads that data the first time": "Dina data tränar ett eget huvud medan återspelade grunddata hindrar att resten glöms; MACE laddar ned dessa data första gången",
+ "e.g. Nb 5-35 Mo 5-35 Ta 5-35 W 5-35": "t.ex. Nb 5-35 Mo 5-35 Ta 5-35 W 5-35",
+ "multihead (keeps what the model knew)": "flerhuvud (behåller det modellen kunde)"
 }

@@ -2080,5 +2080,20 @@
  "the commonest element not H or O": "H나 O가 아닌 가장 흔한 원소",
  "Recover unsaved tabs": "저장하지 않은 탭 복구",
  "could not recover %s: %s": "%s 복구 실패: %s",
- "could not keep a recovery copy of %s: %s": "%s의 복구용 사본을 저장하지 못함: %s"
+ "could not keep a recovery copy of %s: %s": "%s의 복구용 사본을 저장하지 못함: %s",
+ "Install an add-on": "애드온 설치",
+ "A model you trained (Dynamics → ML Potentials), as a .model file": "직접 학습한 모델(동역학 → ML 퍼텐셜), .model 파일",
+ "Atomic per cent per element (a single number fixes it). Each random-alloy cell gets its own composition inside these ranges, on the open lattice": "원소별 원자 퍼센트(숫자 하나는 값을 고정). 각 무작위 합금 셀은 열린 격자 위에서 이 범위 안의 고유한 조성을 가집니다",
+ "Collect every": "수집 간격",
+ "Fine-tune a model file…": "모델 파일 미세조정…",
+ "For your own MD runs (ab initio MD of a melt, an interface): take every Nth frame of each run instead of its last one": "직접 수행한 MD(용융체나 계면의 제일원리 MD): 각 실행의 마지막 프레임 대신 N번째 프레임마다 가져옵니다",
+ "Frames to leave out at the start of each run (equilibration)": "각 실행 시작에서 제외할 프레임(평형화)",
+ "How many compositions; each gives four structures": "조성 개수; 각 조성마다 구조 4개",
+ "Random alloy": "무작위 합금",
+ "Start from": "시작 모델",
+ "Start from a foundation model that already knows the periodic table: far less data and fewer epochs than training from scratch, the usual choice for many elements": "주기율표를 이미 아는 파운데이션 모델에서 시작: 처음부터 학습하는 것보다 훨씬 적은 데이터와 에포크로 충분하며, 원소가 많을 때 일반적인 선택입니다",
+ "Train from scratch": "처음부터 학습",
+ "Your data trains a head of its own while replayed foundation data keeps the rest from being forgotten; MACE downloads that data the first time": "사용자 데이터는 별도의 헤드를 학습하고, 재사용되는 파운데이션 데이터가 나머지를 잊지 않게 합니다. MACE가 처음 한 번 이 데이터를 내려받습니다",
+ "e.g. Nb 5-35 Mo 5-35 Ta 5-35 W 5-35": "예: Nb 5-35 Mo 5-35 Ta 5-35 W 5-35",
+ "multihead (keeps what the model knew)": "멀티헤드(모델이 알던 것을 유지)"
 }

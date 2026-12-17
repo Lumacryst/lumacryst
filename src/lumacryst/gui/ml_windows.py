@@ -12,6 +12,7 @@ from matplotlib.figure import Figure
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QFileDialog,
     QFormLayout,
@@ -97,12 +98,24 @@ class MLPotentialsWindow(QWidget):
         self.seed = _ispin(0, 1 << 30, 0)
         self.substitutions = QLineEdit()
         self.substitutions.setPlaceholderText("e.g. Ni Cr 0.1; Fe Mn 0.05")
+        self.alloy = QLineEdit()
+        self.alloy.setPlaceholderText("e.g. Nb 5-35 Mo 5-35 Ta 5-35 W 5-35")
+        self.alloy.setToolTip(
+            "Atomic per cent per element (a single number fixes it). Each random-alloy "
+            "cell gets its own composition inside these ranges, on the open lattice"
+        )
+        self.alloy.textEdited.connect(lambda text: self._tick("random alloy", bool(text.strip())))
+        self.alloy_cells = _ispin(1, 1000, 30)
+        self.alloy_cells.setToolTip("How many compositions; each gives four structures")
         self.md_temperatures = QLineEdit("600 1200")
         self.md_calculator = QComboBox()
         from lumacryst.analysis.calculators import available
 
         for calc in available():
             self.md_calculator.addItem(calc.name, calc.key)
+        from lumacryst.gui.model_choice import offer_models
+
+        offer_models(self.md_calculator)
         self.structure_note = _note("")
         generate = QPushButton("Generate")
         generate.clicked.connect(lambda: self.generate())
@@ -120,10 +133,21 @@ class MLPotentialsWindow(QWidget):
         form.addRow("Supercell at least", self.min_length)
         form.addRow("Largest structure", self.max_atoms)
         form.addRow("Substitutions", self.substitutions)
+        form.addRow("Random alloy", self._pair(self.alloy, self.alloy_cells))
         form.addRow("MD temperatures (K)", self.md_temperatures)
         form.addRow("MD calculator", self.md_calculator)
         form.addRow("Seed", self.seed)
         form.addRow("", actions)
+        self.collect_every = _ispin(0, 100000, 0)
+        self.collect_every.setSpecialValueText("last frame only")
+        self.collect_every.setToolTip(
+            "For your own MD runs (ab initio MD of a melt, an interface): take every Nth "
+            "frame of each run instead of its last one"
+        )
+        self.collect_skip = _ispin(0, 1_000_000, 0)
+        self.collect_skip.setToolTip("Frames to leave out at the start of each run (equilibration)")
+        form.addRow("Collect every", self._pair(self.collect_every, self._labelled(
+            "after", self.collect_skip)))  # fmt: skip
         self.set_summary = _summary_box()
         lay = QHBoxLayout(page)
         left = QVBoxLayout()
@@ -132,11 +156,28 @@ class MLPotentialsWindow(QWidget):
             "rattled, with vacancies and surfaces, and the isolated atoms for MACE's "
             "reference energies. Write DFT Inputs makes a single-point VASP folder for each "
             "(the same settings for all); Collect Runs reads the finished runs back into "
-            "one set with REF_energy, REF_forces and REF_stress."))  # fmt: skip
+            "one set with REF_energy, REF_forces and REF_stress, and frames of your own MD "
+            "runs too. For a concentrated alloy, type composition ranges under Random "
+            "alloy."))  # fmt: skip
         left.addLayout(form)
         lay.addLayout(left, 1)
         lay.addWidget(self.set_summary, 1)
         return page
+
+    def _tick(self, family: str, on: bool) -> None:
+        for k in range(self.families.count()):
+            item = self.families.item(k)
+            if item.data(Qt.ItemDataRole.UserRole) == family:
+                item.setCheckState(Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
+
+    @staticmethod
+    def _labelled(text: str, widget) -> QWidget:
+        box = QWidget()
+        row = QHBoxLayout(box)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(QLabel(text))
+        row.addWidget(widget, 1)
+        return box
 
     def recipe(self):
         from lumacryst.builders import training_set as ts
@@ -154,10 +195,12 @@ class MLPotentialsWindow(QWidget):
             elif words:
                 raise ts.TrainingSetError(f"a substitution is 'host guest share', not {part!r}")
         temps = tuple(float(x) for x in self.md_temperatures.text().split())
+        alloy = ts.parse_alloy(self.alloy.text()) if self.alloy.text().strip() else ()
         return ts.Recipe(families=families, min_length=self.min_length.value(),
                          max_atoms=int(self.max_atoms.value()), substitutions=tuple(swaps),
                          md_temperatures=temps or (600.0,),
                          md_calculator=self.md_calculator.currentData() or "emt",
+                         alloy=alloy, alloy_cells=int(self.alloy_cells.value()),
                          seed=int(self.seed.value()))  # fmt: skip
 
     def generate(self):
@@ -215,7 +258,8 @@ class MLPotentialsWindow(QWidget):
         from lumacryst.builders import training_set as ts
 
         try:
-            result = ts.collect(folder)
+            result = ts.collect(folder, every=int(self.collect_every.value()),
+                                skip=int(self.collect_skip.value()))  # fmt: skip
         except (ts.TrainingSetError, OSError) as error:
             self.set_summary.setPlainText(str(error))
             return None
@@ -247,6 +291,25 @@ class MLPotentialsWindow(QWidget):
             self.mace_size.addItem(size, size)
         self.mace_size.setCurrentIndex(1)
         self.r_max = _spin(3.0, 10.0, 5.0, 0.5, " Å", 2)
+        from lumacryst.io.ml_training import FOUNDATIONS
+
+        self.foundation = QComboBox()
+        self.foundation.addItem("Train from scratch", "")
+        for name, (label, _replay) in FOUNDATIONS.items():
+            self.foundation.addItem(f"Fine-tune {label}", name)
+        self.foundation.addItem("Fine-tune a model file…", "__file__")
+        self.foundation.setToolTip(
+            "Start from a foundation model that already knows the periodic table: far "
+            "less data and fewer epochs than training from scratch, the usual choice for "
+            "many elements"
+        )
+        self.foundation.activated.connect(lambda _i: self._foundation_chosen())
+        self.multihead = QCheckBox("multihead (keeps what the model knew)")
+        self.multihead.setChecked(True)
+        self.multihead.setToolTip(
+            "Your data trains a head of its own while replayed foundation data keeps the "
+            "rest from being forgotten; MACE downloads that data the first time"
+        )
         self.epochs = _ispin(10, 100000, 500)
         self.device = QComboBox()
         for d in ("cuda", "cpu"):
@@ -291,6 +354,7 @@ class MLPotentialsWindow(QWidget):
         form.addRow("Test share", self.test_share)
         form.addRow("Code", self.code)
         form.addRow("MACE", mace_row)
+        form.addRow("Start from", self._pair(self.foundation, self.multihead))
         form.addRow("NEP", nep_row)
         form.addRow("Batch job", job_row)
         form.addRow("Modules", self.modules)
@@ -311,7 +375,34 @@ class MLPotentialsWindow(QWidget):
         left.addLayout(form)
         lay.addLayout(left, 1)
         lay.addWidget(self.files_summary, 1)
+        self._foundation_chosen()
         return page
+
+    def foundation_name(self) -> str:
+        data = self.foundation.currentData() or ""
+        return "" if data == "__file__" else data
+
+    def _foundation_chosen(self, path: str | None = None) -> None:
+        """Fine-tuning takes its size and cutoff from the foundation model, and needs far
+        fewer epochs than training from scratch."""
+        if self.foundation.currentData() == "__file__":
+            if path is None:
+                path, _ = QFileDialog.getOpenFileName(self, "Foundation model", "",
+                                                      "MACE model (*.model);;All (*)")  # fmt: skip
+            if not path:
+                self.foundation.setCurrentIndex(0)
+            else:
+                self.foundation.insertItem(self.foundation.count() - 1,
+                                           f"Fine-tune {Path(path).name}", path)  # fmt: skip
+                self.foundation.setCurrentIndex(self.foundation.count() - 2)
+        tuning = bool(self.foundation_name())
+        self.mace_size.setEnabled(not tuning)
+        self.r_max.setEnabled(not tuning)
+        self.multihead.setEnabled(tuning)
+        if tuning and self.epochs.value() == 500:
+            self.epochs.setValue(100)
+        elif not tuning and self.epochs.value() == 100:
+            self.epochs.setValue(500)
 
     @staticmethod
     def _pair(a, b) -> QHBoxLayout:
@@ -361,7 +452,9 @@ class MLPotentialsWindow(QWidget):
                 settings = mt.MaceSettings(size=self.mace_size.currentData(),
                                            r_max=self.r_max.value(),
                                            epochs=int(self.epochs.value()),
-                                           device=self.device.currentData())  # fmt: skip
+                                           device=self.device.currentData(),
+                                           foundation=self.foundation_name(),
+                                           multihead=self.multihead.isChecked())  # fmt: skip
                 written = mt.write_mace(train, test, folder, settings, self._job())
             else:
                 settings = mt.NepSettings(cutoff=(self.nep_cutoff.value(),

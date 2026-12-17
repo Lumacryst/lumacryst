@@ -167,6 +167,13 @@ class AddonsDialog(QDialog):
         addon = self.selected()
         if addon is None or self._worker is not None:
             return
+        lacking = addons.build_tools_missing(addon)
+        if lacking:
+            self.status.setText(theme.span(
+                f"{addon.title} cannot be built on this computer yet: see the message.",
+                "error"))  # fmt: skip
+            QMessageBox.warning(self, "Install an add-on", lacking)
+            return
         where = ("into LumaCryst's own add-ons folder" if addons.into_app()
                  else "into the Python environment LumaCryst runs in")  # fmt: skip
         question = QMessageBox(

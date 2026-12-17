@@ -17,6 +17,10 @@ repeats it, because a relaxed structure with no note attached looks like a resul
 and a model download), so they are optional and detected. A missing one is named
 with the command that installs it, not hidden from the list.
 
+**Your own models.** A MACE model you trained (Dynamics → ML Potentials) is a
+calculator too: its key is ``model:`` followed by the file's path, and the elements
+it covers are read from the model itself.
+
 **Know which elements a potential covers.** EMT silently gives nonsense for an
 element it was not fitted to rather than refusing, so the elements are checked here
 before the calculator ever sees the structure.
@@ -119,10 +123,59 @@ ILMLIP_MODELS = {"ilmlip": "OAM-S-omat", "ilmlip-l": "OAM-L-omat"}
 _MODULES = {"mace": "mace", "chgnet": "chgnet", "ilmlip": "ilmlip", "ilmlip-l": "ilmlip"}
 
 
+MODEL_PREFIX = "model:"
+#: Model files used lately, newest first (paths), offered in every calculator list.
+MODELS_SETTING = "calculators/models"
+_loaded: dict[tuple[str, str], object] = {}  # (path, device) -> MACE calculator
+
+
+def is_model(key) -> bool:
+    """Whether ``key`` names a MACE model file (``model:/path/to/x.model``)."""
+    return str(key).startswith(MODEL_PREFIX)
+
+
+def model_key(path) -> str:
+    from pathlib import Path
+
+    return MODEL_PREFIX + str(Path(path).expanduser().resolve())
+
+
+def model_path(key: str):
+    from pathlib import Path
+
+    return Path(str(key)[len(MODEL_PREFIX) :])
+
+
+def model_name(key: str) -> str:
+    return f"Your model {model_path(key).name}"
+
+
+def recent_models() -> list[str]:
+    """Keys of the model files used lately that are still on this machine."""
+    from lumacryst.core import settings
+
+    paths = settings.get(MODELS_SETTING, []) or []
+    return [model_key(p) for p in paths if isinstance(p, str) and model_path(
+        MODEL_PREFIX + p).is_file()]  # fmt: skip
+
+
+def remember_model(path) -> str:
+    """Put a model file first in the remembered list (at most 6); its key."""
+    from lumacryst.core import settings
+
+    key = model_key(path)
+    text = str(model_path(key))
+    old = [p for p in (settings.get(MODELS_SETTING, []) or []) if p != text]
+    settings.set(MODELS_SETTING, [text, *old][:6])
+    return key
+
+
 def hint(key: str) -> str:
     """Where to get a calculator that is not installed (its add-on)."""
     from lumacryst.core import addons
 
+    if is_model(key):
+        return addons.hint("mace")
     return addons.hint(_MODULES.get(str(key).lower(), key))
 
 
@@ -130,6 +183,8 @@ def installed(key: str) -> bool:
     """Whether this calculator can actually be made here."""
     if key == "emt":
         return True
+    if is_model(key):
+        return importlib.util.find_spec("mace") is not None and model_path(key).is_file()
     module = _MODULES.get(key)
     return bool(module) and importlib.util.find_spec(module) is not None
 
@@ -152,6 +207,8 @@ def describe() -> str:
 
 def make(key: str, structure=None):
     """An ASE calculator, or a :class:`CalculatorError` saying why not."""
+    if is_model(key):
+        return _own_model(key, structure)
     key = str(key).lower()
     if key not in CALCULATORS:
         raise CalculatorError(
@@ -193,6 +250,49 @@ def make(key: str, structure=None):
         return CHGNetCalculator(use_device=device)
     except TypeError:
         return CHGNetCalculator()
+
+
+def _own_model(key: str, structure=None):
+    """A MACE calculator for a model file of the user's, loaded once per session."""
+    path = model_path(key)
+    if not path.is_file():
+        raise CalculatorError(f"the model file {path} is not there any more")
+    try:
+        from mace.calculators import MACECalculator
+    except Exception as e:
+        raise CalculatorError(f"{hint(key)} MACE could not be loaded ({e})") from e
+    device, _why = torch_device()
+    calc = _loaded.get((str(path), device))
+    if calc is None:
+        try:
+            # double precision, as for MACE-MP: relaxations to small forces need it
+            calc = MACECalculator(model_paths=str(path), device=device,
+                                  default_dtype="float64")  # fmt: skip
+        except Exception as e:
+            raise CalculatorError(f"{path.name} could not be loaded as a MACE model ({e})") from e
+        _loaded[(str(path), device)] = calc
+    if structure is not None:
+        covered = model_elements(calc)
+        missing = sorted(set(structure.symbols) - covered) if covered else []
+        if missing:
+            raise CalculatorError(
+                f"{path.name} was trained without {', '.join(missing)}; it covers "
+                f"{', '.join(sorted(covered))}. It cannot give energies for elements it "
+                "has never seen."
+            )
+    return calc
+
+
+def model_elements(calc) -> set[str]:
+    """The elements a loaded MACE model was trained on (empty if it cannot say)."""
+    from ase.data import chemical_symbols
+
+    try:
+        model = calc.models[0]
+        numbers = model.atomic_numbers.tolist()
+    except Exception:
+        return set()
+    return {chemical_symbols[int(z)] for z in numbers}
 
 
 def plain_info(atoms):
@@ -316,8 +416,20 @@ def _ilmlip(model: str):
         raise CalculatorError(f"ILMlip could not start with {model} ({e})") from e
 
 
+def display_name(key) -> str:
+    """How a calculator is named in a report: ``EMT``, ``MACE-MP``, ``your model x``."""
+    if is_model(key):
+        return f"your model {model_path(key).name}"  # it stands inside a sentence
+    calculator = CALCULATORS.get(str(key).lower())
+    return calculator.name if calculator else str(key)
+
+
 def caveat(key: str) -> str:
     """The sentence that has to travel with any number this calculator produced."""
+    if is_model(key):
+        return (f"{model_name(key)} (MACE, trained by you): as good as its training "
+                "data and no better; check it with Dynamics → Model Errors on structures "
+                "like this one")  # fmt: skip
     calculator = CALCULATORS.get(str(key).lower())
     return f"{calculator.name}: {calculator.caveat}" if calculator else ""
 

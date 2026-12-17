@@ -907,12 +907,16 @@ def _cmd_md(args: argparse.Namespace) -> int:
     """Molecular dynamics with EMT or an ML potential."""
     from pathlib import Path
 
+    from lumacryst.analysis.calculators import model_key
     from lumacryst.analysis.md_run import MDError, MDSettings, run_md
     from lumacryst.io.readers import ReadError, read_structure
 
     output = args.output or str(Path(args.input).with_suffix("")) + "-md.extxyz"
+    calculator = args.calculator
+    if calculator.endswith(".model") or Path(calculator).is_file():
+        calculator = model_key(calculator)
     settings = MDSettings(
-        calculator=args.calculator, ensemble=args.ensemble, temperature=args.temperature,
+        calculator=calculator, ensemble=args.ensemble, temperature=args.temperature,
         timestep=args.timestep, steps=args.steps, interval=args.interval,
         friction=args.friction, tau_t=args.tau_t, pressure=args.pressure, tau_p=args.tau_p,
         seed=args.seed,
@@ -1394,7 +1398,12 @@ def build_parser() -> argparse.ArgumentParser:
     )  # fmt: skip
     p_md.add_argument("input", help="the starting structure")
     p_md.add_argument("-o", "--output", help="the trajectory to write (default <input>-md.extxyz)")
-    p_md.add_argument("--calculator", default="emt", help="emt, mace or chgnet")
+    p_md.add_argument(
+        "--calculator",
+        default="emt",
+        help="emt, mace, chgnet, ilmlip, or a MACE model file you trained "
+        "(a path ending in .model)",
+    )
     p_md.add_argument("--ensemble", choices=list(ENSEMBLES), default="langevin")
     p_md.add_argument("-T", "--temperature", type=float, default=300.0, help="K")
     p_md.add_argument("--timestep", type=float, default=2.0, help="fs")

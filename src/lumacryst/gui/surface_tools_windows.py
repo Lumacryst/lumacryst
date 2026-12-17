@@ -22,11 +22,12 @@ from lumacryst.gui.energetics_windows import _CellWindow, _number, _text_box
 
 def _calculators() -> QComboBox:
     from lumacryst.analysis.calculators import available
+    from lumacryst.gui.model_choice import offer_models
 
     box = QComboBox()
     for calc in available():
         box.addItem(calc.name, calc.key)
-    return box
+    return offer_models(box)
 
 
 def _energy(atoms, key: str) -> float:
