@@ -2077,5 +2077,8 @@
  "Ionic strength of a 1:1 electrolyte; 0 for a dielectric only": "Jonstyrka för en 1:1-elektrolyt; 0 för enbart ett dielektrikum",
  "Slabs in an implicit electrolyte at several electron counts (VASPsol or Environ), and the electrode potential, surface charge and capacitance read from the runs (R26)": "Skivor i en implicit elektrolyt vid flera elektronantal (VASPsol eller Environ), och elektrodpotentialen, ytladdningen och kapacitansen avlästa från körningarna (R26)",
  "Water density and orientation, charge and potential drop at an electrode-water interface over a run, and the differential capacitance (R27)": "Vattnets densitet och orientering, laddning och potentialfall vid ett gränsskikt elektrod-vatten under en körning, och den differentiella kapacitansen (R27)",
- "the commonest element not H or O": "det vanligaste grundämnet som inte är H eller O"
+ "the commonest element not H or O": "det vanligaste grundämnet som inte är H eller O",
+ "Recover unsaved tabs": "Återställ osparade flikar",
+ "could not recover %s: %s": "kunde inte återställa %s: %s",
+ "could not keep a recovery copy of %s: %s": "kunde inte spara en återställningskopia av %s: %s"
 }

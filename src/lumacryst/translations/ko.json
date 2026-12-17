@@ -2077,5 +2077,8 @@
  "Ionic strength of a 1:1 electrolyte; 0 for a dielectric only": "1:1 전해질의 이온 세기; 유전체만이면 0",
  "Slabs in an implicit electrolyte at several electron counts (VASPsol or Environ), and the electrode potential, surface charge and capacitance read from the runs (R26)": "여러 전자 수에서 암시적 전해질 속 슬랩(VASPsol 또는 Environ), 그리고 계산에서 읽은 전극 전위, 표면 전하, 정전용량 (R26)",
  "Water density and orientation, charge and potential drop at an electrode-water interface over a run, and the differential capacitance (R27)": "실행 동안 전극-물 계면의 물 밀도와 배향, 전하와 전위 강하, 그리고 미분 정전용량 (R27)",
- "the commonest element not H or O": "H나 O가 아닌 가장 흔한 원소"
+ "the commonest element not H or O": "H나 O가 아닌 가장 흔한 원소",
+ "Recover unsaved tabs": "저장하지 않은 탭 복구",
+ "could not recover %s: %s": "%s 복구 실패: %s",
+ "could not keep a recovery copy of %s: %s": "%s의 복구용 사본을 저장하지 못함: %s"
 }

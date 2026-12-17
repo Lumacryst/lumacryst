@@ -44,6 +44,23 @@ A project (`.lumacryst`) holds the steps, the look, the camera and the files the
 steps read, so it opens on another computer. Data files are embedded by default;
 above 300 MB LumaCryst asks whether to embed or link them.
 
+### After a crash
+
+*From version 0.1.1.* Every two minutes, each tab with unsaved changes is written to
+a recovery folder of its own as a project. Data files up to 100 MB are copied into
+the copy; larger ones are linked where they are. A tab you save or close drops its
+copy, and closing LumaCryst normally removes the folder.
+
+If LumaCryst stopped without closing (a crash, a power cut, the computer
+restarting), the next start lists the tabs it kept and offers to open them again:
+
+- **Yes** opens each one as "… (recovered)", marked unsaved. A tab that had been
+  saved as a project saves back to that project.
+- **No** discards them.
+- **Cancel** asks again at the next start.
+
+The folders live in your user data folder, under `LumaCryst/recovery`.
+
 ### What a format cannot hold
 
 Constraints, charges, velocities and magnetic moments survive only in formats that

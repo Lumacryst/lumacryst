@@ -3181,3 +3181,32 @@ def test_constant_potential_and_double_layer_windows(window, tmp_path):
     d.table.setPlainText("-0.5 -5\n0 2\n0.5 9\n")
     assert d.capacitance() is not None and "14.00" in d.summary.toPlainText()
     assert d.export_data(tmp_path / "dl.csv").is_file()
+
+
+def test_unsaved_tabs_are_recovered_after_a_crash(window):
+    from ase.build import bulk
+
+    from lumacryst.core.data import DataCollection, Structure
+    from lumacryst.io import recovery
+    from lumacryst.pipeline.document import Document
+    from lumacryst.pipeline.steps import Supercell
+
+    doc = Document.from_data(DataCollection(structure=Structure.from_ase(bulk("Al")),
+                                            source="Al"), "Al")  # fmt: skip
+    window.activate(doc, "Aluminium")
+    window._mark_clean()
+    assert window.autosave() == 0  # nothing unsaved
+    window.document.apply(Supercell((2, 2, 2)))
+    window._update_title()
+    assert window.is_modified and window.autosave() == 1
+    assert window.autosave() == 0  # unchanged since
+    # the run "crashes": its lock goes, the folder stays
+    window._autosave._handle.close()
+    window._autosave._handle = None
+    window._autosave.folder = None
+    tabs = window.doc_tabs.count()
+    assert window.offer_recovery("recover") == 1
+    assert window.doc_tabs.count() == tabs + 1
+    assert "(recovered)" in window.doc_tabs.tabText(window.doc_tabs.currentIndex())
+    assert window.is_modified and len(window.data.structure) == 8
+    assert recovery.orphans() == []
