@@ -2892,3 +2892,65 @@ def test_small_items_of_0_1_1(window, tmp_path):
     window.undo()
     assert len(window.data.structure) == 4
     window.close_all_tabs()
+
+
+def test_cascade_inputs_and_a_dump_that_names_no_elements(window, tmp_path):
+    """R41 from the window, and the element question for a types-only dump."""
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication
+
+    from lumacryst.gui.radiation_windows import CascadeInputsDialog, DumpSpeciesDialog
+    from lumacryst.io import trajectory as tr
+    from lumacryst.pipeline.steps import SetRecoil
+
+    window.close_all_tabs()
+    crystal = tmp_path / "fe.vasp"
+    write(crystal, bulk("Fe", cubic=True, a=2.87) * (8, 8, 8), format="vasp")
+    window.open_file(crystal)
+    assert window.actions["dyn.cascade_inputs"].isEnabled()
+    dialog = CascadeInputsDialog(window.data.structure, window, folder=tmp_path / "run")
+    ok = dialog.buttons.button(dialog.buttons.StandardButton.Ok)
+    assert not ok.isEnabled() and "no velocities" in dialog.preview.text()
+    dialog.reject()
+    dialog.deleteLater()
+    window.apply_step(SetRecoil(atom=500, energy=500.0, direction=(1.0, 3.0, 5.0),
+                                crystal=True))  # fmt: skip
+    dialog = CascadeInputsDialog(window.data.structure, window, folder=tmp_path / "run")
+    assert "give the potential file" in dialog.preview.text()
+    dialog.potential.setText("Fe_2.eam.fs")
+    dialog.style.setCurrentIndex(dialog.style.findData("eam/fs"))
+    assert dialog.buttons.button(dialog.buttons.StandardButton.Ok).isEnabled()
+    assert "First time step" in dialog.preview.text()
+    dialog.style.setCurrentIndex(dialog.style.findData("custom"))
+    assert not dialog.potential.isEnabled() and dialog.custom.isEnabled()
+    dialog.custom.setText("pair_style eam/fs; pair_coeff * * Fe_2.eam.fs Fe")
+    result = dialog.write()
+    dialog.reject()
+    dialog.deleteLater()
+    script = (tmp_path / "run" / "in.lammps").read_text()
+    assert "pair_style eam/fs\npair_coeff * * Fe_2.eam.fs Fe" in script
+    assert result.border_atoms > 0
+
+    # a dump of types: the element is asked once, then remembered
+    dump = tmp_path / "dump.cascade"
+    dump.write_text(
+        "ITEM: TIMESTEP\n0\nITEM: NUMBER OF ATOMS\n2\nITEM: BOX BOUNDS pp pp pp\n"
+        "0 5\n0 5\n0 5\nITEM: ATOMS id type x y z\n1 1 0 0 0\n2 1 2.5 2.5 2.5\n"
+    )
+    (tmp_path / "in.cascade").write_text("pair_coeff * * Fe_2.eam.fs Fe\n")
+    seen = {}
+
+    def answer():
+        found = [w for w in QApplication.topLevelWidgets()
+                 if isinstance(w, DumpSpeciesDialog) and w.isVisible()]  # fmt: skip
+        seen["guess"] = found[0].boxes[1].text() if found else None
+        if found:
+            found[0].accept()
+
+    QTimer.singleShot(50, answer)
+    assert window.open_file(dump)
+    assert seen["guess"] == "Fe"
+    assert window.data.structure.symbols == ["Fe", "Fe"]
+    assert tr.remembered_species(dump) == {1: "Fe"}
+    assert window.open_file(dump)  # no question the second time
+    window.close_all_tabs()

@@ -347,6 +347,10 @@ def read_structure(
         atoms, fmt = _second_guess(path, index, fmt, first)
     if isinstance(atoms, list):  # defensive: some readers return lists
         atoms = atoms[0]
+    if fmt == "lammps-dump-text":  # types only: the elements chosen for this file
+        from lumacryst.io.trajectory import apply_species, remembered_species
+
+        atoms = apply_species(atoms, remembered_species(path))
     if len(atoms) == 0:
         raise ReadError(f"{path.name} contains no atoms")
 

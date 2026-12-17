@@ -729,6 +729,170 @@ def _file_size(f) -> int:
     return size
 
 
+# ------------------------------------------------- LAMMPS dumps with types only
+#: The settings key that remembers, per dump file, which element each type is.
+SPECIES_KEY = "dump_species"
+#: How many files' choices are kept.
+SPECIES_LIMIT = 50
+
+
+def _open_text(path: Path):
+    import bz2
+    import gzip
+    import lzma
+
+    path = Path(path)
+    opener = {".gz": gzip.open, ".bz2": bz2.open, ".xz": lzma.open}.get(path.suffix.lower())
+    if opener is not None:
+        return opener(path, "rt", errors="replace")
+    return open(path, errors="replace")
+
+
+def dump_types(path, max_lines: int = 2_000_000) -> list[int] | None:
+    """The atom types of a LAMMPS text dump that names no elements, else None.
+
+    A dump written with ``id type x y z`` says nothing about which element each type
+    is, and reading it as it stands would make type 1 hydrogen, type 2 helium and so
+    on. Only the first frame is looked at."""
+    path = Path(path)
+    if trajectory_format(path) != "lammps-dump-text":
+        return None
+    try:
+        with _open_text(path) as f:
+            n_atoms = None
+            for _ in range(200):
+                line = f.readline()
+                if not line:
+                    return None
+                if line.startswith("ITEM: NUMBER OF ATOMS"):
+                    n_atoms = int(f.readline().split()[0])
+                elif line.startswith("ITEM: ATOMS"):
+                    columns = line.split()[2:]
+                    break
+            else:
+                return None
+            if "element" in columns or "type" not in columns or n_atoms is None:
+                return None
+            k = columns.index("type")
+            types = set()
+            for _ in range(min(n_atoms, max_lines)):
+                parts = f.readline().split()
+                if len(parts) > k:
+                    types.add(int(float(parts[k])))
+    except (OSError, ValueError, IndexError):
+        return None
+    return sorted(types) or None
+
+
+def remembered_species(path) -> dict[int, str] | None:
+    """The elements chosen earlier for the types of this dump file, if any."""
+    from lumacryst.core import settings
+
+    table = settings.get(SPECIES_KEY, {}) or {}
+    entry = table.get(str(Path(path).resolve())) if isinstance(table, dict) else None
+    if not isinstance(entry, dict):
+        return None
+    try:
+        return {int(t): str(s) for t, s in entry.items()}
+    except (TypeError, ValueError):
+        return None
+
+
+def remember_species(path, species: dict[int, str]) -> None:
+    """Keep the elements chosen for a dump's types, so it opens the same way again."""
+    from lumacryst.core import settings
+
+    table = settings.get(SPECIES_KEY, {}) or {}
+    if not isinstance(table, dict):
+        table = {}
+    key = str(Path(path).resolve())
+    table.pop(key, None)
+    table[key] = {str(int(t)): str(s) for t, s in species.items()}
+    while len(table) > SPECIES_LIMIT:
+        table.pop(next(iter(table)))
+    settings.set(SPECIES_KEY, table)
+
+
+def check_species(species: dict[int, str], types) -> dict[int, str]:
+    """``species`` with every type given a real element; raises TrajectoryError."""
+    from ase.data import atomic_numbers
+
+    out = {}
+    for t in types:
+        symbol = str(species.get(int(t), "")).strip()
+        symbol = symbol[:1].upper() + symbol[1:].lower()
+        if symbol not in atomic_numbers or symbol == "X":
+            raise TrajectoryError(f"type {t}: {symbol or 'no element'} is not an element")
+        out[int(t)] = symbol
+    return out
+
+
+def apply_species(atoms, species: dict[int, str] | None):
+    """Name the elements of a frame read from a types-only dump (numbers are types)."""
+    if not species:
+        return atoms
+    from ase.data import atomic_masses, atomic_numbers
+
+    types = np.asarray(atoms.numbers)
+    table = np.zeros(max(int(types.max()), max(species)) + 1, int)
+    for t, symbol in species.items():
+        table[int(t)] = atomic_numbers[symbol]
+    numbers = table[types]
+    if np.any(numbers == 0):  # a type nobody was asked about: leave the frame alone
+        return atoms
+    atoms.numbers = numbers
+    atoms.set_masses(atomic_masses[numbers])  # masses read as hydrogen's go too
+    return atoms
+
+
+def guess_species(path, types) -> dict[int, str]:
+    """Elements for a dump's types from the LAMMPS files beside it, where they say.
+
+    Two places are read: a ``pair_coeff * * file El1 El2 ...`` line in an input
+    script (the usual way the type order is fixed), and the commented ``Masses``
+    section of a data file (``1 55.845 # Fe``, as ASE and many tools write it).
+    Anything not found is left out, to be typed."""
+    folder = Path(path).resolve().parent
+    found: dict[int, str] = {}
+    try:
+        candidates = sorted(folder.iterdir(), key=lambda p: p.name)[:400]
+    except OSError:
+        return found
+    from ase.data import atomic_numbers
+
+    pair = re.compile(r"^\s*pair_coeff\s+\*\s+\*\s+(.+)$")
+    mass = re.compile(r"^\s*(\d+)\s+[-+0-9.eE]+\s*#\s*([A-Z][a-z]?)\b")
+    for p in candidates:
+        if not p.is_file() or p.stat().st_size > 5_000_000:
+            continue
+        name = p.name.lower()
+        script = name.startswith("in.") or name.endswith((".in", ".lmp", ".lammps"))
+        data = "data" in name
+        if not (script or data):
+            continue
+        try:
+            text = p.read_text(errors="replace")
+        except OSError:
+            continue
+        for line in text.splitlines():
+            line = line.split("#", 1)[0] if script else line
+            m = pair.match(line) if script else None
+            if m:  # the element names are the words at the end of the line
+                names: list[str] = []
+                for word in reversed(m.group(1).split()):
+                    if word not in atomic_numbers and word != "NULL":
+                        break
+                    names.insert(0, word)
+                if len(names) >= len(types):
+                    for t in types:
+                        if t - 1 < len(names) and names[t - 1] != "NULL":
+                            found.setdefault(int(t), names[t - 1])
+            m = mass.match(line) if data else None
+            if m and int(m.group(1)) in types and m.group(2) in atomic_numbers:
+                found.setdefault(int(m.group(1)), m.group(2))
+    return found
+
+
 def _copy(atoms):
     """A copy of a frame that keeps what the calculation attached to it.
 
@@ -749,7 +913,7 @@ class TrajectoryReader:
     """Frames of a trajectory file. ``reader[k]`` is an ASE Atoms (a copy)."""
 
     def __init__(self, path: str | Path, format: str | None = None, cache: int = 64,
-                 progress=None, background: bool = False):  # fmt: skip
+                 progress=None, background: bool = False, species=None):  # fmt: skip
         self.path = Path(path)
         #: Called with (bytes read, bytes in total) while indexing, so a long file can
         #: show progress and be cancelled (raise from the callback to stop).
@@ -757,6 +921,10 @@ class TrajectoryReader:
         self.format = format or trajectory_format(self.path)
         if self.format is None:
             raise TrajectoryError(f"{self.path.name} is not a trajectory format")
+        #: Element of each atom type, for a LAMMPS dump that gives types only.
+        self.species: dict[int, str] | None = species
+        if species is None and self.format == "lammps-dump-text":
+            self.species = remembered_species(self.path)
         #: Guards the published frame table while a background scan appends to it.
         self._lock = threading.RLock()
         #: Notified whenever a frame is published or the scan ends, so a caller can
@@ -1176,7 +1344,7 @@ class TrajectoryReader:
             if k in self._cache:
                 self._cache.move_to_end(k)
                 return _copy(self._cache[k])
-        atoms = self._read(k)
+        atoms = apply_species(self._read(k), self.species)
         with self._lock:
             self._cache[k] = atoms
             while len(self._cache) > self._cache_size:

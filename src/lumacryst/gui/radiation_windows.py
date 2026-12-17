@@ -46,6 +46,168 @@ def _energy_row(value: float, unit: str = "keV"):
     return row, number, units
 
 
+class DumpSpeciesDialog(_BuilderDialog):
+    """Which element each atom type of a LAMMPS dump is, when the dump does not say."""
+
+    def __init__(self, name: str, types, guess: dict[int, str] | None = None, parent=None):
+        super().__init__("Elements of the Atom Types", parent)
+        self.types = [int(t) for t in types]
+        guess = guess or {}
+        intro = QLabel(theme.span(
+            f"{name} gives atom types but no element names. Say which element each type "
+            "is; LumaCryst remembers the choice for this file."
+            + (" Filled in from the LAMMPS files in the same folder." if guess else "")
+        ))  # fmt: skip
+        intro.setWordWrap(True)
+        self.form.addRow(intro)
+        self.boxes: dict[int, QLineEdit] = {}
+        for t in self.types:
+            box = QLineEdit(guess.get(t, ""))
+            box.setPlaceholderText("e.g. Fe")
+            box.setMaxLength(2)
+            box.textChanged.connect(self._update)
+            self.boxes[t] = box
+            self.form.addRow(f"Type {t}", box)
+        self._update()
+
+    def species(self) -> dict[int, str]:
+        return {t: box.text() for t, box in self.boxes.items()}
+
+    def _update(self, *_) -> None:
+        from lumacryst.io.trajectory import TrajectoryError, check_species
+
+        try:
+            named = check_species(self.species(), self.types)
+        except TrajectoryError as error:
+            self._show(False, str(error))
+            return
+        self._show(True, ", ".join(f"type {t} = {s}" for t, s in named.items()))
+
+
+class CascadeInputsDialog(_BuilderDialog):
+    """LAMMPS inputs for the cascade started by Recoil Atom (R41)."""
+
+    STYLES = (("EAM, setfl (eam/alloy)", "eam/alloy"), ("EAM, Finnis-Sinclair (eam/fs)",
+              "eam/fs"), ("MEAM", "meam"), ("Tersoff", "tersoff"),
+              ("Stillinger-Weber", "sw"), ("Type the lines myself", "custom"))  # fmt: skip
+
+    def __init__(self, structure, parent=None, folder: str | Path | None = None):
+        super().__init__("Cascade Inputs", parent)
+        from lumacryst.io import cascade_inputs as ci
+
+        self.structure = structure
+        self.atoms = structure.to_ase()
+        self.style = QComboBox()
+        for label, key in self.STYLES:
+            self.style.addItem(label, key)
+        self.potential = QLineEdit()
+        self.potential.setPlaceholderText("e.g. Fe_2.eam.fs, as LAMMPS will find it")
+        self.custom = QLineEdit()
+        self.custom.setPlaceholderText("pair_style ...; pair_coeff ... (separate lines with ;)")
+        self.order = QLineEdit(" ".join(ci.type_order(self.atoms)))
+        self.order.setToolTip("The elements in LAMMPS type order, as the potential file "
+                              "lists them on the pair_coeff line")  # fmt: skip
+        self.zbl = QCheckBox("Add ZBL repulsion at short range")
+        self.zbl.setToolTip("Most potentials made for cascades already have a stiffened "
+                            "core; this adds pair_style zbl, switched off between the two "
+                            "distances, for one that does not")  # fmt: skip
+        self.inner = _spin(0.1, 5.0, 1.0, 0.1, " Å", 2)
+        self.outer = _spin(0.2, 6.0, 2.0, 0.1, " Å", 2)
+        zbl = QHBoxLayout()
+        for w in (self.zbl, QLabel("from"), self.inner, QLabel("to"), self.outer):
+            zbl.addWidget(w)
+        self.temperature = _spin(0.0, 5000.0, 300.0, 10.0, " K", 1)
+        self.border = _spin(1.0, 50.0, 5.0, 0.5, " Å", 2)
+        self.damping = _spin(0.01, 10.0, 0.1, 0.05, " ps", 3)
+        self.run_time = _spin(0.1, 1000.0, 10.0, 1.0, " ps", 2)
+        self.dump_every = _spin(0.001, 100.0, 0.1, 0.05, " ps", 3)
+        self.max_step = _spin(0.0001, 0.01, 0.002, 0.0005, " ps", 4)
+        self.stopping = QLineEdit()
+        self.stopping.setPlaceholderText("none")
+        self.stopping.setToolTip("A table of electronic stopping power (eV/Å) against energy "
+                                 "(eV), one column per atom type, for fix "
+                                 "electron/stopping; for example from SRIM")  # fmt: skip
+        self.cutoff = _spin(0.0, 1000.0, 10.0, 1.0, " eV", 1)
+        self.folder = QLineEdit(str(folder) if folder else str(Path.home() / "cascade"))
+        browse = QPushButton("Browse…")
+        browse.clicked.connect(lambda: self.choose_folder())
+        where = QHBoxLayout()
+        where.addWidget(self.folder, 1)
+        where.addWidget(browse)
+        self.form.addRow("Potential", self.style)
+        self.form.addRow("Potential file", self.potential)
+        self.form.addRow("Custom lines", self.custom)
+        self.form.addRow("Type order", self.order)
+        self.form.addRow("", zbl)
+        self.form.addRow("Border thermostat", self.temperature)
+        self.form.addRow("Border thickness", self.border)
+        self.form.addRow("Damping time", self.damping)
+        self.form.addRow("Run for", self.run_time)
+        self.form.addRow("A frame every", self.dump_every)
+        self.form.addRow("Longest time step", self.max_step)
+        self.form.addRow("Electronic stopping table", self.stopping)
+        self.form.addRow("Stopping below", self.cutoff)
+        self.form.addRow("Folder", where)
+        for box in (self.inner, self.outer, self.temperature, self.border, self.damping,
+                    self.run_time, self.dump_every, self.max_step, self.cutoff):  # fmt: skip
+            box.valueChanged.connect(self._update)
+        for line in (self.potential, self.custom, self.order, self.stopping, self.folder):
+            line.textChanged.connect(self._update)
+        self.style.currentIndexChanged.connect(self._update)
+        self.zbl.toggled.connect(self._update)
+        self._update()
+
+    def choose_folder(self) -> None:
+        folder = QFileDialog.getExistingDirectory(self, "Folder for the cascade inputs",
+                                                  self.folder.text())  # fmt: skip
+        if folder:
+            self.folder.setText(folder)
+
+    def settings(self):
+        from lumacryst.io import cascade_inputs as ci
+
+        return ci.CascadeSettings(
+            potential=self.potential.text().strip(), pair_style=self.style.currentData(),
+            custom_lines="\n".join(x.strip() for x in self.custom.text().split(";")),
+            elements=tuple(self.order.text().split()), zbl=self.zbl.isChecked(),
+            zbl_inner=self.inner.value(), zbl_outer=self.outer.value(),
+            temperature=self.temperature.value(), border=self.border.value(),
+            damping=self.damping.value(), run_time=self.run_time.value(),
+            dump_every=self.dump_every.value(), max_step=self.max_step.value(),
+            stopping_table=self.stopping.text().strip(), stopping_cutoff=self.cutoff.value(),
+        )  # fmt: skip
+
+    def _update(self, *_) -> None:
+        from lumacryst.io import cascade_inputs as ci
+
+        custom = self.style.currentData() == "custom"
+        self.custom.setEnabled(custom)
+        self.potential.setEnabled(not custom)
+        self.zbl.setEnabled(not custom)
+        for w in (self.inner, self.outer):
+            w.setEnabled(self.zbl.isChecked() and not custom)
+        self.cutoff.setEnabled(bool(self.stopping.text().strip()))
+        if not self.folder.text().strip():
+            self._show(False, "Choose a folder for the inputs")
+            return
+        try:
+            s = self.settings()
+            ci.write_check(self.atoms, s)
+            dt = ci.first_step(self.atoms, s)
+        except ci.CascadeInputError as error:
+            self._show(False, str(error))
+            return
+        self._show(True, f"First time step {dt * 1000:.3g} fs. Writes {ci.DATA_NAME} and "
+                         f"{ci.SCRIPT_NAME}; the frames go to {ci.DUMP_NAME} with element "
+                         "names, ready for Cascade Damage.")  # fmt: skip
+
+    def write(self):
+        from lumacryst.io import cascade_inputs as ci
+
+        return ci.write(self.atoms, Path(self.folder.text().strip()).expanduser(),
+                        self.settings())  # fmt: skip
+
+
 class RecoilDialog(_BuilderDialog):
     """A primary knock-on atom: which atom, how much energy, which way (R37)."""
 

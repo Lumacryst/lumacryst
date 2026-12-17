@@ -30,6 +30,7 @@ Run: python validation/radiation.py   (exit status 1 on failure)
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 import numpy as np
 from ase import units
@@ -229,8 +230,43 @@ def cascade() -> bool:
     return ok
 
 
+def inputs() -> bool:
+    """R41: the recoil reaches LAMMPS with its energy, and the border is the thickness
+    asked for, in a tilted box as in a cubic one."""
+    import tempfile
+
+    from lumacryst.io import cascade_inputs as ci
+
+    atoms = bulk("W", "bcc", 3.165, cubic=True) * (8, 8, 8)
+    kicked, _report = rad.set_recoil(atoms, 256, 2000.0, (1, 3, 5), crystal=True,
+                                     keep_thermal=False)  # fmt: skip
+    with tempfile.TemporaryDirectory() as folder:
+        ci.write(kicked, folder, ci.CascadeSettings(potential="W.eam.fs", pair_style="eam/fs"))
+        text = (Path(folder) / ci.DATA_NAME).read_text()
+    row = next(line.split() for line in text.split("Velocities")[1].splitlines()
+               if line.split()[:1] == ["257"])  # fmt: skip
+    v = np.array([float(x) for x in row[1:4]]) * 100.0  # metal units, Å/ps = 100 m/s
+    mass = 183.84 * 1.66053906660e-27  # kg (W)
+    energy = 0.5 * mass * float(v @ v) / 1.602176634e-19  # eV, in SI from scratch
+    ok = check("recoil energy in the LAMMPS data file", "2000 eV", f"{energy:.2f} eV",
+               abs(energy - 2000.0) < 0.5)  # fmt: skip
+    tilted = bulk("W", "bcc", 3.165) * (12, 12, 12)
+    cell = ci._lammps_cell(tilted)
+    region, _f = ci.inner_region(cell, 6.0)
+    lo = np.array([float(x) for x in region.split()[3:9:2]])
+    gaps = []
+    for k in range(3):
+        n = np.cross(cell[(k + 1) % 3], cell[(k + 2) % 3])
+        gaps.append(abs(lo @ n) / np.linalg.norm(n))
+    worst = max(abs(g - 6.0) for g in gaps)
+    ok &= check("border shell in a tilted (primitive bcc) box", "6 Å from every face",
+                " ".join(f"{g:.4f}" for g in gaps), worst < 1e-6)  # fmt: skip
+    return ok
+
+
 def main() -> int:
     ok = recoil() & partition() & standard() & counting() & clustering() & cascade()
+    ok &= inputs()
     width = max(len(r[0]) for r in rows)
     ref = max(len(r[1]) for r in rows)
     for label, reference, ours, good in rows:

@@ -2,7 +2,7 @@
 
 # Every tool
 
-All 253 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
+All 254 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
 
 Tools that cannot be used on what is open are greyed out; their tooltip says what they need. **Ctrl+K** (Find Tool) searches all of them by name.
 
@@ -496,6 +496,7 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 | Tool | What it does | Shortcut |
 |---|---|---|
 | **Recoil Atom** | A primary knock-on atom: one atom given a recoil energy and a direction, over the thermal velocities, to start a displacement cascade (R37) |  |
+| **Cascade Inputs** | LAMMPS inputs for the cascade a recoil starts: variable time step, optional ZBL core, electronic stopping, a thermostatted border, frames at fixed times (R41) |  |
 | **Cascade Damage** | Frenkel pairs through a cascade, the sizes of the vacancy and interstitial clusters, and displacements per atom by NRT and arc-dpa (R38, R39, R40) |  |
 
 ### Dynamics: Plots
