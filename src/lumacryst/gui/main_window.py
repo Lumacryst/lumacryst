@@ -4245,6 +4245,10 @@ class MainWindow(QMainWindow):
         """Generalised stacking-fault energies (R33)."""
         return self._surface_tool_window("stacking_fault_window", "StackingFaultWindow")
 
+    def show_step_paths(self):
+        """Adatom paths over a step edge (R25)."""
+        return self._surface_tool_window("step_paths_window", "StepPathsWindow")
+
     def show_boundary_energy(self):
         """Grain-boundary energy from typed energies (D19)."""
         return self._energetics_window("boundary_energy_window", "BoundaryEnergyWindow")
@@ -5853,6 +5857,7 @@ class MainWindow(QMainWindow):
         r.bind("surface.near_surface", self.near_surface_dialog)
         r.bind("surface.cleavage", self.show_cleavage)
         r.bind("surface.stacking_fault", self.show_stacking_faults)
+        r.bind("surface.step_paths", self.show_step_paths)
         r.bind("surface.adsorption_energy", self.show_adsorption_energy)
         r.bind("surface.phase_diagram", self.show_surface_phases)
         r.bind("surface.hydrogen_electrode", self.show_hydrogen_electrode)

@@ -116,7 +116,7 @@ def _nearest_neighbour(atoms) -> float:
 
 def polycrystal(structure, size: float = 40.0, grains: int = 8, seed: int = 0,
                 rotations=None, merge: float | None = None, box=None, seeds=None,
-                offsets=None):  # fmt: skip
+                offsets=None, sources=None):  # fmt: skip
     """Build a periodic polycrystal by Voronoi tessellation (B26).
 
     ``size`` is the side of a cubic box in Å (or give ``box`` for three sides).
@@ -124,10 +124,20 @@ def polycrystal(structure, size: float = 40.0, grains: int = 8, seed: int = 0,
     orientations instead of drawing them at random, and ``seeds`` the grains'
     centres in Å instead of random points (:func:`bicrystal` gives both).
     ``offsets`` shifts each grain's lattice (Å) without moving its region.
+    ``sources`` gives each grain its own crystal (a list as long as ``grains``);
+    by default every grain is ``structure``.
     """
     from ase import Atoms
 
     source = structure.to_ase() if hasattr(structure, "to_ase") else structure
+    crystals = [source] * int(grains) if sources is None else [
+        s.to_ase() if hasattr(s, "to_ase") else s for s in sources
+    ]  # fmt: skip
+    if len(crystals) != grains:
+        raise PolycrystalError("give one crystal per grain, or none at all")
+    for crystal in crystals:
+        if np.linalg.matrix_rank(np.asarray(crystal.cell, float)) < 3 or not len(crystal):
+            raise PolycrystalError("every grain needs a periodic crystal with atoms")
     cell = np.asarray(source.cell, float)
     if np.linalg.matrix_rank(cell) < 3:
         raise PolycrystalError("a polycrystal is built from a periodic crystal")
@@ -164,8 +174,12 @@ def polycrystal(structure, size: float = 40.0, grains: int = 8, seed: int = 0,
     # how far a grain's filling has to reach: the whole box, since a Voronoi cell can
     # touch any face through the periodic images
     reach = float(np.linalg.norm(sides))
-    repeats = [max(1, int(np.ceil(reach / float(np.linalg.norm(row)))) + 2) for row in cell]
-    per_grain = int(np.prod(repeats)) * len(source)
+
+    def repeats_of(crystal) -> list[int]:
+        return [max(1, int(np.ceil(reach / float(np.linalg.norm(row))))) + 2
+                for row in np.asarray(crystal.cell, float)]  # fmt: skip
+
+    per_grain = max(int(np.prod(repeats_of(c))) * len(c) for c in crystals)
     if per_grain * grains > MAX_ATOMS * 4:
         raise PolycrystalError(
             f"filling {grains} grains in a {sides[0]:.0f} Å box would need about "
@@ -180,11 +194,14 @@ def polycrystal(structure, size: float = 40.0, grains: int = 8, seed: int = 0,
     symbols: list[str] = []
     positions: list[np.ndarray] = []
     labels: list[int] = []
-    block = source.repeat(repeats)
-    base = block.get_positions()
-    base = base - base.mean(axis=0)
-    block_symbols = block.get_chemical_symbols()
+    blocks: dict[int, tuple[np.ndarray, list[str]]] = {}
     for index, rotation in enumerate(orientations):
+        crystal = crystals[index]
+        if id(crystal) not in blocks:
+            block = crystal.repeat(repeats_of(crystal))
+            centred = block.get_positions()
+            blocks[id(crystal)] = (centred - centred.mean(axis=0), block.get_chemical_symbols())
+        base, block_symbols = blocks[id(crystal)]
         # One lattice per grain, anchored at its seed, and the grain is the seed's
         # own Voronoi cell among all the images; atoms of it that lie outside the box
         # are then wrapped in. (Filling the box from the seed's lattice and letting
@@ -212,7 +229,8 @@ def polycrystal(structure, size: float = 40.0, grains: int = 8, seed: int = 0,
 
     atoms = Atoms(symbols=symbols, positions=np.vstack(positions), cell=np.diag(sides), pbc=True)
     atoms.set_array("grain", np.asarray(labels, dtype=np.int32))
-    cutoff = float(merge) if merge is not None else MERGE_FRACTION * _nearest_neighbour(source)
+    nearest = min(_nearest_neighbour(c) for c in {id(c): c for c in crystals}.values())
+    cutoff = float(merge) if merge is not None else MERGE_FRACTION * nearest
     atoms, removed = _merge_close(atoms, cutoff)
 
     volume = float(np.prod(sides)) / int(grains)
@@ -225,7 +243,8 @@ def polycrystal(structure, size: float = 40.0, grains: int = 8, seed: int = 0,
     if len(atoms) > 1:
         report.closest = _closest(atoms)
     report.density = len(atoms) / float(np.prod(sides))
-    bulk_density = len(source) / abs(float(np.linalg.det(cell)))
+    bulk_density = float(np.mean([len(c) / abs(float(np.linalg.det(np.asarray(c.cell, float))))
+                                  for c in crystals]))  # fmt: skip
     report.density_fraction = report.density / bulk_density if bulk_density > 0 else 0.0
     if report.density_fraction < 0.85:
         report.warnings.append(
@@ -237,10 +256,10 @@ def polycrystal(structure, size: float = 40.0, grains: int = 8, seed: int = 0,
         "Voronoi grains are convex with flat boundaries and random orientations: this "
         "is a starting structure for a relaxation, not a measured microstructure."
     )
-    if report.closest and report.closest < 0.75 * _nearest_neighbour(source):
+    if report.closest and report.closest < 0.75 * nearest:
         report.warnings.append(
             f"The closest pair is {report.closest:.2f} Å, well inside the bulk "
-            f"{_nearest_neighbour(source):.2f} Å: raise the merge distance, or relax "
+            f"{nearest:.2f} Å: raise the merge distance, or relax "
             "the boundaries before using this."
         )
     return atoms, report
@@ -388,10 +407,115 @@ def period_along(cell, axis: str, reach: int = 4) -> float:
     return best
 
 
+def common_period(periods, longest: float = 400.0, tol: float = 0.01) -> float:
+    """The shortest length that is (within ``tol`` Å) a whole number of each period,
+    up to ``longest``; 0 if there is none."""
+    periods = [float(p) for p in periods]
+    if not periods or min(periods) <= 0:
+        return 0.0
+    first = periods[0]
+    for n in range(1, int(longest / first) + 1):
+        length = n * first
+        if all(abs(length - round(length / p) * p) < tol for p in periods[1:]):
+            return length
+    return 0.0
+
+
+def _translation_period(crystal, turn: np.ndarray, axis: str, reach: int = 10) -> float:
+    """Repeat of a turned crystal along a box axis, over all its translations (the
+    primitive cell's, so a conventional cell is not penalised for its centring)."""
+    from lumacryst.builders.stacking_fault import _primitive
+
+    primitive = _primitive(crystal)
+    return period_along(np.asarray(primitive.cell, float) @ turn.T, axis, reach)
+
+
+def _fit_side(requested: float, period: float) -> float:
+    return max(1, round(requested / period)) * period
+
+
+@dataclass
+class BicrystalPlan:
+    """The box and the grains' orientations, worked out before any atom is placed."""
+
+    sides: np.ndarray
+    turns: list
+    grains: list
+    period: float
+    across: str
+    direction: tuple | None
+    reference: tuple | None
+    fitted: list[str]
+    notes: list[str]
+
+
+def bicrystal_plan(structure, box=(80.0, 40.0, 40.0), normal: str = "x", axis: str = "z",
+                   angle: float = 20.0, symmetric: bool = True, fit: bool = True,
+                   direction=None, reference=None, coincident: bool = False,
+                   second=None) -> BicrystalPlan:  # fmt: skip
+    """What :func:`bicrystal` will build: the fitted box and the two orientations."""
+    if normal not in AXES or axis not in AXES:
+        raise PolycrystalError("the boundary normal and the rotation axis are x, y or z")
+    sides = np.asarray(box, float).reshape(3).copy()
+    if np.any(sides <= 0):
+        raise PolycrystalError("the box must have three positive sides")
+    source = structure.to_ase() if hasattr(structure, "to_ase") else structure
+    other = None if second is None else (second.to_ase() if hasattr(second, "to_ase")
+                                         else second)  # fmt: skip
+    cell = np.asarray(source.cell, float)
+    across = across_axis(axis, normal)
+    first = np.eye(3)
+    first2 = np.eye(3)
+    if direction is not None:
+        first, reference = orientation(cell, direction, axis, across, reference)
+        direction = tuple(round(float(v)) for v in direction)
+        if other is not None:
+            first2, _ = orientation(np.asarray(other.cell, float), direction, axis, across,
+                                    reference)  # fmt: skip
+    elif reference is not None:
+        raise PolycrystalError("a second direction needs the first: give [u v w] for the axis")
+    if symmetric:
+        turns = [rotation_about(axis, angle / 2.0), rotation_about(axis, -angle / 2.0)]
+    else:
+        turns = [np.eye(3), rotation_about(axis, angle)]
+    turns = [turns[0] @ first, turns[1] @ (first2 if other is not None else first)]
+    grains = [source, other if other is not None else source]
+    period = period_along(cell @ first.T, axis)
+    notes: list[str] = []
+    if fit:
+        periods = [_translation_period(g, t, axis) for g, t in zip(grains, turns, strict=True)]
+        common = common_period(periods) if min(periods) > 0 else 0.0
+        if common > 0:
+            sides[AXES[axis]] = _fit_side(sides[AXES[axis]], common)
+            period = common
+        elif other is not None and min(periods) > 0:
+            notes.append(f"The two crystals have no common repeat along {axis} within 400 Å; "
+                         "the box was left as asked.")  # fmt: skip
+    fitted = []
+    if coincident:
+        plane = [name for name in "xyz" if name != normal and name != axis]
+        if axis == normal:
+            plane = [name for name in "xyz" if name != normal]
+        for name in plane:
+            periods = [_translation_period(g, t, name) for g, t in zip(grains, turns, strict=True)]
+            common = common_period(periods) if min(periods) > 0 else 0.0
+            if common > 0:
+                sides[AXES[name]] = _fit_side(sides[AXES[name]], common)
+                fitted.append(name)
+            else:
+                notes.append(
+                    f"The grains have no common repeat along {name} within 400 Å at "
+                    f"{float(angle):g}°: that is not a coincidence angle for this axis, so "
+                    f"the seams at the {name} faces remain."
+                )
+    return BicrystalPlan(sides, turns, grains, period, across, direction,
+                         reference if direction is not None else None, fitted, notes)  # fmt: skip
+
+
 def bicrystal(structure, box=(80.0, 40.0, 40.0), normal: str = "x", axis: str = "z",
               angle: float = 20.0, symmetric: bool = True, fit: bool = True,
               merge: float | None = None, shift=(0.0, 0.0, 0.0), direction=None,
-              reference=None):  # fmt: skip
+              reference=None, coincident: bool = False, second=None):  # fmt: skip
     """Two grains of the open crystal with flat boundaries between them.
 
     The box (three sides in Å, periodic) is halved across ``normal``; one grain fills
@@ -406,43 +530,31 @@ def bicrystal(structure, box=(80.0, 40.0, 40.0), normal: str = "x", axis: str = 
     not repeat with the box, so where a grain meets its own image at a side face
     there is a seam, unless the direction is the rotation axis and the side is a
     whole number of the crystal's repeats along it: ``fit`` rounds that side so.
+    ``coincident`` fits the other sides in the boundary plane as well, to a length
+    both grains repeat over: for a coincidence angle (a Σ boundary) that removes the
+    seams; for any other angle no such length exists and the report says so.
 
     ``direction`` = [u v w] puts that lattice direction along the rotation axis first
     (a tilt about [1 1 0] without re-cutting the cell), with ``reference`` along the
     boundary normal (tilt) or the next box axis (twist): see :func:`orientation`.
     ``shift`` moves the second grain's lattice rigidly by that many Å along the box
     axes: the energy of a boundary depends on it, and it is usually scanned
-    (:func:`write_shift_grid`).
+    (:func:`write_shift_grid`). ``second`` is another crystal for the second grain (a
+    heterophase boundary); [u v w] and the reference then mean the same indices in
+    its own lattice.
     """
-    if normal not in AXES or axis not in AXES:
-        raise PolycrystalError("the boundary normal and the rotation axis are x, y or z")
-    sides = np.asarray(box, float).reshape(3).copy()
-    if np.any(sides <= 0):
-        raise PolycrystalError("the box must have three positive sides")
-    source = structure.to_ase() if hasattr(structure, "to_ase") else structure
-    cell = np.asarray(source.cell, float)
-    across = across_axis(axis, normal)
-    first = np.eye(3)
-    if direction is not None:
-        first, reference = orientation(cell, direction, axis, across, reference)
-        direction = tuple(round(float(v)) for v in direction)
-    elif reference is not None:
-        raise PolycrystalError("a second direction needs the first: give [u v w] for the axis")
-    period = period_along(cell @ first.T, axis)
-    if fit and period > 0:
-        sides[AXES[axis]] = max(1, round(sides[AXES[axis]] / period)) * period
-    if symmetric:
-        turns = [rotation_about(axis, angle / 2.0), rotation_about(axis, -angle / 2.0)]
-    else:
-        turns = [np.eye(3), rotation_about(axis, angle)]
-    turns = [turn @ first for turn in turns]
+    plan = bicrystal_plan(structure, box, normal, axis, angle, symmetric, fit, direction,
+                          reference, coincident, second)  # fmt: skip
+    sides, turns, grains, period = plan.sides, plan.turns, plan.grains, plan.period
+    across, direction, reference = plan.across, plan.direction, plan.reference
+    fitted, notes = plan.fitted, plan.notes
     moved = np.asarray(shift, float).reshape(3)
     centres = np.tile(sides / 2.0, (2, 1))
     centres[0, AXES[normal]] = sides[AXES[normal]] / 4.0
     centres[1, AXES[normal]] = 3.0 * sides[AXES[normal]] / 4.0
     atoms, built = polycrystal(
         structure, grains=2, rotations=turns, merge=merge, box=sides, seeds=centres,
-        offsets=np.array([np.zeros(3), moved]),
+        offsets=np.array([np.zeros(3), moved]), sources=grains,
     )  # fmt: skip
     grain = atoms.get_array("grain")
     report = BicrystalReport(
@@ -454,17 +566,18 @@ def bicrystal(structure, box=(80.0, 40.0, 40.0), normal: str = "x", axis: str = 
         reference=reference if direction is not None else None, across=across,
         shift=tuple(float(v) for v in moved),
     )  # fmt: skip
-    seams = [name for name in AXES if name != normal]
+    report.warnings.extend(notes)
+    seams = [name for name in AXES if name != normal and name not in fitted]
     if axis != normal and period > 0 and fit:
-        seams.remove(axis)
-    if abs(float(angle)) > 1e-9 and seams:
+        seams = [name for name in seams if name != axis]
+    if abs(float(angle)) > 1e-9 and seams and not (coincident and notes):
         report.warnings.append(
             "The turned lattices do not repeat with the box along "
             + " and ".join(seams)
             + ": where a grain meets its own image at those faces there is a seam, unless "
-            "the box happens to be a whole number of the boundary's own repeats there. Relax "
-            "the structure, keep the region of interest away from those faces, or use "
-            "Build → Grain Boundary for a boundary that is periodic (a coincidence lattice)."
+            "the box happens to be a whole number of the boundary's own repeats there. Tick "
+            "Fit the box to a coincidence of the grains (for a Σ angle), relax the "
+            "structure, or use Build → Grain Boundary for a coincidence boundary."
         )
     if period <= 0:
         report.warnings.append(
@@ -472,7 +585,8 @@ def bicrystal(structure, box=(80.0, 40.0, 40.0), normal: str = "x", axis: str = 
             "box cannot be fitted to it: give the lattice direction [u v w] that is to lie "
             f"along {axis}."
         )
-    if built.closest and built.closest < 0.69 * _nearest_neighbour(source):
+    nearest = min(_nearest_neighbour(g) for g in grains)
+    if built.closest and built.closest < 0.69 * nearest:
         report.warnings.append(
             f"The closest pair is {built.closest:.2f} Å: raise the merge distance, or "
             "relax the boundaries before using this."

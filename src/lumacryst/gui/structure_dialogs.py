@@ -288,6 +288,18 @@ class BicrystalDialog(_StepDialog):
         self.symmetric.setChecked(True)
         self.fit = QCheckBox("Fit the box to the crystal along the rotation axis")
         self.fit.setChecked(True)
+        self.coincident = QCheckBox("Fit the box to a coincidence of the two grains (a Σ angle)")
+        self.coincident.setToolTip(
+            "Rounds the sides in the boundary plane to a length both grains repeat over, "
+            "so there are no seams at those faces. It exists only for coincidence angles, "
+            "such as 36.87° about [0 0 1] (Σ5)"
+        )
+        self.second_grain = QComboBox()
+        self.second_grain.addItem("The same crystal", None)
+        self.second_grain.addItem("Another crystal, from a file…", "file")
+        self.second_grain.currentIndexChanged.connect(self._second_changed)
+        self.second_atoms = None
+        self.second_label = ""
         self.merge = _spin(0.0, 5.0, 0.0, 0.1, " Å", 2)
         self.merge.setSpecialValueText("automatic")
         self.merge.setToolTip(
@@ -341,6 +353,8 @@ class BicrystalDialog(_StepDialog):
         self.form.addRow("Misorientation angle", self.angle)
         self.form.addRow("", self.symmetric)
         self.form.addRow("", self.fit)
+        self.form.addRow("", self.coincident)
+        self.form.addRow("Second grain", self.second_grain)
         self.form.addRow("Shift of the second grain (x, y, z)", shift_row)
         self.form.addRow("Merge distance", self.merge)
         self.form.addRow("Shift scan", grid_row)
@@ -348,11 +362,39 @@ class BicrystalDialog(_StepDialog):
             w.valueChanged.connect(self._update)
         for w in (self.normal, self.axis):
             w.currentIndexChanged.connect(self._update)
-        for w in (self.symmetric, self.fit):
+        for w in (self.symmetric, self.fit, self.coincident):
             w.toggled.connect(self._update)
         for w in (self.direction, self.reference):
             w.textChanged.connect(self._update)
         self._update()
+
+    def _second_changed(self, *_) -> None:
+        if self.second_grain.currentData() == "file" and self.second_atoms is None:
+            path, _ = QFileDialog.getOpenFileName(self, "Crystal for the second grain")
+            if not path or not self.set_second(path):
+                self.second_grain.blockSignals(True)
+                self.second_grain.setCurrentIndex(0)
+                self.second_grain.blockSignals(False)
+        self._update()
+
+    def set_second(self, path) -> bool:
+        """Read the second grain's crystal from a file. False if it cannot be used."""
+        from lumacryst.io.readers import ReadError, read_structure
+
+        try:
+            data = read_structure(path, bonds=False)
+        except ReadError as error:
+            self.note.setText(theme.span(str(error), "error"))
+            return False
+        if data.structure is None or not data.structure.has_cell:
+            self.note.setText(theme.span("The second grain needs a periodic crystal.", "error"))
+            return False
+        self.second_atoms = data.structure.to_ase()
+        self.second_label = f"{data.structure.formula} ({Path(path).name})"
+        index = self.second_grain.findData("file")
+        self.second_grain.setItemText(index, self.second_label)
+        self.second_grain.setCurrentIndex(index)
+        return True
 
     @staticmethod
     def _indices(field: QLineEdit, what: str):
@@ -406,42 +448,46 @@ class BicrystalDialog(_StepDialog):
             shift=tuple(round(float(w.value()), 4) for w in self.shift),
             direction=self._indices(self.direction, "The direction along the axis"),
             reference=self._indices(self.reference, "The direction across"),
+            coincident=self.coincident.isChecked(), **self._second_fields(),
         )  # fmt: skip
+
+    def _second_fields(self) -> dict:
+        atoms = self.second_atoms if self.second_grain.currentData() == "file" else None
+        if atoms is None:
+            return {}
+
+        def rows(values):
+            return tuple(tuple(round(float(x), 6) for x in row) for row in values)
+
+        return {
+            "second_symbols": tuple(atoms.get_chemical_symbols()),
+            "second_positions": rows(atoms.positions),
+            "second_cell": rows(atoms.cell[:]),
+            "second_name": self.second_label,
+        }
 
     def preview(self, step: Step) -> str:
         """What will be built, without building it: the kind, the fitted box and an
         estimate of the atoms (the build itself takes seconds for a large box)."""
-        from lumacryst.builders.polycrystal import (
-            AXES,
-            PolycrystalError,
-            across_axis,
-            orientation,
-            period_along,
-        )
+        from lumacryst.builders.polycrystal import AXES, PolycrystalError, bicrystal_plan
 
         structure = self.structure
         if structure is None or not structure.has_cell:
             raise StepError("a bicrystal is built from a periodic crystal: open one first")
-        sides = list(step.box)
-        cell = np.asarray(structure.cell, float)
-        placed = ""
-        if step.direction is not None:
-            across = across_axis(step.axis, step.normal)
-            try:
-                first, reference = orientation(cell, step.direction, step.axis, across,
-                                               step.reference)  # fmt: skip
-            except PolycrystalError as error:
-                raise StepError(str(error)) from error
-            cell = cell @ first.T
-            placed = " [{} {} {}] lies along {}, [{} {} {}] along {}.".format(
-                *step.direction, step.axis, *reference, across
-            )
-        elif step.reference is not None:
+        if step.reference is not None and step.direction is None:
             raise StepError("the direction across needs the direction along the axis as well")
-        period = period_along(cell, step.axis)
-        if step.fit and period > 0:
-            at = AXES[step.axis]
-            sides[at] = max(1, round(sides[at] / period)) * period
+        try:
+            plan = bicrystal_plan(structure, **{k: v for k, v in step._arguments().items()
+                                                if k not in ("merge", "shift")})  # fmt: skip
+        except PolycrystalError as error:
+            raise StepError(str(error)) from error
+        sides = [float(v) for v in plan.sides]
+        period = plan.period
+        placed = ""
+        if plan.direction is not None:
+            placed = " [{} {} {}] lies along {}, [{} {} {}] along {}.".format(
+                *plan.direction, step.axis, *plan.reference, plan.across
+            )
         density = len(structure) / abs(float(np.linalg.det(np.asarray(structure.cell, float))))
         count = density * sides[0] * sides[1] * sides[2]
         if count > 2_000_000:

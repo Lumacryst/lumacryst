@@ -131,7 +131,12 @@ class BoundaryEnergyWindow(_CellWindow):
         self.count.addItem("Two: the cell is periodic across the boundary", 2)
         self.count.addItem("One: there is vacuum across the boundary", 1)
         self.area.setToolTip("Area of one boundary")
+        read = QPushButton("Read Runs…")
+        read.setToolTip("Fill the table from a folder of finished runs, one sub-folder per "
+                        "cell (vasprun.xml, OUTCAR, OSZICAR or log.lammps)")  # fmt: skip
+        read.clicked.connect(lambda: self.read_dialog())
         self.form.addRow("Cells", self.text)
+        self.form.addRow("", read)
         self.form.addRow("Bulk energy per atom (eV)", self.bulk)
         self.form.addRow("Boundary across cell vector", self.across)
         self.form.addRow("Area of one boundary", self.area)
@@ -167,6 +172,40 @@ class BoundaryEnergyWindow(_CellWindow):
                 f"{'abc'[axis]} is {area:.3f} Å²."
             )
         )
+
+    def read_runs(self, folder):
+        """Fill the table from the finished runs in ``folder`` (R36), one per sub-folder,
+        and calculate. Folders that hold no finished run are listed, not guessed at."""
+        from lumacryst.io.run_energy import RunEnergyError, read_folders
+
+        try:
+            runs, notes = read_folders(folder)
+        except RunEnergyError as error:
+            self.summary.setPlainText(str(error))
+            return None
+        if not runs:
+            self.summary.setPlainText("No finished runs in that folder.\n" + "\n".join(notes))
+            return None
+        lines = ["# run   atoms in the cell   total energy (eV)"]
+        lines += [f"{name}   {run.atoms}   {run.energy:.6f}" for name, run in runs.items()]
+        self.text.setPlainText("\n".join(lines))
+        first = next((r.structure for r in runs.values() if r.structure is not None), None)
+        if first is not None:  # the area from the runs' own cell
+            from types import SimpleNamespace
+
+            from lumacryst.core.data import Structure
+
+            self.set_data(SimpleNamespace(structure=Structure.from_ase(first)))
+        result = self.compute()
+        if notes and result is not None:
+            self.summary.appendPlainText("\nNot read:\n" + "\n".join(notes))
+        return result
+
+    def read_dialog(self):
+        from PySide6.QtWidgets import QFileDialog
+
+        folder = QFileDialog.getExistingDirectory(self, "Folder of the bicrystal runs")
+        return self.read_runs(folder) if folder else None
 
     def _compute(self):
         from lumacryst.analysis import surface_energetics as se

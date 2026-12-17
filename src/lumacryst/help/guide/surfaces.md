@@ -2,7 +2,7 @@
 
 The **Surface** tab works on a slab or a particle. Most of its tools are greyed out
 for a bulk crystal: cut a slab first. Cleavage and Adhesion and Stacking Faults work
-on any crystal.
+on any crystal; Step-Edge Paths needs a stepped slab.
 
 ## Making a slab
 
@@ -45,7 +45,7 @@ paste the numbers; the window shows the formula it uses.
 | Tool | Gives |
 |---|---|
 | **Surface → Surface Energy** | Surface energy from slab and bulk energies, converged against thickness |
-| **Surface → Grain-Boundary Energy** | Grain-boundary energy from the energies of bicrystal cells and the bulk energy per atom; one line per cell, so a scan of shifts shows which is lowest |
+| **Surface → Grain-Boundary Energy** | Grain-boundary energy from the energies of bicrystal cells and the bulk energy per atom; one line per cell, so a scan of shifts shows which is lowest. From version 0.1.1, *Read Runs…* fills the lines from a folder of finished runs, one subfolder per cell (VASP, LAMMPS log or any file ASE reads), and takes the area from their cell |
 | **Surface → Adsorption Energy** | Adsorption energy against coverage, average and differential |
 | **Surface → Surface Phase Diagram** | Which coverage is stable against temperature and gas pressure |
 | **Surface → Free-Energy Corrections** | ZPE, heat capacity and entropy terms from vibrational frequencies |
@@ -107,6 +107,33 @@ fault energies.
 displacements; relax the atoms only normal to the plane, or every point relaxes back
 to the perfect crystal. *Read Runs* reads them back. *Compute Now* gives a quick,
 unrelaxed estimate with a built-in calculator.
+
+## Step-edge paths
+
+*From version 0.1.1.* **Surface → Step-Edge Paths** sets up the three paths an
+adatom can take at a step of the open stepped slab (make one with **Surface →
+Stepped Surface**, terraces of four rows or more, and repeat it to three atoms or
+more along the step so the adatom does not meet its own image):
+
+| Path | From → to |
+|---|---|
+| Hop on the terrace | A hollow in the middle of the terrace → its nearest neighbouring hollow |
+| Descent over the edge | The hollow at the top of the step edge → the hollow at its foot, one layer down |
+| Descent by exchange | The same start; the adatom takes the place of an edge atom, which goes to the foot of the step |
+
+The **Ehrlich–Schwoebel barrier** is the easier descent's barrier minus the terrace
+hop's. A positive one keeps atoms on the terrace they land on, and a film grown on
+such a surface roughens into mounds.
+
+Sites come from the slab's own hollows, told apart by the coordination of their
+atoms, and each adatom is placed a nearest-neighbour distance from the slab. Leave
+*Adatom* empty for the slab's own element, or type another. *Set Up the Paths*
+interpolates the images (IDPP). *Write Inputs* writes a folder per path with
+image folders 00, 01, … as VASP's band runs expect, the lower part of the slab
+fixed; relax the first and last image, copy their OUTCARs into 00 and the last
+folder, run the band, and *Read Runs* reads the energies back. *Estimate Now*
+relaxes the ends and runs a climbing-image band with a built-in calculator, for a
+first look in seconds with EMT; report the barriers from the real runs.
 
 ## Electrochemistry
 

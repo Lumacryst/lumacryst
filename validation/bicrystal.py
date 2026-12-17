@@ -40,6 +40,15 @@ worked out without the builder:
    make the number several times too large),
    which shares nothing with the window's arithmetic but the definition.
 
+10. **A coincidence box has no seams (R36).** For the Sigma 5 and Sigma 13 tilt
+    angles about [0 0 1], fitting the box to a coincidence of the two grains makes the
+    side along the boundary a whole number of the coincidence period (a sqrt(10) and
+    a sqrt(26)), and every atom more than 3 Å from the two boundaries then has its 12
+    neighbours, at the y faces too; without the fit there is a seam there. A general
+    angle (20°) has no coincidence and says so.
+11. **Two crystals, one per grain (R36).** Cu and Ni, with merging off, fill their own
+    grains, each with its own nearest-neighbour distance deep inside.
+
 Run: python validation/bicrystal.py   (exit status 1 on failure)
 """
 
@@ -321,9 +330,52 @@ def energies() -> bool:
     return ok
 
 
+def _bulk_like(atoms, margin: float = 3.0) -> bool:
+    x = atoms.positions[:, 0]
+    side = atoms.cell[0][0]
+    far = (np.abs(x - side / 2) > margin) & (x > margin) & (x < side - margin)
+    counts = np.bincount(neighbor_list("i", atoms, 1.15 * NN), minlength=len(atoms))
+    return bool((counts[far] == 12).all())
+
+
+def coincidence() -> bool:
+    ok = True
+    for sigma, tangent, period in ((5, 1 / 3, A * np.sqrt(10)), (13, 1 / 5, A * np.sqrt(26))):
+        angle = 2 * np.degrees(np.arctan(tangent))
+        atoms, report = bicrystal(copper(), box=(40.0, 20.0, A * 3), angle=angle, coincident=True)
+        whole = report.box[1] / period
+        ok &= check(f"Sigma {sigma}: side along the boundary / its period", "a whole number",
+                    f"{whole:.6f}", abs(whole - round(whole)) < 1e-6)  # fmt: skip
+        ok &= check(f"Sigma {sigma} fitted: 12 neighbours away from the boundaries", "all",
+                    "all" if _bulk_like(atoms) else "not all", _bulk_like(atoms))  # fmt: skip
+        plain, _ = bicrystal(copper(), box=(40.0, 20.0, A * 3), angle=angle)
+        ok &= check(f"Sigma {sigma} not fitted: a seam at the y faces", "some fewer than 12",
+                    "none" if _bulk_like(plain) else "some", not _bulk_like(plain))  # fmt: skip
+    _atoms, report = bicrystal(copper(), box=(40.0, 20.0, A * 3), angle=20.0, coincident=True)
+    said = any("not a coincidence angle" in w for w in report.warnings)
+    ok &= check("20°: no coincidence, and said", "said", "said" if said else "silent", said)
+    return ok
+
+
+def two_crystals() -> bool:
+    ni = bulk("Ni", cubic=True, a=3.524)
+    atoms, _report = bicrystal(copper(), box=(40.0, 20.0, 20.0), angle=0.0, second=ni,
+                               merge=0.001)  # fmt: skip
+    grain = atoms.get_array("grain")
+    symbols = np.array(atoms.get_chemical_symbols())
+    pure = set(symbols[grain == 0]) == {"Cu"} and set(symbols[grain == 1]) == {"Ni"}
+    ok = check("Cu and Ni grains", "Cu | Ni", " | ".join(sorted(set(symbols))), pure)
+    for k, (name, a) in enumerate((("Cu", A), ("Ni", 3.524))):
+        deep = deep_atom(atoms, k, "x")
+        d = float(neighbor_list("d", atoms, 3.0)[neighbor_list("i", atoms, 3.0) == deep].min())
+        ok &= check(f"nearest neighbour deep in the {name} grain", f"{a / np.sqrt(2):.4f} Å",
+                    f"{d:.4f} Å", abs(d - a / np.sqrt(2)) < 1e-6)  # fmt: skip
+    return ok
+
+
 def main() -> int:
     ok = perfect() & halves() & misorientation() & fitted() & sigma5() & density()
-    ok &= directions() & shifted() & energies()
+    ok &= directions() & shifted() & energies() & coincidence() & two_crystals()
     width = max(len(r[0]) for r in rows)
     ref = max(len(r[1]) for r in rows)
     for label, reference, ours, good in rows:
