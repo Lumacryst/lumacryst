@@ -3210,3 +3210,25 @@ def test_unsaved_tabs_are_recovered_after_a_crash(window):
     assert "(recovered)" in window.doc_tabs.tabText(window.doc_tabs.currentIndex())
     assert window.is_modified and len(window.data.structure) == 8
     assert recovery.orphans() == []
+
+
+def test_new_windows_do_not_cut_button_labels(window):
+    """Four buttons in one form row came out as "ompute Nov" and "et Up the Path"."""
+    from ase.build import fcc111
+    from PySide6.QtWidgets import QApplication, QPushButton
+
+    from lumacryst.core.data import DataCollection, Structure
+    from lumacryst.pipeline.document import Document
+
+    slab = Structure.from_ase(fcc111("Pt", (2, 2, 4), vacuum=8.0))
+    window.activate(Document.from_data(DataCollection(structure=slab, source="Pt"), "Pt"), "Pt")
+    for opener in ("show_cleavage", "show_stacking_faults", "show_step_paths",
+                   "show_soft_modes", "show_tc", "show_constant_potential",
+                   "show_double_layer"):  # fmt: skip
+        w = getattr(window, opener)()
+        for _ in range(10):
+            QApplication.processEvents()
+        cut = [b.text() for b in w.findChildren(QPushButton)
+               if b.isVisible() and b.width() < b.sizeHint().width() - 2]  # fmt: skip
+        w.close()
+        assert not cut, f"{opener}: {cut}"

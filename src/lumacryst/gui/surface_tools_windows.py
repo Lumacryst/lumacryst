@@ -160,8 +160,11 @@ class CleavageWindow(_CellWindow):
         write.clicked.connect(lambda: self.write_dialog())
         read = QPushButton("Read Runs…")
         read.clicked.connect(lambda: self.read_dialog())
-        for w in (self.steps, QLabel("up to"), self.largest, write, read):
+        for w in (self.steps, QLabel("up to"), self.largest):
             series.addWidget(w)
+        files = QHBoxLayout()  # on a row of their own: five widgets did not fit
+        files.addWidget(write)
+        files.addWidget(read)
         self.calculator = _calculators()
         now = QPushButton("Compute Now")
         now.clicked.connect(lambda: self.compute_now())
@@ -175,6 +178,7 @@ class CleavageWindow(_CellWindow):
         self.form.addRow("Plane at", self.plane)
         self.form.addRow("Opening", opening)
         self.form.addRow("Openings", series)
+        self.form.addRow("", files)
         self.form.addRow("Calculator", quick)
         self.form.addRow("Energies", self.text)
         self.form.addRow("Area of the face", self.area)
@@ -358,13 +362,17 @@ class StackingFaultWindow(_CellWindow):
         write.clicked.connect(lambda: self.write_dialog())
         read = QPushButton("Read Runs…")
         read.clicked.connect(lambda: self.read_dialog())
+        quick = QHBoxLayout()  # two rows: four buttons in one did not fit their labels
+        quick.addWidget(self.calculator, 1)
+        quick.addWidget(now)
         runs = QHBoxLayout()
-        for w in (self.calculator, now, write, read):
+        for w in (write, read):
             runs.addWidget(w)
         self.text = _text_box("# u   v   total energy (eV)\n", 120)
         self.form.addRow("Slip plane (h k l)", plane)
         self.form.addRow("Displacements", self.line)
         self.form.addRow("Points (each way)", self.points)
+        self.form.addRow("Calculator", quick)
         self.form.addRow("", runs)
         self.form.addRow("Energies", self.text)
         self.form.addRow("Area of the plane", self.area)
@@ -543,13 +551,14 @@ class StepPathsWindow(_CellWindow):
         write.clicked.connect(lambda: self.write_dialog())
         read = QPushButton("Read Runs…")
         read.clicked.connect(lambda: self.read_dialog())
-        actions = QHBoxLayout()
-        for w in (build, write, read):
+        actions = QHBoxLayout()  # three buttons in one row cut their labels short
+        for w in (write, read):
             actions.addWidget(w)
         self.calculator = _calculators()
         self.form.addRow("Adatom", self.element)
         self.form.addRow("Images between", self.images)
         self.form.addRow("Fixed part of the slab", self.fixed)
+        self.form.addRow("", build)
         self.form.addRow("", actions)
         self.form.addRow("Calculator", self.calculator)
         self.paths = None

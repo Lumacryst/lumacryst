@@ -26,6 +26,39 @@ version is 0, a minor bump may change behaviour.
 - The user guide is online at <https://lumacryst.github.io/lumacryst/>.
 - The two GPL plugins (TEM / STEM images with abTEM, Boltzmann transport with
   BoltzTraP2) are on PyPI and can be installed from **Help → Add-ons**.
+- **Machine-learned potentials** (Dynamics → ML Potentials): a training set built
+  from the open crystal by a stated recipe, DFT inputs for every structure and the
+  finished runs collected; training files and batch scripts for MACE and NEP
+  (GPUMD); run files for LAMMPS and GPUMD; energy, force and stress parity and
+  learning curves of a trained model.
+- **Electrochemistry**: Surface → Constant Potential sets up slabs in an implicit
+  electrolyte (VASPsol or Environ) and reads the electrode potential, surface charge,
+  potential of zero charge and capacitance from the runs; Surface → Double Layer
+  gives water density and orientation, the charge and the potential drop at an
+  electrode–water interface over a run.
+- **Surfaces and defects**: near-surface alloys; cleavage, work of separation and
+  Griffith toughness; generalised stacking-fault energies (γ-lines and surfaces);
+  adatom paths over a step edge and the Ehrlich–Schwoebel barrier.
+- **Bicrystals**: the box fitted to a coincidence angle (no seam), a second grain
+  from another crystal, and Grain-Boundary Energy reading finished runs.
+- **Electronic → Superconducting Tc** (McMillan and Allen–Dynes, from typed numbers
+  or an α²F table) and **Electronic → Soft Modes** (follow an imaginary phonon into
+  the distorted structure, with its energy curve and space group).
+- **LAMMPS cascade inputs** from a recoil set-up; a LAMMPS dump with atom types only
+  asks which element each type is.
+- **Crash recovery**: unsaved tabs are kept every two minutes and offered back if
+  LumaCryst did not close properly.
+- The window is built about 0.3 s faster (icons are drawn when first shown).
+
+### Fixed
+
+- Adsorption sites at the foot of a step were missed on terraces wider than about
+  five rows.
+- The PotEng and KinEng columns of a LAMMPS log were not recognised.
+- On Windows, files written for a cluster (training files, cascade inputs) used the
+  system code page and CRLF line ends; they are UTF-8 with LF now.
+- Buttons in the Cleavage, Stacking Faults, Step-Edge Paths and Soft Modes windows
+  had their labels cut short.
 - Version 0.1.0 is archived on Zenodo, doi:10.5281/zenodo.25225680; the DOI is in
   `CITATION.cff` and the README.
 

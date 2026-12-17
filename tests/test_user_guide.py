@@ -51,7 +51,8 @@ def test_every_link_and_picture_resolves():
                 continue
             assert (guide.ROOT / where).is_file(), (page, target)
             if is_image:
-                assert where.startswith("images/") and where.endswith(".png"), (page, target)
+                assert where.startswith("images/") and where.endswith((".png", ".jpg")), (
+                    page, target)  # fmt: skip
             else:
                 assert where in anchors, (page, target)
                 if anchor:
@@ -131,7 +132,7 @@ def test_guide_window_shows_every_page_and_follows_links(window, monkeypatch):
     assert window.actions["help.guide"].shortcut().toString() == "F1"
     w = window.show_guide()
     assert window.show_guide() is w and w.page == "index.md"
-    assert "LumaCryst user guide" in w.browser.toPlainText()
+    assert "LumaCryst: free crystal structure software" in w.browser.toPlainText()
     for _title, page in guide.pages():
         assert w.show_page(page), page
         assert len(w.browser.toPlainText()) > 200, page

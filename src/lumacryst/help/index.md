@@ -1,11 +1,28 @@
-# LumaCryst user guide
+# LumaCryst: free crystal structure software
 
-LumaCryst is a free desktop program for building, looking at and analysing crystal
-structures, on Windows, Linux and macOS. One window takes you from a structure file
-or an empty page to a slab with an adsorbate, the inputs for a calculation, the
-band structure that came back, and a figure a journal will accept.
+LumaCryst is a free, open-source desktop program for building, looking at and
+analysing crystal structures, on Windows, Linux and macOS. One window takes you
+from a structure file or an empty page to a slab with an adsorbate, the inputs for
+a VASP or LAMMPS calculation, the band structure or trajectory that came back, and
+a figure a journal will accept. This is its user guide.
 
-![The LumaCryst window with CO on Pt(111)](images/window.png)
+**[Download LumaCryst](https://github.com/Lumacryst/lumacryst/releases/latest)** ·
+`pip install lumacryst` ·
+[Source code on GitHub](https://github.com/Lumacryst/lumacryst) ·
+[Cite it (doi:10.5281/zenodo.25225680)](citing.md)
+
+![The LumaCryst window: a copper polycrystal coloured grain by grain](images/gallery/grains.png)
+
+## A few things it does
+
+| | |
+|---|---|
+| ![Phonon bands and DOS](images/gallery/phonons.png) | ![Stacking-fault energy](images/gallery/stacking_faults.png) |
+| Phonon bands, DOS and thermal properties ([Electronic structure](guide/electronic.md)) | Generalised stacking-fault energies ([Surfaces](guide/surfaces.md)) |
+| ![Adatom paths over a step edge](images/gallery/step_paths.png) | ![Adsorption sites on Pt(111)](images/adsorption.png) |
+| Adatom diffusion over a step edge ([Surfaces](guide/surfaces.md)) | Adsorption sites with a live preview ([Surfaces](guide/surfaces.md)) |
+| ![Path-traced SrTiO3](images/gallery/srtio3_pathtraced.jpg) | ![Find Tool](images/gallery/find_tool.png) |
+| Path-traced figures ([Publication rendering](guide/rendering.md)) | Every tool by name with Ctrl+K ([The window](guide/window.md)) |
 
 ## Where to start
 

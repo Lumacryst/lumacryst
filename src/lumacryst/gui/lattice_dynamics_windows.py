@@ -201,9 +201,12 @@ class SoftModeWindow(_FigureWindow):
         read.clicked.connect(lambda: self.read_dialog())
         refresh = QPushButton("Find Modes")
         refresh.clicked.connect(lambda: self.find_modes())
-        actions = QHBoxLayout()
-        for w in (refresh, follow, write, read):
+        actions = QHBoxLayout()  # two rows: four buttons in one cut their labels short
+        for w in (refresh, follow):
             actions.addWidget(w)
+        files = QHBoxLayout()
+        for w in (write, read):
+            files.addWidget(w)
         amplitudes = QHBoxLayout()
         amplitudes.addWidget(self.largest, 1)
         amplitudes.addWidget(self.points)
@@ -213,6 +216,7 @@ class SoftModeWindow(_FigureWindow):
         self.form.addRow("Calculator", self.calculator)
         self.form.addRow("", self.relax)
         self.form.addRow("", actions)
+        self.form.addRow("", files)
         self.modes = []
         self.followed = None
         self._work = None

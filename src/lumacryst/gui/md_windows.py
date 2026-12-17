@@ -80,12 +80,22 @@ class _AnalysisWindow(QWidget):
         panel = QWidget()
         panel.setLayout(left)
         panel.setFixedWidth(380)
+        self._panel = panel
         right = QVBoxLayout()
         right.addWidget(NavigationToolbar2QT(self.canvas, self))
         right.addWidget(self.canvas, 1)
         lay = QHBoxLayout(self)
         lay.addWidget(panel)
         lay.addLayout(right, 1)
+
+    def showEvent(self, event) -> None:
+        # A wider system font (Windows) needs more than 380 px for some rows.
+        panel = getattr(self, "_panel", None)
+        if panel is not None:
+            need = panel.layout().minimumSize().width()
+            if need > panel.width():
+                panel.setFixedWidth(need)
+        super().showEvent(event)
 
     def set_data(self, data: DataCollection | None) -> None:
         self.data = data

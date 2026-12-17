@@ -1,110 +1,168 @@
-# LumaCryst
+<h1 align="center">LumaCryst</h1>
 
-**Free, cross-platform software for building, visualizing and analysing crystal structures — with publication-quality rendering built in.**
+<p align="center"><b>Free, open-source crystal structure software: build, visualise and analyse materials, from the structure file to the published figure.</b></p>
 
-> LumaCryst 0.1 is a first release. Its results are checked against known answers (see `validation/`), but it has had few users yet: please report what you find with **Home → Report a Bug**.
+<p align="center">
+  <a href="https://github.com/Lumacryst/lumacryst/releases/latest"><img alt="Download" src="https://img.shields.io/github/v/release/Lumacryst/lumacryst?label=download&color=2d6cdf"></a>
+  <a href="https://pypi.org/project/lumacryst/"><img alt="PyPI" src="https://img.shields.io/pypi/v/lumacryst?color=2d6cdf"></a>
+  <a href="https://lumacryst.github.io/lumacryst/"><img alt="User guide" src="https://img.shields.io/badge/user%20guide-online-2d6cdf"></a>
+  <a href="https://doi.org/10.5281/zenodo.25225680"><img alt="DOI" src="https://img.shields.io/badge/DOI-10.5281%2Fzenodo.25225680-blue"></a>
+  <a href="https://github.com/Lumacryst/lumacryst/blob/main/LICENSE"><img alt="BSD-3-Clause" src="https://img.shields.io/badge/license-BSD--3--Clause-green"></a>
+  <img alt="Windows, macOS, Linux" src="https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-lightgrey">
+</p>
 
-LumaCryst brings structure building, visualization, calculation setup and post-processing together in one application for Windows, Linux and macOS. It is built on [ASE](https://wiki.fysik.dtu.dk/ase/), [pymatgen](https://pymatgen.org) and [spglib](https://spglib.readthedocs.io), which do the science they already do well; LumaCryst adds the window, the renderers and the analyses they lack.
+<p align="center">
+  <a href="https://github.com/Lumacryst/lumacryst/releases/latest"><b>Download the installer</b></a> ·
+  <a href="https://lumacryst.github.io/lumacryst/"><b>User guide</b></a> ·
+  <code>pip install lumacryst</code>
+</p>
 
-**User guide:** <https://lumacryst.github.io/lumacryst/> · **Download:** [latest release](https://github.com/Lumacryst/lumacryst/releases/latest) · **pip:** `pip install lumacryst`
+![The LumaCryst window: a copper polycrystal coloured grain by grain](https://raw.githubusercontent.com/Lumacryst/lumacryst/main/src/lumacryst/help/images/gallery/grains.png)
 
-![The LumaCryst window: CO on a Pt(111) slab](src/lumacryst/help/images/window.png)
+LumaCryst is a desktop application for **crystallography, materials science and atomistic simulation**, on Windows, macOS and Linux. In one window you can:
 
-## What it does
+- build crystals, slabs, interfaces, grain boundaries, defects and nanostructures;
+- write the inputs for **VASP, LAMMPS** and fifteen other codes;
+- read the band structures, phonons, charge densities and **molecular-dynamics trajectories** that come back;
+- make **path-traced figures** for a paper or a cover.
 
-- **Build.** Crystals from prototypes or a space group; slabs with terminations, stepped and kinked surfaces; adsorbates placed on sites with a live preview; nanoparticles, wires, tubes and ribbons; moiré bilayers, interfaces and van der Waals stacks; point defects, grain boundaries, dislocations, cracks and polycrystals; alloys, molten salts and solvents.
-- **Look.** A GPU view that handles millions of atoms, with five drawing styles, coordination polyhedra, isosurfaces and volume clouds, slices, vectors and labels. One click re-renders the view with a path tracer (Mitsuba 3) for cover-quality figures.
-- **Set up and read calculations.** VASP inputs with your own POTCARs, inputs for fifteen other codes, job scripts; band structures, DOS, charge densities, work functions, Bader charges, COHP, phonons, Fermi surfaces, elastic and optical properties, equations of state.
-- **Analyse simulations.** Trajectories of any size with RDF, MSD, vibrational spectra and structure factors; structure identification by template matching, grains, dislocation lines, rings, pores and short-range order.
-- **Surfaces and catalysis.** Adsorption sites on any slab or particle, coverage patterns, surface energies, ab initio thermodynamics, the computational hydrogen electrode, Pourbaix diagrams and volcano plots.
-- **Stay reproducible.** Every change is a step you can undo, switch off, edit, save in a project, replay without a window or write out as a Python script.
+It stands on [ASE](https://wiki.fysik.dtu.dk/ase/), [pymatgen](https://pymatgen.org) and [spglib](https://spglib.readthedocs.io), and adds the window, the renderers and the analyses they lack. If you use VESTA, OVITO or VASPKIT, much of it will feel familiar, in one program.
 
-The ribbon holds 243 tools on eight tabs; a tool that does not apply to the open structure is greyed out and says why. **Ctrl+K** finds any tool by name. The window is available in English, French, Spanish, German, Korean, Swedish, Chinese and Russian.
+## See what it does
 
-| Polyhedra and styles | The steps behind a structure | Adsorption sites |
+| Grains of a polycrystal | Phonon bands and DOS | Generalised stacking-fault energy |
 | --- | --- | --- |
-| ![SrTiO3 drawn as polyhedra](src/lumacryst/help/images/polyhedra.png) | ![The pipeline panel](src/lumacryst/help/images/pipeline.png) | ![Adsorption sites on Pt(111)](src/lumacryst/help/images/adsorption.png) |
+| ![Grains](https://raw.githubusercontent.com/Lumacryst/lumacryst/main/src/lumacryst/help/images/gallery/grains.png) | ![Phonons](https://raw.githubusercontent.com/Lumacryst/lumacryst/main/src/lumacryst/help/images/gallery/phonons.png) | ![Stacking faults](https://raw.githubusercontent.com/Lumacryst/lumacryst/main/src/lumacryst/help/images/gallery/stacking_faults.png) |
+| **Analyze → Grains**: orientations by polyhedral template matching, each grain its own colour | **Electronic → Phonons**: bands, DOS, thermal properties and animated modes (phonopy) | **Surface → Stacking Faults**: γ-lines and γ-surfaces from a built-in potential or your DFT runs |
+| **Adatom paths over a step** | **Adsorption sites** | **Every tool, one keystroke away** |
+| ![Step-edge paths](https://raw.githubusercontent.com/Lumacryst/lumacryst/main/src/lumacryst/help/images/gallery/step_paths.png) | ![Adsorption sites on Pt(111)](https://raw.githubusercontent.com/Lumacryst/lumacryst/main/src/lumacryst/help/images/adsorption.png) | ![Find Tool](https://raw.githubusercontent.com/Lumacryst/lumacryst/main/src/lumacryst/help/images/gallery/find_tool.png) |
+| **Surface → Step-Edge Paths**: NEB inputs and the Ehrlich–Schwoebel barrier | **Surface → Adsorption Sites**: on-top, bridge, hollow and step sites on any slab or particle | **Ctrl+K**: more than 260 tools; one that does not apply says why |
+| **Coordination polyhedra** | **The steps behind a structure** | **CO on Pt(111), as opened** |
+| ![SrTiO3 as polyhedra](https://raw.githubusercontent.com/Lumacryst/lumacryst/main/src/lumacryst/help/images/polyhedra.png) | ![The pipeline](https://raw.githubusercontent.com/Lumacryst/lumacryst/main/src/lumacryst/help/images/pipeline.png) | ![The window](https://raw.githubusercontent.com/Lumacryst/lumacryst/main/src/lumacryst/help/images/window.png) |
+| Five drawing styles, polyhedra, isosurfaces, volume clouds, slices | Every edit is a step to undo, switch off, save, replay or export as Python | Eight ribbon tabs; the guide is one key away (F1) |
 
-### Path-traced figures
+### Publication figures, path traced
 
-**Render → Path Trace** (or `lumacryst render --pathtrace`) re-renders the current view with [Mitsuba 3](https://www.mitsuba-renderer.org) and Intel Open Image Denoise: soft shadows, glossy, matte, metallic or glass materials, studio or environment lighting, depth of field and transparent backgrounds.
+**Render → Path Trace** re-renders the view with [Mitsuba 3](https://www.mitsuba-renderer.org) and a denoiser: soft shadows, glossy, metallic or glass materials, studio or environment lighting, depth of field and transparent backgrounds.
 
-| CO and O on Pt(111) | C<sub>60</sub> |
-| --- | --- |
-| ![Path-traced Pt(111) slab with CO and O](docs/gallery/pt111_co.png) | ![Path-traced C60](docs/gallery/c60.png) |
+| SrTiO<sub>3</sub>, polyhedra | CO and O on Pt(111) | A gold nanoparticle | C<sub>60</sub> |
+| --- | --- | --- | --- |
+| ![Path-traced SrTiO3](https://raw.githubusercontent.com/Lumacryst/lumacryst/main/src/lumacryst/help/images/gallery/srtio3_pathtraced.jpg) | ![Path-traced Pt(111) with CO and O](https://raw.githubusercontent.com/Lumacryst/lumacryst/main/docs/gallery/pt111_co.png) | ![Path-traced gold nanoparticle](https://raw.githubusercontent.com/Lumacryst/lumacryst/main/src/lumacryst/help/images/gallery/nanoparticle_pathtraced.jpg) | ![Path-traced C60](https://raw.githubusercontent.com/Lumacryst/lumacryst/main/docs/gallery/c60.png) |
 
-<sub>1200 × 900, 256 samples per pixel, about two minutes each on a two-core CPU.</sub>
+## What's inside
+
+- **Build.**
+  - Crystals from prototypes, a space group or a file.
+  - Slabs with their terminations, and stepped, kinked and reconstructed surfaces.
+  - Adsorbates placed on sites with a live preview.
+  - Nanoparticles, wires, tubes, ribbons and moiré bilayers.
+  - Interfaces and van der Waals stacks.
+  - Point defects, bicrystals and coincidence grain boundaries, polycrystals, dislocations and cracks.
+  - SQS alloys, near-surface alloys, molten salts and solvents.
+- **Visualise.**
+  - A GPU view for millions of atoms, with bonds, polyhedra and isosurfaces.
+  - Volume clouds, slices, vectors, labels and split views.
+  - One click to a path-traced figure; 3D models (glTF, STL) and interactive web pages.
+- **Calculate.**
+  - Annotated VASP inputs with your own POTCARs, inputs for fifteen other codes, and SLURM/PBS job scripts.
+  - Quick relaxations and MD in the app with EMT, MACE, CHGNet or ILMlip.
+- **Read results.**
+  - Band structures, DOS, effective masses and Fermi surfaces.
+  - Charge densities, work functions and Bader charges.
+  - COHP, phonons, elastic constants and anisotropy, equations of state, optical spectra and defect formation energies.
+- **Analyse simulations.**
+  - Trajectories of any size: RDF, MSD, vibrational DOS and the structure factor.
+  - Structure identification (PTM, CNA): grains, dislocation lines, rings, pores and short-range order.
+  - Radiation damage: Frenkel pairs, defect clusters and dpa.
+- **Surfaces and catalysis.**
+  - Adsorption sites, coverage patterns and genetic adlayer searches.
+  - Surface and grain-boundary energies, and ab initio thermodynamics.
+  - The computational hydrogen electrode, Pourbaix diagrams and volcano plots.
+- **Stay reproducible.**
+  - Projects that open on another computer.
+  - A Python console tied to the view, scripts written from what you did, and a command line for batch work.
+  - Citations for the methods you used.
+
+The window speaks English, French, Spanish, German, Korean, Swedish, Chinese and Russian.
+
+### Coming in 0.1.1 (already on `main`)
+
+- **Machine-learned potentials:**
+  - training sets built from your crystal, with DFT inputs for each structure;
+  - MACE and NEP (GPUMD) training files and batch scripts;
+  - LAMMPS and GPUMD run files;
+  - parity plots and learning curves.
+- **Electrochemistry:**
+  - constant-potential set-ups with VASPsol or Environ;
+  - the double layer from a trajectory: water orientation, potential drop and capacitance.
+- **Surfaces and defects:**
+  - stacking-fault energies;
+  - cleavage, work of separation and Griffith toughness;
+  - near-surface alloys;
+  - step-edge diffusion barriers;
+  - bicrystals fitted to coincidence angles, with two different crystals.
+- **Phonons and electrons:**
+  - the soft-mode tracker: follow an imaginary phonon into the structure it leads to;
+  - superconducting Tc (McMillan and Allen–Dynes).
+- **Radiation damage:** recoils, cascade analysis and LAMMPS cascade inputs.
+- **Crash recovery** of unsaved tabs.
+
+See [CHANGELOG.md](https://github.com/Lumacryst/lumacryst/blob/main/CHANGELOG.md).
 
 ## Getting it
 
-**Installers** for Windows (`.msi`), macOS on Apple silicon (`.dmg`) and Ubuntu 24.04 / 26.04 (`.deb`) are on the [Releases](https://github.com/Lumacryst/lumacryst/releases) page. They are not code-signed yet, so the system warns on first run; the release notes say what to click.
+**Installers** for Windows (`.msi`), macOS on Apple silicon (`.dmg`) and Ubuntu 24.04 / 26.04 (`.deb`) are on the [Releases page](https://github.com/Lumacryst/lumacryst/releases/latest). They are not code-signed yet, so the system warns on the first run; the release notes say what to click.
 
-**With Python 3.12 or newer**, on any system, install the wheel from the same page:
+**With Python 3.12 or newer**, on any system:
 
 ```bash
-pip install "lumacryst-0.1.0-py3-none-any.whl[gui,pathtrace]"
+pip install "lumacryst[gui,pathtrace]"
 lumacryst
 ```
 
 ## Learning it
 
-- **The user guide** is inside the app (**Home → User Guide**, or F1) and in [`src/lumacryst/help/`](src/lumacryst/help/index.md); `mkdocs serve` shows it as a website.
+- **The user guide** is online at <https://lumacryst.github.io/lumacryst/>, and inside the app (**Home → User Guide**, or F1).
 - **Help → Examples** opens thirteen ready-made structures and five short tutorials.
-- [`examples/`](examples/) has the same structures as files and short scripts that use LumaCryst from Python and from a terminal.
-- [`docs/design/`](docs/design/) holds the feature inventory and the architecture, for contributors.
+- [`examples/`](https://github.com/Lumacryst/lumacryst/tree/main/examples) has the same structures as files, and short scripts that use LumaCryst from Python and from a terminal.
 
-## Installing from source (developers)
+## From the command line
+
+```bash
+lumacryst POSCAR                  # open a file (CIF, POSCAR, XYZ, PDB, XSF, LAMMPS, ... 77 formats)
+lumacryst XDATCAR                 # a trajectory: play it; RDF and MSD under Dynamics
+lumacryst CHGCAR                  # a charge density with isosurfaces
+lumacryst render in.cif -o fig.png --pathtrace --quality publication --lighting studio
+lumacryst electronic bands/vasprun.xml --dos-file scf/vasprun.xml -o bands.pdf
+lumacryst vasp-inputs POSCAR -o relax --task relax     # INCAR, KPOINTS, POSCAR, POTCAR
+lumacryst in.cif --duplicate 2 2 1 --vacuum c 15 -o slab.vasp   # edit without a window
+```
+
+The guide's [command-line page](https://lumacryst.github.io/lumacryst/reference/cli/) lists every command.
+
+## Developers
 
 ```bash
 git clone https://github.com/Lumacryst/lumacryst
 cd lumacryst
-pip install -e ".[all,dev]"     # everything, with the test tools
-pytest                          # the tests
+pip install -e ".[all,dev]"
+pytest
 ruff check . && ruff format --check .
 ```
 
-## Usage
+The results are checked against known answers by about 50 validation scripts in [`validation/`](https://github.com/Lumacryst/lumacryst/tree/main/validation), run on every change. [`docs/design/`](https://github.com/Lumacryst/lumacryst/tree/main/docs/design) holds the feature inventory and the architecture.
 
-```bash
-lumacryst                         # open the viewer
-lumacryst POSCAR                  # open a file (CIF, POSCAR/CONTCAR, XYZ, PDB, XSF, LAMMPS data, ...)
-lumacryst session.lumacryst       # reopen a saved project (File → Save, Ctrl+S)
-lumacryst XDATCAR                 # a trajectory: play it, RDF and MSD in the Dynamics tab
-lumacryst render in.cif -o fig.png --size 3200x2400 --style space-filling --transparent
-lumacryst render in.cif -o fig.png --pathtrace --quality publication --lighting studio
-lumacryst CHGCAR                  # charge density with isosurfaces (also LOCPOT, ELFCAR, PARCHG, cube)
-lumacryst render CHGCAR -o spin.png --iso-channel magnetization --iso-level 0.02
-lumacryst vasprun.xml             # structure; bands, DOS and gap under Electronic
-lumacryst electronic bands/vasprun.xml --dos-file scf/vasprun.xml -o bands.pdf --project "Fe d,O p"
-lumacryst electronic bands/vasprun.xml --masses   # band gap and effective masses
-lumacryst vasp-inputs POSCAR -o relax --task relax   # INCAR, KPOINTS, POSCAR, POTCAR
-lumacryst info                    # system diagnostics
-lumacryst in.cif --duplicate 2 2 1 --vacuum c 15 -o slab.vasp   # edit without a window
-lumacryst gui --safe-mode         # if the window will not start (or hold Shift while starting)
-```
+## Reporting bugs and asking for features
 
-In the viewer: drag to rotate, right-drag to pan, scroll to zoom, **Ctrl+K** finds a tool,
-**F1** opens the guide. The guide's reference pages list every shortcut and command.
-
-Requires Python 3.12 or newer.
-
-### VASP inputs and your POTCARs
-
-**Electronic → VASP Inputs** writes annotated INCAR, KPOINTS and POSCAR files for relaxations, static runs, band structures (SCF + bands folders) and DOS. POTCARs are licensed to each VASP group, so LumaCryst never ships them: choose the folder that holds yours once (for example `potpaw_PBE.54`, or a folder containing several such sets; pymatgen's `PMG_VASP_PSP_DIR` layout works too) and it is remembered. LumaCryst then picks a POTCAR for each element (Materials Project choices by default, changeable per element), reads ENMAX and ZVAL from the files, sets ENCUT and assembles the POTCAR. Without a folder it writes `POTCAR.spec` with the symbols, so you can assemble the POTCAR on your cluster. On the command line: `lumacryst vasp-inputs POSCAR --potcar-dir ~/potcars`.
-
-## Reporting bugs
-
-Use **Home → Report a Bug** inside the app, or run `lumacryst report-bug`. Both open a pre-filled GitHub issue that you can review before submitting; LumaCryst never sends data on its own.
-
-## License
-
-LumaCryst is released under the [BSD 3-Clause License](LICENSE).
+Use **Home → Report a Bug** or **Help → Feedback** in the app, or [open an issue](https://github.com/Lumacryst/lumacryst/issues). Both open a pre-filled GitHub issue that you see before it is sent; LumaCryst never sends data on its own.
 
 ## Citing
 
-LumaCryst is written by Dennis Boakye ([ORCID 0009-0000-5394-058X](https://orcid.org/0009-0000-5394-058X)).
+LumaCryst is written by Dennis Boakye ([ORCID 0009-0000-5394-058X](https://orcid.org/0009-0000-5394-058X)). If it helps your research, please cite it; the metadata is in [`CITATION.cff`](https://github.com/Lumacryst/lumacryst/blob/main/CITATION.cff). Version 0.1.0 is archived on Zenodo: [doi:10.5281/zenodo.25225680](https://doi.org/10.5281/zenodo.25225680). **Home → Cite What I Used** writes BibTeX for the methods and libraries a session used.
 
-If LumaCryst helps your research, please cite it using the metadata in [`CITATION.cff`](CITATION.cff). Version 0.1.0 is archived on Zenodo: [doi:10.5281/zenodo.25225680](https://doi.org/10.5281/zenodo.25225680). LumaCryst can also generate citations for the methods and libraries you used in a session.
+## License
+
+[BSD 3-Clause](https://github.com/Lumacryst/lumacryst/blob/main/LICENSE).
 
 ## Acknowledgements
 

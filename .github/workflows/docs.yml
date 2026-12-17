@@ -10,6 +10,7 @@ on:
     paths:
       - "src/lumacryst/help/**"
       - "mkdocs.yml"
+      - "docs/site-overrides/**"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
