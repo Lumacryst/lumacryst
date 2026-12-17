@@ -176,3 +176,15 @@ def test_ribbon_groups_are_never_narrower_than_their_tools(window):
             for b in boxes[i + 1 :]:
                 assert not a.intersects(b), group.title
         assert group.width() >= group._grid.minimumSize().width()
+
+
+def test_search_engine_codes_are_codes_not_tags():
+    """The verification settings hold the code only; the site template writes the tag.
+
+    A whole <meta ...> pasted there gave the page a tag inside a tag, which Google could
+    not read (17 Dec 2026).
+    """
+    text = (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
+    for key in ("google_site_verification", "bing_site_verification"):
+        value = re.search(rf"^\s*{key}:\s*(.*)$", text, re.MULTILINE).group(1)
+        assert "<" not in value and "content=" not in value, (key, value)
