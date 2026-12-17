@@ -3229,8 +3229,12 @@ def test_new_windows_do_not_cut_button_labels(window):
     window.activate(Document.from_data(DataCollection(structure=slab, source="Pt"), "Pt"), "Pt")
     for opener in ("show_cleavage", "show_stacking_faults", "show_step_paths",
                    "show_soft_modes", "show_tc", "show_constant_potential",
-                   "show_double_layer"):  # fmt: skip
-        w = getattr(window, opener)()
+                   "show_double_layer", "show_potentiostat", "potentiostat:run",
+                   "potentiostat:results"):  # fmt: skip
+        if opener.startswith("potentiostat:"):
+            w = window.show_potentiostat(page=opener.split(":")[1])
+        else:
+            w = getattr(window, opener)()
         for _ in range(10):
             QApplication.processEvents()
         cut = [b.text() for b in w.findChildren(QPushButton)

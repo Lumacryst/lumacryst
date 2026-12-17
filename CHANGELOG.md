@@ -43,6 +43,12 @@ version is 0, a minor bump may change behaviour.
   potential of zero charge and capacitance from the runs; Surface → Double Layer
   gives water density and orientation, the charge and the potential drop at an
   electrode–water interface over a run.
+- **Computational potentiostat** (Surface → Potentiostat), after Surendralal,
+  Todorova, Finnis and Neugebauer (Phys. Rev. Lett. 120, 246801, 2018): a metal slab
+  in water or a molten salt with a charged Ne counter electrode; a VASP run folder
+  whose controller holds a constant voltage, a sweep or a table of voltages during
+  ab initio MD and resumes after the wall time; and the voltage, charge, current and
+  interface species (OH, O, H, H₂, H₃O⁺, dissolved metal) read back.
 - **Surfaces and defects**: near-surface alloys; cleavage, work of separation and
   Griffith toughness; generalised stacking-fault energies (γ-lines and surfaces);
   adatom paths over a step edge and the Ehrlich–Schwoebel barrier.

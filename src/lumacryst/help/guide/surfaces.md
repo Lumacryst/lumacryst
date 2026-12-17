@@ -144,6 +144,7 @@ first look in seconds with EMT; report the barriers from the real runs.
 | **Surface → Volcano Plot** | Activity against a descriptor, with your catalysts placed on it |
 | **Surface → Constant Potential** | From version 0.1.1. Inputs for slabs in an implicit electrolyte at several electron counts, and the electrode potential, surface charge and capacitance from the runs |
 | **Surface → Double Layer** | From version 0.1.1. Water density and orientation, charge and potential drop at an electrode–water interface over a run; capacitance from a σ(U) table |
+| **Surface → Potentiostat** | From version 0.1.1. A metal in water or a molten salt held at a set voltage during ab initio MD (a charged Ne counter electrode), the VASP run folder with its control loop, and the voltage, charge, current and species read back |
 
 The example numbers in the first three windows are placeholders. Solvation, field and
 coverage effects are whatever corrections you enter.
@@ -201,3 +202,81 @@ folded onto one height above the surface:
 The electrode is the commonest element that is not H or O, unless you name it.
 Type surface charge against potential from runs at several charges, and
 *Capacitance from the Table* gives the differential capacitance dσ/dU.
+
+### The computational potentiostat
+
+*From version 0.1.1.* **Surface → Potentiostat** sets up the method of Surendralal,
+Todorova, Finnis and Neugebauer (Phys. Rev. Lett. 120, 246801, 2018). A periodic DFT
+cell cannot hold two metal electrodes at different Fermi levels, so the counter
+electrode is a layer of Ne. Ne is an insulator with a band gap wider than water's,
+binds only by van der Waals forces and does not react. Its charge q is set through
+the valence of the Ne pseudopotential: each of the n Ne atoms gets ZVAL = 8 + q/n
+and as many extra electrons, so the cell stays neutral. The window has three pages.
+
+**Cell.** Open a metal slab first. The cell is built along the slab's normal as
+vacuum / metal / electrolyte / Ne layer / vacuum, with the defaults the paper's
+Supplemental Material gives:
+
+- 16.65 Å from the metal surface to the Ne plane;
+- 12 Å of vacuum;
+- water at 1 g/cm³.
+
+The electrolyte can also be a molten salt (FLiNaK, FLiBe and the others the fill
+tool knows) with solutes. The Ne layer is laid out close to solid Ne's 3.16 Å. The
+electrolyte is put on a lattice and turned at random, so equilibrate it before the
+voltage is switched on. *Open as Tab* shows the cell. After equilibrating it (with
+Run MD, say), *Use the Open Structure* takes it back as the cell: the Ne layer, the
+metal and the dipole position are found again.
+
+**Run.** *Write Run Folder…* writes:
+
+- the cell as `POSCAR.initial`;
+- `POTCAR.base` from your POTCAR library, set in Electronic → VASP Inputs;
+- `INCAR.template` with the paper's settings: PBE, 500 eV, Fermi smearing 0.1 eV,
+  1 fs, 450 K, Γ point, the dipole correction (`IDIPOL = 3` with its sheet in the
+  middle of the vacuum) and `LVHAR`;
+- `potentiostat.py`, the controller;
+- `job.sh`, a batch script, if you choose a scheduler.
+
+The controller needs Python 3.8 or later and NumPy on the cluster, not LumaCryst. It
+runs VASP in segments (250 steps by default). After each segment it averages the
+voltage U and changes the Ne charge by dq = C (U_target − ⟨U⟩), the control loop
+the authors show:
+
+- U is read from the dipole correction at every step.
+- At each segment's end, its sign and scale are checked against the potential in
+  `LOCPOT`, because the sign VASP prints has changed between versions.
+- C starts from a guess and tunes itself as the run goes: errors that keep their
+  sign raise it, errors that alternate lower it.
+- Run the script again after the wall time and it carries on from the last finished
+  segment.
+
+The voltage can be:
+
+- **constant**, reached in steps (0.17 V every 5 ps by default; the authors advise
+  0.15–0.20 V steps);
+- a **linear sweep** (the paper's: 0.86 V, then +0.17 V every 5 ps);
+- a **table** of times and voltages.
+
+Each run starts with a stretch at q = 0, which gives the open-circuit voltage. A
+positive U is anodic: electrons on the Ne, the metal positive.
+
+**Results.** *Read Run…* plots the instantaneous and averaged voltage, the target
+and the charge against time (the paper's Fig. 3), and the current the potentiostat
+supplies (mA/cm²). *Species* follows what forms at the interface by height above the
+metal (the paper's Fig. 2):
+
+- OH, O and adsorbed or absorbed H;
+- H₂ leaving;
+- H₃O⁺ (an excess proton) crossing to the counter electrode;
+- metal atoms that left the surface.
+
+*Open Trajectory* opens the run as a tab.
+
+The controller has been checked against a model cell with a known answer
+(`validation/potentiostat.py`): it holds each voltage step within 0.2 V for cells whose
+capacitance spans twelvefold (a 2 ps average of the model's noise is itself uncertain by
+about 0.1 V), answers a proton reaching the counter electrode with
+the right charge, and gives the same run whichever sign convention VASP uses. It has
+not been run with a real VASP here.
+
