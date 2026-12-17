@@ -217,6 +217,18 @@ def build_tools_missing(addon: Addon | str) -> str:
     return text
 
 
+def not_for_this_install(addon: Addon | str) -> bool:
+    """True for an add-on that this copy of LumaCryst can never build: one compiled
+    from source, in an installed app whose Python carries no header files (the
+    Windows and macOS installers). Nothing the user installs fixes that, so the
+    Add-ons window says so in its list instead of after Install is pressed."""
+    addon = by_key(addon) if isinstance(addon, str) else addon
+    if not addon.compiles or not into_app():
+        return False
+    include = sysconfig.get_path("include") or ""
+    return not (include and (Path(include) / "Python.h").is_file())
+
+
 def _py() -> str:
     return f"{sys.version_info.major}.{sys.version_info.minor}"
 

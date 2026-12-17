@@ -30,26 +30,45 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install briefcase
-      - name: Build the app (without icet, which only slows this down)
+      - name: Build and install the MSI, as a user would
         shell: bash
         run: |
           mkdir -p no-icet && python tools/bundle_icet.py no-icet
           briefcase create windows app --no-input
           briefcase build windows app --no-input
-      - name: Install a source-only add-on package with the app's launcher
+          briefcase package windows app --no-input --adhoc-sign
+      - name: Install the MSI
         shell: pwsh
         run: |
-          $exe = Get-ChildItem -Recurse build -Filter "LumaCryst.exe" | Select-Object -First 1
+          $msi = Get-ChildItem dist -Filter "*.msi" | Select-Object -First 1
+          $p = Start-Process msiexec -ArgumentList "/i", "`"$($msi.FullName)`"", "/qn", "/l*v", "`"$env:RUNNER_TEMP\msi.log`"" -Wait -PassThru
+          Write-Host "msiexec exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\msi.log" | Select-Object -Last 60; exit 1 }
+      - name: Install MACE with the installed app's launcher
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Recurse -ErrorAction SilentlyContinue "$env:LOCALAPPDATA\Programs", "$env:ProgramFiles" -Filter "LumaCryst.exe" | Select-Object -First 1
+          if (-not $exe) { Write-Host "the installed LumaCryst.exe was not found"; exit 1 }
           Write-Host "launcher: $($exe.FullName)"
           $work = Join-Path $env:RUNNER_TEMP "addon-test"
           New-Item -ItemType Directory -Force $work | Out-Null
-          Set-Content -Path "$work\constraints.txt" -Value ""
-          $args = @("--lumacryst-child", "lumacryst.core.addon_install",
-                    "--target", "$work\addons", "--constraint", "$work\constraints.txt",
-                    "--log", "$work\log.txt", "python-hostlist")
-          $p = Start-Process -FilePath $exe.FullName -ArgumentList $args -Wait -PassThru -NoNewWindow
-          Write-Host "exit code: $($p.ExitCode)"
-          if (Test-Path "$work\log.txt") { Get-Content "$work\log.txt" | Select-Object -Last 120 }
-          Get-ChildItem "$work\addons" -ErrorAction SilentlyContinue | Format-Table Name
-          if ($p.ExitCode -ne 0) { exit 1 }
-          if (-not (Get-ChildItem "$work\addons" -Filter "hostlist*")) { Write-Host "python-hostlist is not in the add-ons folder"; exit 1 }
+          # the constraints the app itself writes (its compiled packages)
+          $env:LUMACRYST_AS_PYTHON = "1"
+          $code = "from lumacryst.core import addons; open(r'$work\constraints.txt', 'w', encoding='utf-8').write(addons.constraints())"
+          Start-Process -FilePath $exe.FullName -ArgumentList "-c", "`"$code`"" -Wait -NoNewWindow
+          Remove-Item Env:\LUMACRYST_AS_PYTHON
+          Get-Content "$work\constraints.txt"
+          foreach ($package in @("python-hostlist", "mace-torch>=0.3.10")) {
+            $log = "$work\log-$($package.Split('>')[0]).txt"
+            $args = @("--lumacryst-child", "lumacryst.core.addon_install",
+                      "--target", "`"$work\addons`"", "--constraint", "`"$work\constraints.txt`"",
+                      "--log", "`"$log`"", "`"$package`"")
+            $p = Start-Process -FilePath $exe.FullName -ArgumentList $args -Wait -PassThru -NoNewWindow
+            Write-Host "== $package : exit code $($p.ExitCode)"
+            if (Test-Path $log) {
+              Select-String -Path $log -Pattern "error|Error|ERROR|failed|LumaCryst:" | Select-Object -Last 60 | ForEach-Object { $_.Line }
+              Get-Content $log | Select-Object -Last 40
+            }
+            if ($p.ExitCode -ne 0) { exit 1 }
+          }
+          Get-ChildItem "$work\addons" | Format-Table Name

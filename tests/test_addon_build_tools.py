@@ -109,3 +109,22 @@ def test_the_window_stops_before_asking(window, linux, monkeypatch):
     dialog.install_selected()
     assert started == []
     assert shown and "python3-dev" in shown[0]
+
+
+def test_an_installed_app_without_headers_says_so_in_the_list(window, monkeypatch, tmp_path):
+    """The Windows installer has no Python.h: the Transport plugin was offered, and
+    said it could not be built only after Install was pressed (owner, 17 Dec 2026)."""
+    from lumacryst.gui.addons_dialog import AddonsDialog
+
+    monkeypatch.setattr(addons, "into_app", lambda: True)
+    monkeypatch.setattr(addons.sysconfig, "get_path", lambda name: str(tmp_path))
+    assert addons.not_for_this_install("plugin-boltztrap")
+    assert not addons.not_for_this_install("plugin-abtem")
+    dialog = AddonsDialog(window)
+    row = [a.key for a in dialog.addons].index("plugin-boltztrap")
+    assert dialog.table.item(row, 1).text() == "Needs a pip install"
+    dialog.table.selectRow(row)
+    assert not dialog.install_button.isEnabled() and "pip" in dialog.status.text()
+    (tmp_path / "Python.h").write_text("")  # a pip install with headers: offered as before
+    assert not addons.not_for_this_install("plugin-boltztrap")
+    dialog.close()
