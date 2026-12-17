@@ -91,13 +91,24 @@ class _FigureWindow(QWidget):
             self.left.addWidget(label)
         panel = QWidget()
         panel.setLayout(self.left)
-        panel.setFixedWidth(400)
+        panel.setFixedWidth(self.PANEL)
+        self._panel = panel
         right = QVBoxLayout()
         right.addWidget(NavigationToolbar2QT(self.canvas, self))
         right.addWidget(self.canvas, 1)
         lay = QHBoxLayout(self)
         lay.addWidget(panel)
         lay.addLayout(right, 1)
+
+    PANEL = 400
+
+    def showEvent(self, event) -> None:
+        # The form is filled after the panel is made, and a wider system font (Windows)
+        # needs more than 400 px for a row of buttons: widen to what the rows need.
+        need = self._panel.layout().minimumSize().width()
+        if need > self._panel.width():
+            self._panel.setFixedWidth(need)
+        super().showEvent(event)
 
     def set_data(self, data) -> None:
         """Called when the open structure changes; most of these take typed input."""
