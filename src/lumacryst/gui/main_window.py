@@ -321,7 +321,7 @@ class MainWindow(QMainWindow):
         self._old_jobs: list = []  # stopped jobs still finishing their last step
         self._sqs_jobs: dict = {}  # Session -> SqsJob (does not lock the tab)
         self._sqs_results: dict = {}  # Session -> the candidates of its last search
-        # every two minutes, unsaved tabs are written where a crash cannot lose them (R31)
+        # unsaved tabs are written where a crash cannot lose them (R31)
         from lumacryst.io import recovery
 
         self._autosave = recovery.Autosave()
@@ -329,6 +329,12 @@ class MainWindow(QMainWindow):
         self._autosave_timer.setInterval(recovery.EVERY * 1000)
         self._autosave_timer.timeout.connect(self.autosave)
         self._autosave_timer.start()
+        # and a few seconds after each change, so an edit made just before a crash is
+        # kept too (only every two minutes, a tab killed soon after an edit was lost)
+        self._autosave_soon = QTimer(self)
+        self._autosave_soon.setSingleShot(True)
+        self._autosave_soon.setInterval(recovery.SOON * 1000)
+        self._autosave_soon.timeout.connect(self.autosave)
         self._job_clock = QTimer(self)  # the elapsed time of a search, once a second
         self._job_clock.setInterval(1000)
         self._job_clock.timeout.connect(self._show_job)
@@ -3083,6 +3089,8 @@ class MainWindow(QMainWindow):
             self.setWindowTitle("LumaCryst")
             return
         star = " *" if self.is_modified else ""
+        if star and hasattr(self, "_autosave_soon"):
+            self._autosave_soon.start()  # a recovery copy shortly (R31)
         self.setWindowTitle(f"{name}{star} — LumaCryst")
         i = self._tab_index(self._session)
         if i >= 0:
@@ -3222,6 +3230,7 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
         self._autosave_timer.stop()
+        self._autosave_soon.stop()
         self._autosave.close()  # a clean exit: nothing to recover next time (R31)
         self._shut_down()
         event.accept()
@@ -3235,6 +3244,11 @@ class MainWindow(QMainWindow):
 
         written = 0
         open_keys = set()
+        if self._session is not None:
+            # the active tab's state lives in the window until it is stored
+            self._session.document, self._session.title = self.document, self._title
+            self._session.project_path = self.project_path
+            self._session.style, self._session.clean = self.style_, self._clean
         for s in self.sessions:
             key = str(id(s))
             open_keys.add(key)

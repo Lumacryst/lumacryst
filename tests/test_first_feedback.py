@@ -3201,9 +3201,11 @@ def test_unsaved_tabs_are_recovered_after_a_crash(window):
     window.activate(doc, "Aluminium")
     window._mark_clean()
     assert window.autosave() == 0  # nothing unsaved
-    window.document.apply(Supercell((2, 2, 2)))
-    window._update_title()
-    assert window.is_modified and window.autosave() == 1
+    assert window.apply_step(Supercell((2, 2, 2)))
+    # a copy is written a few seconds after the edit, not only every two minutes
+    assert window.is_modified and window._autosave_soon.isActive()
+    window._autosave_soon.stop()
+    assert window.autosave() == 1
     assert window.autosave() == 0  # unchanged since
     # the run "crashes": its lock goes, the folder stays
     window._autosave._handle.close()

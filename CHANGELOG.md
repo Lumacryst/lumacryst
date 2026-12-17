@@ -59,7 +59,7 @@ version is 0, a minor bump may change behaviour.
   the distorted structure, with its energy curve and space group).
 - **LAMMPS cascade inputs** from a recoil set-up; a LAMMPS dump with atom types only
   asks which element each type is.
-- **Crash recovery**: unsaved tabs are kept every two minutes and offered back if
+- **Crash recovery**: unsaved tabs are kept a few seconds after each change and offered back if
   LumaCryst did not close properly.
 - The window is built about 0.3 s faster (icons are drawn when first shown).
 

@@ -46,8 +46,8 @@ above 300 MB LumaCryst asks whether to embed or link them.
 
 ### After a crash
 
-*From version 0.1.1.* Every two minutes, each tab with unsaved changes is written to
-a recovery folder of its own as a project. Data files up to 100 MB are copied into
+*From version 0.1.1.* A few seconds after each change (and every two minutes), each
+tab with unsaved changes is written to a recovery folder of its own as a project. Data files up to 100 MB are copied into
 the copy; larger ones are linked where they are. A tab you save or close drops its
 copy, and closing LumaCryst normally removes the folder.
 
