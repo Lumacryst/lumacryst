@@ -4,6 +4,7 @@ are run with pw.x in validation/qe_inputs.py (workflow qe-inputs.yml)."""
 from __future__ import annotations
 
 import json
+import os
 import re
 
 import numpy as np
@@ -187,7 +188,8 @@ def test_molecule_and_no_library(tmp_path):
     assert "K_POINTS gamma" in text and "ecutwfc = 50.0" in text
     assert "H.UPF" in text and any("No pseudopotential read" in n for n in run.notes)
     folder = write_inputs(run, tmp_path / "w")
-    assert (folder / "run.sh").stat().st_mode & 0o111
+    if os.name == "posix":  # Windows has no execute bit
+        assert (folder / "run.sh").stat().st_mode & 0o111
     assert sorted(p.name for p in folder.iterdir()) == ["README.txt", "pseudo", "run.sh",
                                                          "scf.in"]  # fmt: skip
 
