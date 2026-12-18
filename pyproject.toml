@@ -51,6 +51,9 @@ dependencies = [
     # for every Python and platform we support, so it costs nobody a compiler.
     "pyscal3>=4.1",
     "platformdirs>=4.2",
+    # Learn from Data (R45): BSD-3, with wheels for every platform we support
+    "scikit-learn>=1.4",
+    "openpyxl>=3.1",  # Excel tables for Learn from Data; MIT, pure Python
 ]
 
 [project.optional-dependencies]
@@ -168,6 +171,8 @@ requires = [
     "pillow>=10",
     "seekpath>=2.1",
     "platformdirs>=4.2",
+    "scikit-learn>=1.4",
+    "openpyxl>=3.1",
     "PySide6>=6.8",
     "pygfx>=0.18",
     "wgpu>=0.33",

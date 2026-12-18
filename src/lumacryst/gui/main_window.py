@@ -4396,6 +4396,17 @@ class MainWindow(QMainWindow):
         self.potentiostat_window.raise_()
         return self.potentiostat_window
 
+    def show_learning(self, page: str = "data"):
+        """Learning from a table of the user's data (R45)."""
+        from lumacryst.gui.learning_window import LearningWindow
+
+        if getattr(self, "learning_window", None) is None:
+            self.learning_window = LearningWindow(self)
+        self.learning_window.show_page(page)
+        self.learning_window.show()
+        self.learning_window.raise_()
+        return self.learning_window
+
     def show_ml_potentials(self, page: str = "set"):
         """Training set, training files and model errors (R01-R03)."""
         from lumacryst.gui.ml_windows import MLPotentialsWindow
@@ -6039,6 +6050,7 @@ class MainWindow(QMainWindow):
         r.bind("dyn.ml_set", lambda: self.show_ml_potentials("set"))
         r.bind("dyn.ml_files", lambda: self.show_ml_potentials("files"))
         r.bind("dyn.ml_errors", lambda: self.show_ml_potentials("errors"))
+        r.bind("dyn.learn", lambda: self.show_learning())
         r.bind("surface.adsorption_energy", self.show_adsorption_energy)
         r.bind("surface.phase_diagram", self.show_surface_phases)
         r.bind("surface.hydrogen_electrode", self.show_hydrogen_electrode)
