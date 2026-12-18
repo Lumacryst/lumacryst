@@ -43,6 +43,14 @@ version is 0, a minor bump may change behaviour.
   potential of zero charge and capacitance from the runs; Surface → Double Layer
   gives water density and orientation, the charge and the potential drop at an
   electrode–water interface over a run.
+- **Learn from Data** (Dynamics → Machine Learning): random forests, gradient
+  boosting, Gaussian processes, neural networks and other models on a table of your
+  own data (CSV, Excel, text). Compositions become element fractions and alloy
+  descriptors (ΔS_mix, δ, Δχ, VEC). Models are compared by cross-validation,
+  explained by permutation importance and partial dependence, and used to predict
+  new rows with an uncertainty and a flag for rows unlike the training data.
+  Comes with an example table of 300 alloys. The *ML Potentials* group is now
+  *Machine Learning*.
 - **Computational potentiostat** (Surface → Potentiostat), after Surendralal,
   Todorova, Finnis and Neugebauer (Phys. Rev. Lett. 120, 246801, 2018): a metal slab
   in water or a molten salt with a charged Ne counter electrode; a VASP run folder

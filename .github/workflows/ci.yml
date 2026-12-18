@@ -141,6 +141,8 @@ jobs:
         run: python validation/double_layer.py
       - name: Computational potentiostat against a model cell with a known steady state
         run: python validation/potentiostat.py
+      - name: Learning from tables against data whose answer is known
+        run: python validation/learning.py
 
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})

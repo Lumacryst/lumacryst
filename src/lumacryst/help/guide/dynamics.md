@@ -101,7 +101,7 @@ material.
 
 ## Machine-learned potentials
 
-*From version 0.1.1.* The ML Potentials group of the Dynamics tab helps with three steps
+*From version 0.1.1.* The Machine Learning group of the Dynamics tab helps with three steps
 of making a potential such as MACE or NEP. Its three tools open one window, a page
 each. Nothing is trained inside LumaCryst: training needs a GPU node, so the window
 writes the files and scripts to run there.
@@ -212,3 +212,85 @@ that it is only as good as its training data. From a terminal:
 
 *Learning Curve…* plots the errors against epoch or generation, from MACE's
 `results/*_train.txt` or GPUMD's `loss.out`.
+
+## Learning from a table of data
+
+*From version 0.1.1.* **Dynamics → Learn from Data** fits machine-learning models to
+a table of your own: measurements or computed results, one row per sample. It then
+checks them honestly, shows what they rely on and predicts new rows. Typical uses
+are predicting a corrosion rate, hardness, phase or a computed energy from
+composition and conditions. The models are scikit-learn's. Nothing leaves your
+computer and no graphics card is needed.
+
+**Data.** Open a CSV, TSV, text, Excel or JSON table, or *Open the Example*. The
+example holds 300 random fcc alloys of Al, Ni, Cu, Pd, Ag, Pt and Au with their
+mixing energy and lattice constant, computed with EMT; it can also be
+[downloaded](https://github.com/Lumacryst/lumacryst/blob/main/src/lumacryst/help/data/fcc_alloys_emt.csv). Choose the column to predict; the task
+(regression for a number, classification for a class) is guessed and can be
+changed. Each other column is read as a number, a category or a **composition**
+(`Nb0.25Mo0.25Ta0.25W0.25`, `NbMoTaW`, `Fe2O3`), or left out; sample names are
+left out by themselves. A composition becomes:
+
+- the element fractions;
+- the descriptors used for concentrated alloys: mixing entropy ΔS_mix, atomic size
+  mismatch δ (from metallic radii), electronegativity difference Δχ (Pauling),
+  valence electron concentration VEC, and the number of elements;
+- if asked, the mean, spread, smallest and largest of seven element properties.
+
+Missing values are filled with the column's median (or commonest category). This
+is done inside each fold, so nothing about the test rows leaks into training.
+*Keep together* names a column, such as the alloy, whose rows must stay in the
+same fold. Without it, repeats of one alloy can sit in training and test at once,
+and the scores then promise more than the model can do on a new alloy.
+*Learn the logarithm* suits targets that span decades, such as rates.
+
+**Models.** Tick the models and press *Compare*:
+
+- linear (Bayesian ridge, or logistic for classes);
+- random forest;
+- gradient boosting;
+- Gaussian process (a length scale per feature);
+- neural network (five small networks from different starting weights);
+- nearest neighbours;
+- support vectors.
+
+Each model is scored by cross-validation, on rows it did not see. The scores are
+R², MAE and RMSE, or accuracy, balanced accuracy and F1 for classes. Each comes
+with its spread over folds and beside the score of a model that knows nothing. The
+plot shows the held-out predictions against the measured values, or a confusion
+matrix for classes. With fewer than about 30 rows, prefer the linear model and the
+Gaussian process, and read the spread as well as the score.
+
+**Explain.** *Explain* shuffles each feature in turn on the held-out rows and
+reports how far the score falls: that is the feature's permutation importance.
+Features that move together (|r| > 0.9) share their importance, and the window
+lists them. *Partial Dependence* plots the mean prediction against one feature,
+over the range of the data. Importance describes the model, not a cause in the
+material. On the example's mixing energy, the size mismatch δ comes first, as
+Hume-Rothery's rules would lead one to expect.
+
+**Predict.** Type rows under the header (the column names, separated by commas) or
+read a table. Each prediction comes with:
+
+- an uncertainty, where the model has one: the spread of the forest's trees or of
+  the networks, the Gaussian process's own, the Bayesian ridge's, the spread of
+  the neighbours;
+- the distance to the nearest training row, in units of the typical spacing
+  between training rows;
+- a flag for a row unlike the training data: a distance above 3, a feature outside
+  the training range, or an element no training row had. A model trained on
+  Cu–Ni alloys says so when asked about NbMoTaW.
+
+*Save Model…* writes a `.lcmodel` file to use again with *Open Model…*. Open only
+models you made or trust: like every Python pickle, a model file can carry code.
+
+The models were checked against cases whose answer is known
+(`validation/learning.py`):
+
+- a straight line is found and its uncertainty covers about 95 % of new points at
+  two standard deviations;
+- on Friedman's ten-feature function, the five features that matter are found and
+  the nonlinear models beat the line;
+- two overlapping classes are separated about as well as is possible;
+- repeats of one alloy split across folds inflate the score, and keeping them
+  together exposes it.
