@@ -30,6 +30,7 @@ lumacryst COMMAND --help      # the full help of one command
 | [`elastic-inputs`](#elastic-inputs) | VASP inputs for an elastic-constant run |
 | [`thermo`](#thermo) | free-energy corrections (ZPE, integral of C dT, TS) from frequencies |
 | [`vasp-inputs`](#vasp-inputs) | write INCAR, KPOINTS, POSCAR and POTCAR |
+| [`qe-inputs`](#qe-inputs) | write Quantum ESPRESSO inputs and a run script |
 | [`compare`](#compare) | are two structures the same? |
 | [`job-script`](#job-script) | a SLURM or PBS script to run a calculation on a cluster (I07) |
 | [`md`](#md) | run molecular dynamics with EMT or a machine-learned potential |
@@ -393,6 +394,32 @@ Write INCAR, KPOINTS, POSCAR and POTCAR.
 | `--potcar-set` *POTCAR_SET* | set inside the folder, e.g. potpaw_PBE.54 |
 | `--preset` *PRESET* | one of: materials_project, pbe_54, pbe_64 |
 | `--potcar` *EL=SYMBOL* | override a choice, e.g. --potcar Fe=Fe_sv (repeatable) |
+
+## qe-inputs
+
+Write Quantum ESPRESSO inputs and a run script.
+
+| Argument | Meaning |
+|---|---|
+| `input` | structure file |
+
+| Option | Meaning |
+|---|---|
+| `-o`, `--output` *OUTPUT* | folder to write (default: qe) |
+| `--task` *TASK* | one of: relax, relax_ions, static, bands, dos |
+| `--functional` *FUNCTIONAL* | one of: PBE, PBEsol, HSE06 |
+| `--spin` *SPIN* | one of: auto, on, off |
+| `--no-u` | no DFT+U |
+| `--vdw` *VDW* | one of: none, D3, D3BJ |
+| `--dipole` *DIPOLE* | one of: auto, on, off |
+| `--kspacing` *KSPACING* | 1/A incl. 2pi (0.25) |
+| `--charge` *CHARGE* | cell charge in \|e\| (+1: one electron removed); tot_charge |
+| `--ecutwfc` *ECUTWFC* | Ry (default: from the pseudopotentials) |
+| `--ecutrho` *ECUTRHO* | Ry (default: from the pseudopotentials) |
+| `--list-orders` | list the antiferromagnetic orders of the cell and stop |
+| `--order` *N|NAME* | write inputs for an antiferromagnetic order: its number in --list-orders or its name |
+| `--pseudo-dir` *PSEUDO_DIR* | your pseudopotential folder (default: the saved one) |
+| `--pseudo` *EL=FILE* | choose a file, e.g. --pseudo Fe=Fe.pbe-spn-kjpaw_psl.1.0.0.UPF (repeatable) |
 
 ## compare
 

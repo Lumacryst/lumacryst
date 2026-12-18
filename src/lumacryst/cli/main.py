@@ -871,6 +871,59 @@ def _cmd_vasp_inputs(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_qe_inputs(args: argparse.Namespace) -> int:
+    """Quantum ESPRESSO inputs for a structure (R50)."""
+    from lumacryst.io import pseudopotentials as pp
+    from lumacryst.io.qe_inputs import QeSettings, prepare, write_inputs
+    from lumacryst.io.readers import ReadError, read_structure
+
+    try:
+        data = read_structure(args.input, bonds=False)
+    except ReadError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    order = None
+    if args.list_orders or args.order:
+        from lumacryst.analysis.magnetic_order import enumerate_orders
+
+        orders = enumerate_orders(data.structure)
+        if args.list_orders:
+            if not orders:
+                print("no compensated collinear orders (no magnetic atoms, or none fit)")
+            for k, o in enumerate(orders, 1):
+                print(f"{k:3d}  {o.name}: {o.description}")
+            return 0
+        chosen = [o for k, o in enumerate(orders, 1)
+                  if args.order in (str(k), o.name, o.name.split(" (")[0])]  # fmt: skip
+        if not chosen:
+            print(f"error: no order {args.order!r}; see --list-orders", file=sys.stderr)
+            return 1
+        order = chosen[0]
+    try:
+        library = pp.PseudoLibrary(args.pseudo_dir) if args.pseudo_dir else (
+            pp.configured_library())  # fmt: skip
+    except pp.PseudoError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    s = QeSettings(
+        task=args.task, functional=args.functional, spin=args.spin,
+        hubbard_u="off" if args.no_u else "auto", vdw=args.vdw, dipole=args.dipole,
+        kspacing=args.kspacing, ecutwfc=args.ecutwfc, ecutrho=args.ecutrho,
+        pseudos=dict(item.split("=", 1) for item in (args.pseudo or [])),
+        magnetic_order=order, charge=args.charge,
+    )  # fmt: skip
+    try:
+        run = prepare(data, s, library)
+        folder = write_inputs(run, args.output)
+    except (ValueError, OSError, pp.PseudoError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    print(f"{folder}: {', '.join(run.inputs)}; run with {folder}/run.sh")
+    for note in run.notes:
+        print(f"  - {note}")
+    return 0
+
+
 def _cmd_job_script(args: argparse.Namespace) -> int:
     """A SLURM or PBS script (I07)."""
     from pathlib import Path
@@ -1344,6 +1397,38 @@ def build_parser() -> argparse.ArgumentParser:
                      help="override a choice, e.g. --potcar Fe=Fe_sv (repeatable)")  # fmt: skip
     p_v.set_defaults(func=_cmd_vasp_inputs)
 
+    p_q = sub.add_parser("qe-inputs", help="write Quantum ESPRESSO inputs and a run script",
+                         description="Annotated Quantum ESPRESSO inputs for a structure: pw.x "
+                         "by task, with bands.x, dos.x and projwfc.x where the task needs them, "
+                         "and run.sh. Pseudopotentials come from your own folder "
+                         "(--pseudo-dir, or the one set in the GUI) and are copied into "
+                         "pseudo/.")  # fmt: skip
+    p_q.add_argument("input", help="structure file")
+    p_q.add_argument("-o", "--output", default="qe", help="folder to write (default: qe)")
+    from lumacryst.io import qe_inputs as _qe
+
+    p_q.add_argument("--task", choices=list(_qe.TASKS), default="relax")
+    p_q.add_argument("--functional", choices=list(_qe.FUNCTIONALS), default="PBE")
+    p_q.add_argument("--spin", choices=("auto", "on", "off"), default="auto")
+    p_q.add_argument("--no-u", action="store_true", help="no DFT+U")
+    p_q.add_argument("--vdw", choices=list(_qe.VDW), default="none")
+    p_q.add_argument("--dipole", choices=("auto", "on", "off"), default="auto")
+    p_q.add_argument("--kspacing", type=float, default=0.25, help="1/A incl. 2pi (0.25)")
+    p_q.add_argument("--charge", type=float, default=0.0,
+                     help="cell charge in |e| (+1: one electron removed); tot_charge")  # fmt: skip
+    p_q.add_argument("--ecutwfc", type=float, help="Ry (default: from the pseudopotentials)")
+    p_q.add_argument("--ecutrho", type=float, help="Ry (default: from the pseudopotentials)")
+    p_q.add_argument("--list-orders", action="store_true",
+                     help="list the antiferromagnetic orders of the cell and stop")  # fmt: skip
+    p_q.add_argument("--order", metavar="N|NAME",
+                     help="write inputs for an antiferromagnetic order: its number in "
+                          "--list-orders or its name")  # fmt: skip
+    p_q.add_argument("--pseudo-dir", help="your pseudopotential folder (default: the saved one)")
+    p_q.add_argument("--pseudo", action="append", metavar="EL=FILE",
+                     help="choose a file, e.g. --pseudo Fe=Fe.pbe-spn-kjpaw_psl.1.0.0.UPF "
+                          "(repeatable)")  # fmt: skip
+    p_q.set_defaults(func=_cmd_qe_inputs)
+
     p_cmp = sub.add_parser(
         "compare",
         help="are two structures the same?",
@@ -1446,6 +1531,7 @@ SUBCOMMANDS = (
     "elastic-inputs",
     "thermo",
     "vasp-inputs",
+    "qe-inputs",
     "compare",
     "job-script",
     "md",

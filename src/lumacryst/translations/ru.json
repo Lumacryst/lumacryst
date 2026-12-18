@@ -2171,5 +2171,16 @@
  "Rows from a Table…": "Строки из таблицы…",
  "Rows with the same value here (the same alloy measured several times) are kept in the same fold, so the scores say how the model does on a new alloy": "Строки с одинаковым значением здесь (один сплав, измеренный несколько раз) остаются в одном блоке, чтобы оценки показывали работу модели на новом сплаве",
  "Save Model…": "Сохранить модель…",
- "Save Predictions…": "Сохранить предсказания…"
+ "Save Predictions…": "Сохранить предсказания…",
+ "Charge of the cell in units of |e|: +1 is one electron removed (tot_charge)": "Заряд ячейки в единицах |e|: +1 — один удалённый электрон (tot_charge)",
+ "Collinear antiferromagnetic orders of this cell and of its doubled cells; atoms of one element with opposite moments become two species (Fe1, Fe2)": "Коллинеарные антиферромагнитные порядки этой ячейки и её удвоенных ячеек; атомы одного элемента с противоположными моментами становятся двумя сортами (Fe1, Fe2)",
+ "Cutoffs (Ry)": "Отсечки (Ry)",
+ "No pseudopotential folder set. The inputs then name El.UPF for each element, with placeholder cutoffs. Choose a folder of UPF files (SSSP, PseudoDojo, pslibrary or your own); it is remembered for next time.": "Папка псевдопотенциалов не задана. Тогда входные файлы называют El.UPF для каждого элемента с временными отсечками. Выберите папку с файлами UPF (SSSP, PseudoDojo, pslibrary или свои); она запоминается.",
+ "Pseudopotential folder": "Папка псевдопотенциалов",
+ "Pseudopotentials (your own folder)": "Псевдопотенциалы (ваша папка)",
+ "QE Inputs": "Входные файлы QE",
+ "Quantum ESPRESSO inputs as VASP Inputs writes VASP's: pw.x by task, with the bands, DOS and PDOS steps, pseudopotentials from your folder (SSSP, PseudoDojo) and a run script (R50)": "Входные файлы Quantum ESPRESSO, как «Входные файлы VASP» пишет для VASP: pw.x по задаче, с шагами зон, DOS и PDOS, псевдопотенциалы из вашей папки (SSSP, PseudoDojo) и скрипт запуска (R50)",
+ "Spacing between k-points, with the 2π (as VASP's KSPACING, so both codes get the same mesh)": "Шаг между k-точками, с 2π (как KSPACING в VASP, чтобы оба кода получали одну сетку)",
+ "Wavefunction cutoff; Auto takes the largest suggested by the pseudopotentials (SSSP, PseudoDojo or the file)": "Отсечка волновых функций; «Авто» берёт наибольшую из предложенных псевдопотенциалами (SSSP, PseudoDojo или файл)",
+ "You can edit this input before writing it; changing a setting on the left writes it again.": "Этот входной файл можно отредактировать перед записью; изменение настройки слева перепишет его."
 }

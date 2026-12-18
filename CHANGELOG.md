@@ -43,6 +43,14 @@ version is 0, a minor bump may change behaviour.
   potential of zero charge and capacitance from the runs; Surface → Double Layer
   gives water density and orientation, the charge and the potential drop at an
   electrode–water interface over a run.
+- **QE Inputs** (Electronic → Setup, and `lumacryst qe-inputs`): Quantum ESPRESSO
+  inputs with the same choices as VASP Inputs. pw.x relaxations and scf runs; band
+  structures (scf, bands on the standard path, bands.x); densities of states (scf,
+  nscf with tetrahedra, dos.x, projwfc.x). Magnetic orders as species, +U as a
+  HUBBARD card, D3, the slab dipole correction and charged cells. Pseudopotentials
+  come from your own folder (SSSP, PseudoDojo, pslibrary or others), with their
+  suggested cutoffs, and are copied into the run with a `run.sh`. Every task was run
+  with Quantum ESPRESSO 7.6.
 - **Learn from Data** (Dynamics → Machine Learning): random forests, gradient
   boosting, Gaussian processes, neural networks and other models on a table of your
   own data (CSV, Excel, text). Compositions become element fractions and alloy

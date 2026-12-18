@@ -563,6 +563,10 @@ def standard_commands() -> list[Command]:
           "Infrared intensities of the modes of a VASP run with Born effective charges (H14)"),
         P("elec.vasp_inputs", "VASP Inputs", "Electronic", "Setup", "file-cog",
           "INCAR, KPOINTS and POTCAR wizard", "I01", S, size="large"),
+        C("elec.qe_inputs", "QE Inputs", "Electronic", "Setup", "file-terminal",
+          "Quantum ESPRESSO inputs as VASP Inputs writes VASP's: pw.x by task, with the "
+          "bands, DOS and PDOS steps, pseudopotentials from your folder (SSSP, PseudoDojo) "
+          "and a run script (R50)", S, size="large"),
         P("elec.kpoints", "k-Points", "Electronic", "Setup", "grid-3x3",
           "k-point meshes and paths", "I02", CELL),
         P("elec.magmom", "MAGMOM / +U", "Electronic", "Setup", "magnet",

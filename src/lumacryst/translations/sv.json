@@ -2171,5 +2171,16 @@
  "Rows from a Table…": "Rader från en tabell…",
  "Rows with the same value here (the same alloy measured several times) are kept in the same fold, so the scores say how the model does on a new alloy": "Rader med samma värde här (samma legering mätt flera gånger) hålls i samma veck, så att poängen visar hur modellen klarar en ny legering",
  "Save Model…": "Spara modell…",
- "Save Predictions…": "Spara förutsägelser…"
+ "Save Predictions…": "Spara förutsägelser…",
+ "Charge of the cell in units of |e|: +1 is one electron removed (tot_charge)": "Cellens laddning i enheter av |e|: +1 är en borttagen elektron (tot_charge)",
+ "Collinear antiferromagnetic orders of this cell and of its doubled cells; atoms of one element with opposite moments become two species (Fe1, Fe2)": "Kollineära antiferromagnetiska ordningar för denna cell och dess fördubblade celler; atomer av ett grundämne med motsatta moment blir två sorter (Fe1, Fe2)",
+ "Cutoffs (Ry)": "Gränser (Ry)",
+ "No pseudopotential folder set. The inputs then name El.UPF for each element, with placeholder cutoffs. Choose a folder of UPF files (SSSP, PseudoDojo, pslibrary or your own); it is remembered for next time.": "Ingen pseudopotentialmapp vald. Indatan anger då El.UPF för varje grundämne, med provisoriska gränser. Välj en mapp med UPF-filer (SSSP, PseudoDojo, pslibrary eller egna); den sparas till nästa gång.",
+ "Pseudopotential folder": "Pseudopotentialmapp",
+ "Pseudopotentials (your own folder)": "Pseudopotentialer (din egen mapp)",
+ "QE Inputs": "QE-indata",
+ "Quantum ESPRESSO inputs as VASP Inputs writes VASP's: pw.x by task, with the bands, DOS and PDOS steps, pseudopotentials from your folder (SSSP, PseudoDojo) and a run script (R50)": "Quantum ESPRESSO-indata som VASP-indata skriver VASP:s: pw.x per uppgift, med band-, DOS- och PDOS-steg, pseudopotentialer från din mapp (SSSP, PseudoDojo) och ett körskript (R50)",
+ "Spacing between k-points, with the 2π (as VASP's KSPACING, so both codes get the same mesh)": "Avstånd mellan k-punkter, med 2π (som VASP:s KSPACING, så att båda koderna får samma nät)",
+ "Wavefunction cutoff; Auto takes the largest suggested by the pseudopotentials (SSSP, PseudoDojo or the file)": "Vågfunktionsgräns; Auto tar den största som pseudopotentialerna föreslår (SSSP, PseudoDojo eller filen)",
+ "You can edit this input before writing it; changing a setting on the left writes it again.": "Du kan redigera denna indata innan den skrivs; ändras en inställning till vänster skrivs den om."
 }

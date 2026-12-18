@@ -1,0 +1,53 @@
+name: QE inputs against pw.x
+
+# QE Inputs (R50) writes inputs for Quantum ESPRESSO; here they are run. QE comes from
+# conda-forge, the pseudopotentials are made with its ld1.x from pslibrary's inputs
+# (tools/qe_test_pseudos.py), and validation/qe_inputs.py runs scf, vc-relax, bands,
+# DOS, magnetic orders, +U, a slab with a dipole correction, a charged cell and D3.
+# Runs when the code involved changes.
+on:
+  pull_request:
+    paths:
+      - "src/lumacryst/io/qe_inputs.py"
+      - "src/lumacryst/io/pseudopotentials.py"
+      - "src/lumacryst/io/vasp_inputs.py"
+      - "src/lumacryst/analysis/magnetic_order.py"
+      - "src/lumacryst/analysis/kpath.py"
+      - "validation/qe_inputs.py"
+      - "tools/qe_test_pseudos.py"
+      - ".github/workflows/qe-inputs.yml"
+  workflow_dispatch:
+
+jobs:
+  pw:
+    name: QE inputs run with pw.x
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: qe
+          create-args: qe python=3.12
+          init-shell: bash
+      - name: Install LumaCryst
+        run: python -m pip install -e .
+      - name: Make the pseudopotentials with ld1.x
+        run: python tools/qe_test_pseudos.py "$RUNNER_TEMP/pseudo"
+      - name: Run the inputs
+        env:
+          LUMACRYST_QE_PSEUDO: ${{ runner.temp }}/pseudo
+          LUMACRYST_QE_MPI: mpirun -np 2 --oversubscribe
+          OMPI_ALLOW_RUN_AS_ROOT: "1"
+          OMPI_ALLOW_RUN_AS_ROOT_CONFIRM: "1"
+        # No `exit` here: in a login shell (bash -l) it runs ~/.bash_logout, whose last
+        # test fails on runners without clear_console and, under -e, failed the job.
+        run: |
+          python validation/qe_inputs.py > "$RUNNER_TEMP/qe.txt" 2> "$RUNNER_TEMP/qe.err" || {
+            cat "$RUNNER_TEMP/qe.txt" "$RUNNER_TEMP/qe.err"; false; }
+          cat "$RUNNER_TEMP/qe.err"
+          cat "$RUNNER_TEMP/qe.txt"
+          ! grep -q "^Skipped" "$RUNNER_TEMP/qe.txt"

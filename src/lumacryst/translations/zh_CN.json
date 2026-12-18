@@ -2171,5 +2171,16 @@
  "Rows from a Table…": "从表格读取行…",
  "Rows with the same value here (the same alloy measured several times) are kept in the same fold, so the scores say how the model does on a new alloy": "此列值相同的行(同一合金多次测量)放在同一折中,使得分反映模型对新合金的表现",
  "Save Model…": "保存模型…",
- "Save Predictions…": "保存预测…"
+ "Save Predictions…": "保存预测…",
+ "Charge of the cell in units of |e|: +1 is one electron removed (tot_charge)": "以 |e| 为单位的晶胞电荷:+1 表示移去一个电子(tot_charge)",
+ "Collinear antiferromagnetic orders of this cell and of its doubled cells; atoms of one element with opposite moments become two species (Fe1, Fe2)": "此晶胞及其加倍晶胞的共线反铁磁序;磁矩相反的同种元素原子成为两个物种(Fe1、Fe2)",
+ "Cutoffs (Ry)": "截断能 (Ry)",
+ "No pseudopotential folder set. The inputs then name El.UPF for each element, with placeholder cutoffs. Choose a folder of UPF files (SSSP, PseudoDojo, pslibrary or your own); it is remembered for next time.": "未设置赝势文件夹。输入将为每种元素写 El.UPF,并使用占位截断能。选择一个 UPF 文件夹(SSSP、PseudoDojo、pslibrary 或自己的),下次会记住。",
+ "Pseudopotential folder": "赝势文件夹",
+ "Pseudopotentials (your own folder)": "赝势(您自己的文件夹)",
+ "QE Inputs": "QE 输入",
+ "Quantum ESPRESSO inputs as VASP Inputs writes VASP's: pw.x by task, with the bands, DOS and PDOS steps, pseudopotentials from your folder (SSSP, PseudoDojo) and a run script (R50)": "像 VASP 输入那样写 Quantum ESPRESSO 输入:按任务写 pw.x,含能带、DOS 和 PDOS 步骤,来自您文件夹的赝势(SSSP、PseudoDojo)和运行脚本(R50)",
+ "Spacing between k-points, with the 2π (as VASP's KSPACING, so both codes get the same mesh)": "k 点间距,含 2π(与 VASP 的 KSPACING 相同,两个程序得到相同网格)",
+ "Wavefunction cutoff; Auto takes the largest suggested by the pseudopotentials (SSSP, PseudoDojo or the file)": "波函数截断能;自动取赝势建议的最大值(SSSP、PseudoDojo 或文件)",
+ "You can edit this input before writing it; changing a setting on the left writes it again.": "写入前可编辑此输入;更改左侧设置会重新生成。"
 }
