@@ -59,12 +59,19 @@ version is 0, a minor bump may change behaviour.
   the distorted structure, with its energy curve and space group).
 - **LAMMPS cascade inputs** from a recoil set-up; a LAMMPS dump with atom types only
   asks which element each type is.
-- **Crash recovery**: unsaved tabs are kept every two minutes and offered back if
+- **Crash recovery**: unsaved tabs are kept a few seconds after each change and offered back if
   LumaCryst did not close properly.
 - The window is built about 0.3 s faster (icons are drawn when first shown).
 
 ### Fixed
 
+- MACE loads again from Help → Add-ons: PyTorch 2.16 removed what e3nn, which MACE
+  uses, needs. MACE, CHGNet and ILMlip are now held below PyTorch 2.16 and share one
+  copy; packages an earlier add-on brought are no longer pinned when the next one is
+  installed.
+- The Transport plugin is marked *Needs a pip install* in Help → Add-ons of an
+  installed app, which cannot compile it, instead of failing after Install.
+- The log records how long each stage of start-up took.
 - Adsorption sites at the foot of a step were missed on terraces wider than about
   five rows.
 - The PotEng and KinEng columns of a LAMMPS log were not recognised.

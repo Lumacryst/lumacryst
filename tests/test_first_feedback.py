@@ -282,7 +282,7 @@ def test_a_packaged_app_installs_add_ons_into_its_own_folder(monkeypatch):
     assert command[:5] == [sys.executable, "-m", "lumacryst", child.CHILD_FLAG,
                            "lumacryst.core.addon_install"]  # fmt: skip
     assert "--target" in command and str(addons.folder()) in command
-    assert "--constraint" in command and command[-1] == "mace-torch>=0.3.10"
+    assert "--constraint" in command and command[-2:] == ["mace-torch>=0.3.10", "torch<2.16"]
     from pathlib import Path
 
     limits = Path(command[command.index("--constraint") + 1]).read_text(encoding="utf-8")
@@ -3201,9 +3201,11 @@ def test_unsaved_tabs_are_recovered_after_a_crash(window):
     window.activate(doc, "Aluminium")
     window._mark_clean()
     assert window.autosave() == 0  # nothing unsaved
-    window.document.apply(Supercell((2, 2, 2)))
-    window._update_title()
-    assert window.is_modified and window.autosave() == 1
+    assert window.apply_step(Supercell((2, 2, 2)))
+    # a copy is written a few seconds after the edit, not only every two minutes
+    assert window.is_modified and window._autosave_soon.isActive()
+    window._autosave_soon.stop()
+    assert window.autosave() == 1
     assert window.autosave() == 0  # unchanged since
     # the run "crashes": its lock goes, the folder stays
     window._autosave._handle.close()

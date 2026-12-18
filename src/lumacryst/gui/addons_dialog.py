@@ -133,8 +133,10 @@ class AddonsDialog(QDialog):
     def fill(self) -> None:
         for row, addon in enumerate(self.addons):
             there = addons.installed(addon)
-            cells = (addon.title, "Installed" if there else "Not installed", addon.gives,
-                     addon.note)  # fmt: skip
+            state = ("Installed" if there else
+                     "Needs a pip install" if addons.not_for_this_install(addon) else
+                     "Not installed")  # fmt: skip
+            cells = (addon.title, state, addon.gives, addon.note)
             for column, text in enumerate(cells):
                 self.table.setItem(row, column, QTableWidgetItem(text))
         self.table.resizeRowsToContents()
@@ -148,13 +150,20 @@ class AddonsDialog(QDialog):
         addon = self.selected()
         busy = self._worker is not None
         able = addons.can_install()
-        self.install_button.setEnabled(bool(addon) and able and not busy)
+        unable = addon is not None and addons.not_for_this_install(addon)
+        self.install_button.setEnabled(bool(addon) and able and not busy and not unable)
         self.remove_one_button.setEnabled(
             addon is not None and not busy and addons.in_folder(addon)
         )
         if addon is not None:
             self.install_button.setText("Reinstall" if addons.installed(addon) else "Install")
-        if not able and not busy:
+        if unable and not busy:
+            self.status.setText(theme.span(
+                f"{addon.title} is compiled on your computer, which this installed copy of "
+                "LumaCryst cannot do. It works with LumaCryst installed with pip "
+                "(pip install lumacryst) in a Python of your own, with a C++ compiler.",
+                "error"))  # fmt: skip
+        elif not able and not busy:
             command = addons.shown_command(addon) if addon else "pip install …"
             self.status.setText(
                 theme.span(

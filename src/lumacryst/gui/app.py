@@ -140,14 +140,22 @@ def run(files=(), safe_mode: bool = False) -> int:
         if single_instance.hand_over(files):
             return 0
         listener = single_instance.Listener(first)
+    clock = _StartClock()
     splash = _splash(first)
-    app, window = create_window(files, safe_mode or safe_mode_asked_for(),
-                                note=lambda text: _splash_note(splash, first, text))  # fmt: skip
+    clock.mark("splash")
+
+    def note(text: str) -> None:
+        clock.mark(text)
+        _splash_note(splash, first, text)
+
+    app, window = create_window(files, safe_mode or safe_mode_asked_for(), note=note)
     if listener is not None:
         listener.asked.connect(window.second_start)
     window.show()
     if splash is not None:
         splash.finish(window)
+    clock.mark("shown")
+    log.info("start-up: %s", clock.report())
     from PySide6.QtCore import QTimer
 
     QTimer.singleShot(0, window.offer_recovery)  # tabs a crash left unsaved (R31)
@@ -202,6 +210,33 @@ def _let_it_show(app, splash, seconds: float = 0.4) -> None:
             app.processEvents()
             return
         time.sleep(0.01)
+
+
+class _StartClock:
+    """How long each stage of start-up took, from when the process started, for the
+    log (the owner measured 5-7 s on Windows against about 1.3 s here). ``mark``
+    names the stage that starts now."""
+
+    def __init__(self):
+        import time
+
+        self._now = time.time
+        try:
+            import psutil
+
+            start = psutil.Process().create_time()
+        except Exception:
+            start = time.time()
+        self.marks: list[tuple[str, float]] = [("Python and Qt", start)]
+
+    def mark(self, stage: str) -> None:
+        self.marks.append((stage.rstrip("…."), self._now()))
+
+    def report(self) -> str:
+        parts = [f"{stage} {after - when:.2f} s" for (stage, when), (_, after)
+                 in zip(self.marks, self.marks[1:], strict=False)]  # fmt: skip
+        total = self.marks[-1][1] - self.marks[0][1]
+        return f"{total:.2f} s in all (" + "; ".join(parts) + ")"
 
 
 def _splash_note(splash, app, text: str) -> None:

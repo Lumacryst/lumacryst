@@ -55,6 +55,9 @@ class Addon:
     #: Built from source on the user's machine: needs a C/C++ compiler and Python's
     #: header files, which :func:`build_tools_missing` checks before anything runs.
     compiles: bool = False
+    #: Version limits handed to pip with the packages, on packages the add-on does
+    #: not own (PyTorch, shared by three add-ons): see :data:`TORCH`.
+    limits: tuple[str, ...] = ()
 
 
 #: Whether the two GPL plugins are on the Python package index. They are published
@@ -62,6 +65,12 @@ class Addon:
 #: could not find them, so the Add-ons window does not offer them. Set this to True
 #: in the release that follows their publication.
 PLUGINS_ON_PYPI = True
+
+#: The PyTorch every add-on that uses it is held to. The three share one copy in the
+#: add-ons folder. PyTorch 2.16 removed ``torch.jit.script``, which e3nn 0.4.4 (the
+#: version MACE pins) needs, so MACE stopped loading; ILMlip needs 2.11 or later.
+#: MACE-MP gives the same energy with 2.11 and 2.15 (checked 17 Dec 2026).
+TORCH = "torch<2.16"
 
 # Version floors matter here: in a packaged app only ready-made packages are taken,
 # and without a floor pip quietly falls back to a years-old release that has one
@@ -73,10 +82,10 @@ ADDONS: tuple[Addon, ...] = (
           "BSD-3. Small. Already inside the installers."),
     Addon("mace", "MACE-MP", ("mace-torch>=0.3.10",), "mace",
           "A machine-learned potential for Quick Relax, Vibrations and Run MD",
-          "MIT. Brings PyTorch: about 2 GB or more to download."),
+          "MIT. Brings PyTorch: about 2 GB or more to download.", limits=(TORCH,)),
     Addon("chgnet", "CHGNet", ("chgnet>=0.3.0",), "chgnet",
           "A machine-learned potential with magnetic moments, for the same tools",
-          "BSD-3. Brings PyTorch: about 2 GB or more to download."),
+          "BSD-3. Brings PyTorch: about 2 GB or more to download.", limits=(TORCH,)),
     Addon("ilmlip", "ILMlip", ("ilmlip",), "ilmlip",
           "Fast machine-learned potentials (ILMlip-S and ILMlip-L) for Quick Relax, "
           "Vibrations and Run MD",
@@ -85,7 +94,7 @@ ADDONS: tuple[Addon, ...] = (
           "uses once, for about a minute, the first time it runs.",
           then=(("ilmlip.pretrained", "OAM-S-omat", "OAM-L-omat"),),
           then_says="then downloads the two models (about 5 MB) from "
-                    "github.com/jhaens/ilmlip-models"),
+                    "github.com/jhaens/ilmlip-models", limits=(TORCH,)),
     Addon("icet", "icet", ("icet",), "icet",
           "Special quasirandom structures (SQS) and enumeration of orderings",
           "MPL-2.0. Inside the installers already. With pip it is built from source on "
@@ -217,6 +226,18 @@ def build_tools_missing(addon: Addon | str) -> str:
     return text
 
 
+def not_for_this_install(addon: Addon | str) -> bool:
+    """True for an add-on that this copy of LumaCryst can never build: one compiled
+    from source, in an installed app whose Python carries no header files (the
+    Windows and macOS installers). Nothing the user installs fixes that, so the
+    Add-ons window says so in its list instead of after Install is pressed."""
+    addon = by_key(addon) if isinstance(addon, str) else addon
+    if not addon.compiles or not into_app():
+        return False
+    include = sysconfig.get_path("include") or ""
+    return not (include and (Path(include) / "Python.h").is_file())
+
+
 def _py() -> str:
     return f"{sys.version_info.major}.{sys.version_info.minor}"
 
@@ -250,12 +271,20 @@ def constraints(everything: bool = False) -> str:
     whatever an add-on asks for (the add-ons folder is last on the import path, and
     ``addon_install`` never fetches what the app ships), and pinning them turned one
     cautious upper bound in an add-on's requirements into an endless search; see
-    ``core.addon_install``."""
+    ``core.addon_install``. Nor what earlier add-ons put in the add-ons folder: ILMlip's
+    PyTorch 2.16 pinned there made MACE, which needs an older one, impossible."""
     seen: dict[str, str] = {}
+    ours = folder().resolve()
     for dist in metadata.distributions():
         name = dist.metadata["Name"] if dist.metadata else None
         if not name or not dist.version or name.lower() in seen:
             continue
+        try:  # what an add-on brought may be replaced by the next one (torch)
+            place = Path(str(dist.locate_file(""))).resolve()
+            if place == ours or ours in place.parents:
+                continue
+        except OSError:
+            pass
         if everything or _compiled(dist):
             seen[name.lower()] = f"{name}=={dist.version}"
     return "\n".join(sorted(seen.values())) + "\n"
@@ -293,11 +322,12 @@ def install_commands(addon: Addon | str, log: Path | None = None) -> list[list[s
     library it wraps: its one other requirement is LumaCryst itself, which is the
     app. With a pip install everything goes in one command and pip sorts it out."""
     addon = by_key(addon) if isinstance(addon, str) else addon
+    wanted = (*addon.packages, *addon.limits)
     if not addon.no_deps:
-        return [_pip(addon.packages, log)]
+        return [_pip(wanted, log)]
     if not into_app():
-        return [_pip((*addon.packages, *addon.no_deps), log)]
-    return [_pip(addon.packages, log), _pip(addon.no_deps, log, extra=("--no-deps",))]
+        return [_pip((*wanted, *addon.no_deps), log)]
+    return [_pip(wanted, log), _pip(addon.no_deps, log, extra=("--no-deps",))]
 
 
 def install_command(addon: Addon | str, log: Path | None = None) -> list[str]:
@@ -315,7 +345,10 @@ def shown_command(addon: Addon | str) -> str:
     """The command as a user would type it, for the confirmation."""
     addon = by_key(addon) if isinstance(addon, str) else addon
     where = f' --target "{folder()}"' if into_app() else ""
-    text = f"pip install{where} {' '.join((*addon.packages, *addon.no_deps))}"
+    # quoted where a shell would read < or > as a redirection
+    names = [f'"{n}"' if any(c in n for c in "<>") else n
+             for n in (*addon.packages, *addon.limits, *addon.no_deps)]  # fmt: skip
+    text = f"pip install{where} {' '.join(names)}"
     return f"{text}\n{addon.then_says}" if addon.then_says else text
 
 
@@ -450,7 +483,6 @@ def hint(addon: Addon | str) -> str:
     addon = by_key(addon) if isinstance(addon, str) else addon
     if into_app():
         return f"{addon.title} is not part of this install. Help → Add-ons installs it."
-    return (
-        f"{addon.title} is not installed: pip install {' '.join(addon.packages)} "
-        "(or Help → Add-ons)."
-    )
+    names = " ".join(f'"{p}"' if set(p) & set("<>") else p
+                     for p in (*addon.packages, *addon.limits))  # fmt: skip
+    return f"{addon.title} is not installed: pip install {names} (or Help → Add-ons)."

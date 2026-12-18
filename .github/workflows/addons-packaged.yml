@@ -1,0 +1,111 @@
+name: Add-ons in the installed app
+
+# Help → Add-ons runs pip through the app's own launcher, which has no python.exe
+# beside it. That path broke on Windows more than once in ways no test with a real
+# interpreter could show, so here the Windows app is built as the installer builds
+# it and the add-on installer is run inside it, on a package that exists only as
+# source code (python-hostlist, which MACE needs). Runs when the code involved
+# changes.
+on:
+  pull_request:
+    paths:
+      - "src/lumacryst/core/addon_install.py"
+      - "src/lumacryst/core/addons.py"
+      - "src/lumacryst/core/child.py"
+      - "src/lumacryst/__main__.py"
+      - ".github/workflows/addons-packaged.yml"
+  workflow_dispatch:
+
+jobs:
+  windows:
+    name: packaged add-on install (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install Briefcase
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install briefcase
+      - name: Build and install the MSI, as a user would
+        shell: bash
+        run: |
+          mkdir -p no-icet && python tools/bundle_icet.py no-icet
+          briefcase create windows app --no-input
+          briefcase build windows app --no-input
+          briefcase package windows app --no-input --adhoc-sign
+      - name: Install the MSI
+        shell: pwsh
+        run: |
+          $msi = Get-ChildItem dist -Filter "*.msi" | Select-Object -First 1
+          $p = Start-Process msiexec -ArgumentList "/i", "`"$($msi.FullName)`"", "/qn", "/l*v", "`"$env:RUNNER_TEMP\msi.log`"" -Wait -PassThru
+          Write-Host "msiexec exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\msi.log" | Select-Object -Last 60; exit 1 }
+      - name: ILMlip first, then MACE, into the app's own add-ons folder (the owner's order)
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Recurse -ErrorAction SilentlyContinue "$env:LOCALAPPDATA\Programs", "$env:ProgramFiles" -Filter "LumaCryst.exe" | Select-Object -First 1
+          if (-not $exe) { Write-Host "the installed LumaCryst.exe was not found"; exit 1 }
+          Write-Host "launcher: $($exe.FullName)"
+          $work = Join-Path $env:RUNNER_TEMP "addon-test"
+          New-Item -ItemType Directory -Force $work | Out-Null
+          # the constraints and the add-ons folder, as the app itself has them
+          $env:LUMACRYST_AS_PYTHON = "1"
+          $code = "from lumacryst.core import addons; open(r'$work\folder.txt', 'w', encoding='utf-8').write(str(addons.folder()))"
+          Start-Process -FilePath $exe.FullName -ArgumentList "-c", "`"$code`"" -Wait -NoNewWindow
+          $target = (Get-Content "$work\folder.txt" -Raw).Trim()
+          Write-Host "add-ons folder: $target"
+          $i = 0
+          # ILMlip as the 0.1.1 test build installed it (PyTorch 2.16), then MACE as now
+          foreach ($package in @("ilmlip", "mace-torch>=0.3.10 torch<2.16")) {
+            $i += 1
+            # nothing cached from an earlier step: python-hostlist is built afresh
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "$env:LOCALAPPDATA\pip\cache"
+            # the constraints as the running app writes them: after the add-ons folder
+            # is on its path, with whatever an earlier add-on put there
+            $code = "from lumacryst.core import addons; addons.activate(); open(r'$work\constraints.txt', 'w', encoding='utf-8').write(addons.constraints())"
+            Start-Process -FilePath $exe.FullName -ArgumentList "-c", "`"$code`"" -Wait -NoNewWindow
+            $log = "$work\log-$i.txt"
+            $args = @("--lumacryst-child", "lumacryst.core.addon_install",
+                      "--target", "`"$target`"", "--constraint", "`"$work\constraints.txt`"",
+                      "--log", "`"$log`"") + ($package.Split(" ") | ForEach-Object { "`"$_`"" })
+            $p = Start-Process -FilePath $exe.FullName -ArgumentList $args -Wait -PassThru -NoNewWindow
+            Write-Host "== $package : exit code $($p.ExitCode)"
+            if (Test-Path $log) {
+              Select-String -Path $log -Pattern "Error|ERROR|error:|Traceback|failed|LumaCryst:" | Select-Object -Last 80 | ForEach-Object { $_.Line }
+              Write-Host "-- last lines"
+              Get-Content $log | Select-Object -Last 60
+            }
+            if ($p.ExitCode -ne 0) { exit 1 }
+          }
+          Remove-Item Env:\LUMACRYST_AS_PYTHON
+          Get-ChildItem $target | Format-Table Name
+      - name: Compute an energy with MACE inside the installed app
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Recurse -ErrorAction SilentlyContinue "$env:LOCALAPPDATA\Programs", "$env:ProgramFiles" -Filter "LumaCryst.exe" | Select-Object -First 1
+          $script = Join-Path $env:RUNNER_TEMP "mace_check.py"
+          @"
+          import traceback
+          out = open(r'$env:RUNNER_TEMP\mace_check.txt', 'w', encoding='utf-8')
+          try:
+              from lumacryst.core import addons
+              addons.activate()
+              import torch, e3nn
+              out.write(f'torch {torch.__version__}, e3nn {e3nn.__version__}\n')
+              from ase.build import bulk
+              from lumacryst.analysis.calculators import make
+              atoms = bulk('Cu', cubic=True)
+              atoms.calc = make('mace')
+              out.write(f'energy {atoms.get_potential_energy():.4f} eV\n')
+          except BaseException:
+              out.write(traceback.format_exc())
+          out.close()
+          "@ -replace '(?m)^          ', '' | Set-Content -Path $script -Encoding utf8
+          $env:LUMACRYST_AS_PYTHON = "1"
+          Start-Process -FilePath $exe.FullName -ArgumentList "`"$script`"" -Wait -NoNewWindow
+          Get-Content "$env:RUNNER_TEMP\mace_check.txt"
+          if (-not (Select-String -Path "$env:RUNNER_TEMP\mace_check.txt" -Pattern "^energy")) { exit 1 }

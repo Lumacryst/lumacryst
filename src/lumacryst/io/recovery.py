@@ -1,10 +1,11 @@
 """Recovering unsaved tabs after a crash (R31).
 
-While LumaCryst runs, every tab with unsaved changes is written every two minutes as
-a project file (A07) into a folder of its own for this run, with a ``manifest.json``
-naming each tab. The folder holds an operating-system lock for as long as the run
-lives: the lock goes when the process ends, however it ends, so a folder whose lock
-can be taken belongs to a run that did not close properly. A clean exit deletes its
+While LumaCryst runs, every tab with unsaved changes is written a few seconds after
+each change, and every two minutes, as a project file (A07) into a folder of its own
+for this run, with a ``manifest.json`` naming each tab. The folder holds an
+operating-system lock for as long as the run lives: the lock goes when the process
+ends, however it ends, so a folder whose lock can be taken belongs to a run that did
+not close properly. A clean exit deletes its
 folder. At the next start such folders are offered back.
 
 Data files are embedded in the recovery project only up to ``EMBED_LIMIT`` (100 MB);
@@ -25,6 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 EVERY = 120  # seconds between autosaves
+SOON = 3  # seconds after a change before its copy is written
 EMBED_LIMIT = 100e6
 MANIFEST = "manifest.json"
 LOCK = "running.lock"
