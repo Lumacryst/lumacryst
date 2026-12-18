@@ -67,9 +67,16 @@ def run(run_obj, folder: Path, programs: dict[str, str]) -> Path:
            "PW": f"{mpi} {programs['pw.x']}".strip(), "DOS": programs.get("dos.x", "dos.x"),
            "PROJWFC": programs.get("projwfc.x", "projwfc.x"),
            "BANDS": programs.get("bands.x", "bands.x")}  # fmt: skip
-    subprocess.run(["bash", str(folder / "run.sh")], env=env, check=True, timeout=1800,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # fmt: skip
-    return folder
+    for attempt in (1, 2):  # MPI start-up on shared runners fails now and then
+        done = subprocess.run(["bash", str(folder / "run.sh")], env=env, timeout=1800,
+                              capture_output=True, text=True)  # fmt: skip
+        if done.returncode == 0:
+            return folder
+        outputs = sorted(folder.glob("*.out"), key=lambda p: p.stat().st_mtime)
+        tail = outputs[-1].read_text(errors="replace")[-1500:] if outputs else ""
+        print(f"{folder.name}: run.sh ended with {done.returncode} (attempt {attempt})\n"
+              f"{done.stderr[-1500:]}\n{tail}", file=sys.stderr)  # fmt: skip
+    raise RuntimeError(f"{folder.name}: pw.x failed twice; see above")
 
 
 def last(pattern: str, text: str, cast=float):

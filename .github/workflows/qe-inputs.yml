@@ -46,6 +46,8 @@ jobs:
         # No `exit` here: in a login shell (bash -l) it runs ~/.bash_logout, whose last
         # test fails on runners without clear_console and, under -e, failed the job.
         run: |
-          python validation/qe_inputs.py > "$RUNNER_TEMP/qe.txt" || { cat "$RUNNER_TEMP/qe.txt"; false; }
+          python validation/qe_inputs.py > "$RUNNER_TEMP/qe.txt" 2> "$RUNNER_TEMP/qe.err" || {
+            cat "$RUNNER_TEMP/qe.txt" "$RUNNER_TEMP/qe.err"; false; }
+          cat "$RUNNER_TEMP/qe.err"
           cat "$RUNNER_TEMP/qe.txt"
           ! grep -q "^Skipped" "$RUNNER_TEMP/qe.txt"
