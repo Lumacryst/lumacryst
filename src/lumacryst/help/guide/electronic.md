@@ -27,6 +27,68 @@ relaxation with a built-in or machine-learned potential.
 
 The same from a terminal: `lumacryst vasp-inputs POSCAR -o relax --task relax`.
 
+### Quantum ESPRESSO
+
+*From version 0.1.1.* **Electronic → QE Inputs** does for Quantum ESPRESSO what
+VASP Inputs does for VASP, with the same choices of task, functional, spin,
+antiferromagnetic order, +U, dispersion, dipole correction, k-point spacing and
+charge, so the two codes get the same mesh and the same starting moments. It writes
+one folder per run, with the inputs in the order they run and a `run.sh` that runs
+them:
+
+| Task | Inputs |
+|---|---|
+| Relaxation (atoms and cell) | `relax.in` (`vc-relax`; `relax` for slabs and molecules) |
+| Relaxation (atoms only) | `relax.in` (`relax`) |
+| Static run | `scf.in` |
+| Band structure | `scf.in`, `bands.in` on the Setyawan–Curtarolo path (`K_POINTS crystal_b`), `bands_pp.in` for bands.x |
+| Density of states | `scf.in`, `nscf.in` with optimised tetrahedra on a denser mesh, `dos.in` for dos.x, `projwfc.in` for projwfc.x (projected DOS) |
+
+Some things are written the way pw.x needs them:
+
+- **Pseudopotentials** come from **your own** folder of UPF files (SSSP,
+  PseudoDojo, pslibrary or your own), chosen once and remembered. The chosen files
+  are copied into the run's `pseudo/` folder. ecutwfc and ecutrho come from the
+  cutoffs the files suggest:
+  - from SSSP's JSON table when it is in the folder;
+  - otherwise from a PseudoDojo `.djrepo` file beside the pseudopotential;
+  - otherwise from the UPF header;
+  - with ecutrho at least 4× ecutwfc for norm-conserving files and 8× for
+    ultrasoft and PAW ones.
+- **Magnetic orders**: atoms of one element with opposite moments become two
+  species (Fe1, Fe2), as pw.x needs. `starting_magnetization` is the moment
+  divided by the valence charge.
+- **DFT+U** is written as a `HUBBARD` card, which needs QE 7.1 or later. It uses
+  the Materials Project U values, which were fitted for VASP: take them as a
+  starting point, or compute your own with hp.x.
+- **A slab** gets the dipole correction (`tefield`, `dipfield`), with the sawtooth
+  placed in the vacuum. Fixed atoms are written with `0 0 0`.
+- **HSE06** is offered for static runs and relaxations only. Hybrid band
+  structures in pw.x need Wannier interpolation.
+
+Run it with `./run.sh`, or set how each program starts:
+`PW="mpirun -np 32 pw.x" ./run.sh`. From a terminal:
+`lumacryst qe-inputs POSCAR -o bands --task bands --pseudo-dir ~/pseudo/SSSP`.
+
+The inputs were run with Quantum ESPRESSO 7.6 and pslibrary's PAW
+pseudopotentials (`validation/qe_inputs.py`). All of these matched what they
+should:
+
+- vc-relax of silicon ends within 0.004 Å of the minimum of an equation of state
+  from separate scf runs;
+- the silicon band gap is indirect and 0.61 eV;
+- the integrated DOS at the Fermi level is 8 electrons;
+- iron is ferromagnetic with 2.2 μB per atom, and an antiferromagnetic chromium
+  order has a total moment of 0;
+- NiO with U on Ni 3d has 1.67 μB on Ni;
+- a slab keeps its fixed layer, with the dipole correction on;
+- a charged cell has one electron fewer;
+- D3 adds its energy.
+
+Reading Quantum ESPRESSO's results into the band and DOS windows is planned for
+1.0.0; until then plot `bands.dat.gnu` and `dos.dat`, or open `scf.out` as a
+structure.
+
 ## Relaxing and vibrating in the app
 
 **Electronic → Quick Relax** pushes a structure downhill with EMT or, if you have

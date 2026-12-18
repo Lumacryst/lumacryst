@@ -4739,6 +4739,20 @@ class MainWindow(QMainWindow):
         self.vasp_window.raise_()
         return self.vasp_window
 
+    def show_qe_inputs(self):
+        """Quantum ESPRESSO input files for the current structure (R50)."""
+        from lumacryst.gui.qe_dialog import QeInputsWindow
+
+        if self.data is None or self.data.structure is None:
+            QMessageBox.information(self, "QE Inputs", "Open or build a structure first.")
+            return None
+        if getattr(self, "qe_window", None) is None:
+            self.qe_window = QeInputsWindow(self)
+        self.qe_window.set_data(self.data)
+        self.qe_window.show()
+        self.qe_window.raise_()
+        return self.qe_window
+
     def show_masses(self):
         w = self.show_electronic()
         return w.show_masses() if w is not None else None
@@ -6223,6 +6237,7 @@ class MainWindow(QMainWindow):
         r.bind("elec.bz", self.show_brillouin)
         r.bind("elec.effective_mass", self.show_masses)
         r.bind("elec.vasp_inputs", self.show_vasp_inputs)
+        r.bind("elec.qe_inputs", lambda: self.show_qe_inputs())
         r.bind("elec.slices", self.show_slices)
         r.bind("elec.magnetism", self.show_magnetism)
         r.bind("elec.work_function", self.show_potential)
@@ -6263,6 +6278,7 @@ class MainWindow(QMainWindow):
         "elec.bands": ("bands", "kpath", "plots"), "elec.dos": ("dos", "plots"),
         "elec.bz": ("kpath",), "elec.kpoints": ("vasp_inputs", "kpath"),
         "elec.vasp_inputs": ("vasp_inputs",), "elec.magmom": ("vasp_inputs",),
+        "elec.qe_inputs": ("qe_inputs",),
         "elec.slices": ("volumetric", "plots"), "elec.difference": ("volumetric",),
         "elec.work_function": ("volumetric", "plots"), "elec.charge": ("volumetric",),
         "elec.effective_mass": ("bands", "plots"), "render.pathtrace": ("pathtrace",),

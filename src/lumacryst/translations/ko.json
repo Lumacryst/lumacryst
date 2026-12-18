@@ -2171,5 +2171,16 @@
  "Rows from a Table…": "표에서 행 가져오기…",
  "Rows with the same value here (the same alloy measured several times) are kept in the same fold, so the scores say how the model does on a new alloy": "여기서 값이 같은 행(같은 합금을 여러 번 측정)은 같은 폴드에 두어, 점수가 새 합금에서의 모델 성능을 나타내게 합니다",
  "Save Model…": "모델 저장…",
- "Save Predictions…": "예측 저장…"
+ "Save Predictions…": "예측 저장…",
+ "Charge of the cell in units of |e|: +1 is one electron removed (tot_charge)": "|e| 단위의 셀 전하: +1은 전자 하나를 제거(tot_charge)",
+ "Collinear antiferromagnetic orders of this cell and of its doubled cells; atoms of one element with opposite moments become two species (Fe1, Fe2)": "이 셀과 두 배 셀의 공선 반강자성 질서; 모멘트가 반대인 같은 원소의 원자는 두 종(Fe1, Fe2)이 됩니다",
+ "Cutoffs (Ry)": "컷오프(Ry)",
+ "No pseudopotential folder set. The inputs then name El.UPF for each element, with placeholder cutoffs. Choose a folder of UPF files (SSSP, PseudoDojo, pslibrary or your own); it is remembered for next time.": "유사퍼텐셜 폴더가 설정되지 않았습니다. 이 경우 입력은 원소마다 El.UPF로 이름을 쓰고 임시 컷오프를 씁니다. UPF 파일 폴더(SSSP, PseudoDojo, pslibrary 또는 직접 만든 것)를 고르면 다음에도 기억됩니다.",
+ "Pseudopotential folder": "유사퍼텐셜 폴더",
+ "Pseudopotentials (your own folder)": "유사퍼텐셜(직접 가진 폴더)",
+ "QE Inputs": "QE 입력",
+ "Quantum ESPRESSO inputs as VASP Inputs writes VASP's: pw.x by task, with the bands, DOS and PDOS steps, pseudopotentials from your folder (SSSP, PseudoDojo) and a run script (R50)": "VASP 입력처럼 Quantum ESPRESSO 입력을 작성: 작업별 pw.x, 밴드·DOS·PDOS 단계, 사용자 폴더의 유사퍼텐셜(SSSP, PseudoDojo), 실행 스크립트(R50)",
+ "Spacing between k-points, with the 2π (as VASP's KSPACING, so both codes get the same mesh)": "k점 간격, 2π 포함(VASP의 KSPACING과 같아 두 코드가 같은 메시를 씀)",
+ "Wavefunction cutoff; Auto takes the largest suggested by the pseudopotentials (SSSP, PseudoDojo or the file)": "파동함수 컷오프; 자동은 유사퍼텐셜이 제안하는 가장 큰 값(SSSP, PseudoDojo 또는 파일)",
+ "You can edit this input before writing it; changing a setting on the left writes it again.": "쓰기 전에 이 입력을 편집할 수 있습니다; 왼쪽 설정을 바꾸면 다시 작성됩니다."
 }

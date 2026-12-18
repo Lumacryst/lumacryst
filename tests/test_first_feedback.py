@@ -3231,7 +3231,8 @@ def test_new_windows_do_not_cut_button_labels(window):
     window.activate(Document.from_data(DataCollection(structure=slab, source="Pt"), "Pt"), "Pt")
     for opener in ("show_cleavage", "show_stacking_faults", "show_step_paths",
                    "show_soft_modes", "show_tc", "show_constant_potential",
-                   "show_double_layer", "show_potentiostat", "show_learning", "potentiostat:run",
+                   "show_double_layer", "show_potentiostat", "show_learning", "show_qe_inputs",
+                   "potentiostat:run",
                    "potentiostat:results", "learning:models", "learning:explain",
                    "learning:predict"):  # fmt: skip
         if ":" in opener:

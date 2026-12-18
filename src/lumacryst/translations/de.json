@@ -2171,5 +2171,16 @@
  "Rows from a Table…": "Zeilen aus einer Tabelle…",
  "Rows with the same value here (the same alloy measured several times) are kept in the same fold, so the scores say how the model does on a new alloy": "Zeilen mit gleichem Wert hier (dieselbe Legierung mehrfach gemessen) bleiben im selben Fold, damit die Werte zeigen, wie das Modell bei einer neuen Legierung abschneidet",
  "Save Model…": "Modell speichern…",
- "Save Predictions…": "Vorhersagen speichern…"
+ "Save Predictions…": "Vorhersagen speichern…",
+ "Charge of the cell in units of |e|: +1 is one electron removed (tot_charge)": "Ladung der Zelle in Einheiten von |e|: +1 ist ein entferntes Elektron (tot_charge)",
+ "Collinear antiferromagnetic orders of this cell and of its doubled cells; atoms of one element with opposite moments become two species (Fe1, Fe2)": "Kollineare antiferromagnetische Ordnungen dieser Zelle und ihrer verdoppelten Zellen; Atome eines Elements mit entgegengesetzten Momenten werden zwei Spezies (Fe1, Fe2)",
+ "Cutoffs (Ry)": "Abschneideenergien (Ry)",
+ "No pseudopotential folder set. The inputs then name El.UPF for each element, with placeholder cutoffs. Choose a folder of UPF files (SSSP, PseudoDojo, pslibrary or your own); it is remembered for next time.": "Kein Pseudopotential-Ordner gesetzt. Die Eingaben nennen dann El.UPF für jedes Element, mit Platzhalter-Abschneideenergien. Wählen Sie einen Ordner mit UPF-Dateien (SSSP, PseudoDojo, pslibrary oder eigene); er wird gespeichert.",
+ "Pseudopotential folder": "Pseudopotential-Ordner",
+ "Pseudopotentials (your own folder)": "Pseudopotentiale (Ihr eigener Ordner)",
+ "QE Inputs": "QE-Eingaben",
+ "Quantum ESPRESSO inputs as VASP Inputs writes VASP's: pw.x by task, with the bands, DOS and PDOS steps, pseudopotentials from your folder (SSSP, PseudoDojo) and a run script (R50)": "Quantum-ESPRESSO-Eingaben wie VASP-Eingaben die von VASP schreibt: pw.x je Aufgabe, mit Bänder-, DOS- und PDOS-Schritten, Pseudopotentiale aus Ihrem Ordner (SSSP, PseudoDojo) und ein Startskript (R50)",
+ "Spacing between k-points, with the 2π (as VASP's KSPACING, so both codes get the same mesh)": "Abstand der k-Punkte, mit 2π (wie VASPs KSPACING, damit beide Codes dasselbe Netz erhalten)",
+ "Wavefunction cutoff; Auto takes the largest suggested by the pseudopotentials (SSSP, PseudoDojo or the file)": "Abschneideenergie der Wellenfunktionen; Auto nimmt die größte von den Pseudopotentialen vorgeschlagene (SSSP, PseudoDojo oder Datei)",
+ "You can edit this input before writing it; changing a setting on the left writes it again.": "Sie können diese Eingabe vor dem Schreiben bearbeiten; eine Änderung links schreibt sie neu."
 }

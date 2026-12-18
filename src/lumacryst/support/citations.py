@@ -176,6 +176,33 @@ REFERENCES: dict[str, Reference] = {
         "inputs were prepared for VASP",
         doi="10.1103/PhysRevB.54.11169",
     ),
+    "qe2009": _ref(
+        "giannozzi2009",
+        "Quantum ESPRESSO",
+        """
+@article{giannozzi2009,
+  title = {{QUANTUM ESPRESSO}: a modular and open-source software project for quantum
+           simulations of materials},
+  author = {Giannozzi, Paolo and others},
+  journal = {Journal of Physics: Condensed Matter}, volume = {21}, pages = {395502},
+  year = {2009}, doi = {10.1088/0953-8984/21/39/395502}
+}""",
+        "inputs were prepared for Quantum ESPRESSO",
+        doi="10.1088/0953-8984/21/39/395502",
+    ),
+    "qe2017": _ref(
+        "giannozzi2017",
+        "Quantum ESPRESSO (advanced capabilities)",
+        """
+@article{giannozzi2017,
+  title = {Advanced capabilities for materials modelling with {Quantum ESPRESSO}},
+  author = {Giannozzi, P. and others},
+  journal = {Journal of Physics: Condensed Matter}, volume = {29}, number = {46},
+  pages = {465901}, year = {2017}, doi = {10.1088/1361-648X/aa8f79}
+}""",
+        "inputs were prepared for Quantum ESPRESSO",
+        doi="10.1088/1361-648X/aa8f79",
+    ),
     "paw": _ref(
         "paw1999",
         "PAW method as implemented in VASP",
@@ -712,6 +739,7 @@ BY_FEATURE: dict[str, tuple[str, ...]] = {
     "bands": ("pymatgen",),
     "dos": ("pymatgen",),
     "vasp_inputs": ("vasp", "paw"),
+    "qe_inputs": ("qe2009", "qe2017"),
     "pathtrace": ("mitsuba",),
     "plots": ("matplotlib",),
     "volumetric": ("pymatgen",),
