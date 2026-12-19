@@ -6,7 +6,8 @@ from __future__ import annotations
 import contextlib
 
 import numpy as np
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QImage, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -51,7 +52,7 @@ class ColorDialog(QDialog):
         super().__init__(main)
         self.main = main
         self.setWindowTitle("Colour")
-        self.resize(520, 480)
+        self.resize(640, 680)
         self._style = main.style_  # to restore on cancel
         self._syncing = True
 
@@ -110,6 +111,10 @@ class ColorDialog(QDialog):
         form.addRow(self.info)
         lay = QVBoxLayout(self)
         lay.addLayout(form)
+        lay.addWidget(QLabel("<b>Colour rules</b> (drawn over the colours above; a later "
+                             "rule over an earlier one)"))  # fmt: skip
+        self.rules = RulesEditor(main)
+        lay.addWidget(self.rules)
         lay.addWidget(QLabel("<b>Colour-blind and greyscale check</b>"))
         lay.addWidget(self.check)
         lay.addWidget(safe_button)
@@ -244,8 +249,148 @@ class ColorDialog(QDialog):
 
     # -- buttons
     RESTORED = ("color_by", "color_map", "color_range", "color_scheme", "background",
-                "background_mode")  # fmt: skip
+                "background_mode", "colour_rules")  # fmt: skip
 
     def reject(self) -> None:
         self.main.set_style(**{f: getattr(self._style, f) for f in self.RESTORED})
         super().reject()
+
+
+class RulesEditor(QWidget):
+    """Colour rules: a selection expression, a colour and a legend label per row,
+    applied to the view as they are edited (``Style.colour_rules``)."""
+
+    def __init__(self, main):
+        super().__init__()
+        from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableWidget
+
+        self.main = main
+        self.table = QTableWidget(0, 4)
+        self.table.setHorizontalHeaderLabels(["Expression", "Colour", "Legend label", "Atoms"])
+        self.table.verticalHeader().setVisible(False)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        head = self.table.horizontalHeader()
+        head.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        head.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        self.table.setMinimumHeight(130)
+        self.table.cellChanged.connect(lambda _r, _c: self._edited())
+        self.table.cellClicked.connect(self._clicked)
+        add = QPushButton("Add Rule")
+        add.setToolTip("A new rule; for example structure == 'other' for grain-boundary "
+                       "atoms after Analyze → Identify, or element == 'Mn'")  # fmt: skip
+        add.clicked.connect(lambda: self.add_rule("element == ''", "#ff7f0e", ""))
+        remove = QPushButton("Remove")
+        remove.clicked.connect(lambda: self.remove_rows())
+        up, down = QPushButton("Up"), QPushButton("Down")
+        up.clicked.connect(lambda: self.move(-1))
+        down.clicked.connect(lambda: self.move(1))
+        self.problems = QLabel()
+        self.problems.setWordWrap(True)
+        buttons = QHBoxLayout()
+        for b in (add, remove, up, down):
+            buttons.addWidget(b)
+        buttons.addStretch(1)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(self.table)
+        lay.addLayout(buttons)
+        lay.addWidget(self.problems)
+        self._fill(main.style_.colour_rules)
+
+    def rules(self) -> tuple[tuple[str, str, str], ...]:
+        out = []
+        for r in range(self.table.rowCount()):
+            expr = (self.table.item(r, 0).text() if self.table.item(r, 0) else "").strip()
+            colour = self.table.item(r, 1).data(Qt.ItemDataRole.UserRole)
+            label = (self.table.item(r, 2).text() if self.table.item(r, 2) else "").strip()
+            if expr:
+                out.append((expr, colour, label))
+        return tuple(out)
+
+    def _fill(self, rules) -> None:
+        from PySide6.QtWidgets import QTableWidgetItem
+
+        self.table.blockSignals(True)
+        self.table.setRowCount(0)
+        for expr, colour, label in rules:
+            r = self.table.rowCount()
+            self.table.insertRow(r)
+            self.table.setItem(r, 0, QTableWidgetItem(expr))
+            swatch = QTableWidgetItem("")
+            swatch.setData(Qt.ItemDataRole.UserRole, colour)
+            swatch.setBackground(QColor(colour))
+            swatch.setToolTip("Click to change the colour")
+            swatch.setFlags(swatch.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            self.table.setItem(r, 1, swatch)
+            self.table.setItem(r, 2, QTableWidgetItem(label))
+            count = QTableWidgetItem("")
+            count.setFlags(count.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            self.table.setItem(r, 3, count)
+        self.table.blockSignals(False)
+        self._counts()
+
+    def _edited(self) -> None:
+        self.main.set_style(colour_rules=self.rules())
+        self._counts()
+
+    def _counts(self) -> None:
+        from lumacryst.visual.build import rule_masks
+
+        data = self.main.data
+        problems = []
+        results = rule_masks(data, self.main.style_) if data is not None else []
+        by_rule = {rule: (mask, error) for rule, mask, error in results}
+        self.table.blockSignals(True)
+        for r in range(self.table.rowCount()):
+            rule = self.rules()[r] if r < len(self.rules()) else None
+            mask, error = by_rule.get(rule, (None, ""))
+            item = self.table.item(r, 3)
+            if item is not None:
+                item.setText("" if mask is None else str(int(mask.sum())))
+            if error:
+                problems.append(f"{rule[0]}: {error}")
+        self.table.blockSignals(False)
+        self.problems.setText(theme.span(" · ".join(problems), "error") if problems else "")
+
+    def _clicked(self, row: int, column: int) -> None:
+        if column == 1:
+            self.choose_colour(row)
+
+    def choose_colour(self, row: int, colour: str | None = None) -> None:
+        item = self.table.item(row, 1)
+        if colour is None:
+            from PySide6.QtWidgets import QColorDialog
+
+            picked = QColorDialog.getColor(QColor(item.data(Qt.ItemDataRole.UserRole)), self,
+                                           "Colour of the rule")  # fmt: skip
+            if not picked.isValid():
+                return
+            colour = picked.name()
+        item.setData(Qt.ItemDataRole.UserRole, colour)
+        item.setBackground(QColor(colour))
+        self._edited()
+
+    def add_rule(self, expression: str, colour: str, label: str) -> None:
+        self._fill((*self.rules(), (expression, colour, label)))
+        self._edited()
+        self.table.editItem(self.table.item(self.table.rowCount() - 1, 0))
+
+    def remove_rows(self, rows=None) -> None:
+        rows = set(rows if rows is not None else
+                   (i.row() for i in self.table.selectionModel().selectedRows()))  # fmt: skip
+        self._fill(tuple(r for k, r in enumerate(self.rules()) if k not in rows))
+        self._edited()
+
+    def move(self, step: int) -> None:
+        rows = self.table.selectionModel().selectedRows()
+        if not rows:
+            return
+        k = rows[0].row()
+        rules = list(self.rules())
+        j = k + step
+        if not (0 <= j < len(rules)):
+            return
+        rules[k], rules[j] = rules[j], rules[k]
+        self._fill(tuple(rules))
+        self._edited()
+        self.table.selectRow(j)

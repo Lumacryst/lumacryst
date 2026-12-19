@@ -197,6 +197,11 @@ class Style:
     #: Colours chosen for named structure types, as (label, "#rrggbb") pairs; a
     #: label not listed keeps its default (fcc green, hcp red, bcc blue, ...).
     label_colors: tuple[tuple[str, str], ...] = ()
+    #: Colour rules drawn over the colours above, later ones over earlier ones:
+    #: (selection expression, "#rrggbb", legend label) each, as OVITO's expression
+    #: selection followed by Assign Color. Kept from structure to structure, so the
+    #: same picture can be made of the next file.
+    colour_rules: tuple[tuple[str, str, str], ...] = ()
 
     def __post_init__(self):
         if self.mode not in STYLES:
@@ -428,7 +433,30 @@ def _per_instance(atom_index: np.ndarray, sites):
 
 def atom_colors(data: DataCollection, style: Style) -> np.ndarray:
     """(N, 4) colours of the atoms: by element, or by a property when one is chosen
-    (E09). A property the data does not have falls back to the element colours."""
+    (E09), then the colour rules over them. A property the data does not have falls
+    back to the element colours."""
+    colours = np.array(_base_colors(data, style), float, copy=True)
+    for (_expr, colour, _label), mask, _error in rule_masks(data, style):
+        if mask is not None:
+            colours[mask, :3] = _hex_rgb(colour)
+    return colours
+
+
+def _hex_rgb(text: str) -> tuple[float, float, float]:
+    text = text.lstrip("#")
+    return tuple(int(text[k : k + 2], 16) / 255.0 for k in (0, 2, 4))
+
+
+def rule_masks(data: DataCollection, style: Style):
+    """The atoms each colour rule colours (see :func:`analysis.selection.colour_rules`)."""
+    if not style.colour_rules or data.structure is None:
+        return []
+    from lumacryst.analysis.selection import colour_rules, data_names
+
+    return colour_rules(style.colour_rules, data.structure, data_names(data))
+
+
+def _base_colors(data: DataCollection, style: Style) -> np.ndarray:
     numbers = np.asarray(data.structure.numbers)
     if style.color_by:
         from lumacryst.analysis.properties import values_of
@@ -801,6 +829,68 @@ def _legend(data: DataCollection, style: Style) -> Legend | None:
     then an element key would be a lie, so none is made: the colour bar of the Colour
     dialog is what explains that view.
     """
+    from lumacryst.visual.scene import Legend
+
+    base = _base_legend(data, style)
+    rules = rule_masks(data, style)
+    if not rules:
+        return base
+    covered = np.zeros(len(data.structure), bool)
+    entries = []
+    for (expr, colour, label), mask, _error in rules:
+        if mask is not None:
+            covered |= mask
+            entries.append((label or expr, mask, colour))
+    rows = []
+    # rows of the colouring underneath count only the atoms no rule took
+    if base is not None:
+        rows += _recount(base, data, style, ~covered)
+    painted = np.zeros(len(data.structure), bool)
+    later = []
+    for label, mask, colour in reversed(entries):  # a later rule wins
+        n = int((mask & ~painted).sum())
+        painted |= mask
+        if n:
+            later.append((f"{label} ({n})", (*_hex_rgb(colour), 1.0)))
+    rows += list(reversed(later))
+    if not rows:
+        return None
+    return Legend(entries=tuple(rows), corner=style.legend_corner,
+                  color=foreground_for(style.background))  # fmt: skip
+
+
+def _recount(base, data: DataCollection, style: Style, left: np.ndarray) -> list:
+    """The rows of the underlying legend, counting only the atoms in ``left``."""
+    labels = structure_labels(data, style)
+    rows = []
+    if labels:
+        from lumacryst.analysis.properties import values_of
+
+        values = values_of(data, style.color_by)
+        codes = np.nan_to_num(values).astype(int).clip(0)[left]
+        counts = np.bincount(codes, minlength=len(labels))
+        for (_text, colour), name in zip(base.entries, _row_names(base), strict=True):
+            k = labels.index(name) if name in labels else None
+            if k is not None and counts[k]:
+                rows.append((f"{name} ({int(counts[k])})", colour))
+        return rows
+    if style.color_by:
+        return rows
+    from ase.data import chemical_symbols
+
+    numbers = np.asarray(data.structure.numbers)[left]
+    for (_text, colour), symbol in zip(base.entries, _row_names(base), strict=True):
+        n = int((numbers == chemical_symbols.index(symbol)).sum())
+        if n:
+            rows.append((f"{symbol} ({n})", colour))
+    return rows
+
+
+def _row_names(base) -> list[str]:
+    return [text.rsplit(" (", 1)[0] for text, _c in base.entries]
+
+
+def _base_legend(data: DataCollection, style: Style):
     from lumacryst.visual.scene import Legend
 
     labels = structure_labels(data, style)

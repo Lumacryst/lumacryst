@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from lumacryst.analysis.selection import SelectionError, evaluate, slab_layers
+from lumacryst.analysis.selection import SelectionError, data_names, evaluate, slab_layers
 from lumacryst.gui import theme
 from lumacryst.gui.periodic_table import element_row
 from lumacryst.pipeline.steps import AddAtoms, TransformAtoms, mirror_matrix, rotation_matrix
@@ -69,10 +69,12 @@ class SelectExpressionDialog(QDialog):
         self.count.setWordWrap(True)
         help_ = QLabel(
             "Names: x y z (Å), a b c (fractional), element, Z, index (from 1), layer (slab "
-            "substrate, 1 = top), cn (coordination), fixed, r (distance from the centre).<br>"
+            "substrate, 1 = top), cn (coordination), fixed, r (distance from the centre), "
+            "structure (after Analyze → Identify: 'bcc', 'fcc', 'hcp', 'other' ...).<br>"
             "Operators: &lt; &lt;= == != and or not in + − × / %. Functions: abs sqrt min max "
             "round.<br>Examples: <code>element in ('O', 'H') and z &gt; 15</code> · "
-            "<code>layer &lt;= 2</code> · <code>cn &lt; 9</code>"
+            "<code>layer &lt;= 2</code> · <code>cn &lt; 9</code> · "
+            "<code>structure == 'other' and element == 'Fe'</code>"
         )
         help_.setWordWrap(True)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
@@ -80,6 +82,12 @@ class SelectExpressionDialog(QDialog):
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         self.ok = bb.button(QDialogButtonBox.StandardButton.Ok)
+        self.paint = QPushButton("Colour These…")
+        self.paint.setToolTip("Draw the atoms that match in a colour of their own, over any "
+                              "other colouring, with a name in the legend; kept as a rule "
+                              "(View → Colour) that follows edits and frames")  # fmt: skip
+        self.paint.clicked.connect(lambda: self.colour_matches())
+        bb.addButton(self.paint, QDialogButtonBox.ButtonRole.ActionRole)
         form = QFormLayout()
         form.addRow("Expression", self.expression)
         form.addRow("", self.mode)
@@ -98,7 +106,7 @@ class SelectExpressionDialog(QDialog):
             self.count.setText("Open a structure first.")
         elif self.expression.text().strip():
             try:
-                self.mask = evaluate(self.expression.text(), s)
+                self.mask = evaluate(self.expression.text(), s, data_names(self.main.data))
             except SelectionError as e:
                 self.count.setText(theme.span(str(e), "error"))
             else:
@@ -106,12 +114,45 @@ class SelectExpressionDialog(QDialog):
         else:
             self.count.setText("")
         self.ok.setEnabled(self.mask is not None)
+        self.paint.setEnabled(self.mask is not None)
 
     def apply(self) -> bool:
         if self.mask is None:
             return False
         self.main.set_selection(np.flatnonzero(self.mask), self.mode.currentData())
         return True
+
+    def colour_matches(self, colour: str | None = None, label: str | None = None) -> bool:
+        """Add a colour rule for the expression (asks for the colour and the legend
+        label unless they are given)."""
+        if self.mask is None:
+            return False
+        expression = self.expression.text().strip()
+        if colour is None:
+            from PySide6.QtGui import QColor
+            from PySide6.QtWidgets import QColorDialog, QInputDialog
+
+            picked = QColorDialog.getColor(QColor("#ff7f0e"), self, "Colour of these atoms")
+            if not picked.isValid():
+                return False
+            colour = picked.name()
+            guess = _label_for(expression)
+            label, ok = QInputDialog.getText(self, "Legend", "Name in the legend", text=guess)
+            if not ok:
+                return False
+        rules = (*self.main.style_.colour_rules, (expression, colour, (label or "").strip()))
+        self.main.set_style(colour_rules=rules)
+        self.count.setText(f"<b>{int(self.mask.sum())}</b> atoms drawn in {colour}; the rule "
+                           "is listed under View → Colour.")  # fmt: skip
+        return True
+
+
+def _label_for(expression: str) -> str:
+    """A legend name for an expression: the element or structure it names, if one."""
+    import re
+
+    found = re.fullmatch(r"\s*(element|structure)\s*==\s*['\"]([^'\"]+)['\"]\s*", expression)
+    return found.group(2) if found else expression
 
 
 class LayerDialog(QDialog):

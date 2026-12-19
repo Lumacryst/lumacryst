@@ -42,6 +42,31 @@ property through a colour map with a colour bar. The same dialog simulates how t
 colours look to colour-blind readers and in greyscale, names the pairs that clash,
 and offers a safe palette.
 
+### Colour rules
+
+A colour rule draws the atoms that match a selection expression in one colour, over
+whatever the colour scheme gives them, and names them in the legend. It is OVITO's
+select-then-assign-colour, but kept: the rule is applied again after every edit and on
+every frame, saved with the project, and carried over to the next structure you open,
+so the panels of one figure come out alike. Make one with the *Colour These…* button of
+**Home → By Expression**, or edit the *Colour rules* list in **View → Colour** (add, remove,
+reorder; the Atoms column counts the matches). A later rule wins over an earlier one,
+and the legend counts each atom once, under the last rule that took it.
+
+After **Analyze → Identify**, the name `structure` in an expression is the label each
+atom was given (`bcc`, `fcc`, `hcp`, `other` ...; capitals do not matter). To show
+solute segregation to grain boundaries as in a PTM figure:
+
+1. **Analyze → Identify** with PTM.
+2. Add the rules, in this order: `structure == 'bcc'` (dark green, "Bulk Fe"),
+   `structure == 'other'` (white, "GB Fe"), then `element == 'Mn'` and
+   `element == 'P'`, each in its own colour.
+3. Turn on **View → Legend**.
+
+The solutes come last, so they keep their colour whether they sit in a grain or a
+boundary, and the Bulk Fe and GB Fe rows count iron only. To show only the boundary
+solutes, use `structure == 'other' and element == 'Mn'` instead.
+
 **View → Atom Properties** shows what each atom carries (charges, forces, tags and
 computed values such as coordination), lets you import a column from a text file,
 and set or remove a property.
