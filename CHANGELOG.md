@@ -9,6 +9,13 @@ version is 0, a minor bump may change behaviour.
 
 ### Added
 
+- **Colour rules** (E09, E11). A selection expression, a colour and a legend name,
+  drawn over the element, property or structure colours, as OVITO's select-then-assign-
+  colour but kept with the project, on every frame and from one structure to the next.
+  Make one from Home → By Expression → *Colour These…* or edit the list under
+  View → Colour. Expressions gain the name `structure`, the label from the latest
+  Analyze → Identify (`structure == 'other'` is the grain-boundary atoms after PTM), and
+  the legend counts each atom once, so "Bulk Fe", "GB Fe", "Mn" and "P" add up.
 - **Radiation damage** (Dynamics → Radiation). *Recoil Atom* gives a primary
   knock-on atom its energy and direction to start a displacement cascade. *Cascade
   Damage* counts Frenkel pairs through a run against a reference crystal, sizes the

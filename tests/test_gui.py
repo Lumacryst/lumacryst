@@ -3766,3 +3766,42 @@ def test_restore_defaults_forgets_the_look_or_everything_and_keeps_a_backup(wind
     assert "potcar_library_for_this_test" in window.restore_defaults(everything=True)
     assert settings.load() == {}
     assert not window.actions["help.restore_defaults"].toolTip().count("future version")
+
+
+def test_colour_these_adds_a_rule_and_the_colour_dialog_edits_it(window, tmp_path):
+    """E09/E11: By Expression → Colour These…, then View → Colour lists, reorders and
+    removes the rule, and Cancel puts the rules back as they were."""
+    from ase.build import bulk
+
+    from lumacryst.gui.color_dialog import ColorDialog
+    from lumacryst.gui.edit_dialogs import SelectExpressionDialog
+
+    atoms = bulk("Fe", "bcc", a=2.87, cubic=True) * (2, 2, 2)
+    atoms.symbols[[0, 3]] = "Mn"
+    path = tmp_path / "fe_mn.xyz"
+    atoms.write(path)
+    assert window.open_file(path)
+
+    dlg = SelectExpressionDialog(window)
+    dlg.expression.setText("structure == 'other'")
+    assert "Identify" in dlg.count.text() and not dlg.paint.isEnabled()
+    dlg.expression.setText("element == 'Mn'")
+    assert dlg.colour_matches("#ff0000", "Mn solute")
+    assert window.style_.colour_rules == (("element == 'Mn'", "#ff0000", "Mn solute"),)
+
+    before = window.style_.colour_rules
+    colour = ColorDialog(window)
+    rules = colour.rules
+    assert rules.table.rowCount() == 1 and rules.table.item(0, 3).text() == "2"
+    rules.add_rule("index == 2", "#00ff00", "second")
+    assert len(window.style_.colour_rules) == 2
+    rules.table.selectRow(1)
+    rules.move(-1)
+    assert window.style_.colour_rules[0][0] == "index == 2"
+    rules.add_rule("element ==", "#0000ff", "broken")
+    assert "element ==" in rules.problems.text()
+    rules.remove_rows([2])
+    rules.choose_colour(0, "#123456")
+    assert window.style_.colour_rules[0][1] == "#123456"
+    colour.reject()
+    assert window.style_.colour_rules == before

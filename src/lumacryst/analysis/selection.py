@@ -84,8 +84,49 @@ def variables(structure: Structure) -> dict[str, np.ndarray]:
     return out
 
 
-def evaluate(expression: str, structure: Structure) -> np.ndarray:
-    """Boolean mask of the atoms for which ``expression`` is true."""
+def _lower(value):
+    if isinstance(value, str):
+        return value.lower()
+    if isinstance(value, tuple):
+        return tuple(v.lower() if isinstance(v, str) else v for v in value)
+    return value
+
+
+def colour_rules(rules, structure: Structure, extra: dict | None = None):
+    """Each rule (expression, colour, label) with the atoms it colours, or the reason
+    it colours none: ``[(rule, mask or None, error)]``."""
+    out = []
+    for rule in rules:
+        try:
+            out.append((rule, evaluate(rule[0], structure, extra), ""))
+        except SelectionError as e:
+            out.append((rule, None, str(e)))
+    return out
+
+
+def data_names(data) -> dict[str, np.ndarray]:
+    """Names that come from the data rather than the structure itself:
+    ``structure``, the kind each atom was given by the latest structure
+    identification (PTM, CNA, ...: 'bcc', 'fcc', 'other'), compared without regard
+    to case. Empty when the data has none."""
+    named = (getattr(data, "metadata", None) or {}).get("structure_id", {})
+    if not named:
+        return {}
+    from lumacryst.analysis.properties import values_of
+
+    prop, info = list(named.items())[-1]
+    codes = values_of(data, prop)
+    labels = [str(label).lower() for label in info.get("labels", ())]
+    if codes is None or not labels:
+        return {}
+    k = np.nan_to_num(np.asarray(codes, float), nan=0.0).astype(int)
+    k = np.where((k >= 0) & (k < len(labels)), k, 0)
+    return {"structure": np.array(labels, dtype=object)[k]}
+
+
+def evaluate(expression: str, structure: Structure, extra: dict | None = None) -> np.ndarray:
+    """Boolean mask of the atoms for which ``expression`` is true. ``extra``: more
+    names, one value per atom (see :func:`data_names`)."""
     text = expression.strip()
     if not text:
         raise SelectionError("type an expression, e.g. z > 10 and element == 'O'")
@@ -94,6 +135,8 @@ def evaluate(expression: str, structure: Structure) -> np.ndarray:
     except SyntaxError as e:
         raise SelectionError(f"cannot read the expression: {e.msg}") from e
     names = variables(structure)
+    names.update(extra or {})
+    folded = names.get("structure")  # compared case-insensitively
     lazy = {"layer": lambda: slab_layers(structure), "cn": lambda: coordination(structure)}
     n = len(structure)
 
@@ -110,8 +153,10 @@ def evaluate(expression: str, structure: Structure) -> np.ndarray:
                 return names[node.id]
             if node.id in ("True", "False"):
                 return node.id == "True"
+            hint = "" if "structure" in names else (
+                " (structure needs a structure identification: Analyze → Identify)")  # fmt: skip
             raise SelectionError(f"unknown name {node.id!r}; use x, y, z, a, b, c, element, Z, "
-                                 "index, layer, cn, fixed or r")  # fmt: skip
+                                 f"index, layer, cn, fixed, r or structure{hint}")  # fmt: skip
         if isinstance(node, ast.BoolOp):
             values = [np.asarray(ev(v), bool) for v in node.values]
             fn = np.logical_and if isinstance(node.op, ast.And) else np.logical_or
@@ -133,6 +178,9 @@ def evaluate(expression: str, structure: Structure) -> np.ndarray:
             left, result = ev(node.left), np.ones(n, bool)
             for op, comp in zip(node.ops, node.comparators, strict=True):
                 right = ev(comp)
+                if folded is not None and (left is folded or right is folded):
+                    right = _lower(right) if left is folded else right
+                    left = _lower(left) if right is folded else left
                 if isinstance(op, ast.In | ast.NotIn):
                     if not isinstance(comp, ast.Tuple | ast.List | ast.Set):
                         raise SelectionError("'in' needs a list of values, e.g. ('O', 'H')")
