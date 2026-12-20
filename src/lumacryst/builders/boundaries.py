@@ -40,6 +40,7 @@ import logging
 import warnings
 from dataclasses import dataclass, field
 from fractions import Fraction
+from functools import lru_cache
 
 import numpy as np
 
@@ -182,13 +183,19 @@ def sigma_values(structure, axis=(0, 0, 1), cutoff: int = MAX_SIGMA) -> list[Sig
     The angles are the ones to build with. They are irrational in general, and a
     rounded one does not describe a coincidence lattice at all.
     """
-    from pymatgen.core.interface import GrainBoundaryGenerator as Generator
-
     system = lattice_type(structure)
     axis = tuple(int(v) for v in axis)
     if not any(axis):
         raise BoundaryError("the rotation axis cannot be [0 0 0]")
     ratio = _ratio(structure, system)
+    return list(_sigmas(system, ratio, axis, int(cutoff)))
+
+
+@lru_cache(maxsize=128)
+def _sigmas(system: str, ratio, axis: tuple[int, int, int], cutoff: int) -> tuple[Sigma, ...]:
+    """:func:`sigma_values` for one lattice type, axial ratio and axis, kept."""
+    from pymatgen.core.interface import GrainBoundaryGenerator as Generator
+
     try:
         if system == "cubic":
             found = Generator.enum_sigma_cubic(cutoff=int(cutoff), r_axis=axis)
@@ -202,10 +209,10 @@ def sigma_values(structure, axis=(0, 0, 1), cutoff: int = MAX_SIGMA) -> list[Sig
             found = Generator.enum_sigma_ort(int(cutoff), axis, ratio)
     except Exception as error:
         raise BoundaryError(f"could not enumerate Σ for [{axis}]: {error}") from error
-    return [
+    return tuple(
         Sigma(int(sigma), tuple(float(a) for a in sorted(angles)))
         for sigma, angles in sorted(found.items())
-    ]
+    )
 
 
 def planes_for(axis, angle: float, cutoff: int = PLANE_CUTOFF) -> list[Plane]:
@@ -214,9 +221,16 @@ def planes_for(axis, angle: float, cutoff: int = PLANE_CUTOFF) -> list[Plane]:
     Only cubic lattices are enumerated by pymatgen; for the others the caller gives a
     plane itself, which is why this returns an empty list rather than raising.
     """
+
+    return list(_planes(tuple(int(v) for v in axis), round(float(angle), 9), int(cutoff)))
+
+
+@lru_cache(maxsize=512)
+def _planes(axis: tuple[int, int, int], angle: float, cutoff: int) -> tuple[Plane, ...]:
+    """:func:`planes_for`, kept: pymatgen's enumeration takes about 0.2 s, and the dialog
+    and :func:`grain_boundary` ask for the same rotation again and again."""
     from pymatgen.core.interface import GrainBoundaryGenerator as Generator
 
-    axis = tuple(int(v) for v in axis)
     try:
         # pymatgen enumerates the planes for a rotation in the opposite sense to the one
         # ``gb_from_parameters`` applies: a plane it lists as a symmetric tilt at +θ is
@@ -227,13 +241,13 @@ def planes_for(axis, angle: float, cutoff: int = PLANE_CUTOFF) -> list[Plane]:
         found = Generator.enum_possible_plane_cubic(int(cutoff), axis, -float(angle))
     except Exception as error:
         log.info("no plane enumeration for [%s] at %.4f°: %s", axis, angle, error)
-        return []
+        return ()
     out: list[Plane] = []
     for kind in PLANE_KINDS:
         for entry in found.get(kind, []):
             plane = entry[1] if len(entry) > 1 else entry[0]
             out.append(Plane(tuple(int(v) for v in plane), kind))
-    return out
+    return tuple(out)
 
 
 def angles_for(structure, axis, sigma: int) -> tuple[float, ...]:
@@ -329,7 +343,9 @@ def grain_boundary(structure, axis=(0, 0, 1), sigma: int | None = None,
         merged=merged,
     )
     report.warnings.extend(notes)
-    if sigma is not None and report.sigma != int(sigma):
+    if sigma is not None and report.sigma != int(sigma) and report.kind != "Twist":
+        # pymatgen's twist cells of a conventional cell are a whole multiple of the
+        # smallest one; that is cell size, not a different boundary
         report.warnings.append(
             f"The cell built repeats as Σ{report.sigma}, larger than a Σ{sigma} boundary "
             "needs: with this plane the boundary is not the simple one. Check the plane "

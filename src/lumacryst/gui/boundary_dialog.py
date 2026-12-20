@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -26,6 +26,10 @@ from lumacryst.gui.builder_dialogs import _BuilderDialog, _ispin, _spin
 AXES = ((0, 0, 1), (1, 1, 0), (1, 1, 1), (1, 1, 2))
 
 
+#: How long a choice must rest before the boundary is built, in ms.
+SETTLE_MS = 250
+
+
 class BoundaryDialog(_BuilderDialog):
     """Build a CSL grain boundary from the open crystal.
 
@@ -43,9 +47,9 @@ class BoundaryDialog(_BuilderDialog):
         row.setContentsMargins(0, 0, 0, 0)
         for widget in (self.u, self.v, self.w):
             row.addWidget(widget)
-            widget.valueChanged.connect(self.refill)
+            widget.valueChanged.connect(lambda *_: self._axis_settle.start())
         self.cutoff = _ispin(3, MAX_SIGMA, 13)
-        self.cutoff.valueChanged.connect(self.refill)
+        self.cutoff.valueChanged.connect(lambda *_: self._axis_settle.start())
         self.sigmas = QListWidget()
         self.sigmas.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.sigmas.setMinimumHeight(90)
@@ -76,6 +80,17 @@ class BoundaryDialog(_BuilderDialog):
             widget.valueChanged.connect(self._update)
         self.normal.toggled.connect(self._update)
         self._found: list = []
+        self._built: dict = {}  # params → (atoms, report): going back to a choice is instant
+        # Build once the choice has settled: typing an axis or running down a list with
+        # the arrow keys would otherwise build every boundary passed on the way.
+        self._settle = QTimer(self)
+        self._settle.setSingleShot(True)
+        self._settle.setInterval(SETTLE_MS)
+        self._settle.timeout.connect(self._build)
+        self._axis_settle = QTimer(self)
+        self._axis_settle.setSingleShot(True)
+        self._axis_settle.setInterval(SETTLE_MS)
+        self._axis_settle.timeout.connect(self.refill)
         self.refill()
 
     # ------------------------------------------------------------------ the lists
@@ -115,14 +130,21 @@ class BoundaryDialog(_BuilderDialog):
         if choice is None:
             return
         _sigma, _index, angle = choice
+        first = None
+        self.planes.blockSignals(True)
         for plane in planes_for(self.axis(), angle):
             item = QListWidgetItem(plane.describe())
             item.setData(Qt.ItemDataRole.UserRole, plane.plane)
             self.planes.addItem(item)
+            if first is None and plane.kind == "Symmetric tilt":
+                first = self.planes.count() - 1
         if self.planes.count():
-            self.planes.setCurrentRow(0)
-        else:
+            # the symmetric tilt is what most people come for (and what papers name)
+            self.planes.setCurrentRow(first if first is not None else 0)
+        self.planes.blockSignals(False)
+        if not self.planes.count():
             self._show(False, "No boundary plane could be enumerated for that rotation.")
+            return
         self._update()
 
     # ------------------------------------------------------------------ the result
@@ -142,10 +164,31 @@ class BoundaryDialog(_BuilderDialog):
         }
 
     def _update(self, *_) -> None:
+        """Build after the choice has settled (see ``SETTLE_MS``); at once if it was
+        built before."""
+        if not self.planes.count() or self._choice() is None:
+            return
+        if self._key() in self._built:
+            self._settle.stop()
+            self._build()
+        else:
+            self._show(True, "Building…")
+            self._settle.start()
+
+    def _key(self):
+        choice = self._choice()
+        return (repr(sorted(self.params().items())), choice[2] if choice else None)
+
+    def _build(self) -> None:
         if not self.planes.count() or self._choice() is None:
             return
         params = self.params()
         choice = self._choice()
+        key = self._key()
+        if key in self._built:
+            atoms, report = self._built[key]
+            self._report(atoms, report)
+            return
         try:
             atoms, report = grain_boundary(
                 self.structure,
@@ -161,5 +204,15 @@ class BoundaryDialog(_BuilderDialog):
         except BoundaryError as error:
             self._show(False, str(error))
             return
-        self._show(True, f"{atoms.get_chemical_formula()} · {report.summary()}")
+        if len(self._built) > 64:
+            self._built.clear()
+        self._built[key] = (atoms, report)
+        self._report(atoms, report)
+
+    def _report(self, atoms, report) -> None:
+        text = f"{atoms.get_chemical_formula()} · {report.summary()}"
+        notes = [w for w in report.warnings if not w.startswith("Atoms that the two grains")]
+        if notes:
+            text += "<br>" + "<br>".join(notes)
+        self._show(True, text)
         self.show_structure(atoms)
