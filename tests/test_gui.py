@@ -3805,3 +3805,31 @@ def test_colour_these_adds_a_rule_and_the_colour_dialog_edits_it(window, tmp_pat
     assert window.style_.colour_rules[0][1] == "#123456"
     colour.reject()
     assert window.style_.colour_rules == before
+
+
+def test_double_clicking_a_tab_opens_a_copy_beside_it(window):
+    """The copy has the structure, steps, history and look of the original and goes its
+    own way: an edit in one is not in the other."""
+    from lumacryst.pipeline.steps import Supercell
+
+    window.build_new("bulk", name="Cu", crystalstructure="fcc", a=3.61, cubic=True)
+    window.apply_step(Supercell((2, 1, 1)))
+    window.set_style(show_legend=True)
+    original = window._session
+    before = window.doc_tabs.count()
+    window.doc_tabs.tabBarDoubleClicked.emit(window.doc_tabs.currentIndex())
+    assert window.doc_tabs.count() == before + 1
+    copy = window._session
+    label = window.doc_tabs.tabText(window.doc_tabs.currentIndex())
+    assert copy is not original and label.startswith(original.name) and "(copy)" in label
+    assert len(window.data.structure) == 8 and window.style_.show_legend
+    assert window.document.undo_depth == original.document.undo_depth >= 1
+    assert window.is_modified == original.is_modified
+    window.apply_step(Supercell((1, 2, 1)))
+    assert len(window.data.structure) == 16
+    window.doc_tabs.setCurrentIndex(window._tab_index(original))
+    assert len(window.data.structure) == 8
+    window.document.undo()
+    assert len(window.data.structure) == 4
+    window.doc_tabs.setCurrentIndex(window._tab_index(copy))
+    assert len(window.data.structure) == 16

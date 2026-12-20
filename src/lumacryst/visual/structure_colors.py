@@ -31,6 +31,11 @@ DEFAULTS: dict[str, str] = {
     "interfacial ice": "#8fd0f0",
     "clathrate hydrate": "#e6447a",
     "interfacial clathrate": "#f0a8c0",
+    # fcc planar faults: the fault colours of OVITO's convention where it has one
+    "intrinsic stacking fault": "#e63a3a",
+    "extrinsic stacking fault": "#f08c1e",
+    "twin boundary": "#f2d21b",
+    "multi-layer fault": "#9b4de0",
 }
 
 

@@ -2188,5 +2188,13 @@
  "Legend label": "Nombre en la leyenda",
  "<b>Colour rules</b> (drawn over the colours above; a later rule over an earlier one)": "<b>Reglas de color</b> (se dibujan sobre los colores de arriba; una regla posterior prevalece sobre una anterior)",
  "A new rule; for example structure == 'other' for grain-boundary atoms after Analyze → Identify, or element == 'Mn'": "Una regla nueva; por ejemplo structure == 'other' para los átomos de borde de grano tras Analizar → Identificar, o element == 'Mn'",
- "Draw the atoms that match in a colour of their own, over any other colouring, with a name in the legend; kept as a rule (View → Colour) that follows edits and frames": "Dibujar los átomos que coinciden en un color propio, sobre cualquier otro coloreado, con un nombre en la leyenda; se guarda como regla (Ver → Color) que sigue las ediciones y los fotogramas"
+ "Draw the atoms that match in a colour of their own, over any other colouring, with a name in the legend; kept as a rule (View → Colour) that follows edits and frames": "Dibujar los átomos que coinciden en un color propio, sobre cualquier otro coloreado, con un nombre en la leyenda; se guarda como regla (Ver → Color) que sigue las ediciones y los fotogramas",
+ "Choose a middle point…": "Elegir un punto intermedio…",
+ "Images before the middle": "Imágenes antes del punto intermedio",
+ "No Middle Point": "Sin punto intermedio",
+ "Through": "A través de",
+ "A structure the path must pass through, such as a saddle point you know or have guessed. The path is interpolated from the start to it and from it to the end, and it becomes one of the images (the one to climb in a climbing-image NEB).": "Una estructura por la que debe pasar el camino, como un punto de silla conocido o supuesto. El camino se interpola del inicio a ella y de ella al final, y se convierte en una de las imágenes (la que trepa en un NEB de imagen trepadora).",
+ "Double-click a tab to open a copy of it beside it": "Haga doble clic en una pestaña para abrir una copia a su lado",
+ "How many of the images come before the middle point": "Cuántas imágenes van antes del punto intermedio",
+ "The path runs straight from one end to the other.": "El camino va directamente de un extremo al otro."
 }

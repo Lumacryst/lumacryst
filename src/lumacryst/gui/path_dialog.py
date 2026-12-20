@@ -43,6 +43,8 @@ class PathDialog(_BuilderDialog):
         self.start = structure
         self.end = None
         self.end_name = ""
+        self.middle = None
+        self.middle_name = ""
         self.chain: list = []
         self.report = None
 
@@ -50,6 +52,27 @@ class PathDialog(_BuilderDialog):
         pick.clicked.connect(self._pick_end)
         self.end_label = QLabel("No second structure chosen")
         self.end_label.setWordWrap(True)
+        # A structure the path must pass through: a known saddle point, or a guess.
+        pick_middle = QPushButton("Choose a middle point…")
+        pick_middle.setToolTip(
+            "A structure the path must pass through, such as a saddle point you know or "
+            "have guessed. The path is interpolated from the start to it and from it to "
+            "the end, and it becomes one of the images (the one to climb in a "
+            "climbing-image NEB)."
+        )
+        pick_middle.clicked.connect(self._pick_middle)
+        self.clear_middle = QPushButton("No Middle Point")
+        self.clear_middle.clicked.connect(lambda: self.set_middle(None))
+        self.clear_middle.setEnabled(False)
+        middle_row = QHBoxLayout()
+        middle_row.addWidget(pick_middle, 1)
+        middle_row.addWidget(self.clear_middle)
+        self.middle_label = QLabel("The path runs straight from one end to the other.")
+        self.middle_label.setWordWrap(True)
+        self.before = QSpinBox()
+        self.before.setRange(0, 99)
+        self.before.setToolTip("How many of the images come before the middle point")
+        self.before.setEnabled(False)
         self.method = QComboBox()
         for key, label in METHODS.items():
             self.method.addItem(label, key)
@@ -99,8 +122,11 @@ class PathDialog(_BuilderDialog):
         self.form.addRow("Other end", pick)
         self.form.addRow("or", move_row)
         self.form.addRow("", self.end_label)
+        self.form.addRow("Through", middle_row)
+        self.form.addRow("", self.middle_label)
         self.form.addRow("Method", self.method)
         self.form.addRow("Images between", self.images)
+        self.form.addRow("Images before the middle", self.before)
         self.form.addRow("", self.match)
         self.form.addRow("", self.mic)
         self.form.addRow("", self.canvas)
@@ -108,7 +134,8 @@ class PathDialog(_BuilderDialog):
         self.form.addRow("", self.open_button)
         self.form.addRow("", self.write_button)
         self.method.currentIndexChanged.connect(self.recompute)
-        self.images.valueChanged.connect(self.recompute)
+        self.images.valueChanged.connect(self._images_changed)
+        self.before.valueChanged.connect(self.recompute)
         for box in (self.match, self.mic):
             box.toggled.connect(self.recompute)
         self._show(False, "Choose the structure at the other end of the path.")
@@ -176,6 +203,44 @@ class PathDialog(_BuilderDialog):
         self.end_label.setText(f"{self.end.formula} from {self.end_name}")
         self.recompute()
 
+    def _pick_middle(self) -> None:
+        from lumacryst.io.readers import FILE_FILTER, ReadError, read_structure
+
+        path, _ = QFileDialog.getOpenFileName(self, "Open the middle point", "", FILE_FILTER)
+        if not path:
+            return
+        try:
+            data = read_structure(path)
+        except ReadError as error:
+            self._show(False, str(error))
+            return
+        self.set_middle(data.structure if hasattr(data, "structure") else data, Path(path).name)
+
+    def set_middle(self, structure, name: str = "the middle structure") -> None:
+        """A structure the path must pass through, or None for a straight path."""
+        self.middle = structure
+        self.middle_name = name if structure is not None else ""
+        self.clear_middle.setEnabled(structure is not None)
+        self.before.setEnabled(structure is not None)
+        if structure is None:
+            self.middle_label.setText("The path runs straight from one end to the other.")
+        else:
+            self.middle_label.setText(f"Through {structure.formula} from {name}")
+            self.before.blockSignals(True)
+            self.before.setValue((int(self.images.value()) - 1) // 2)
+            self.before.blockSignals(False)
+        self._images_changed()
+
+    def _images_changed(self, *_) -> None:
+        # the middle is one of the images; the rest are shared before and after it
+        rest = max(int(self.images.value()) - 1, 0)
+        self.before.blockSignals(True)
+        self.before.setMaximum(rest)
+        if self.middle is not None and self.before.value() > rest:
+            self.before.setValue(rest // 2)
+        self.before.blockSignals(False)
+        self.recompute()
+
     def set_end(self, structure, name: str = "the second structure") -> None:
         """Set the far end point directly, which is what the tests use."""
         self.end = structure
@@ -191,13 +256,15 @@ class PathDialog(_BuilderDialog):
         if self.end is None:
             self._show(False, "Choose the structure at the other end of the path.")
             return
-        far = self.end
+        far, middle = self.end, self.middle
         note = ""
         if self.match.isChecked():
             try:
                 found = match_atoms(self.start, far)
                 far = reorder(far, found)
                 note = f"  {found.describe()}."
+                if middle is not None:
+                    middle = reorder(middle, match_atoms(self.start, middle))
             except PathError as error:
                 self._show(False, f"The atoms could not be matched: {error}")
                 return
@@ -205,6 +272,7 @@ class PathDialog(_BuilderDialog):
             self.chain, self.report = interpolate(
                 self.start, far, images=int(self.images.value()),
                 method=self.method.currentData(), mic=self.mic.isChecked(),
+                middle=middle, before=int(self.before.value()) if middle is not None else None,
             )  # fmt: skip
         except PathError as error:
             self._show(False, str(error))
@@ -231,6 +299,11 @@ class PathDialog(_BuilderDialog):
             for image in self.chain
         ]
         axes.plot(range(len(self.chain)), travelled, marker="o", ms=4, lw=1.3, color="#1f77b4")
+        if self.report is not None and self.report.middle is not None:
+            k = self.report.middle
+            axes.plot([k], [travelled[k]], marker="*", ms=12, color="#d62728", ls="none",
+                      label=f"middle point (image {k:02d})")  # fmt: skip
+            axes.legend(fontsize=7, loc="upper left")
         axes.set_xlabel("Image")
         axes.set_ylabel("Furthest atom (Å)")
         axes.grid(alpha=0.3)
@@ -282,8 +355,8 @@ class PathDialog(_BuilderDialog):
             where.mkdir(parents=True, exist_ok=True)
             write(str(where / "POSCAR"), image, format="vasp")
         if self.main is not None:
-            self.main.statusBar().showMessage(
-                f"Wrote {len(self.chain)} images to {root.name}/00…{len(self.chain) - 1:02d}",
-                8000,
-            )
+            text = f"Wrote {len(self.chain)} images to {root.name}/00…{len(self.chain) - 1:02d}"
+            if self.report is not None and self.report.middle is not None:
+                text += f"; the middle point is {self.report.middle:02d}"
+            self.main.statusBar().showMessage(text, 8000)
         return str(root)

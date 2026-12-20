@@ -2188,5 +2188,13 @@
  "Legend label": "Nom dans la légende",
  "<b>Colour rules</b> (drawn over the colours above; a later rule over an earlier one)": "<b>Règles de couleur</b> (dessinées par-dessus les couleurs ci-dessus ; une règle plus bas l'emporte sur une plus haut)",
  "A new rule; for example structure == 'other' for grain-boundary atoms after Analyze → Identify, or element == 'Mn'": "Une nouvelle règle ; par exemple structure == 'other' pour les atomes des joints de grains après Analyser → Identifier, ou element == 'Mn'",
- "Draw the atoms that match in a colour of their own, over any other colouring, with a name in the legend; kept as a rule (View → Colour) that follows edits and frames": "Dessiner les atomes trouvés dans une couleur à eux, par-dessus toute autre coloration, avec un nom dans la légende ; gardé comme règle (Affichage → Couleur) qui suit les modifications et les images"
+ "Draw the atoms that match in a colour of their own, over any other colouring, with a name in the legend; kept as a rule (View → Colour) that follows edits and frames": "Dessiner les atomes trouvés dans une couleur à eux, par-dessus toute autre coloration, avec un nom dans la légende ; gardé comme règle (Affichage → Couleur) qui suit les modifications et les images",
+ "Choose a middle point…": "Choisir un point intermédiaire…",
+ "Images before the middle": "Images avant le point intermédiaire",
+ "No Middle Point": "Sans point intermédiaire",
+ "Through": "Par",
+ "A structure the path must pass through, such as a saddle point you know or have guessed. The path is interpolated from the start to it and from it to the end, and it becomes one of the images (the one to climb in a climbing-image NEB).": "Une structure par laquelle le chemin doit passer, comme un point col connu ou supposé. Le chemin est interpolé du départ jusqu'à elle puis d'elle jusqu'à l'arrivée, et elle devient l'une des images (celle à faire grimper dans un NEB à image grimpante).",
+ "Double-click a tab to open a copy of it beside it": "Double-cliquez sur un onglet pour en ouvrir une copie à côté",
+ "How many of the images come before the middle point": "Combien d'images viennent avant le point intermédiaire",
+ "The path runs straight from one end to the other.": "Le chemin va directement d'une extrémité à l'autre."
 }

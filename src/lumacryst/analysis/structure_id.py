@@ -80,6 +80,8 @@ class Method:
 _CNA_LABELS = (OTHER, "fcc", "hcp", "bcc", "ico")
 #: The templates template matching looks for unless told otherwise.
 PTM_DEFAULTS = ("fcc", "hcp", "bcc")
+#: The templates the planar-fault method matches against.
+FAULT_TEMPLATES = ("fcc", "hcp")
 
 METHODS: dict[str, Method] = {
     "cna": Method(
@@ -201,6 +203,31 @@ METHODS: dict[str, Method] = {
         feature="N02",
         reference="Larsen, Schmidt & Schiøtz, Modelling Simul. Mater. Sci. Eng. 24, 055007 (2016)",
         labels=(OTHER, *PTM_KINDS),
+        cutoff_label="RMSD cutoff",
+        cutoff_suffix="",
+        cutoff_default=0.1,
+    ),
+    "fcc_faults": Method(
+        id="fcc_faults",
+        title="fcc planar faults",
+        summary=(
+            "Template matching, then each hcp-like atom of an fcc crystal named by the "
+            "planar fault it belongs to, from how many adjacent {111} layers are hcp-like: "
+            "one is a coherent twin boundary, two an intrinsic stacking fault, two with "
+            "an fcc layer between an extrinsic one, three or more a multi-layer fault. "
+            "Gives the area of each. Isolated hcp atoms (dislocation cores) are kept apart."
+        ),
+        feature="N02",
+        reference="Stacking-fault crystallography; after OVITO's Identify fcc planar faults",
+        labels=(
+            OTHER,
+            "fcc",
+            "hcp",
+            "intrinsic stacking fault",
+            "extrinsic stacking fault",
+            "twin boundary",
+            "multi-layer fault",
+        ),
         cutoff_label="RMSD cutoff",
         cutoff_suffix="",
         cutoff_default=0.1,
@@ -352,6 +379,30 @@ def identify(
             ) from e
 
     try:
+        if method == "fcc_faults":
+            from lumacryst.analysis import planar_faults
+            from lumacryst.analysis import ptm as ptm_module
+
+            result = ptm_module.classify(
+                work,
+                rmsd_max=cutoff if cutoff else ptm_module.RMSD_MAX,
+                orientations=False,
+                kinds=FAULT_TEMPLATES,
+                progress=progress,
+                cancelled=cancelled,
+            )
+            names = np.asarray(result.labels, dtype=object)[result.codes]
+            faults = planar_faults.classify(work, names)
+            assert tuple(spec.labels) == planar_faults.LABELS
+            notes = [*result.notes, *faults.notes]
+            for kind, area in faults.areas.items():
+                if area:
+                    notes.append(f"{kind}: {area:,.1f} Å² ({area / 100:,.2f} nm²)")
+            return StructureReport(
+                spec, codes=faults.codes, counts=faults.counts, notes=notes,
+                extras={"rmsd": result.rmsd, "areas": faults.areas},
+            )  # fmt: skip
+
         if method == "ptm":
             from lumacryst.analysis import ptm as ptm_module
 

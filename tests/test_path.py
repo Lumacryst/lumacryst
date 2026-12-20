@@ -369,3 +369,59 @@ def test_the_dialog_moves_a_selection_and_plays_the_path(window):
     assert window.data.structure.positions[-1][2] > li  # the particle is on its way
     window.timeline.set_playing(False)
     window.timeline.bounce.setChecked(False)
+
+
+def test_a_path_passes_through_a_middle_point():
+    """The middle point is one of the images, with the others shared before and after
+    it, and each half is its own interpolation."""
+    from ase.build import add_adsorbate, fcc100
+
+    from lumacryst.builders.path import interpolate
+
+    start = fcc100("Cu", (3, 3, 3), vacuum=8.0)
+    add_adsorbate(start, "H", 1.0, "hollow")
+    end = start.copy()
+    end.positions[-1, 0] += 2.55
+    middle = start.copy()
+    middle.positions[-1, 0] += 1.275
+    middle.positions[-1, 2] += 0.6  # over the bridge, higher up
+    chain, report = interpolate(start, end, images=5, middle=middle)
+    assert len(chain) == 7 and report.middle == 3
+    assert np.allclose(chain[3].positions, middle.positions)
+    lift = [image.positions[-1, 2] - start.positions[-1, 2] for image in chain]
+    assert lift[3] == pytest.approx(0.6) and lift[0] == lift[-1] == pytest.approx(0.0)
+    assert all(lift[k] < lift[k + 1] for k in range(3)) and all(
+        lift[k] > lift[k + 1] for k in range(3, 6))  # fmt: skip
+    chain, report = interpolate(start, end, images=6, middle=middle, before=1)
+    assert len(chain) == 8 and report.middle == 2 and "through image 02" in report.summary()
+    chain, report = interpolate(start, end, images=1, middle=middle)
+    assert len(chain) == 3 and report.middle == 1
+    with pytest.raises(PathError, match="before the middle"):
+        interpolate(start, end, images=3, middle=middle, before=3)
+    with pytest.raises(PathError, match="middle point"):
+        interpolate(start, end, images=3, middle=start[:-1])
+
+
+def test_the_dialog_takes_a_middle_point(window, tmp_path):
+    from ase.build import add_adsorbate, fcc100
+
+    from lumacryst.core.data import Structure
+    from lumacryst.gui.path_dialog import PathDialog
+
+    start = fcc100("Cu", (3, 3, 3), vacuum=8.0)
+    add_adsorbate(start, "H", 1.0, "hollow")
+    dlg = PathDialog(Structure.from_ase(start), window)
+    end, middle = start.copy(), start.copy()
+    end.positions[-1, 0] += 2.55
+    middle.positions[-1, 0] += 1.275
+    dlg.set_end(Structure.from_ase(end), "end")
+    dlg.images.setValue(4)
+    dlg.set_middle(Structure.from_ase(middle), "saddle.vasp")
+    assert dlg.before.isEnabled() and dlg.before.value() == 1 and dlg.before.maximum() == 3
+    assert dlg.report.middle == 2 and "through image 02" in dlg.preview.text()
+    dlg.before.setValue(3)
+    assert dlg.report.middle == 4 and len(dlg.chain) == 6
+    assert dlg.write_to(tmp_path) and (tmp_path / "04" / "POSCAR").exists()
+    dlg.set_middle(None)
+    assert dlg.report.middle is None and not dlg.before.isEnabled()
+    dlg.deleteLater()

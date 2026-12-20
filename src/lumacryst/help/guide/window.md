@@ -44,7 +44,7 @@ one. Unavailable tools are listed too, with the reason.
 
 Every file you open and every structure you build gets a tab of its own, with its
 own undo history, selection, look and camera. A star on a tab marks unsaved changes.
-Ctrl+Tab and Ctrl+Shift+Tab move between tabs and Ctrl+W closes one.
+Ctrl+Tab and Ctrl+Shift+Tab move between tabs and Ctrl+W closes one. Double-click a tab to open a copy of it beside it: the same structure, steps, history, look and view, to try two ways on from the same point. The copy is unsaved when the original is.
 **Home → Recent Files** lists the files opened lately.
 
 There is one LumaCryst window. Starting the program again, or opening a file with

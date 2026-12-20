@@ -45,6 +45,13 @@ For simulations of thousands to millions of atoms.
   atom (fcc, hcp, bcc, diamond, ice…) by a method you choose: polyhedral template
   matching, common neighbour analysis and others. Each type has a colour and a
   count; you can select or hide types.
+  The method *fcc planar faults* names the stacking faults and twin boundaries of
+  an fcc crystal: after template matching, each hcp-like atom is placed in its
+  {111} layer, and the number of adjacent hcp-like layers names the fault (one, a
+  twin boundary; two, an intrinsic stacking fault; two with an fcc layer between, an
+  extrinsic one; three or more, a multi-layer fault). The notes give the area of
+  each kind, and an expression such as `structure == 'intrinsic stacking fault'`
+  selects one.
 - **Analyze → Grains** splits a polycrystal into grains by orientation.
 - **Analyze → Dislocations** finds dislocation lines in fcc, bcc, hcp and diamond
   crystals, with their Burgers vectors, partials, lengths and the dislocation

@@ -376,6 +376,22 @@ class Document:
             doc.apply(step)
         return doc
 
+    def duplicate(self) -> Document:
+        """A second document at the same state, with the same history to undo, that
+        goes its own way from here (a duplicated tab). Nothing is read or computed
+        again: pipeline states never change once made, so the two share the source
+        and the evaluator's cache, and an edit to one is a new state the other never
+        sees."""
+        twin = object.__new__(type(self))
+        twin.evaluator = self.evaluator
+        twin.state = self.state
+        twin.max_history = self.max_history
+        twin._undo = list(self._undo)
+        twin._redo = list(self._redo)
+        twin.frame = self.frame
+        twin.data = self.data
+        return twin
+
     @classmethod
     def from_data(cls, data: DataCollection, key: str = "untitled") -> Document:
         return cls(MemorySource(key, data))

@@ -2188,5 +2188,13 @@
  "Legend label": "Name in der Legende",
  "<b>Colour rules</b> (drawn over the colours above; a later rule over an earlier one)": "<b>Farbregeln</b> (über die Farben oben gezeichnet; eine spätere Regel geht einer früheren vor)",
  "A new rule; for example structure == 'other' for grain-boundary atoms after Analyze → Identify, or element == 'Mn'": "Eine neue Regel; zum Beispiel structure == 'other' für Korngrenzatome nach Analysieren → Identifizieren, oder element == 'Mn'",
- "Draw the atoms that match in a colour of their own, over any other colouring, with a name in the legend; kept as a rule (View → Colour) that follows edits and frames": "Die passenden Atome in einer eigenen Farbe zeichnen, über jeder anderen Färbung, mit einem Namen in der Legende; bleibt als Regel (Ansicht → Farbe) erhalten, die Bearbeitungen und Frames folgt"
+ "Draw the atoms that match in a colour of their own, over any other colouring, with a name in the legend; kept as a rule (View → Colour) that follows edits and frames": "Die passenden Atome in einer eigenen Farbe zeichnen, über jeder anderen Färbung, mit einem Namen in der Legende; bleibt als Regel (Ansicht → Farbe) erhalten, die Bearbeitungen und Frames folgt",
+ "Choose a middle point…": "Mittelpunkt wählen…",
+ "Images before the middle": "Bilder vor dem Mittelpunkt",
+ "No Middle Point": "Ohne Mittelpunkt",
+ "Through": "Über",
+ "A structure the path must pass through, such as a saddle point you know or have guessed. The path is interpolated from the start to it and from it to the end, and it becomes one of the images (the one to climb in a climbing-image NEB).": "Eine Struktur, durch die der Pfad führen muss, etwa ein bekannter oder vermuteter Sattelpunkt. Der Pfad wird vom Start zu ihr und von ihr zum Ende interpoliert, und sie wird eines der Bilder (das kletternde Bild in einem Climbing-Image-NEB).",
+ "Double-click a tab to open a copy of it beside it": "Doppelklick auf einen Tab öffnet daneben eine Kopie",
+ "How many of the images come before the middle point": "Wie viele Bilder vor dem Mittelpunkt liegen",
+ "The path runs straight from one end to the other.": "Der Pfad führt direkt von einem Ende zum anderen."
 }

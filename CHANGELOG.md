@@ -9,6 +9,21 @@ version is 0, a minor bump may change behaviour.
 
 ### Added
 
+- **fcc planar faults** (N02). Analyze → Identify, method *fcc planar faults*: template
+  matching, then every hcp-like atom of an fcc crystal named by its fault from the
+  number of adjacent hcp-like {111} layers: twin boundary (one), intrinsic stacking
+  fault (two), extrinsic stacking fault (two with an fcc layer between), multi-layer
+  fault (three or more); isolated hcp atoms at dislocation cores are kept apart. The
+  area of each kind is reported, and expressions can select by fault
+  (`structure == 'twin boundary'`). Validated on stackings built plane by plane, a
+  dissociated dislocation and a Σ3 twin (`validation/planar_faults.py`).
+- **A path through a middle point** (B16). Electronic → Interpolate a Path takes an
+  optional structure the path must pass through, such as a known or guessed saddle
+  point: the path is interpolated to it and on from it, it becomes one of the images
+  (the one to climb in a climbing-image NEB, named in the report), and the number of
+  images before it can be chosen.
+- **Double-click a tab to duplicate it** (A08): the same structure, steps, history,
+  look and view in a new tab beside it, which then goes its own way.
 - **Colour rules** (E09, E11). A selection expression, a colour and a legend name,
   drawn over the element, property or structure colours, as OVITO's select-then-assign-
   colour but kept with the project, on every frame and from one structure to the next.
