@@ -82,7 +82,12 @@ class Plane:
 
     def describe(self) -> str:
         h, k, l = self.plane  # noqa: E741 - hkl is the name in the field
-        return f"({h} {k} {l}) — {self.kind.lower()}"
+        family = (abs(h), abs(k), abs(l))
+        same = family == (h, k, l)
+        name = (
+            f"({h} {k} {l})" if same else f"({h} {k} {l}), a {{{' '.join(map(str, family))}}} plane"
+        )
+        return f"{name} — {self.kind.lower()}"
 
 
 @dataclass
@@ -213,7 +218,13 @@ def planes_for(axis, angle: float, cutoff: int = PLANE_CUTOFF) -> list[Plane]:
 
     axis = tuple(int(v) for v in axis)
     try:
-        found = Generator.enum_possible_plane_cubic(int(cutoff), axis, float(angle))
+        # pymatgen enumerates the planes for a rotation in the opposite sense to the one
+        # ``gb_from_parameters`` applies: a plane it lists as a symmetric tilt at +θ is
+        # the symmetric tilt at -θ when built (Σ5 (2 1 0) is listed at 36.87° and built
+        # at 53.13°; listed at 36.87° and built there it is a Σ20 cell). Ask for -θ, so
+        # that what is listed is what is built. Checked by building every listed plane
+        # up to Σ13 about [001], [110] and [111] (tests/test_boundaries.py).
+        found = Generator.enum_possible_plane_cubic(int(cutoff), axis, -float(angle))
     except Exception as error:
         log.info("no plane enumeration for [%s] at %.4f°: %s", axis, angle, error)
         return []
@@ -267,6 +278,24 @@ def grain_boundary(structure, axis=(0, 0, 1), sigma: int | None = None,
         raise BoundaryError("vacuum must be between 0 and 100 Å")
 
     kinds = {p.plane: p.kind for p in planes_for(axis, float(angle))}
+    notes: list[str] = []
+    if sigma is not None and kinds.get(plane) != "Symmetric tilt":
+        # The same Σ has other angles (θ and 180° - θ about a two-fold axis, say), and a
+        # plane is often the symmetric tilt under one of them only: Σ11 (1 1 3) about
+        # [1 -1 0] is the symmetric tilt at 129.52°, the angle papers quote being 50.48°.
+        # A paper that names a plane for a Σ almost always means that boundary.
+        others = angles_for(structure, axis, int(sigma))
+        tables = [(other, {p.plane: p.kind for p in planes_for(axis, other)}) for other in others]
+        wanted = [(o, t) for o, t in tables if t.get(plane) == "Symmetric tilt"]
+        if not wanted and plane not in kinds:
+            wanted = [(o, t) for o, t in tables if plane in t]
+        for other, listed in wanted:
+            if abs(other - float(angle)) > 1e-6:
+                notes.append(f"({' '.join(map(str, plane))}) belongs to Σ{sigma} at "
+                             f"{other:.4f}°, so that angle was used instead of {angle:.4f}°; "
+                             "both describe the same misorientation.")  # fmt: skip
+                angle, kinds = other, listed
+                break
     generator = GrainBoundaryGenerator(_pymatgen(structure))
     caught: list[str] = []
     with warnings.catch_warnings(record=True) as raised:
@@ -299,6 +328,14 @@ def grain_boundary(structure, axis=(0, 0, 1), sigma: int | None = None,
         vacuum=float(vacuum),
         merged=merged,
     )
+    report.warnings.extend(notes)
+    if sigma is not None and report.sigma != int(sigma):
+        report.warnings.append(
+            f"The cell built repeats as Σ{report.sigma}, larger than a Σ{sigma} boundary "
+            "needs: with this plane the boundary is not the simple one. Check the plane "
+            "against the paper you follow; the symmetric tilt planes in the list give the "
+            "smallest cell."
+        )
     if merged:
         report.warnings.append(
             "Atoms that the two grains put on top of each other were merged. "

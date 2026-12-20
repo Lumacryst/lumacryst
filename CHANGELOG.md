@@ -88,6 +88,16 @@ version is 0, a minor bump may change behaviour.
 
 ### Fixed
 
+- **Build → Grain Boundary listed the wrong planes for an angle** (B18). pymatgen lists
+  the planes of a rotation in the opposite sense to the one it builds, so the plane
+  offered as the symmetric tilt was not one: Σ5 (2 1 0) chosen at 36.87° gave a Σ20
+  cell. The list now shows what is built (every listed symmetric tilt up to Σ11 about
+  [001], [1 -1 0] and [111] is checked by building it). A plane taken from a paper is
+  built at the angle of its Σ that makes it the symmetric tilt (Σ11 (1 1 3) about
+  [1 -1 0] at 129.52°, papers' 50.48°), and the report says so; a cell larger than its
+  Σ needs is pointed out. Found by the owner rebuilding Σ5(210), Σ9(221) and Σ11(113)
+  boundaries in fcc Fe.
+
 - MACE loads again from Help → Add-ons: PyTorch 2.16 removed what e3nn, which MACE
   uses, needs. MACE, CHGNet and ILMlip are now held below PyTorch 2.16 and share one
   copy; packages an earlier add-on brought are no longer pinned when the next one is
