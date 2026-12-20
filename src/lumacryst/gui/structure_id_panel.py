@@ -271,7 +271,7 @@ class StructureIdPanel(QDockWidget):
             return True
         # A large structure is matched behind a progress dialog that can be
         # cancelled; the step then finds the matching already done.
-        large = spec.id == "ptm" and len(main.data.structure) > BACKGROUND_ABOVE
+        large = spec.id in ("ptm", "fcc_faults") and len(main.data.structure) > BACKGROUND_ABOVE
         if large and not self._match_in_background(step):
             return False
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
@@ -307,6 +307,10 @@ class StructureIdPanel(QDockWidget):
         # matches again itself).
         atoms = self.main.data.structure.to_ase()
         kinds = tuple(step.kinds) or None
+        if step.method == "fcc_faults":
+            from lumacryst.analysis.structure_id import FAULT_TEMPLATES
+
+            kinds = FAULT_TEMPLATES
 
         def work(report):
             return ptm.classify(atoms, kinds=kinds, orientations=False,

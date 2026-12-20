@@ -2188,5 +2188,13 @@
  "Legend label": "Namn i förklaringen",
  "<b>Colour rules</b> (drawn over the colours above; a later rule over an earlier one)": "<b>Färgregler</b> (ritas över färgerna ovan; en senare regel går före en tidigare)",
  "A new rule; for example structure == 'other' for grain-boundary atoms after Analyze → Identify, or element == 'Mn'": "En ny regel; till exempel structure == 'other' för korngränsatomer efter Analysera → Identifiera, eller element == 'Mn'",
- "Draw the atoms that match in a colour of their own, over any other colouring, with a name in the legend; kept as a rule (View → Colour) that follows edits and frames": "Rita de matchande atomerna i en egen färg, över all annan färgning, med ett namn i förklaringen; sparas som en regel (Visa → Färg) som följer redigeringar och bildrutor"
+ "Draw the atoms that match in a colour of their own, over any other colouring, with a name in the legend; kept as a rule (View → Colour) that follows edits and frames": "Rita de matchande atomerna i en egen färg, över all annan färgning, med ett namn i förklaringen; sparas som en regel (Visa → Färg) som följer redigeringar och bildrutor",
+ "Choose a middle point…": "Välj en mellanpunkt…",
+ "Images before the middle": "Bilder före mellanpunkten",
+ "No Middle Point": "Ingen mellanpunkt",
+ "Through": "Via",
+ "A structure the path must pass through, such as a saddle point you know or have guessed. The path is interpolated from the start to it and from it to the end, and it becomes one of the images (the one to climb in a climbing-image NEB).": "En struktur som vägen måste passera, till exempel en känd eller gissad sadelpunkt. Vägen interpoleras från starten till den och från den till slutet, och den blir en av bilderna (den som klättrar i en climbing-image-NEB).",
+ "Double-click a tab to open a copy of it beside it": "Dubbelklicka på en flik för att öppna en kopia bredvid",
+ "How many of the images come before the middle point": "Hur många av bilderna som kommer före mellanpunkten",
+ "The path runs straight from one end to the other.": "Vägen går direkt från den ena änden till den andra."
 }

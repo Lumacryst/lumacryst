@@ -2188,5 +2188,13 @@
  "Legend label": "범례 이름",
  "<b>Colour rules</b> (drawn over the colours above; a later rule over an earlier one)": "<b>색 규칙</b> (위의 색 위에 그려지며, 나중 규칙이 앞 규칙보다 우선)",
  "A new rule; for example structure == 'other' for grain-boundary atoms after Analyze → Identify, or element == 'Mn'": "새 규칙. 예: 분석 → 식별 후 결정립계 원자에는 structure == 'other', 또는 element == 'Mn'",
- "Draw the atoms that match in a colour of their own, over any other colouring, with a name in the legend; kept as a rule (View → Colour) that follows edits and frames": "일치하는 원자를 다른 어떤 색보다 위에 고유한 색으로 그리고 범례에 이름을 표시합니다. 편집과 프레임을 따라가는 규칙(보기 → 색)으로 유지됩니다"
+ "Draw the atoms that match in a colour of their own, over any other colouring, with a name in the legend; kept as a rule (View → Colour) that follows edits and frames": "일치하는 원자를 다른 어떤 색보다 위에 고유한 색으로 그리고 범례에 이름을 표시합니다. 편집과 프레임을 따라가는 규칙(보기 → 색)으로 유지됩니다",
+ "Choose a middle point…": "중간점 선택…",
+ "Images before the middle": "중간점 앞의 이미지",
+ "No Middle Point": "중간점 없음",
+ "Through": "경유",
+ "A structure the path must pass through, such as a saddle point you know or have guessed. The path is interpolated from the start to it and from it to the end, and it becomes one of the images (the one to climb in a climbing-image NEB).": "경로가 반드시 지나야 하는 구조(알고 있거나 추정한 안장점 등). 경로는 시작점에서 이 구조까지, 이 구조에서 끝점까지 보간되며, 이 구조는 이미지 중 하나가 됩니다(climbing-image NEB에서 오르는 이미지).",
+ "Double-click a tab to open a copy of it beside it": "탭을 두 번 클릭하면 옆에 복사본이 열립니다",
+ "How many of the images come before the middle point": "중간점 앞에 오는 이미지 수",
+ "The path runs straight from one end to the other.": "경로가 한쪽 끝에서 다른 쪽 끝으로 곧장 이어집니다."
 }

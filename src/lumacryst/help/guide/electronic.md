@@ -23,7 +23,7 @@ relaxation with a built-in or machine-learned potential.
 | **Electronic → MAGMOM / +U** | Moments and DFT+U settings |
 | **Electronic → Other Codes** | Quantum ESPRESSO, LAMMPS, CASTEP, ABINIT, FHI-aims and more, saying what each file does *not* contain |
 | **Electronic → Job Script** | A SLURM or PBS script |
-| **Electronic → Interpolate a Path** | NEB images between two structures, linear or IDPP |
+| **Electronic → Interpolate a Path** | NEB images between two structures, linear or IDPP, optionally through a middle point such as a known saddle point |
 
 The same from a terminal: `lumacryst vasp-inputs POSCAR -o relax --task relax`.
 

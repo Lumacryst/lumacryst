@@ -5151,7 +5151,41 @@ class MainWindow(QMainWindow):
         bar.setVisible(False)
         bar.currentChanged.connect(self._switch_to)
         bar.tabCloseRequested.connect(self.close_tab)
+        bar.tabBarDoubleClicked.connect(self.duplicate_tab)
+        bar.setToolTip("Double-click a tab to open a copy of it beside it")
         return bar
+
+    def duplicate_tab(self, index: int | None = None) -> bool:
+        """Open a copy of a tab (by default the active one) as a new tab beside it: the
+        same structure, steps and history to undo, look and view, to take another way
+        from there. The copy is unsaved exactly when the original is."""
+        if index is None:
+            index = self.doc_tabs.currentIndex()
+        if not 0 <= index < self.doc_tabs.count():
+            return False
+        self._store_session()
+        original = self.doc_tabs.tabData(index)
+        if original is None or original.document is None:
+            return False
+        copy = original.document.duplicate()
+        title = f"{original.name} (copy)"
+        self.activate(copy, title, style=original.style, frame=copy.frame,
+                      camera=original.camera)  # fmt: skip
+        self.selection = set(original.selection)
+        self._selection_order = list(original.selection_order)
+        self.hidden = set(original.hidden)
+        self._session.used = set(original.used)
+        # unsaved when the original is: the copy holds whatever the original had not saved
+        self._clean = original.clean
+        here = self._tab_index(self._session)
+        if here != index + 1:
+            self.doc_tabs.blockSignals(True)
+            self.doc_tabs.moveTab(here, index + 1)
+            self.doc_tabs.blockSignals(False)
+        self._update_title()
+        self.refresh()
+        self.statusBar().showMessage(f"Opened a copy of {original.name}", 5000)
+        return True
 
     @property
     def sessions(self) -> list[Session]:

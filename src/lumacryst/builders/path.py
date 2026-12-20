@@ -63,11 +63,14 @@ class PathReport:
     closest: float = 0.0
     #: And what it was at the end points, for comparison.
     closest_at_ends: float = 0.0
+    #: Index in the chain of the structure the path was made to pass through, if any.
+    middle: int | None = None
     warnings: list[str] = field(default_factory=list)
 
     def summary(self) -> str:
+        through = f", through image {self.middle:02d}" if self.middle is not None else ""
         text = (
-            f"{self.images} images by {self.method}: path {self.length:.2f} Å, "
+            f"{self.images} images by {self.method}{through}: path {self.length:.2f} Å, "
             f"largest step {self.largest_step:.3f} Å, closest approach "
             f"{self.closest:.3f} Å"
         )
@@ -118,11 +121,67 @@ def _closest(atoms) -> float:
 
 
 def interpolate(start, end, images: int = DEFAULT_IMAGES, method: str = "idpp",
-                mic: bool = True, steps: int = 100):  # fmt: skip
+                mic: bool = True, steps: int = 100, middle=None,
+                before: int | None = None):  # fmt: skip
     """Images along a path between two structures. Returns ``(list[Atoms], PathReport)``.
 
     The list includes both end points, so ``images=5`` gives seven structures.
+
+    ``middle`` is a structure the path must pass through: a known or guessed saddle
+    point, or an intermediate. It becomes one of the images, and the path is
+    interpolated from the start to it and from it to the end, ``before`` images before
+    it (half of the rest, by default) and the others after. The report gives its index
+    (``report.middle``), which is the image to climb in a climbing-image NEB.
     """
+    if middle is None:
+        return _interpolate(start, end, images, method, mic)
+    if images < 1:
+        raise PathError("a path through a middle point needs at least one image: the middle")
+    rest = int(images) - 1
+    first_half = rest // 2 if before is None else int(before)
+    if not 0 <= first_half <= rest:
+        raise PathError(f"with {images} images, from 0 to {rest} can come before the middle")
+    second_half = rest - first_half
+    for label, other in (("the middle point", middle), ("the far end", end)):
+        _check_pair(_as_ase(start), _as_ase(other), label)
+    out, inn = _segment(start, middle, first_half, method, mic)
+    back, _ = _segment(middle, end, second_half, method, mic)
+    chain = out + back[1:]
+    report = _measure(chain, method)
+    report.middle = len(out) - 1
+    report.warnings.extend(inn.warnings)
+    return chain, report
+
+
+def _segment(first, last, images: int, method: str, mic: bool):
+    """One stretch of a path; ``images`` may be 0 (the two structures, side by side)."""
+    if images == 0:
+        a, b = _as_ase(first).copy(), _as_ase(last).copy()
+        return [a, b], PathReport(images=2, method=method)
+    return _interpolate(first, last, images, method, mic)
+
+
+def _check_pair(first, last, label: str = "the end points") -> None:
+    if len(first) != len(last):
+        raise PathError(
+            f"the start has {len(first)} atoms and {label} {len(last)}: a path needs them "
+            "to correspond atom for atom"
+        )
+    if first.get_chemical_symbols() != last.get_chemical_symbols():
+        raise PathError(
+            f"the start and {label} list different elements in different places. Match "
+            "the atoms first (Analyze → Compare Structures), then interpolate"
+        )
+    if np.linalg.matrix_rank(np.asarray(first.cell, float)) == 3 and not np.allclose(
+        np.asarray(first.cell, float), np.asarray(last.cell, float), atol=1e-3
+    ):
+        raise PathError(
+            f"the start and {label} have different cells. An NEB path needs one cell; "
+            "relax them in the same cell first"
+        )
+
+
+def _interpolate(start, end, images: int, method: str, mic: bool):
     from ase.mep import NEB
 
     if method not in METHODS:
@@ -133,23 +192,7 @@ def interpolate(start, end, images: int = DEFAULT_IMAGES, method: str = "idpp",
         raise PathError("more than 100 images is almost certainly a mistake")
     first = _as_ase(start).copy()
     last = _as_ase(end).copy()
-    if len(first) != len(last):
-        raise PathError(
-            f"the end points have {len(first)} and {len(last)} atoms: a path needs them "
-            "to correspond atom for atom"
-        )
-    if first.get_chemical_symbols() != last.get_chemical_symbols():
-        raise PathError(
-            "the end points list different elements in different places. Match the "
-            "atoms first (Analyze → Compare Structures), then interpolate"
-        )
-    if np.linalg.matrix_rank(np.asarray(first.cell, float)) == 3 and not np.allclose(
-        np.asarray(first.cell, float), np.asarray(last.cell, float), atol=1e-3
-    ):
-        raise PathError(
-            "the end points have different cells. An NEB path needs one cell; relax "
-            "both end points in the same cell first"
-        )
+    _check_pair(first, last)
 
     chain = [first] + [first.copy() for _ in range(int(images))] + [last]
     # the force method is set explicitly only to silence ASE's warning about its
@@ -182,8 +225,16 @@ def interpolate(start, end, images: int = DEFAULT_IMAGES, method: str = "idpp",
             )
         )
 
-    report = PathReport(images=len(chain), method=method)
+    return chain, _measure(chain, method)
+
+
+def _measure(chain, method: str) -> PathReport:
+    """Length, largest step and closest approach of a path, with a warning when atoms
+    come much closer along it than at its ends."""
     from itertools import pairwise
+
+    first, last = chain[0], chain[-1]
+    report = PathReport(images=len(chain), method=method)
 
     steps_between = [
         float(np.linalg.norm(b.get_positions() - a.get_positions(), axis=1).max())
@@ -208,7 +259,7 @@ def interpolate(start, end, images: int = DEFAULT_IMAGES, method: str = "idpp",
                 else "Even IDPP cannot fix an end-point pair that corresponds wrongly."
             )
         )
-    return chain, report
+    return report
 
 
 def moved_copy(structure, indices, vector):
