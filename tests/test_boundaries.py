@@ -264,6 +264,7 @@ def test_the_dialog_says_so_when_an_axis_has_no_sigma(window) -> None:
     dlg.u.setValue(0)
     dlg.v.setValue(0)
     dlg.w.setValue(0)
+    dlg.refill()  # the dialog waits for the axis to settle; do not wait here
     assert "cannot be" in dlg.preview.text()
     assert not dlg.buttons.buttons()[0].isEnabled()
     dlg.deleteLater()
@@ -274,3 +275,35 @@ def test_the_command_is_no_longer_a_placeholder() -> None:
 
     found = [c for c in standard_commands() if c.id == "build.grain_boundary"]
     assert found and not found[0].planned
+
+
+def test_the_dialog_finds_sigma9_and_sigma11_and_keeps_what_it_built(window, monkeypatch) -> None:
+    """[1 -1 0] lists Σ3, Σ9 and Σ11; a Σ opens on its symmetric tilt; a choice is
+    built once, after it settles, and going back to it builds nothing."""
+    from lumacryst.gui import boundary_dialog
+    from lumacryst.gui.boundary_dialog import BoundaryDialog
+
+    window.build_new("bulk", name="Fe", crystalstructure="fcc", a=3.45, cubic=True)
+    dlg = BoundaryDialog(window.data.structure, window)
+    dlg.u.setValue(1)
+    dlg.v.setValue(-1)
+    dlg.w.setValue(0)
+    dlg.expand.setValue(1)
+    dlg.refill()
+    labels = [dlg.sigmas.item(i).text() for i in range(dlg.sigmas.count())]
+    assert any(t.startswith("Σ9 ") for t in labels) and any(t.startswith("Σ11 ") for t in labels)
+
+    calls = []
+    real = boundary_dialog.grain_boundary
+    monkeypatch.setattr(boundary_dialog, "grain_boundary",
+                        lambda *a, **k: calls.append(k) or real(*a, **k))  # fmt: skip
+    row = next(i for i, t in enumerate(labels) if t.startswith("Σ11") and "129.52" in t)
+    dlg.sigmas.setCurrentRow(row)
+    assert dlg.planes.currentItem().text().startswith("(1 1 3)")
+    assert "Building" in dlg.preview.text() and not calls  # waits for the choice to settle
+    dlg._build()
+    assert len(calls) == 1 and "Σ11" in dlg.preview.text() and "88 atoms" in dlg.preview.text()
+    dlg.sigmas.setCurrentRow(0)
+    dlg.sigmas.setCurrentRow(row)  # back again: kept, not built a second time
+    assert len(calls) == 1 and "88 atoms" in dlg.preview.text()
+    dlg.deleteLater()

@@ -88,6 +88,12 @@ version is 0, a minor bump may change behaviour.
 
 ### Fixed
 
+- **Build → Grain Boundary is about ten times quicker** (B18). Each click spent about
+  2 s listing planes that had been listed before; the lists are kept, a choice is built
+  once it has settled (not for every row passed with the arrow keys or every digit of an
+  axis), and a boundary already built comes back at once. Measured here: a new choice
+  0.2 s (was 2 s), going back to one instant (was 2 s), a new axis 0.4 s (was 4.5 s).
+  A Σ now opens on its symmetric tilt plane, and the dialog shows the report's notes.
 - **Build → Grain Boundary listed the wrong planes for an angle** (B18). pymatgen lists
   the planes of a rotation in the opposite sense to the one it builds, so the plane
   offered as the symmetric tilt was not one: Σ5 (2 1 0) chosen at 36.87° gave a Σ20
