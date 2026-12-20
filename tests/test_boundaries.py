@@ -59,7 +59,56 @@ def test_planes_are_classified_by_kind(copper) -> None:
     angle = angles_for(copper, (0, 0, 1), 5)[0]
     kinds = {p.plane: p.kind for p in planes_for((0, 0, 1), angle)}
     assert kinds[(0, 0, 1)] == "Twist"
-    assert kinds[(1, -2, 0)] == "Symmetric tilt"
+    assert kinds[(1, 2, 0)] == "Symmetric tilt"
+
+
+@pytest.mark.parametrize("axis", [(0, 0, 1), (1, -1, 0), (1, 1, 1)])
+def test_every_listed_symmetric_tilt_builds_its_own_sigma(copper, axis) -> None:
+    """The list shows what is built: each symmetric tilt plane offered for a Σ gives a
+    cell of that Σ (pymatgen lists planes for the opposite sense of rotation)."""
+    for entry in sigma_values(copper, axis, cutoff=11):
+        for angle in entry.angles:
+            planes = [p.plane for p in planes_for(axis, angle) if p.kind == "Symmetric tilt"]
+            for plane in planes[:2]:
+                if axis == (1, 1, 1) and entry.sigma == 3:
+                    continue  # pymatgen's conventional-cell Σ3 tilt is a doubled cell
+                _atoms, report = grain_boundary(copper, axis, angle=angle, plane=plane,
+                                                expand_times=1)  # fmt: skip
+                assert report.sigma == entry.sigma, (axis, entry.sigma, angle, plane)
+
+
+@pytest.mark.parametrize(
+    ("axis", "sigma", "angle", "plane", "atoms", "corrected"),
+    [
+        ((0, 0, 1), 5, 53.1301, (2, 1, 0), 36, False),
+        ((1, -1, 0), 9, 38.9424, (2, 2, 1), 68, False),
+        ((1, -1, 0), 11, 50.4788, (1, 1, 3), 88, True),
+    ],
+)
+def test_the_austenite_boundaries_of_the_literature(axis, sigma, angle, plane, atoms,
+                                                    corrected) -> None:  # fmt: skip
+    """Σ5(210)[001], Σ9(221)[1-10] and Σ11(113)[1-10] in fcc Fe, as a user keys them in
+    from a paper: the Σ and the smallest cell, whichever of the Σ's angles is typed."""
+    fe = Structure.from_ase(bulk("Fe", "fcc", a=3.45, cubic=True))
+    built, report = grain_boundary(fe, axis, sigma=sigma, angle=angle, plane=plane,
+                                   expand_times=1)  # fmt: skip
+    assert report.sigma == sigma and report.kind == "Symmetric tilt"
+    assert len(built) == atoms
+    assert any("instead of" in w for w in report.warnings) == corrected
+    assert not any("larger than" in w for w in report.warnings)
+
+
+def test_a_plane_that_is_not_the_simple_boundary_says_so(copper) -> None:
+    _atoms, report = grain_boundary(copper, (0, 0, 1), angle=36.8699, sigma=5, plane=(3, 4, 0),
+                                    expand_times=1)  # fmt: skip
+    assert report.sigma != 5 and any("larger than" in w for w in report.warnings)
+
+
+def test_a_plane_names_its_family() -> None:
+    from lumacryst.builders.boundaries import Plane
+
+    assert Plane((1, 1, -3), "Symmetric tilt").describe().startswith("(1 1 -3), a {1 1 3} plane")
+    assert Plane((2, 1, 0), "Symmetric tilt").describe() == "(2 1 0) — symmetric tilt"
 
 
 def test_a_molecule_has_no_lattice_to_rotate() -> None:
