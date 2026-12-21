@@ -102,6 +102,8 @@ from lumacryst.visual.build import (
 from lumacryst.visual.elements import COLOR_SCHEMES
 
 log = logging.getLogger(__name__)
+#: How long the mouse rests on an atom before the status bar names it (in ms).
+HOVER_MS = 500
 
 MAX_ATOMS_FOR_SYMMETRY = 3000
 #: How often the window looks at a trajectory scan still running (ms). Often
@@ -290,6 +292,13 @@ class MainWindow(QMainWindow):
         self.doc_tabs = self._build_doc_tabs(central)
         col.addWidget(self.doc_tabs)
         col.addWidget(self.canvas, 1)
+        # what the window shows when no structure is open (gui.welcome)
+        from lumacryst.gui.welcome import WelcomePage
+
+        self._welcome_forced = False
+        self.welcome = WelcomePage(self)
+        self.welcome.hide()
+        col.addWidget(self.welcome, 1)
         from lumacryst.gui.timeline import Timeline
 
         self.timeline = Timeline(central)
@@ -308,7 +317,21 @@ class MainWindow(QMainWindow):
         self.renderer.add_event_handler(self._on_pointer, "pointer_down", "pointer_up")
         self.renderer.add_event_handler(self._on_key, "key_down")
         self.renderer.add_event_handler(self._on_move, "pointer_move")
+        self.renderer.add_event_handler(self._on_double, "double_click")
+        self.renderer.add_event_handler(self._on_wheel, "wheel")
+        self.renderer.add_event_handler(lambda _e: self._end_hover(), "pointer_leave")
+        # the atom under a resting mouse, in the status bar (_hover)
+        self._hover_point: tuple[float, float] | None = None
+        self._hover_text = ""
+        self._hover_timer = QTimer(self)
+        self._hover_timer.setSingleShot(True)
+        self._hover_timer.setInterval(HOVER_MS)
+        self._hover_timer.timeout.connect(self._hover)
         self.canvas.request_draw(self._draw)
+        # view commands glide to the new view instead of jumping (gui.camera_glide)
+        from lumacryst.gui.camera_glide import Glide
+
+        self.glide = Glide(self)
 
         self._build_menus()
         self.show_menu_bar(self.menu_bar_wanted(), remember=False)
@@ -346,6 +369,10 @@ class MainWindow(QMainWindow):
         from lumacryst.gui.showcase import Showcase
 
         self.showcase = Showcase(self)
+        # a note in the corner when a long background job ends (gui.toasts)
+        from lumacryst.gui.toasts import Toasts
+
+        self.toasts = Toasts(self)
         self._job_clock = QTimer(self)  # the elapsed time of a search, once a second
         self._job_clock.setInterval(1000)
         self._job_clock.timeout.connect(self._show_job)
@@ -378,6 +405,7 @@ class MainWindow(QMainWindow):
             self.statusBar().addPermanentWidget(QLabel("Safe mode"))
         self.update_commands()
         self._draw_empty()  # the canvas starts in the colour the user chose
+        self._sync_welcome()
 
     # ------------------------------------------------------------------ document
     @property
@@ -813,6 +841,7 @@ class MainWindow(QMainWindow):
         if session in self._jobs:
             return None
         job = RelaxJob(self.data.structure, settings, self)
+        job.started_at = time.monotonic()
         job.progressed.connect(self._relax_progressed)
         job.moved.connect(self._relax_moved)
         job.done.connect(self._relax_done)
@@ -915,6 +944,10 @@ class MainWindow(QMainWindow):
             15000,
         )
         self._after_job(showing)
+        self.notify("Relaxation finished",
+                    f"{name}: {how} in {report.steps} steps; largest force "
+                    f"{report.max_force_after:.3f} eV/Å",
+                    lambda: self.show_session(session), "Show", started=_started(job))  # fmt: skip
 
     def _relax_failed(self, job, why: str) -> None:
         record = self._end_job(job)
@@ -926,6 +959,9 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Quick Relax", why)
         else:
             self.statusBar().showMessage(f"{record.session.title}: {why}", 15000)
+            session = record.session
+            self.notify("Relaxation failed", f"{session.title}: {why.splitlines()[-1]}",
+                        lambda: self.show_session(session), "Show", failed=True)  # fmt: skip
 
     def _after_job(self, showing: bool) -> None:
         self._show_job()
@@ -1182,6 +1218,7 @@ class MainWindow(QMainWindow):
         if session in self._sqs_jobs:
             return None
         job = SqsJob(self.data.structure, settings, self)
+        job.started_at = time.monotonic()
         job.progressed.connect(self._sqs_progressed)
         job.done.connect(self._sqs_done)
         job.failed.connect(self._sqs_failed)
@@ -1252,6 +1289,15 @@ class MainWindow(QMainWindow):
         if session is self._session:
             self.show_sqs_results()
 
+        def show():
+            if self.show_session(session):
+                self.show_sqs_results()
+
+        self.notify("SQS search finished",
+                    f"{session.title}: {len(candidates)} candidate(s); the best matches "
+                    f"{best.matched} of {len(best.deviations)} orbits",
+                    show, "Show Candidates", started=_started(job))  # fmt: skip
+
     def _sqs_failed(self, job, why: str) -> None:
         session = self._sqs_ended(job)
         if session is None:
@@ -1260,6 +1306,8 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Special Quasirandom Structure", why)
         else:
             self.statusBar().showMessage(f"{session.title}: {why.splitlines()[-1]}", 15000)
+            self.notify("SQS search failed", f"{session.title}: {why.splitlines()[-1]}",
+                        lambda: self.show_session(session), "Show", failed=True)  # fmt: skip
 
     def stop_sqs(self) -> None:
         """Stop the search of the showing tab; what it has found so far is kept."""
@@ -1657,15 +1705,67 @@ class MainWindow(QMainWindow):
 
     def reset_view(self) -> None:
         """Frame the structure again. In a split view only the active pane goes back
-        to the direction it started with; the other panes stay as they are."""
+        to the direction it started with; the other panes stay as they are. The view
+        glides there (gui.camera_glide)."""
         if self.layout_name == "single" or not self.pane_cameras:
-            self.refresh(reset_camera=True)
+            self.glide.move(self.camera, lambda: self.refresh(reset_camera=True))
             return
         self.refresh()
         spec = self._pane_spec(self.active_pane, self.active_projection())
         if spec is not None:
-            fit_camera(self.active_camera, spec)
+            self.glide.move(self.active_camera, lambda: fit_camera(self.active_camera, spec))
         self.canvas.request_draw()
+
+    def centre_on(self, point) -> bool:
+        """Turn the view about ``point`` (Cartesian, Å) from now on, and glide so that
+        it is in the middle of the view; the direction and the zoom are kept.
+        Double-clicking an atom does this; Reset View goes back."""
+        from lumacryst.gui.camera_glide import distance_factor, rotate
+
+        if self.data is None:
+            return False
+        camera = self.active_camera
+        point = np.asarray(point, float)
+
+        def change():
+            state = dict(camera.get_state())
+            d = distance_factor(float(state.get("fov", 0.0)))
+            d *= 0.5 * (float(state["width"]) + float(state["height"]))
+            state["position"] = point + rotate(state["rotation"], (0.0, 0.0, d))
+            camera.set_state(state)
+
+        self.glide.move(camera, change)
+        self.canvas.request_draw()
+        return True
+
+    def centre_on_selection(self) -> bool:
+        """View → Centre on Selection: the middle of the selected atoms (the images
+        that were clicked, for atoms picked in the view)."""
+        if self.data is None or not self.selection:
+            return False
+        s = self.data.structure
+        points = []
+        for i in sorted(self.selection):
+            points.extend(self._picked.get(i) or [s.positions[i]])
+        return self.centre_on(np.mean(np.asarray(points, float), axis=0))
+
+    def _on_double(self, event) -> None:
+        """Double-click an atom to centre the view on it (the image that was clicked)."""
+        if self.data is None or getattr(event, "button", 1) != 1 or self._manip is not None:
+            return
+        if self.region_mode is not None or self.measuring:
+            return
+        info = self.renderer.get_pick_info((event.x, event.y))
+        hit = self.graph.pick(info)
+        if not hit or hit[0] != "atom":
+            return
+        point = self.graph.pick_position(info)
+        if point is None:
+            point = self.data.structure.positions[hit[1]]
+        self.centre_on(point)
+
+    def _on_wheel(self, _event) -> None:
+        self.glide.stop()  # zooming during a glide goes on from the view on screen
 
     # ------------------------------------------------------------------ files
     def open_dialog(self) -> None:
@@ -2363,6 +2463,14 @@ class MainWindow(QMainWindow):
             f"The structure turns after {self.showcase.seconds():.0f} s without input"
             if on else "The idle showcase is off", 5000)  # fmt: skip
 
+    def set_smooth_camera(self, on: bool) -> None:
+        """View → Smooth Camera Moves (gui.camera_glide). Remembered."""
+        from lumacryst.gui import camera_glide
+
+        camera_glide.set_enabled(on)
+        if not on:
+            self.glide.finish()
+
     def showcase_now(self) -> bool:
         """Render → Showcase Now: start the showcase at once, for a talk or a stand.
         Moving the mouse stops it."""
@@ -2466,6 +2574,7 @@ class MainWindow(QMainWindow):
         onto the camera and changes as it moves) and safe to write to a file."""
         from lumacryst.visual.build import json_ready
 
+        self.glide.finish()
         return json_ready(dict(self.active_camera.get_state()))
 
     def restore_camera(self, state) -> bool:
@@ -3192,6 +3301,7 @@ class MainWindow(QMainWindow):
         self._mark_clean()
         if self._session is not None:
             self._autosave.forget(str(id(self._session)))
+        self.keep_thumbnail()  # its picture on the welcome page
         self.statusBar().showMessage(f"Saved {saved.name}", 4000)
         return True
 
@@ -3271,6 +3381,8 @@ class MainWindow(QMainWindow):
         if not self.maybe_discard_all():
             event.ignore()
             return
+        self.keep_thumbnail()
+        self.toasts.clear()
         self._autosave_timer.stop()
         self._autosave_soon.stop()
         self._autosave.close()  # a clean exit: nothing to recover next time (R31)
@@ -3488,6 +3600,64 @@ class MainWindow(QMainWindow):
 
         return bool(is_dark(self.style_.background))
 
+    def _picture_scene(self, white: bool = False):
+        """What is in the view, as a scene to render again: hidden atoms stay hidden,
+        and the surface and the dislocation lines drawn over the structure are part of
+        the picture. ``white``: on white, whatever the canvas is."""
+        style = self.style_
+        if white:
+            style = replace(style, background=(1.0, 1.0, 1.0, 1.0), background_mode="white",
+                            background_top_mode="none")  # fmt: skip
+        rs = build_scene(self.data, style, None, None, self.hidden, reference=self.reference)
+        surface, tubes = self._surface_batch(), self._dislocation_batch()
+        if surface is not None:
+            rs.meshes.append(surface)
+        if tubes is not None:
+            rs.cylinders.append(tubes)
+        return rs, style
+
+    def picture(self, scale: float = 2, transparent: bool = False, crop=None,
+                scene=None) -> np.ndarray:  # fmt: skip
+        """The view rendered again at ``scale`` times its size, as an (H, W, 4) uint8
+        array: what Export Image saves and Copy Picture puts on the clipboard."""
+        self.glide.finish()  # the view it is going to, not a frame on the way
+        w, h = self.canvas.get_logical_size()
+        size = (max(16, int(w * scale)), max(16, int(h * scale)))
+        rs, style = scene if scene is not None else self._picture_scene()
+        img = render_image(rs, size=size, camera_state=self.active_camera.get_state(),
+                           transparent=transparent, style=style)  # fmt: skip
+        if crop is not None:
+            from lumacryst.visual.region import crop_image
+
+            img = crop_image(img, crop)
+        return img
+
+    def copy_picture(self, scale: float = 2) -> bool:
+        """Home → Copy Picture (Ctrl+Shift+C): the view on the clipboard, twice the size
+        of the window so it stays sharp on a slide. Paste it into PowerPoint, Word,
+        Teams or an e-mail; Export Image is for a file, a transparent background or
+        another size."""
+        from PySide6.QtGui import QImage
+
+        if self.data is None:
+            return False
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            img = np.ascontiguousarray(self.picture(scale))
+        except Exception as e:  # a failed render must not take the window down
+            log.warning("could not copy the picture", exc_info=True)
+            QApplication.restoreOverrideCursor()
+            self.statusBar().showMessage(f"Could not copy the picture: {e}", 8000)
+            return False
+        QApplication.restoreOverrideCursor()
+        height, width = img.shape[:2]
+        image = QImage(img.data, width, height, 4 * width, QImage.Format.Format_RGBA8888)
+        QGuiApplication.clipboard().setImage(image.copy())  # copy: img goes away
+        self.statusBar().showMessage(
+            f"Picture of the view on the clipboard ({width} × {height}); paste it with "
+            "Ctrl+V", 6000)  # fmt: skip
+        return True
+
     def export_image(
         self, path: str | Path, scale: int = 2, transparent: bool = False,
         vector: bool | None = None, white_background: bool = False, crop=None,
@@ -3509,19 +3679,7 @@ class MainWindow(QMainWindow):
 
         path = Path(path)
         w, h = self.canvas.get_logical_size()
-        size = (max(16, int(w * scale)), max(16, int(h * scale)))
-        style = self.style_
-        if white_background and not transparent:
-            style = replace(style, background=(1.0, 1.0, 1.0, 1.0), background_mode="white",
-                            background_top_mode="none")  # fmt: skip
-        # what is in the view: hidden atoms stay hidden, and the surface and the
-        # dislocation lines drawn over the structure are part of the picture
-        rs = build_scene(self.data, style, None, None, self.hidden, reference=self.reference)
-        surface, tubes = self._surface_batch(), self._dislocation_batch()
-        if surface is not None:
-            rs.meshes.append(surface)
-        if tubes is not None:
-            rs.cylinders.append(tubes)
+        rs, style = self._picture_scene(white_background and not transparent)
         suffix = path.suffix.lower()
         if vector is None:
             vector = suffix in vector_art.FORMATS
@@ -3539,12 +3697,7 @@ class MainWindow(QMainWindow):
             if not warnings:
                 self.statusBar().showMessage(f"Saved {path.name} as vector art", 6000)
             return path
-        img = render_image(rs, size=size, camera_state=self.active_camera.get_state(),
-                           transparent=transparent, style=style)  # fmt: skip
-        if crop is not None:
-            from lumacryst.visual.region import crop_image
-
-            img = crop_image(img, crop)
+        img = self.picture(scale, transparent, crop=crop, scene=(rs, style))
         save_picture(img, path, dpi=72.0 * scale)
         height, width = img.shape[:2]
         self.statusBar().showMessage(f"Saved {path.name} ({width} × {height})", 6000)
@@ -3855,6 +4008,46 @@ class MainWindow(QMainWindow):
     def pick_atom(self, x: float, y: float) -> int | None:
         return self.graph.atom_from_pick(self.renderer.get_pick_info((x, y)))
 
+    # -------------------------------------------------------------- hover
+    def _hover_at(self, event) -> None:
+        """The mouse moved: look at what is under it once it has rested for
+        HOVER_MS. Nothing is picked while it moves, or while a button is held (the
+        view is being turned), so turning stays as fast as before."""
+        busy = (getattr(event, "buttons", None) or self._region is not None
+                or self._manip is not None or self.data is None)  # fmt: skip
+        if busy:
+            self._end_hover()
+            return
+        self._hover_point = (float(event.x), float(event.y))
+        self._hover_timer.start()  # starts again on every move
+
+    def _hover(self) -> None:
+        """The mouse has rested: name the atom under it in the status bar."""
+        from lumacryst.analysis.atom_summary import describe
+
+        point, text = self._hover_point, ""
+        if point is not None and self.data is not None and self.data.structure is not None:
+            try:
+                atom = self.pick_atom(*point)
+            except Exception:  # picking must never break the view
+                log.debug("hover pick failed", exc_info=True)
+                atom = None
+            if atom is not None:
+                text = describe(self.data, atom)
+        if text:
+            self._hover_text = text
+            self.statusBar().showMessage(text)
+        else:
+            self._end_hover(keep_point=True)
+
+    def _end_hover(self, keep_point: bool = False) -> None:
+        self._hover_timer.stop()
+        if not keep_point:
+            self._hover_point = None
+        if self._hover_text and self.statusBar().currentMessage() == self._hover_text:
+            self.statusBar().clearMessage()
+        self._hover_text = ""
+
     def _on_pointer(self, event) -> None:
         if self.region_mode is not None and self.data is not None:
             if event.type == "pointer_down" and event.button == 1:
@@ -3864,6 +4057,7 @@ class MainWindow(QMainWindow):
                 self.end_region()
                 return
         if event.type == "pointer_down":
+            self.glide.stop()  # a press during a glide: the drag goes on from here
             # Press in a pane to drive that pane. set_active_pane existed and was
             # never called from anywhere, so a split view turned as one: the
             # controller stayed on whichever camera it was first given.
@@ -4055,6 +4249,7 @@ class MainWindow(QMainWindow):
             menu.addSeparator()
             menu.addActions([A["analyze.info"], A["analyze.measure"]])
             menu.addAction(iconset.icon("clipboard-copy"), "Copy Coordinates", self.copy_selection)
+            menu.addAction(A["view.centre_selection"])
             menu.addSeparator()
             menu.addActions([A["select.same_element"], A["select.invert"], A["select.clear"]])
             menu.addSeparator()
@@ -4065,9 +4260,8 @@ class MainWindow(QMainWindow):
             menu.addSeparator()
             menu.addAction(A["edit.delete"])
         else:
-            menu.addActions(
-                [A["select.all"], A["view.reset"], A["file.export_image"], A["render.pathtrace"]]
-            )
+            menu.addActions([A["select.all"], A["view.reset"], A["file.export_image"],
+                             A["file.copy_image"], A["render.pathtrace"]])  # fmt: skip
             menu.addMenu(self.view_menu(menu))
             if self.hidden:
                 menu.addAction(A["select.show_all"])
@@ -4950,6 +5144,7 @@ class MainWindow(QMainWindow):
     def _on_key(self, event) -> None:
         """Keys pressed in the view go to the live session that is open, so the
         arrows and Enter work without first clicking back into the panel."""
+        self.glide.finish()
         panel = self._live()
         if panel is not None and not self.measuring:
             panel.handle_key(event.key)
@@ -5069,6 +5264,7 @@ class MainWindow(QMainWindow):
                            np.full(len(numbers), -1), role="preview")  # fmt: skip
 
     def _on_move(self, event) -> None:
+        self._hover_at(event)
         if self._region is not None:
             self.extend_region(event.x, event.y)
             return
@@ -5110,6 +5306,8 @@ class MainWindow(QMainWindow):
             self.doc_tabs.setCurrentIndex(i)
             self.doc_tabs.blockSignals(False)
             self.doc_tabs.setVisible(True)
+        self._welcome_forced = False
+        self._sync_welcome()  # the view takes the welcome page's place
         self.timeline.set_playing(False)
         # A new document gets to be told again what cannot be drawn for it; see
         # _show_scene_warnings for why this is not once per session.
@@ -5238,6 +5436,83 @@ class MainWindow(QMainWindow):
         self._store_session()
         return [self.doc_tabs.tabData(i) for i in range(self.doc_tabs.count())]
 
+    # -------------------------------------------------------------- welcome page
+    def _sync_welcome(self) -> None:
+        """The welcome page in the view's place when no structure is open (and it is
+        wanted), or after Help → Welcome Page; the view otherwise."""
+        from lumacryst.gui import welcome
+
+        wanted = welcome.enabled() and (self._session is None or self._welcome_forced)
+        if wanted:
+            self.welcome.refresh()
+        if wanted == (not self.welcome.isHidden()):
+            return
+        if wanted:
+            self.canvas.hide()
+            self.welcome.show()
+        else:
+            self.welcome.hide()
+            self.canvas.show()
+            layout = self.centralWidget().layout() if self.centralWidget() else None
+            if layout is not None:
+                layout.activate()  # the view has its size before anything is drawn
+            self.canvas.request_draw()
+
+    def show_welcome(self) -> None:
+        """Help → Welcome Page: recent files, examples and what is new; also while a
+        structure is open, until a tab or Back to the Structure is chosen."""
+        from lumacryst.gui import welcome
+
+        welcome.set_enabled(True)
+        self._welcome_forced = True
+        self._sync_welcome()
+
+    def hide_welcome(self) -> None:
+        self._welcome_forced = False
+        if self._session is None:
+            from lumacryst.gui import welcome
+
+            if welcome.enabled():
+                return  # nothing open: the page is what there is to see
+        self.welcome.hide()
+        self.canvas.show()
+        self.canvas.request_draw()
+
+    def keep_thumbnail(self) -> Path | None:
+        """Keep a small picture of the view for the welcome page, under the file the
+        tab came from (a project, or the structure file it was opened from). Read back
+        from the frame already drawn: nothing is rendered again."""
+        from lumacryst.core import recent
+
+        if self.data is None or self.canvas.isHidden():
+            return None
+        source = self.project_path or getattr(self.data, "source", None)
+        if not source:
+            return None
+        try:
+            frame = self.renderer.snapshot()
+        except Exception:  # a picture for the welcome page is never worth an error
+            log.debug("no picture of the view", exc_info=True)
+            return None
+        return recent.save_thumbnail(source, frame)
+
+    def notify(self, title: str, text: str = "", action=None, label: str = "Show",
+               failed: bool = False, started: float | None = None):  # fmt: skip
+        """A note in the corner that a background job has ended (gui.toasts), with a
+        button that runs ``action``. ``started`` (time.monotonic() at the start): a
+        job that took only a few seconds while the window was active gets none."""
+        return self.toasts.show(title, text, action, label, failed, started)
+
+    def show_session(self, session) -> bool:
+        """Bring a tab to the front (a finished job's Show button). False when the
+        tab has been closed since."""
+        index = self._tab_index(session)
+        if index < 0:
+            self.statusBar().showMessage("That tab has been closed", 5000)
+            return False
+        self.doc_tabs.setCurrentIndex(index)
+        return True
+
     def _tab_index(self, session: Session | None) -> int:
         for i in range(self.doc_tabs.count()):
             if self.doc_tabs.tabData(i) is session:
@@ -5246,6 +5521,7 @@ class MainWindow(QMainWindow):
 
     def _store_session(self) -> None:
         """Copy the window's live state into the active tab."""
+        self.glide.finish()  # the view it was going to, not a frame on the way
         s = self._session
         if s is None:
             return
@@ -5276,6 +5552,9 @@ class MainWindow(QMainWindow):
             if self.document is not None or self.doc_tabs.isVisible():
                 self._show_nothing()
             return
+        if self._welcome_forced:  # Help → Welcome Page, then a tab was chosen
+            self._welcome_forced = False
+            self._sync_welcome()
         if session is self._session:
             return
         self._store_session()
@@ -5348,6 +5627,7 @@ class MainWindow(QMainWindow):
         self.set_layout("single")  # no structure, no split: the next one starts plain
         self._draw_empty()  # the canvas keeps the colour the user chose
         self.doc_tabs.setVisible(False)
+        self._sync_welcome()
         self._update_title()
         self.status_label.setText("Open a structure file (Ctrl+O) or drop one here.")
         self.selection_label.setText(self._selection_summary())
@@ -5362,10 +5642,13 @@ class MainWindow(QMainWindow):
             index = self.doc_tabs.currentIndex()
         if index < 0:
             return False
-        if index != self.doc_tabs.currentIndex():
+        shown = index == self.doc_tabs.currentIndex()
+        if not shown:
             self.doc_tabs.setCurrentIndex(index)  # so the question shows that structure
         if not self.maybe_discard():
             return False
+        if shown:
+            self.keep_thumbnail()  # how it was left, for the welcome page
         self._drop_job(self._session)
         if self._session is not None:
             self._autosave.forget(str(id(self._session)))
@@ -5951,7 +6234,9 @@ class MainWindow(QMainWindow):
         rs = build_scene(self.data, self.style_)
         spec = replace(rs.camera, view_dir=tuple(-direction),
                        up=tuple(up / np.linalg.norm(up)))  # fmt: skip
-        fit_camera(self.active_camera, replace(spec, projection=self.active_projection()))
+        spec = replace(spec, projection=self.active_projection())
+        camera = self.active_camera
+        self.glide.move(camera, lambda: fit_camera(camera, spec))  # glides there
         self.canvas.request_draw()
         return True
 
@@ -6086,6 +6371,10 @@ class MainWindow(QMainWindow):
         r.bind("select.box", lambda on: self.set_region_mode("box", on))
         r.bind("select.lasso", lambda on: self.set_region_mode("lasso", on))
         r.bind("view.reset", self.reset_view)
+        r.bind("view.centre_selection", self.centre_on_selection)
+        r.bind("view.smooth_camera", self.set_smooth_camera)
+        r.bind("file.copy_image", self.copy_picture)
+        r.bind("help.welcome", self.show_welcome)
         r.bind("help.report_bug", self.report_bug)
         for mode in STYLES:
             r.bind(f"view.style.{mode}", lambda _c=True, m=mode: self.set_style(mode=m))
@@ -6487,6 +6776,13 @@ class MainWindow(QMainWindow):
     def _sync_checks(self) -> None:
         if not hasattr(self, "actions"):
             return
+        if "view.smooth_camera" in self.actions:
+            from lumacryst.gui import camera_glide
+
+            action = self.actions["view.smooth_camera"]
+            action.blockSignals(True)
+            action.setChecked(camera_glide.enabled())
+            action.blockSignals(False)
         if "render.showcase" in self.actions:
             from lumacryst.gui.showcase import Showcase
 
@@ -6541,6 +6837,7 @@ class MainWindow(QMainWindow):
                 A["file.export_structure"],
                 A["file.export_python"],
                 A["file.export_image"],
+                A["file.copy_image"],
                 A["render.pathtrace"],
             ]
         )
@@ -6586,6 +6883,7 @@ class MainWindow(QMainWindow):
         h = mb.addMenu("&Help")
         h.addAction(A["help.guide"])
         h.addAction(A["help.tutorials"])
+        h.addAction(A["help.welcome"])
         h.addSeparator()
         h.addAction(A["help.report_bug"])
         h.addAction(self._plain_action("Copy &System Information", self.copy_system_info))
@@ -6648,6 +6946,12 @@ def snapshot_widget(window: MainWindow) -> np.ndarray:
 
 #: Settings key: show the menu bar (off by default, except on macOS).
 MENU_BAR_SETTING = "window/menu_bar"
+
+
+def _started(job) -> float | None:
+    """When a background job began (time.monotonic()), if it was noted."""
+    value = getattr(job, "started_at", None)
+    return float(value) if isinstance(value, (int, float)) else None
 
 
 class _JobRecord:

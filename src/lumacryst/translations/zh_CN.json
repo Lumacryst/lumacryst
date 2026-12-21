@@ -2201,5 +2201,21 @@
  "Showcase Now": "立即展示",
  "Showcase When Idle": "空闲时展示",
  "Start the showcase at once, for a talk or a stand; move the mouse to stop": "立即开始展示，用于报告或展台；移动鼠标即可停止",
- "When the window is left alone for 20 s, the structure turns slowly and captions name what is in it, its notable atoms highlighted; the mouse or a key stops it and puts the view back": "窗口闲置 20 秒后，结构缓慢旋转，字幕说明其中的内容并突出显示值得注意的原子；移动鼠标或按键即可停止并恢复视图"
+ "When the window is left alone for 20 s, the structure turns slowly and captions name what is in it, its notable atoms highlighted; the mouse or a key stops it and puts the view back": "窗口闲置 20 秒后，结构缓慢旋转，字幕说明其中的内容并突出显示值得注意的原子；移动鼠标或按键即可停止并恢复视图",
+ "Back to the Structure": "返回结构",
+ "Centre on Selection": "以所选为中心",
+ "Clear List": "清除列表",
+ "Copy Picture": "复制图像",
+ "Dismiss": "关闭",
+ "More Examples and Tutorials…": "更多示例和教程…",
+ "Remove from List": "从列表中移除",
+ "Smooth Camera Moves": "平滑相机移动",
+ "Welcome Page": "欢迎页",
+ "could not copy the picture": "无法复制图像",
+ "Put a picture of the view on the clipboard, to paste into slides, a document or an e-mail": "将视图的图像放到剪贴板，以粘贴到幻灯片、文档或电子邮件中",
+ "Recent files, examples and what is new, shown when no structure is open": "最近的文件、示例和新功能，在没有打开结构时显示",
+ "Show this page when no structure is open": "没有打开结构时显示此页",
+ "Turn the view about the selected atoms (double-click an atom does the same; Reset View goes back)": "围绕所选原子旋转视图（双击原子效果相同；“重置视图”可恢复）",
+ "View commands glide to the new view instead of jumping to it": "视图命令平滑过渡到新视图，而不是直接跳转",
+ "could not open the result of a finished job": "无法打开已完成任务的结果"
 }

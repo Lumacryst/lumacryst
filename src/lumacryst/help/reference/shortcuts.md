@@ -39,6 +39,7 @@ With atoms selected, **G** moves them and **R** turns them with the mouse (no bu
 | **Ctrl+Z** | Undo | Home | Undo the last change |
 | **Ctrl+`** | Python Console | View | Work on the open structure with ASE, pymatgen and NumPy (O01) |
 | **Shift+H** | Show All | Home | Show hidden atoms again |
+| **Ctrl+Shift+C** | Copy Picture | Home | Put a picture of the view on the clipboard, to paste into slides, a document or an e-mail |
 | **Ctrl+Shift+P** | Pipeline | View | The steps behind this structure: switch off, reorder, edit or remove them, and walk the history (O02) |
 | **Ctrl+Shift+S** | Save As | Home | Save under a new name |
 | **Ctrl+Shift+Z** | Redo | Home | Redo |

@@ -40,6 +40,20 @@ trajectory, volumetric data or calculation results.
 does, in English or in the language you chose. Press Enter to run the highlighted
 one. Unavailable tools are listed too, with the reason.
 
+## The welcome page
+
+With no structure open, the window shows the welcome page instead of an empty view:
+
+- **Recent Files**, each with a picture of how it looked when you last saved or
+  closed it. Click one to open it; right-click it to remove it from the list.
+- **Examples** to open with one click, and *More Examples and Tutorials* for the rest.
+- **What's New**: the main changes in this version, each with a link to the tool.
+
+It goes when a structure opens and comes back when the last tab is closed.
+**Home → Welcome Page** shows it at any time, also with structures open (*Back to the
+Structure* returns). Untick *Show this page when no structure is open* for a plain
+view instead.
+
 ## Tabs of structures
 
 Every file you open and every structure you build gets a tab of its own, with its
@@ -56,6 +70,19 @@ structure behind them while they are open.
 
 A new file opens on the ribbon tab that fits it: a trajectory on **Dynamics**, a
 charge density or a `vasprun.xml` on **Electronic**, a slab on **Surface**.
+
+### When a long calculation ends
+
+A relaxation, a phonon or vibration calculation, an SQS search, an MD run or a path
+trace runs in the background while you go on working. When one ends, a note comes
+up in the bottom-right corner of the window with what it found and a button that
+opens the result, such as *Show Candidates* or the window of the calculation. The
+note stays until you have been back at LumaCryst for a few seconds (resting the
+pointer on it keeps it), and the × closes it.
+
+If LumaCryst is behind another program, its taskbar or dock entry is flagged and the
+system shows the message too, where it has a notification area. A job that ends
+within a few seconds while you are looking gets no note: the status bar says it.
 
 ## Panels
 

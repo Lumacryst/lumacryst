@@ -94,7 +94,23 @@ everything back into view. Right-clicking the empty canvas has a *View* menu wit
 the directions along a, b and c (the crystal's axes) and along x, y and z (fixed in
 space).
 
-A structure of ten thousand atoms or more opens with full-size atoms
+These commands turn the view to its new direction in about a third of a second, so
+you can see where it went, instead of jumping. Pressing a mouse button or scrolling
+during the move stops it where it is. **View → Smooth Camera Moves** turns this off.
+
+**Double-click an atom** to make it the centre of the view: the view turns about that
+atom from then on, which helps when looking at a defect deep in a large cell.
+**View → Centre on Selection** does the same for the middle of the selected atoms
+(also in the right-click menu), and Reset View goes back to the whole structure.
+
+**Rest the pointer on an atom** for half a second and the status bar names it: its
+element and index, position, number of bonds, the kind given by the last
+**Analyze → Identify** (bcc, fcc, other, a twin boundary, ...), whether it is fixed,
+and its properties such as charge, magnetic moment or the force on it. Nothing is
+looked up while the pointer moves or a button is held, so turning the view is as
+fast as before.
+
+A structure of two thousand atoms or more opens with full-size atoms
 (space-filling), so that a polycrystal or a large cell is solid and its inside and
 far side are not seen through it. Choose another style for that tab if you want one;
 smaller structures still open in the style you last chose.
@@ -115,6 +131,11 @@ resolution:
 - drag on the preview to save only part of the view;
 - **SVG, PDF or EPS as a vector drawing**, with every atom a circle and every bond a
   shape you can recolour in Illustrator or Inkscape.
+
+**Home → Copy Picture** (Ctrl+Shift+C) puts the view on the clipboard at twice the
+window's size, to paste straight into slides, a document, a chat or an e-mail with
+Ctrl+V. It is also in the right-click menu of the canvas. For a file, a transparent
+background or another size, use Export Image.
 
 For other destinations:
 

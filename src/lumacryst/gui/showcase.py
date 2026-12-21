@@ -316,6 +316,9 @@ class Showcase(QObject):
             log.debug("showcase not started: %s", why)
             return False
         main = self.main
+        glide = getattr(main, "glide", None)
+        if glide is not None:
+            glide.finish()  # a view command still gliding lands first
         cameras = list(main.pane_cameras) if main.pane_cameras else [main.camera]
         self._cameras = cameras
         self._saved = [_copy_state(cam.get_state()) for cam in cameras]

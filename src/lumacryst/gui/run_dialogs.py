@@ -9,6 +9,7 @@ on it as on any other run.
 from __future__ import annotations
 
 import logging
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QThread, Signal
@@ -34,6 +35,7 @@ from lumacryst.analysis.md_run import ENSEMBLES, MDError, MDSettings, run_md
 from lumacryst.core.cancel import Cancelled
 from lumacryst.gui.builder_dialogs import _ispin, _spin
 from lumacryst.gui.calculate_dialogs import _calculator_box
+from lumacryst.gui.toasts import tell
 from lumacryst.io import jobscripts as js
 
 log = logging.getLogger(__name__)
@@ -204,6 +206,7 @@ class MDDialog(QDialog):
             path = path.with_suffix(".extxyz")
             self.path.setText(str(path))
         self.report = None
+        self._started_at = time.monotonic()
         self._worker = _Worker(self.structure, settings, path)
         self._worker.progressed.connect(self._progress)
         self._worker.finished.connect(self._done)
@@ -235,12 +238,20 @@ class MDDialog(QDialog):
         self.run_button.setEnabled(True)
         self.stop_button.setEnabled(False)
         self.bar.setVisible(False)
+        main = self.parent()
+        started = getattr(self, "_started_at", None)
         if report is None:
             self.output.setPlainText(error)
+            if error:
+                tell(main, "MD run failed", str(error).splitlines()[-1], None, "",
+                     failed=True)  # fmt: skip
             return
         self.report = report
         self.output.setPlainText(report.text())
-        main = self.parent()
+        tell(main, "MD run finished",
+             f"{report.frames} frame(s)"
+             + (f" in {Path(report.path).name}" if report.path else ""),
+             None, "", started=started)  # fmt: skip
         if report.frames and main is not None and hasattr(main, "open_file"):
             main.open_file(report.path)
             if hasattr(main, "note_use"):

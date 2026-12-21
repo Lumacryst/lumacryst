@@ -2201,5 +2201,21 @@
  "Showcase Now": "Exhibir ahora",
  "Showcase When Idle": "Exhibir en reposo",
  "Start the showcase at once, for a talk or a stand; move the mouse to stop": "Iniciar la exhibición ya, para una charla o un estand; mueva el ratón para detenerla",
- "When the window is left alone for 20 s, the structure turns slowly and captions name what is in it, its notable atoms highlighted; the mouse or a key stops it and puts the view back": "Cuando la ventana queda sin uso 20 s, la estructura gira despacio y unos rótulos nombran lo que contiene, con sus átomos notables resaltados; el ratón o una tecla lo detiene y devuelve la vista"
+ "When the window is left alone for 20 s, the structure turns slowly and captions name what is in it, its notable atoms highlighted; the mouse or a key stops it and puts the view back": "Cuando la ventana queda sin uso 20 s, la estructura gira despacio y unos rótulos nombran lo que contiene, con sus átomos notables resaltados; el ratón o una tecla lo detiene y devuelve la vista",
+ "Back to the Structure": "Volver a la estructura",
+ "Centre on Selection": "Centrar en la selección",
+ "Clear List": "Borrar la lista",
+ "Copy Picture": "Copiar imagen",
+ "Dismiss": "Descartar",
+ "More Examples and Tutorials…": "Más ejemplos y tutoriales…",
+ "Remove from List": "Quitar de la lista",
+ "Smooth Camera Moves": "Movimientos de cámara suaves",
+ "Welcome Page": "Página de bienvenida",
+ "could not copy the picture": "no se pudo copiar la imagen",
+ "Put a picture of the view on the clipboard, to paste into slides, a document or an e-mail": "Poner una imagen de la vista en el portapapeles, para pegarla en diapositivas, un documento o un correo",
+ "Recent files, examples and what is new, shown when no structure is open": "Archivos recientes, ejemplos y novedades, mostrados cuando no hay ninguna estructura abierta",
+ "Show this page when no structure is open": "Mostrar esta página cuando no haya ninguna estructura abierta",
+ "Turn the view about the selected atoms (double-click an atom does the same; Reset View goes back)": "Girar la vista alrededor de los átomos seleccionados (hacer doble clic en un átomo hace lo mismo; Restablecer vista vuelve atrás)",
+ "View commands glide to the new view instead of jumping to it": "Los comandos de vista se deslizan hasta la nueva vista en lugar de saltar a ella",
+ "could not open the result of a finished job": "no se pudo abrir el resultado de un trabajo terminado"
 }

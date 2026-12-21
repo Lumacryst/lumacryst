@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 
 from lumacryst.gui import theme
 from lumacryst.gui.materials_dialog import LIGHTING_LABELS
+from lumacryst.gui.toasts import forward, tell
 from lumacryst.render.pathtrace import mitsuba_backend as mb
 from lumacryst.render.pathtrace.process import render_in_process
 
@@ -421,11 +422,16 @@ class PathTraceDialog(QDialog):
         h, w = image.shape[:2]
         took = _duration(time.monotonic() - self._started)
         self.status.setText(f"Done: {w} × {h} in {took}.")
+        tell(self.window_, "Path trace finished", f"{w} × {h} in {took}", forward(self),
+             "Show", started=self._started)  # fmt: skip
 
     def _on_failed(self, message: str) -> None:
         self._set_busy(False)
         self.progress.setValue(0)
         self.status.setText("Stopped." if not message else f"Render failed: {message}")
+        if message:
+            tell(self.window_, "Path trace failed", message, forward(self), "Show",
+                 failed=True)  # fmt: skip
 
     def _show(self, image: np.ndarray) -> None:
         h, w = image.shape[:2]

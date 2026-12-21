@@ -9,6 +9,23 @@ version is 0, a minor bump may change behaviour.
 
 ### Added
 
+- **Welcome page** (O13). With no structure open, the window shows recent files with
+  a picture of how each was left, six examples to open with one click and what is new,
+  each line with a link to its tool. Help → Welcome Page shows it at any time; a tick
+  box turns it off.
+- **Smooth camera moves** (G21). Along a/b/c, [uvw], (hkl) and Reset View turn the view
+  in a third of a second instead of jumping. Double-click an atom, or View → Centre on
+  Selection, to turn the view about it. View → Smooth Camera Moves turns gliding off.
+- **Copy Picture** (G22, Ctrl+Shift+C): the view on the clipboard, to paste into
+  slides, a document or a message.
+- **Atom under the pointer** (H15): rest the pointer on an atom and the status bar
+  names it, with its position, bonds, the kind from Identify and properties such as
+  charge, moment or force.
+- **A note when a long job ends** (O14): relaxations, phonons, vibrations, SQS
+  searches, MD runs and path traces put up a note in the corner with a button to the
+  result; when LumaCryst is behind another program the taskbar is flagged and the
+  system shows the message.
+
 - **Showcase** (G20). After 20 s without input the structure in the current tab turns
   slowly while captions name what is in it (cell and density, space group if known,
   the local structure after Identify, minority elements), lighting up the atoms each

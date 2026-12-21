@@ -2,7 +2,7 @@
 
 # Every tool
 
-All 270 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
+All 274 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
 
 Tools that cannot be used on what is open are greyed out; their tooltip says what they need. **Ctrl+K** (Find Tool) searches all of them by name.
 
@@ -52,6 +52,7 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 | Tool | What it does | Shortcut |
 |---|---|---|
 | **Export Image** | Export a high-resolution image | Ctrl+E |
+| **Copy Picture** | Put a picture of the view on the clipboard, to paste into slides, a document or an e-mail | Ctrl+Shift+C |
 | **3D Model** | glTF, OBJ, STL or a POV-Ray scene — for the web, AR, 3D printing or Blender (G17) |  |
 | **Web Page** | One self-contained page with the structure, rotatable in any browser, for supplementary information (G18) |  |
 | **Cite What I Used** | BibTeX and a Methods paragraph for this session |  |
@@ -66,6 +67,7 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 
 | Tool | What it does | Shortcut |
 |---|---|---|
+| **Welcome Page** | Recent files, examples and what is new, shown when no structure is open |  |
 | **User Guide** | How to use LumaCryst: the guide, shown inside the app and searchable | F1 |
 | **Report a Bug** | Open a pre-filled bug report (you review it before anything is sent) |  |
 | **Feedback** | Suggest a feature |  |
@@ -125,6 +127,8 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 | **Along a** | Look along the a axis |  |
 | **Along b** | Look along the b axis |  |
 | **Along c** | Look down the c axis (top view of a slab) |  |
+| **Centre on Selection** | Turn the view about the selected atoms (double-click an atom does the same; Reset View goes back) |  |
+| **Smooth Camera Moves** | View commands glide to the new view instead of jumping to it |  |
 | **Along [uvw]** | Look along any lattice direction (G08) |  |
 | **Normal to (hkl)** | Look perpendicular to a lattice plane (G08) |  |
 
