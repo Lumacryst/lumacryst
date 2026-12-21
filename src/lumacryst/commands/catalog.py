@@ -771,6 +771,12 @@ def standard_commands() -> list[Command]:
           "still (G11)", S, checkable=True),
         P("render.ao", "Occlusion && Shadows", "Render", "Look", "contrast",
           "Ambient occlusion and soft shadows in the viewport", "G01", S),
+        C("render.showcase", "Showcase When Idle", "Render", "Showcase", "orbit",
+          "When the window is left alone for 20 s, the structure turns slowly and "
+          "captions name what is in it, its notable atoms highlighted; the mouse or a "
+          "key stops it and puts the view back", checkable=True),
+        C("render.showcase_now", "Showcase Now", "Render", "Showcase", "clapperboard",
+          "Start the showcase at once, for a talk or a stand; move the mouse to stop", S),
     ]
 # fmt: on
 

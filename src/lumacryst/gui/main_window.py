@@ -204,6 +204,8 @@ class MainWindow(QMainWindow):
         self.strain_window = None
         self.iso_panel: IsosurfacePanel | None = None
         self._live_render = None  # gui.live_render.LiveRender, made when first used
+        #: Atoms the idle showcase is pointing at (drawn lit, the rest dimmed), or None.
+        self.spotlight: set[int] | None = None
         self.electronic_window = None
         self._layout_group = None
         self.brillouin_window = None
@@ -335,6 +337,10 @@ class MainWindow(QMainWindow):
         self._autosave_soon.setSingleShot(True)
         self._autosave_soon.setInterval(recovery.SOON * 1000)
         self._autosave_soon.timeout.connect(self.autosave)
+        # the idle showcase: the structure turns, with captions, when left alone
+        from lumacryst.gui.showcase import Showcase
+
+        self.showcase = Showcase(self)
         self._job_clock = QTimer(self)  # the elapsed time of a search, once a second
         self._job_clock.setInterval(1000)
         self._job_clock.timeout.connect(self._show_job)
@@ -1476,10 +1482,14 @@ class MainWindow(QMainWindow):
         self.graph.face(self.camera)
         region = self.graph.region_points is not None
         corners = self.graph.has_triad or self.graph.has_overlay
-        self.renderer.render(self.graph.root, self.camera, flush=not (corners or region))
+        caption = self.graph.has_caption
+        self.renderer.render(self.graph.root, self.camera,
+                             flush=not (corners or region or caption))  # fmt: skip
         if corners:  # the triad, the legend and the scale bar go over the frame (E10)
             self.graph.render_triad(self.renderer)
             self.graph.render_overlay(self.renderer, self.camera)
+        if self.graph.has_caption:  # the idle showcase's caption (gui.showcase)
+            self.graph.render_caption(self.renderer)
         if region:  # a box or lasso being dragged goes over everything
             self.graph.render_region(self.renderer)
 
@@ -1501,8 +1511,12 @@ class MainWindow(QMainWindow):
                 self._pane_controls[index][0].rect = box  # follows a resized window
             self.renderer.render(self.graph.root, camera, rect=box, flush=False,
                                  clear=index == 0)  # fmt: skip
+        caption = self.graph.has_caption
         if 0 <= self.active_pane < len(boxes):
-            self.graph.render_frame(self.renderer, boxes[self.active_pane], flush=not region)
+            self.graph.render_frame(self.renderer, boxes[self.active_pane],
+                                    flush=not (region or caption))  # fmt: skip
+        if caption:
+            self.graph.render_caption(self.renderer)
         if region:
             self.graph.render_region(self.renderer)
 
@@ -1541,8 +1555,10 @@ class MainWindow(QMainWindow):
         drawn = live.view_style(self.style_) if hasattr(live, "view_style") else self.style_
         if self._plane_preview is not None:  # Display Options → Lattice Planes → Preview
             drawn = replace(drawn, planes=(*drawn.planes, self._plane_preview))
-        rs = build_scene(self._drawn_data(), drawn, self.selection, markers, self.hidden,
-                         reference=self.reference, picked=self._picked)  # fmt: skip
+        spotlight = getattr(self, "spotlight", None)
+        rs = build_scene(self._drawn_data(), drawn, None if spotlight else self.selection,
+                         markers, self.hidden, reference=self.reference,
+                         picked=self._picked, spotlight=spotlight)  # fmt: skip
         if preview is not None:
             rs.spheres.append(preview)  # what a live session would add, not yet real
         if self._manip is not None and self.data is not None:
@@ -2329,6 +2345,27 @@ class MainWindow(QMainWindow):
         its own and most journals want it white."""
         theme.set_mode("dark" if dark else "light")
         self.apply_theme()
+
+    def set_showcase(self, on: bool) -> None:
+        """Render → Showcase When Idle: turn the structure, with captions, after the
+        window has been left alone for a while (gui.showcase). Remembered."""
+        from lumacryst.gui.showcase import Showcase
+
+        Showcase.set_enabled(on)
+        if not on:
+            self.showcase.stop()
+        self.statusBar().showMessage(
+            f"The structure turns after {self.showcase.seconds():.0f} s without input"
+            if on else "The idle showcase is off", 5000)  # fmt: skip
+
+    def showcase_now(self) -> bool:
+        """Render → Showcase Now: start the showcase at once, for a talk or a stand.
+        Moving the mouse stops it."""
+        started = self.showcase.start(manual=True)
+        if not started:
+            why = self.showcase.can_start(manual=True)
+            self.statusBar().showMessage(f"The showcase cannot start: {why}", 5000)
+        return started
 
     def set_dark_canvas(self, dark: bool) -> None:
         """The quick switch; View → Colour has the other backgrounds."""
@@ -3328,6 +3365,9 @@ class MainWindow(QMainWindow):
         search pointing at a canvas Qt is about to delete — with several windows open
         that is no longer only an exit-time nicety.
         """
+        showcase = getattr(self, "showcase", None)
+        if showcase is not None:
+            showcase.shut_down()
         if self._live_render is not None:
             self._live_render.shutdown()
         for session in list(self._jobs):
@@ -6078,6 +6118,8 @@ class MainWindow(QMainWindow):
         r.bind("view.bond_rules", self.bond_rules_dialog)
         r.bind("view.color_property", self.color_dialog)
         r.bind("view.dark_canvas", self.set_dark_canvas)
+        r.bind("render.showcase", self.set_showcase)
+        r.bind("render.showcase_now", self.showcase_now)
         r.bind("view.theme", self.set_dark_theme)
         r.bind("view.tool_labels", self.tool_labels_dialog)
         r.bind("help.palette", self.show_palette)
@@ -6440,6 +6482,13 @@ class MainWindow(QMainWindow):
     def _sync_checks(self) -> None:
         if not hasattr(self, "actions"):
             return
+        if "render.showcase" in self.actions:
+            from lumacryst.gui.showcase import Showcase
+
+            action = self.actions["render.showcase"]
+            action.blockSignals(True)
+            action.setChecked(Showcase.enabled())
+            action.blockSignals(False)
         st = self.style_
         for mode in STYLES:
             self.actions[f"view.style.{mode}"].setChecked(st.mode == mode)

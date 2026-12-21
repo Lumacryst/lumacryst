@@ -2196,5 +2196,10 @@
  "A structure the path must pass through, such as a saddle point you know or have guessed. The path is interpolated from the start to it and from it to the end, and it becomes one of the images (the one to climb in a climbing-image NEB).": "Una estructura por la que debe pasar el camino, como un punto de silla conocido o supuesto. El camino se interpola del inicio a ella y de ella al final, y se convierte en una de las imágenes (la que trepa en un NEB de imagen trepadora).",
  "Double-click a tab to open a copy of it beside it": "Haga doble clic en una pestaña para abrir una copia a su lado",
  "How many of the images come before the middle point": "Cuántas imágenes van antes del punto intermedio",
- "The path runs straight from one end to the other.": "El camino va directamente de un extremo al otro."
+ "The path runs straight from one end to the other.": "El camino va directamente de un extremo al otro.",
+ "Showcase": "Exhibición",
+ "Showcase Now": "Exhibir ahora",
+ "Showcase When Idle": "Exhibir en reposo",
+ "Start the showcase at once, for a talk or a stand; move the mouse to stop": "Iniciar la exhibición ya, para una charla o un estand; mueva el ratón para detenerla",
+ "When the window is left alone for 20 s, the structure turns slowly and captions name what is in it, its notable atoms highlighted; the mouse or a key stops it and puts the view back": "Cuando la ventana queda sin uso 20 s, la estructura gira despacio y unos rótulos nombran lo que contiene, con sus átomos notables resaltados; el ratón o una tecla lo detiene y devuelve la vista"
 }

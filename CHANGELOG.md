@@ -9,6 +9,13 @@ version is 0, a minor bump may change behaviour.
 
 ### Added
 
+- **Showcase** (G20). After 20 s without input the structure in the current tab turns
+  slowly while captions name what is in it (cell and density, space group if known,
+  the local structure after Identify, minority elements), lighting up the atoms each
+  is about and dimming the rest. The mouse or a key stops it and puts the view back
+  exactly; nothing in the document changes. Only while LumaCryst is in front and
+  idle (no dialog, playback or live path trace). Render → Showcase When Idle (on by
+  default, remembered) and Render → Showcase Now.
 - **fcc planar faults** (N02). Analyze → Identify, method *fcc planar faults*: template
   matching, then every hcp-like atom of an fcc crystal named by its fault from the
   number of adjacent hcp-like {111} layers: twin boundary (one), intrinsic stacking
