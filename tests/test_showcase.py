@@ -6,7 +6,16 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from lumacryst.gui.showcase import Fact, Showcase, _quaternion, _rotation, _rotation_matrix, facts
+pytest.importorskip("PySide6")  # the core jobs install no GUI
+
+from lumacryst.gui.showcase import (
+    Fact,
+    Showcase,
+    _quaternion,
+    _rotation,
+    _rotation_matrix,
+    facts,
+)
 
 
 @pytest.fixture
