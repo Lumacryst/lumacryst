@@ -3485,6 +3485,12 @@ class MainWindow(QMainWindow):
         showcase = getattr(self, "showcase", None)
         if showcase is not None:
             showcase.shut_down()
+        # the window's own tool windows and dialogs go with it (a Wulff or Phonons
+        # window left open would otherwise outlive it, with its jobs)
+        for child in self.findChildren(QWidget):
+            if child.isWindow() and child.isVisible():
+                with contextlib.suppress(Exception):
+                    child.close()
         if self._live_render is not None:
             self._live_render.shutdown()
         for session in list(self._jobs):

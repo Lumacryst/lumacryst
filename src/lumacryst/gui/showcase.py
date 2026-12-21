@@ -295,8 +295,9 @@ class Showcase(QObject):
             return "the window is not shown"
         if not manual and not main.isActiveWindow():
             return "another program is in front"
-        if QApplication.activeModalWidget() is not None or QApplication.activePopupWidget():
-            return "a dialog is open"
+        for widget in (QApplication.activeModalWidget(), QApplication.activePopupWidget()):
+            if widget is not None and widget.isVisible() and _belongs(widget, main):
+                return "a dialog is open"
         if getattr(main, "region_mode", None) is not None:
             return "a selection is being drawn"
         timeline = getattr(main, "timeline", None)
@@ -427,6 +428,16 @@ class Showcase(QObject):
             main.spotlight = None
             self._highlighted = False
             main.refresh()
+
+
+def _belongs(widget, main) -> bool:
+    """Whether a dialog or menu is this window's (another main window's dialog, or one
+    left behind by a window already closed, does not stop this one's show)."""
+    while widget is not None:
+        if widget is main:
+            return True
+        widget = widget.parentWidget()
+    return False
 
 
 def _copy_state(state: dict) -> dict:

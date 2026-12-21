@@ -801,6 +801,12 @@ def test_the_potentials_are_given_the_device_that_was_found(monkeypatch, fake_il
 
 
 # ------------------------------------------------------- background Quick Relax
+#: A force tolerance no run reaches (its square is 0.0 in floating point), so a job
+#: runs until it is stopped. 1e-9 was reached in 220 FIRE steps, under half a second
+#: on a fast CI machine: the test then found the job already over (21 Dec).
+NEVER = 1e-300
+
+
 def _wait(window, done, seconds=60.0):
     import time
 
@@ -831,8 +837,8 @@ def test_quick_relax_runs_in_the_background_and_lands_as_one_step(window, tmp_pa
     window.open_file(_rattled(tmp_path))
     before = window.data.structure.to_ase().get_positions().copy()
     steps_before = len(window.document.state.steps)
-    # FIRE to a tolerance it will not reach soon: long enough to look at it running
-    job = window.start_relax(calculator="emt", optimiser="fire", fmax=1e-9, steps=100000)
+    # FIRE to a tolerance it never reaches: long enough to look at it running
+    job = window.start_relax(calculator="emt", optimiser="fire", fmax=NEVER, steps=100000)
     assert job is not None and window._job() is not None
     assert window.start_relax(calculator="emt") is None  # one per tab
     assert _wait(window, lambda: window._job().step >= 3)
@@ -891,7 +897,7 @@ def test_a_relaxation_belongs_to_its_tab(window, tmp_path):
     # closing a tab while it is being relaxed stops the job and applies nothing
     window.close_all_tabs()
     window.open_file(_rattled(tmp_path, "c.vasp"))
-    job = window.start_relax(calculator="emt", optimiser="fire", fmax=1e-9, steps=100000)
+    job = window.start_relax(calculator="emt", optimiser="fire", fmax=NEVER, steps=100000)
     assert _wait(window, lambda: window._job().step >= 1)
     window.close_all_tabs()
     assert not window._jobs and job.wait(10000)
