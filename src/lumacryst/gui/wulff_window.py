@@ -5,14 +5,16 @@ from __future__ import annotations
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
 from matplotlib.figure import Figure
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QDoubleSpinBox,
     QFormLayout,
     QHBoxLayout,
     QHeaderView,
     QPlainTextEdit,
+    QProgressBar,
     QPushButton,
     QSpinBox,
     QTableWidget,
@@ -26,6 +28,30 @@ from lumacryst.builders.wulff import COMMON_FACETS, WulffError, habit
 
 #: Colours for the facet families, in the order they are listed.
 FAMILY_COLOURS = ("#4c78a8", "#f58518", "#54a24b", "#e45756", "#72b7b2", "#b279a2")
+
+
+class _Build(QThread):
+    """Builds the nanocrystal or polycrystal away from the window, so it stays
+    responsive and can show progress; the step is then applied on the main thread,
+    where the polycrystal is found already built (builders.polycrystal keeps it)."""
+
+    progressed = Signal(int, int)
+    done = Signal(str)  # "" when it worked, the reason when it did not
+
+    def __init__(self, work, parent=None):
+        super().__init__(parent)
+        self.work = work
+
+    def run(self) -> None:
+        try:
+            self.work(lambda done, total: self.progressed.emit(int(done), int(total)))
+        except (PolycrystalError, WulffError) as error:
+            self.done.emit(str(error) or "the structure could not be built")
+            return
+        except Exception as error:
+            self.done.emit(f"{type(error).__name__}: {error}")
+            return
+        self.done.emit("")
 
 
 class WulffWindow(QWidget):
@@ -75,9 +101,15 @@ class WulffWindow(QWidget):
         self.seed = QSpinBox()
         self.seed.setRange(0, 1_000_000)
         carve = QPushButton("Carve the nanocrystal")
-        carve.clicked.connect(self.carve)
+        carve.clicked.connect(lambda: self.carve())
         grow = QPushButton("Build a polycrystal")
-        grow.clicked.connect(self.grow)
+        grow.clicked.connect(lambda: self.grow())
+        self.buttons = (carve, grow)
+        self.progress = QProgressBar()
+        self.progress.setTextVisible(True)
+        self.progress.hide()
+        self._job: _Build | None = None
+        self._pending = None  # the step to apply once the job has built the atoms
 
         form = QFormLayout()
         form.addRow("Nanocrystal size", self.size)
@@ -100,6 +132,7 @@ class WulffWindow(QWidget):
         buttons.addWidget(carve)
         buttons.addWidget(grow)
         side.addLayout(buttons)
+        side.addWidget(self.progress)
         right = QVBoxLayout()
         right.addWidget(self.toolbar)
         right.addWidget(self.canvas, 1)
@@ -189,12 +222,23 @@ class WulffWindow(QWidget):
         }
 
     def carve(self) -> bool:
-        """Apply the nanocrystal as a step on the open structure (B21)."""
+        """Build the nanocrystal in the background, then apply it as a step on the
+        open structure (B21). Returns whether the build was started."""
+        from lumacryst.builders.wulff import nanocrystal
         from lumacryst.pipeline.steps import CarveNanocrystal
 
-        if self.main is None or not self.chosen()[0]:
+        if self.main is None or not self.chosen()[0] or self.busy:
             return False
-        return bool(self.main.apply_step(CarveNanocrystal(**self.carve_params())))
+        params = self.carve_params()
+        structure = self.structure
+
+        def work(report):
+            report(0, 1)
+            nanocrystal(structure, facets=params["facets"], energies=params["energies"],
+                        size=params["size"], stoichiometric=params["stoichiometric"])  # fmt: skip
+            report(1, 1)
+
+        return self._start(work, CarveNanocrystal(**params), "Carving the nanocrystal")
 
     def polycrystal_params(self) -> dict:
         return {
@@ -204,17 +248,80 @@ class WulffWindow(QWidget):
         }
 
     def grow(self) -> bool:
-        """Apply the polycrystal as a step on the open structure (B26)."""
+        """Build the polycrystal in the background, grain by grain with a progress
+        bar, then apply it as a step on the open structure (B26). Returns whether the
+        build was started."""
         from lumacryst.pipeline.steps import BuildPolycrystal
 
-        if self.main is None:
+        if self.main is None or self.busy:
             return False
-        try:  # a quick check, so the message is ours rather than a step error
-            polycrystal(self.structure, **self.polycrystal_params())
-        except PolycrystalError as error:
+        params = self.polycrystal_params()
+        structure = self.structure
+
+        def work(report):
+            polycrystal(structure, progress=report, **params)
+
+        return self._start(work, BuildPolycrystal(**params), "Building the polycrystal")
+
+    # --------------------------------------------------------------- the job
+    @property
+    def busy(self) -> bool:
+        return self._job is not None
+
+    def _start(self, work, step, text: str) -> bool:
+        for button in self.buttons:
+            button.setEnabled(False)  # pressing again would only build it twice
+        self.progress.setFormat(f"{text}… %p%")
+        self.progress.setRange(0, 0)  # busy until the first count arrives
+        self.progress.show()
+        self.note.setPlainText(f"{text}…")
+        self._pending = step
+        self._job = _Build(work, self)
+        self._job.progressed.connect(self._progressed)
+        self._job.done.connect(self._finished)
+        self._job.start()
+        return True
+
+    def _progressed(self, done: int, total: int) -> None:
+        self.progress.setRange(0, max(total, 1))
+        self.progress.setValue(done)
+
+    def _finished(self, error: str) -> None:
+        job, step = self._job, self._pending
+        self._job, self._pending = None, None
+        if job is not None:
+            job.wait()
+        if not error and self.main is not None and step is not None:
+            self.progress.setRange(0, 0)
+            self.progress.setFormat("Drawing…")
+            QApplication.processEvents()
+            if not self.main.apply_step(step):
+                error = getattr(self.main, "last_step_error", None) or "the step failed"
+        self.progress.hide()
+        for button in self.buttons:
+            button.setEnabled(True)
+        if error:
             self.note.setPlainText(str(error))
+            return
+        self.close()  # done: the result is on the canvas
+
+    def wait(self, ms: int = 60000) -> bool:
+        """Wait for a build started by carve() or grow() to finish and be applied (for
+        scripts and tests)."""
+        job = self._job
+        if job is None:
+            return True
+        if not job.wait(ms):
             return False
-        return bool(self.main.apply_step(BuildPolycrystal(**self.polycrystal_params())))
+        QApplication.processEvents()
+        if self._job is job:  # the finished signal has not been delivered yet
+            self._finished("")
+        return True
+
+    def closeEvent(self, event) -> None:
+        if self._job is not None:
+            self._job.wait()  # a thread must not outlive its window
+        super().closeEvent(event)
 
 
 def _spin(low, high, value, step=1.0, suffix="", decimals=2) -> QDoubleSpinBox:

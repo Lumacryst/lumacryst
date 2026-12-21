@@ -328,13 +328,36 @@ def test_the_window_carves_and_grows(window):
     win = window.wulff_dialog()
     win.size.setValue(18.0)
     assert win.carve()
+    assert win.busy and not any(b.isEnabled() for b in win.buttons)  # no second press
+    assert not win.grow()
+    assert win.wait()
     assert window.last_step_error is None
     assert "nanocrystal" in window.data.metadata
+    assert not win.isVisible() and all(b.isEnabled() for b in win.buttons)  # closed when done
     window.walk_history(-1)  # undo, back to the crystal
     win.box.setValue(24.0)
     win.grains.setValue(3)
+    counts = []
     assert win.grow()
+    win._job.progressed.connect(lambda done, total: counts.append((done, total)))
+    assert win.wait()
     assert "polycrystal" in window.data.metadata
+
+
+def test_a_build_that_fails_says_why_and_keeps_the_window(window, monkeypatch):
+    from lumacryst.builders.polycrystal import PolycrystalError
+    from lumacryst.gui import wulff_window
+
+    def refuse(*_a, **_k):
+        raise PolycrystalError("too many atoms for this box")
+
+    monkeypatch.setattr(wulff_window, "polycrystal", refuse)
+    window.build_new("bulk", name="Cu", crystalstructure="fcc", a=A_CU, cubic=True)
+    win = window.wulff_dialog()
+    assert win.grow() and win.wait()
+    assert "too many atoms" in win.note.toPlainText()
+    assert win.isVisible() and all(b.isEnabled() for b in win.buttons)
+    assert win.note.toPlainText() and "polycrystal" not in window.data.metadata
 
 
 def test_no_facets_means_no_shape(window):

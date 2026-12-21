@@ -488,8 +488,11 @@ def structure_labels(data: DataCollection, style: Style) -> tuple[str, ...]:
 
 #: From this many atoms a structure that is not periodic is treated as a solid too
 #: (a nanoparticle, a cut-out grain) and not as a molecule; see ``atom_radii``. The
-#: window opens a structure space-filling from the same number.
-SOLID_FROM_ATOMS = 10_000
+#: window opens a structure space-filling from the same number, so that atoms behind
+#: hide the background. It was 10,000 until a 5,000-atom bicrystal drawn as balls and
+#: sticks could be seen through (owner, 21 Dec); from a few thousand atoms the inside
+#: of a ball-and-stick picture is a lattice of gaps, not something to read.
+SOLID_FROM_ATOMS = 2_000
 #: How many atoms, around the middle of the structure, the neighbour distances are
 #: measured on.
 _TOUCH_SAMPLE = 4000

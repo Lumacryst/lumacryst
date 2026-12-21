@@ -337,6 +337,11 @@ class MainWindow(QMainWindow):
         self._autosave_soon.setSingleShot(True)
         self._autosave_soon.setInterval(recovery.SOON * 1000)
         self._autosave_soon.timeout.connect(self.autosave)
+        # the heavy libraries load in the background once the window is up, so the
+        # first VASP Inputs or Bulk Crystal opens at once (gui.warmup)
+        from lumacryst.gui import warmup
+
+        QTimer.singleShot(warmup.DELAY_MS, warmup.start)
         # the idle showcase: the structure turns, with captions, when left alone
         from lumacryst.gui.showcase import Showcase
 

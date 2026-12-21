@@ -250,7 +250,9 @@ class BulkDialog(_BuilderDialog):
             self._show(False, str(e))
             return
         a = atoms.cell.lengths()[0]
-        self._show(True, f"{atoms.get_chemical_formula()} · {len(atoms)} atoms · |a| = {a:.3f} Å")
+        text = f"{atoms.get_chemical_formula()} · {len(atoms)} atoms · |a| = {a:.3f} Å"
+        note = atoms.info.get("magnetism_note")
+        self._show(True, f"{text}<br>{note}" if note else text)
 
 
 # ------------------------------------------------------------------------- standard surface (D02)
