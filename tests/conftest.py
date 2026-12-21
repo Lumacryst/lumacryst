@@ -16,6 +16,8 @@ def isolated_settings(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("LUMACRYST_DATA_DIR", str(tmp_path_factory.mktemp("data")))
     # and they read the window in English whatever language the machine speaks
     monkeypatch.setenv("LUMACRYST_LANGUAGE", "en")
+    # and the structure never starts turning by itself in the middle of a test
+    monkeypatch.setenv("LUMACRYST_SHOWCASE", "0")
 
 
 @pytest.fixture(autouse=True)

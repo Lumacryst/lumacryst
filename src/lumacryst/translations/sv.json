@@ -2196,5 +2196,10 @@
  "A structure the path must pass through, such as a saddle point you know or have guessed. The path is interpolated from the start to it and from it to the end, and it becomes one of the images (the one to climb in a climbing-image NEB).": "En struktur som vägen måste passera, till exempel en känd eller gissad sadelpunkt. Vägen interpoleras från starten till den och från den till slutet, och den blir en av bilderna (den som klättrar i en climbing-image-NEB).",
  "Double-click a tab to open a copy of it beside it": "Dubbelklicka på en flik för att öppna en kopia bredvid",
  "How many of the images come before the middle point": "Hur många av bilderna som kommer före mellanpunkten",
- "The path runs straight from one end to the other.": "Vägen går direkt från den ena änden till den andra."
+ "The path runs straight from one end to the other.": "Vägen går direkt från den ena änden till den andra.",
+ "Showcase": "Visning",
+ "Showcase Now": "Visa nu",
+ "Showcase When Idle": "Visning vid inaktivitet",
+ "Start the showcase at once, for a talk or a stand; move the mouse to stop": "Starta visningen direkt, för ett föredrag eller en monter; flytta musen för att stoppa",
+ "When the window is left alone for 20 s, the structure turns slowly and captions name what is in it, its notable atoms highlighted; the mouse or a key stops it and puts the view back": "När fönstret lämnas orört i 20 s vrids strukturen långsamt och bildtexter berättar vad den innehåller, med anmärkningsvärda atomer framhävda; musen eller en tangent stoppar och återställer vyn"
 }

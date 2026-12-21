@@ -55,3 +55,20 @@ look, and the camera if you wish, as a small file to apply to any other structur
 4. Add **View → Legend** and **View → Scale Bar** if the figure must explain itself.
 5. Export as a vector drawing if the journal's artists will relabel it, or path
    trace it for a cover.
+
+## Showcase
+
+Left alone for 20 seconds, LumaCryst shows off the structure in the current tab: it
+turns slowly, and a caption at the bottom names what is in it (the cell and its
+density, the space group if it is known, the local structure after
+**Analyze → Identify**, the minority elements), lighting up the atoms each caption
+is about and dimming the rest. Move the mouse or press a key and it stops, with the
+view put back exactly where it was; the key or click that stops it does nothing else.
+The structure, its look and the selection are never changed.
+
+It only starts while LumaCryst is the window in front and nothing is going on: no
+dialog open, no trajectory playing, no live path trace.
+**Render → Showcase When Idle** turns it off (remembered), and
+**Render → Showcase Now** starts it at once, for a talk or a stand. The wait is the setting `showcase.idle_seconds` in the
+settings file (at least 5 seconds).
+

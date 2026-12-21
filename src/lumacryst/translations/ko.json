@@ -2196,5 +2196,10 @@
  "A structure the path must pass through, such as a saddle point you know or have guessed. The path is interpolated from the start to it and from it to the end, and it becomes one of the images (the one to climb in a climbing-image NEB).": "경로가 반드시 지나야 하는 구조(알고 있거나 추정한 안장점 등). 경로는 시작점에서 이 구조까지, 이 구조에서 끝점까지 보간되며, 이 구조는 이미지 중 하나가 됩니다(climbing-image NEB에서 오르는 이미지).",
  "Double-click a tab to open a copy of it beside it": "탭을 두 번 클릭하면 옆에 복사본이 열립니다",
  "How many of the images come before the middle point": "중간점 앞에 오는 이미지 수",
- "The path runs straight from one end to the other.": "경로가 한쪽 끝에서 다른 쪽 끝으로 곧장 이어집니다."
+ "The path runs straight from one end to the other.": "경로가 한쪽 끝에서 다른 쪽 끝으로 곧장 이어집니다.",
+ "Showcase": "쇼케이스",
+ "Showcase Now": "지금 쇼케이스",
+ "Showcase When Idle": "유휴 시 쇼케이스",
+ "Start the showcase at once, for a talk or a stand; move the mouse to stop": "발표나 전시를 위해 쇼케이스를 바로 시작합니다. 마우스를 움직이면 멈춥니다",
+ "When the window is left alone for 20 s, the structure turns slowly and captions name what is in it, its notable atoms highlighted; the mouse or a key stops it and puts the view back": "창을 20초 동안 사용하지 않으면 구조가 천천히 회전하고 캡션이 구조의 특징을 알려 주며 주목할 원자를 강조합니다. 마우스나 키를 누르면 멈추고 보기가 원래대로 돌아갑니다"
 }

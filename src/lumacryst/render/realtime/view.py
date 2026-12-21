@@ -56,6 +56,67 @@ class SceneGraph:
         self.region_camera = gfx.OrthographicCamera(100, 100)
         self.region_camera.local.position = (0, 0, 10)
         self.region_points: np.ndarray | None = None
+        #: A caption at the bottom of the view (the idle showcase): title, detail.
+        self.caption = gfx.Scene()
+        self.caption_text: tuple[str, str] | None = None
+        self._caption_built_for: tuple = ()
+        self._caption_opacity = 1.0
+
+    @property
+    def has_caption(self) -> bool:
+        return self.caption_text is not None
+
+    def set_caption(self, title: str | None, detail: str = "", opacity: float = 1.0) -> None:
+        """Show ``title`` and ``detail`` in a dark box at the bottom; ``None`` takes
+        the caption away. ``opacity`` fades it without laying the text out again."""
+        self.caption_text = None if title is None else (str(title), str(detail))
+        self._caption_opacity = float(min(max(opacity, 0.0), 1.0))
+        for obj in self.caption.children:
+            material = getattr(obj, "material", None)
+            if material is not None:
+                material.opacity = self._caption_opacity
+
+    def render_caption(self, renderer) -> None:
+        if self.caption_text is None:
+            return
+        width, height = (int(v) for v in renderer.logical_size)
+        signature = (self.caption_text, width, height)
+        if signature != self._caption_built_for:
+            self._build_caption(width, height)
+            self._caption_built_for = signature
+        self.overlay_camera.width = max(width, 1)
+        self.overlay_camera.height = max(height, 1)
+        self.overlay_camera.local.position = (width / 2, -height / 2, 10)
+        renderer.render(self.caption, self.overlay_camera, rect=(0, 0, width, height),
+                        clear=False)  # fmt: skip
+
+    def _build_caption(self, width: int, height: int) -> None:
+        title, detail = self.caption_text
+        self.caption.clear()
+        self.caption.add(gfx.AmbientLight(intensity=1.0))
+        big, small, pad, margin = 18.0, 13.0, 12.0, 18.0
+        lines = [(title, big)] + ([(detail, small)] if detail else [])
+        # a generous estimate of the text's width: the box is for legibility, not a fit
+        text_w = max(len(t) * size * 0.56 for t, size in lines)
+        box_w = min(text_w + 2 * pad, width - 2 * margin)
+        box_h = sum(size * 1.45 for _t, size in lines) + 2 * pad - 4
+        # bottom centre: the axis triad has the bottom-left corner, the legend and the
+        # scale bar the others
+        x0, y0 = max(margin, (width - box_w) / 2), height - margin - box_h
+        panel = gfx.Mesh(gfx.plane_geometry(box_w, box_h),
+                         gfx.MeshBasicMaterial(color=(0.05, 0.06, 0.08, 0.72),
+                                               depth_test=False))  # fmt: skip
+        panel.local.position = (x0 + box_w / 2, -(y0 + box_h / 2), -1)
+        panel.render_order = 29
+        self.caption.add(panel)
+        y = y0 + pad
+        for k, (text, size) in enumerate(lines):
+            colour = (1.0, 1.0, 1.0, 1.0) if k == 0 else (0.82, 0.86, 0.92, 1.0)
+            obj = _flat_text(text, size, colour, "top-left")
+            obj.local.position = (x0 + pad, -y, 0)
+            self.caption.add(obj)
+            y += size * 1.45
+        self.set_caption(title, detail, self._caption_opacity)
 
     def set_scene(self, rs: RenderScene) -> None:
         self.render_scene = rs

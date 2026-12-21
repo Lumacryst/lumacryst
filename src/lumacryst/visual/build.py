@@ -50,6 +50,10 @@ WIREFRAME_WIDTH = 2.0
 SELECTION_COLOR = np.array([1.0, 0.62, 0.05], dtype=np.float32)
 SELECTION_MIX = 0.55
 SELECTION_SCALE = 1.08
+#: The showcase's spotlight: the atoms a caption is about drawn larger and in their
+#: own colours, the rest dimmed towards black (gui.showcase).
+SPOTLIGHT_SCALE = 1.3
+SPOTLIGHT_DIM = 0.28
 log = logging.getLogger(__name__)
 
 #: Canvas backgrounds to choose from (E09): the name the user sees and the colour.
@@ -642,9 +646,11 @@ def _apply_materials(scene, style) -> None:
 
 def build_scene(
     data: DataCollection, style: Style | None = None, selection=None, markers=None,
-    hidden=None, reference=None, picked=None,
+    hidden=None, reference=None, picked=None, spotlight=None,
 ) -> RenderScene:  # fmt: skip
     """Build the scene.
+
+    ``spotlight``: atom indices to make stand out, the others dimmed (the showcase).
 
     ``picked``: for selected atoms, {atom: [positions]} of the periodic images that
     are to carry the highlight (the others are drawn plain).
@@ -680,6 +686,13 @@ def build_scene(
     fixed = s.fixed
     if style.show_fixed and fixed.any():
         colors[fixed, :3] = (1 - FIXED_MIX) * colors[fixed, :3] + FIXED_MIX * FIXED_COLOR
+    if spotlight:
+        lit = np.zeros(len(s), bool)
+        lit[np.fromiter((i for i in spotlight if 0 <= i < len(s)), dtype=np.int64)] = True
+        colors = colors.copy()
+        colors[~lit, :3] *= SPOTLIGHT_DIM
+        radii = radii.copy()
+        radii[lit] *= SPOTLIGHT_SCALE
     bond_colors = colors
     plain_colors, plain_radii = colors, radii
     if selection:

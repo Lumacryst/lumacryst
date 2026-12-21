@@ -2196,5 +2196,10 @@
  "A structure the path must pass through, such as a saddle point you know or have guessed. The path is interpolated from the start to it and from it to the end, and it becomes one of the images (the one to climb in a climbing-image NEB).": "Структура, через которую должен пройти путь, например известная или предполагаемая седловая точка. Путь интерполируется от начала до неё и от неё до конца, и она становится одним из образов (тем, что «карабкается» в climbing-image NEB).",
  "Double-click a tab to open a copy of it beside it": "Дважды щёлкните вкладку, чтобы открыть рядом её копию",
  "How many of the images come before the middle point": "Сколько образов идёт до промежуточной точки",
- "The path runs straight from one end to the other.": "Путь идёт напрямую от одного конца к другому."
+ "The path runs straight from one end to the other.": "Путь идёт напрямую от одного конца к другому.",
+ "Showcase": "Показ",
+ "Showcase Now": "Показать сейчас",
+ "Showcase When Idle": "Показ при простое",
+ "Start the showcase at once, for a talk or a stand; move the mouse to stop": "Запустить показ сразу, для доклада или стенда; пошевелите мышью, чтобы остановить",
+ "When the window is left alone for 20 s, the structure turns slowly and captions name what is in it, its notable atoms highlighted; the mouse or a key stops it and puts the view back": "Если окно не трогать 20 с, структура медленно вращается, а подписи называют её особенности с выделением примечательных атомов; мышь или клавиша останавливает показ и возвращает вид"
 }

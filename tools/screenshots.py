@@ -22,6 +22,7 @@ def main() -> int:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     os.environ["LUMACRYST_CONFIG_DIR"] = tempfile.mkdtemp(prefix="lumacryst-shots-")
     os.environ["LUMACRYST_LANGUAGE"] = "en"
+    os.environ["LUMACRYST_SHOWCASE"] = "0"
     import pygfx
 
     pygfx.renderers.wgpu.enable_wgpu_features("!float32-filterable")

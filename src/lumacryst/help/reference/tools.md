@@ -2,7 +2,7 @@
 
 # Every tool
 
-All 268 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
+All 270 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
 
 Tools that cannot be used on what is open are greyed out; their tooltip says what they need. **Ctrl+K** (Find Tool) searches all of them by name.
 
@@ -553,3 +553,10 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 | **Line Art** | Flat shading with outlines, for printing in one colour |  |
 | **Cover Art** | Depth of field, a floor with soft shadows, gradient backgrounds and environment lighting for path-traced pictures (G06, G12) |  |
 | **Occlusion & Shadows** | Ambient occlusion and soft shadows in the viewport |  |
+
+### Render: Showcase
+
+| Tool | What it does | Shortcut |
+|---|---|---|
+| **Showcase When Idle** | When the window is left alone for 20 s, the structure turns slowly and captions name what is in it, its notable atoms highlighted; the mouse or a key stops it and puts the view back |  |
+| **Showcase Now** | Start the showcase at once, for a talk or a stand; move the mouse to stop |  |
