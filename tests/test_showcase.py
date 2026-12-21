@@ -96,7 +96,8 @@ def test_it_turns_and_puts_the_view_back_exactly(window, show) -> None:
               if isinstance(v, np.ndarray)}  # fmt: skip
     pivot = np.asarray(window.graph.render_scene.camera.center)
     distance = np.linalg.norm(np.asarray(window.camera.local.position) - pivot)
-    assert showcase.start(manual=True) and showcase.running
+    assert showcase.start(manual=True), showcase.can_start(manual=True)
+    assert showcase.running
     clock.now += 6.0
     showcase.turn(6.0)
     moved = np.asarray(window.camera.local.position)
@@ -139,7 +140,7 @@ def test_it_starts_by_itself_after_the_idle_time_and_only_then(window, show, mon
     assert not showcase.running
     clock.now += 2
     showcase._tick()
-    assert showcase.running
+    assert showcase.running, showcase.can_start()
     showcase.stop()
     # not behind another program, and not when turned off
     monkeypatch.setattr(window, "isActiveWindow", lambda: False)
@@ -160,7 +161,8 @@ def test_showcase_now_and_its_grace(window, show) -> None:
     showcase, clock = show
     assert not window.showcase_now()  # nothing open
     _copper(window, solutes=False)
-    assert window.showcase_now() and showcase.running
+    assert window.showcase_now(), showcase.can_start(manual=True)
+    assert showcase.running
     assert showcase.user_input(pressed=False) is False and showcase.running  # the click
     clock.now += 2.0
     showcase.user_input()
@@ -181,3 +183,27 @@ def test_the_spotlight_dims_the_rest_and_enlarges_its_atoms() -> None:
     assert lit.radii[k1] == pytest.approx(plain.radii[k1] * SPOTLIGHT_SCALE)
     assert np.allclose(lit.colors[k0, :3], plain.colors[k0, :3] * SPOTLIGHT_DIM)
     assert np.allclose(lit.colors[k1, :3], plain.colors[k1, :3])
+
+
+def test_a_dialog_of_this_window_holds_it_back_and_one_of_another_does_not(window, show):
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication, QDialog, QWidget
+
+    showcase, _clock = show
+    _copper(window, solutes=False)
+    other = QWidget()  # stands for a window closed earlier whose dialog stayed open
+    stray = QDialog(other)
+    stray.setWindowModality(Qt.WindowModality.ApplicationModal)
+    stray.show()
+    QApplication.processEvents()
+    try:
+        assert showcase.can_start(manual=True) == ""
+        mine = QDialog(window)
+        mine.setWindowModality(Qt.WindowModality.ApplicationModal)
+        mine.show()
+        QApplication.processEvents()
+        assert showcase.can_start(manual=True) == "a dialog is open"
+        mine.close()
+    finally:
+        stray.close()
+        other.deleteLater()

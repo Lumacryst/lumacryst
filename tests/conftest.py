@@ -20,6 +20,9 @@ def isolated_settings(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("LUMACRYST_SHOWCASE", "0")
     # nor do libraries load in a background thread while a test measures imports
     monkeypatch.setenv("LUMACRYST_WARMUP", "0")
+    # and a view command lands at once instead of gliding there (tests/test_glide.py
+    # turns gliding back on)
+    monkeypatch.setenv("LUMACRYST_GLIDE", "0")
 
 
 @pytest.fixture(autouse=True)

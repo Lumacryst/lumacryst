@@ -2201,5 +2201,21 @@
  "Showcase Now": "Jetzt vorführen",
  "Showcase When Idle": "Bei Leerlauf vorführen",
  "Start the showcase at once, for a talk or a stand; move the mouse to stop": "Die Vorführung sofort starten, für einen Vortrag oder einen Stand; Maus bewegen zum Beenden",
- "When the window is left alone for 20 s, the structure turns slowly and captions name what is in it, its notable atoms highlighted; the mouse or a key stops it and puts the view back": "Bleibt das Fenster 20 s unberührt, dreht sich die Struktur langsam, und Beschriftungen nennen, was sie enthält, die bemerkenswerten Atome hervorgehoben; Maus oder Taste beendet es und stellt die Ansicht wieder her"
+ "When the window is left alone for 20 s, the structure turns slowly and captions name what is in it, its notable atoms highlighted; the mouse or a key stops it and puts the view back": "Bleibt das Fenster 20 s unberührt, dreht sich die Struktur langsam, und Beschriftungen nennen, was sie enthält, die bemerkenswerten Atome hervorgehoben; Maus oder Taste beendet es und stellt die Ansicht wieder her",
+ "Back to the Structure": "Zurück zur Struktur",
+ "Centre on Selection": "Auf Auswahl zentrieren",
+ "Clear List": "Liste leeren",
+ "Copy Picture": "Bild kopieren",
+ "Dismiss": "Schließen",
+ "More Examples and Tutorials…": "Weitere Beispiele und Tutorials…",
+ "Remove from List": "Aus der Liste entfernen",
+ "Smooth Camera Moves": "Sanfte Kamerabewegungen",
+ "Welcome Page": "Startseite",
+ "could not copy the picture": "das Bild konnte nicht kopiert werden",
+ "Put a picture of the view on the clipboard, to paste into slides, a document or an e-mail": "Ein Bild der Ansicht in die Zwischenablage legen, zum Einfügen in Folien, ein Dokument oder eine E-Mail",
+ "Recent files, examples and what is new, shown when no structure is open": "Zuletzt geöffnete Dateien, Beispiele und Neuigkeiten, angezeigt, wenn keine Struktur geöffnet ist",
+ "Show this page when no structure is open": "Diese Seite anzeigen, wenn keine Struktur geöffnet ist",
+ "Turn the view about the selected atoms (double-click an atom does the same; Reset View goes back)": "Die Ansicht um die ausgewählten Atome drehen (Doppelklick auf ein Atom tut dasselbe; Ansicht zurücksetzen kehrt zurück)",
+ "View commands glide to the new view instead of jumping to it": "Ansichtsbefehle gleiten zur neuen Ansicht, statt zu ihr zu springen",
+ "could not open the result of a finished job": "das Ergebnis einer beendeten Aufgabe konnte nicht geöffnet werden"
 }

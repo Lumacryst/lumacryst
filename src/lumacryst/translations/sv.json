@@ -2201,5 +2201,21 @@
  "Showcase Now": "Visa nu",
  "Showcase When Idle": "Visning vid inaktivitet",
  "Start the showcase at once, for a talk or a stand; move the mouse to stop": "Starta visningen direkt, för ett föredrag eller en monter; flytta musen för att stoppa",
- "When the window is left alone for 20 s, the structure turns slowly and captions name what is in it, its notable atoms highlighted; the mouse or a key stops it and puts the view back": "När fönstret lämnas orört i 20 s vrids strukturen långsamt och bildtexter berättar vad den innehåller, med anmärkningsvärda atomer framhävda; musen eller en tangent stoppar och återställer vyn"
+ "When the window is left alone for 20 s, the structure turns slowly and captions name what is in it, its notable atoms highlighted; the mouse or a key stops it and puts the view back": "När fönstret lämnas orört i 20 s vrids strukturen långsamt och bildtexter berättar vad den innehåller, med anmärkningsvärda atomer framhävda; musen eller en tangent stoppar och återställer vyn",
+ "Back to the Structure": "Tillbaka till strukturen",
+ "Centre on Selection": "Centrera på markeringen",
+ "Clear List": "Rensa listan",
+ "Copy Picture": "Kopiera bild",
+ "Dismiss": "Stäng",
+ "More Examples and Tutorials…": "Fler exempel och självstudier…",
+ "Remove from List": "Ta bort från listan",
+ "Smooth Camera Moves": "Mjuka kamerarörelser",
+ "Welcome Page": "Startsida",
+ "could not copy the picture": "bilden kunde inte kopieras",
+ "Put a picture of the view on the clipboard, to paste into slides, a document or an e-mail": "Lägg en bild av vyn i urklipp, för att klistra in i bilder, ett dokument eller ett e-postmeddelande",
+ "Recent files, examples and what is new, shown when no structure is open": "Senaste filer, exempel och nyheter, visas när ingen struktur är öppen",
+ "Show this page when no structure is open": "Visa den här sidan när ingen struktur är öppen",
+ "Turn the view about the selected atoms (double-click an atom does the same; Reset View goes back)": "Vrid vyn kring de markerade atomerna (dubbelklick på en atom gör detsamma; Återställ vy går tillbaka)",
+ "View commands glide to the new view instead of jumping to it": "Vykommandon glider till den nya vyn i stället för att hoppa dit",
+ "could not open the result of a finished job": "resultatet av ett avslutat jobb kunde inte öppnas"
 }

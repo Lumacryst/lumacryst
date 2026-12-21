@@ -5,7 +5,9 @@ LumaCryst, so you need no file of your own.
 
 ## 1. Open a structure
 
-Choose **Home → Examples**. The left list holds thirteen structures (crystals,
+With nothing open, the window shows the welcome page: your recent files, a few
+examples and what is new. Click **Rock salt (NaCl)** there, or choose
+**Home → Examples**. The left list holds thirteen structures (crystals,
 surfaces, nanostructures, a molecule, a short trajectory); the right holds five
 short tutorials whose steps are buttons. Open **Rock salt (NaCl)**.
 

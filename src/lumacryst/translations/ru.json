@@ -2201,5 +2201,21 @@
  "Showcase Now": "Показать сейчас",
  "Showcase When Idle": "Показ при простое",
  "Start the showcase at once, for a talk or a stand; move the mouse to stop": "Запустить показ сразу, для доклада или стенда; пошевелите мышью, чтобы остановить",
- "When the window is left alone for 20 s, the structure turns slowly and captions name what is in it, its notable atoms highlighted; the mouse or a key stops it and puts the view back": "Если окно не трогать 20 с, структура медленно вращается, а подписи называют её особенности с выделением примечательных атомов; мышь или клавиша останавливает показ и возвращает вид"
+ "When the window is left alone for 20 s, the structure turns slowly and captions name what is in it, its notable atoms highlighted; the mouse or a key stops it and puts the view back": "Если окно не трогать 20 с, структура медленно вращается, а подписи называют её особенности с выделением примечательных атомов; мышь или клавиша останавливает показ и возвращает вид",
+ "Back to the Structure": "Вернуться к структуре",
+ "Centre on Selection": "Центрировать на выделении",
+ "Clear List": "Очистить список",
+ "Copy Picture": "Копировать изображение",
+ "Dismiss": "Закрыть",
+ "More Examples and Tutorials…": "Другие примеры и руководства…",
+ "Remove from List": "Убрать из списка",
+ "Smooth Camera Moves": "Плавное движение камеры",
+ "Welcome Page": "Начальная страница",
+ "could not copy the picture": "не удалось скопировать изображение",
+ "Put a picture of the view on the clipboard, to paste into slides, a document or an e-mail": "Поместить изображение вида в буфер обмена, чтобы вставить его в слайды, документ или письмо",
+ "Recent files, examples and what is new, shown when no structure is open": "Недавние файлы, примеры и новое в версии; показывается, когда не открыта ни одна структура",
+ "Show this page when no structure is open": "Показывать эту страницу, когда не открыта ни одна структура",
+ "Turn the view about the selected atoms (double-click an atom does the same; Reset View goes back)": "Вращать вид вокруг выделенных атомов (двойной щелчок по атому делает то же; «Сбросить вид» возвращает)",
+ "View commands glide to the new view instead of jumping to it": "Команды вида плавно переводят к новому виду, а не перескакивают",
+ "could not open the result of a finished job": "не удалось открыть результат завершённой задачи"
 }

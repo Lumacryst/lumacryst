@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import tempfile
+import time
 from pathlib import Path
 
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
@@ -28,6 +29,7 @@ from PySide6.QtWidgets import (
 from lumacryst.analysis import calculators
 from lumacryst.analysis import phonons as ph
 from lumacryst.gui import theme
+from lumacryst.gui.toasts import forward, tell
 
 
 class PhononWindow(QWidget):
@@ -216,6 +218,7 @@ class PhononWindow(QWidget):
             return None
         key = self.calculator.currentData()
         job = PhononJob(self.setup, key, self.structure, self)
+        job.started_at = time.monotonic()
         job.progressed.connect(self._job_progressed)
         job.done.connect(self._job_done)
         job.failed.connect(self._job_failed)
@@ -264,10 +267,16 @@ class PhononWindow(QWidget):
         if self._job_over(job):
             self.result = result
             self._show(calculators.caveat(job.calculator))
+            tell(self.main, "Phonons ready",
+                 f"{self.setup.n_displacements} displaced cells computed; the dispersion "
+                 "and the density of states are in the Phonons window",
+                 forward(self), "Show", started=getattr(job, "started_at", None))  # fmt: skip
 
     def _job_failed(self, job, why: str) -> None:
         if self._job_over(job):
             self._fail(why)
+            tell(self.main, "Phonon calculation failed", str(why).splitlines()[-1],
+                 forward(self), "Show", failed=True)  # fmt: skip
 
     def _job_stopped(self, job) -> None:
         if self._job_over(job):

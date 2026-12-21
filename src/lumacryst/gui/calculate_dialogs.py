@@ -7,6 +7,7 @@ a frequency table with nothing attached reads like a result, and these are not D
 from __future__ import annotations
 
 import logging
+import time
 
 from PySide6.QtWidgets import (
     QComboBox,
@@ -22,6 +23,7 @@ from PySide6.QtWidgets import (
 
 from lumacryst.analysis import calculators, relax, vibrations
 from lumacryst.gui.builder_dialogs import _ispin, _spin
+from lumacryst.gui.toasts import forward, tell
 
 log = logging.getLogger(__name__)
 
@@ -160,6 +162,7 @@ class VibrationsDialog(_CalcDialog):
             return None
         job = VibrationsJob(self.structure, self.calculator.currentData(), self.delta.value(),
                             self)  # fmt: skip
+        job.started_at = time.monotonic()
         job.progressed.connect(self._job_progressed)
         job.done.connect(self._job_done)
         job.failed.connect(self._job_failed)
@@ -199,11 +202,16 @@ class VibrationsDialog(_CalcDialog):
     def _job_done(self, job, report) -> None:
         if self._job_over(job):
             self.show_report(report)
+            tell(self.main, "Vibrations ready", "The frequencies and the thermochemistry "
+                 "are in the Vibrations window", forward(self), "Show",
+                 started=getattr(job, "started_at", None))  # fmt: skip
 
     def _job_failed(self, job, why: str) -> None:
         if self._job_over(job):
             self.report = None
             self.say(why)
+            tell(self.main, "Vibration calculation failed", str(why).splitlines()[-1],
+                 forward(self), "Show", failed=True)  # fmt: skip
 
     def _job_stopped(self, job) -> None:
         if self._job_over(job):
