@@ -18,6 +18,8 @@ def isolated_settings(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("LUMACRYST_LANGUAGE", "en")
     # and the structure never starts turning by itself in the middle of a test
     monkeypatch.setenv("LUMACRYST_SHOWCASE", "0")
+    # nor do libraries load in a background thread while a test measures imports
+    monkeypatch.setenv("LUMACRYST_WARMUP", "0")
 
 
 @pytest.fixture(autouse=True)

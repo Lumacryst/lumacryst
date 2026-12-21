@@ -24,6 +24,7 @@ rather than left to the user to discover:
 
 from __future__ import annotations
 
+import copy
 import logging
 from dataclasses import dataclass, field
 
@@ -114,9 +115,24 @@ def _nearest_neighbour(atoms) -> float:
     return float(distances.min())
 
 
+#: The last few polycrystals built, so that one built in the background with a
+#: progress bar (the Wulff window) is not built again when its step is applied.
+_RECENT: dict = {}
+_RECENT_SIZE = 2
+
+
+def _recent_key(source, size, grains, seed, merge, box):
+    cell = np.ascontiguousarray(np.asarray(source.cell, float))
+    positions = np.ascontiguousarray(source.get_positions())
+    numbers = np.ascontiguousarray(source.numbers)
+    return (cell.tobytes(), positions.tobytes(), numbers.tobytes(), float(size), int(grains),
+            int(seed), None if merge is None else float(merge),
+            None if box is None else tuple(float(v) for v in np.ravel(box)))  # fmt: skip
+
+
 def polycrystal(structure, size: float = 40.0, grains: int = 8, seed: int = 0,
                 rotations=None, merge: float | None = None, box=None, seeds=None,
-                offsets=None, sources=None):  # fmt: skip
+                offsets=None, sources=None, progress=None):  # fmt: skip
     """Build a periodic polycrystal by Voronoi tessellation (B26).
 
     ``size`` is the side of a cubic box in Å (or give ``box`` for three sides).
@@ -126,10 +142,22 @@ def polycrystal(structure, size: float = 40.0, grains: int = 8, seed: int = 0,
     ``offsets`` shifts each grain's lattice (Å) without moving its region.
     ``sources`` gives each grain its own crystal (a list as long as ``grains``);
     by default every grain is ``structure``.
+    ``progress(done, total)`` is called as the grains are filled.
+
+    The last few results of the plain form (no rotations, seeds, offsets or sources)
+    are kept, so the same polycrystal asked for twice is built once.
     """
     from ase import Atoms
 
     source = structure.to_ase() if hasattr(structure, "to_ase") else structure
+    key = None
+    if rotations is None and seeds is None and offsets is None and sources is None:
+        key = _recent_key(source, size, grains, seed, merge, box)
+        if key in _RECENT:
+            atoms, report = _RECENT[key]
+            if progress is not None:
+                progress(int(grains), int(grains))
+            return atoms.copy(), copy.deepcopy(report)
     crystals = [source] * int(grains) if sources is None else [
         s.to_ase() if hasattr(s, "to_ase") else s for s in sources
     ]  # fmt: skip
@@ -190,6 +218,9 @@ def polycrystal(structure, size: float = 40.0, grains: int = 8, seed: int = 0,
     shifts = np.array([[i, j, k] for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1)])
     images = (seeds[None, :, :] + (shifts[:, None, :] * sides[None, None, :])).reshape(-1, 3)
     home_image = int(np.flatnonzero((shifts == 0).all(axis=1))[0]) * int(grains)
+    from scipy.spatial import cKDTree
+
+    seed_tree = cKDTree(images)
 
     symbols: list[str] = []
     positions: list[np.ndarray] = []
@@ -214,16 +245,18 @@ def polycrystal(structure, size: float = 40.0, grains: int = 8, seed: int = 0,
         if not inside.any():
             continue
         candidates = turned[inside]
-        nearest = np.empty(len(candidates), dtype=np.int64)
-        for start in range(0, len(candidates), 20000):  # the distance table in pieces
-            part = candidates[start : start + 20000]
-            distances = np.linalg.norm(part[:, None, :] - images[None, :, :], axis=2)
-            nearest[start : start + 20000] = np.argmin(distances, axis=1)
+        # the nearest seed image; a point equally far from two (on a boundary plane of
+        # a bicrystal, exactly) goes to the lower index, as an argmin over all would
+        found, which = seed_tree.query(candidates, k=2)
+        tie = np.abs(found[:, 1] - found[:, 0]) <= 1e-9
+        nearest = np.where(tie, np.minimum(which[:, 0], which[:, 1]), which[:, 0])
         mine = nearest == home_image + index
         picked = np.flatnonzero(inside)[mine]
         symbols.extend(block_symbols[i] for i in picked)
         positions.append(np.mod(candidates[mine], sides[None, :]))
         labels.extend([index] * int(mine.sum()))
+        if progress is not None:
+            progress(index + 1, len(orientations))
     if not positions:
         raise PolycrystalError("no atoms ended up in the box; ask for a larger one")
 
@@ -262,6 +295,10 @@ def polycrystal(structure, size: float = 40.0, grains: int = 8, seed: int = 0,
             f"{nearest:.2f} Å: raise the merge distance, or relax "
             "the boundaries before using this."
         )
+    if key is not None:
+        while len(_RECENT) >= _RECENT_SIZE:
+            _RECENT.pop(next(iter(_RECENT)))
+        _RECENT[key] = (atoms.copy(), copy.deepcopy(report))
     return atoms, report
 
 
@@ -656,26 +693,57 @@ def write_shift_grid(structure, folder, counts=(5, 5), spans=None, fmt: str = "v
     return paths
 
 
+def _periodic_tree(atoms):
+    """A k-d tree of the atoms that knows the periodic box, when the cell is an
+    orthogonal box (as a polycrystal's is); None otherwise. Twenty times quicker than
+    ASE's neighbour list on a polycrystal of 40,000 atoms."""
+    from scipy.spatial import cKDTree
+
+    cell = np.asarray(atoms.cell, float)
+    if not (atoms.pbc.all() and np.allclose(cell, np.diag(np.diag(cell)))):
+        return None
+    sides = np.diag(cell).copy()
+    if np.any(sides <= 0):
+        return None
+    positions = np.mod(atoms.get_positions(), sides)
+    positions[positions >= sides] = 0.0  # mod can return the side itself by rounding
+    return cKDTree(positions, boxsize=sides)
+
+
 def _merge_close(atoms, cutoff: float):
     """Drop one atom of every pair closer than ``cutoff``. Returns (atoms, how many)."""
     if cutoff <= 0 or len(atoms) < 2:
         return atoms, 0
-    from ase.neighborlist import neighbor_list
+    tree = _periodic_tree(atoms)
+    if tree is not None:
+        pairs = tree.query_pairs(float(cutoff), output_type="ndarray")
+        first, second = (pairs[:, 0], pairs[:, 1]) if len(pairs) else ((), ())
+        order = np.lexsort((second, first)) if len(pairs) else ()
+        first = np.asarray(first)[order] if len(pairs) else first
+        second = np.asarray(second)[order] if len(pairs) else second
+    else:
+        from ase.neighborlist import neighbor_list
 
-    first, second = neighbor_list("ij", atoms, float(cutoff))
+        first, second = neighbor_list("ij", atoms, float(cutoff))
     if not len(first):
         return atoms, 0
     doomed: set[int] = set()
     for a, b in zip(first, second, strict=True):
-        if a < b and a not in doomed and b not in doomed:
-            doomed.add(int(b))
+        a, b = (int(a), int(b)) if a < b else (int(b), int(a))
+        if a not in doomed and b not in doomed:
+            doomed.add(b)
     if not doomed:
         return atoms, 0
-    keep = np.array([index not in doomed for index in range(len(atoms))])
+    keep = np.ones(len(atoms), dtype=bool)
+    keep[list(doomed)] = False
     return atoms[keep], len(doomed)
 
 
 def _closest(atoms) -> float:
+    tree = _periodic_tree(atoms)
+    if tree is not None:
+        distances, _ = tree.query(tree.data, k=2)
+        return float(distances[:, 1].min())
     from ase.neighborlist import neighbor_list
 
     found = neighbor_list("d", atoms, 4.0)

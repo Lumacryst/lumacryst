@@ -110,6 +110,24 @@ version is 0, a minor bump may change behaviour.
 
 ### Fixed
 
+- **Faster building and first openings** (owner's report, 21 Dec).
+  - Polycrystals are built about seven times faster: a k-d tree for the grains, the
+    merging and the closest pair (41,600 atoms: 0.65 s, was 4.7 s). The window used to
+    build each one twice.
+  - Bonds in large box-shaped cells come from a k-d tree too, with the same bonds,
+    about eight times sooner.
+  - The Wulff window builds the nanocrystal or polycrystal in the background with a
+    progress bar, disables both buttons until it is done, and closes when the result
+    is on the canvas.
+  - pymatgen, ASE's builders and the input writers load in the background a few
+    seconds after start, so VASP Inputs, QE Inputs and Bulk Crystal open at once the
+    first time (VASP Inputs 0.13 s, was 1.4 s here).
+- **Large structures open solid from 2,000 atoms** (E01), not 10,000: a 5,000-atom
+  bicrystal drawn as balls and sticks could be seen through.
+- **Bulk chromium is antiferromagnetic** (B01): the conventional bcc cell gets ±0.6 μB
+  starting moments, drawn as up and down arrows (ASE gives moments to Fe, Co and Ni
+  only); for the primitive cell the Bulk Crystal dialog says to build the cubic one.
+
 - **Build → Grain Boundary is about ten times quicker** (B18). Each click spent about
   2 s listing planes that had been listed before; the lists are kept, a choice is built
   once it has settled (not for every row passed with the arrow keys or every digit of an

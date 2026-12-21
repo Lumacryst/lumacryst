@@ -149,14 +149,18 @@ def detect_bonds(structure: Structure, rule: BondRule | None = None,
     symbols = np.array(atoms.get_chemical_symbols())
     radii = covalent_radii[numbers] * rule.factor
     cuts = _cutoffs(radii, symbols, numbers, rule)
-    # imported here: ase.neighborlist brings scipy.sparse with it, a quarter of a
-    # second of every start for something only needed once a structure is open (R43)
-    from ase.neighborlist import neighbor_list
+    found = _box_pairs(atoms, cuts)
+    if found is not None:
+        i, j, d, S = found
+        keep = np.ones(len(i), dtype=bool)
+    else:
+        # imported here: ase.neighborlist brings scipy.sparse with it, a quarter of a
+        # second of every start for something only needed once a structure is open (R43)
+        from ase.neighborlist import neighbor_list
 
-    i, j, d, S = neighbor_list("ijdS", atoms, cuts, self_interaction=False)
-
-    # Each bond appears twice (i→j and j→i); keep one copy.
-    keep = (i < j) | ((i == j) & _lexpos(S))
+        i, j, d, S = neighbor_list("ijdS", atoms, cuts, self_interaction=False)
+        # Each bond appears twice (i→j and j→i); keep one copy.
+        keep = (i < j) | ((i == j) & _lexpos(S))
     keep &= d > rule.min_distance
     if "shell" in atoms.arrays:  # the shells of a shell model are not atoms to bond
         shell = np.asarray(atoms.arrays["shell"]).astype(bool)
@@ -183,6 +187,49 @@ def detect_bonds(structure: Structure, rule: BondRule | None = None,
             kinds = np.concatenate([kinds, np.full(len(hb), HYDROGEN, np.int8)])
     order = np.lexsort((pairs[:, 1], pairs[:, 0])) if len(pairs) else np.zeros(0, int)
     return Bonds(pairs[order], offsets[order], kinds[order])
+
+
+#: From this many atoms a box-shaped periodic cell is searched with a k-d tree rather
+#: than ASE's neighbour list: the same pairs, about ten times sooner (a polycrystal of
+#: 41,600 atoms: 0.1 s against 1.1 s).
+TREE_FROM_ATOMS = 2000
+
+
+def _box_pairs(atoms, cuts):
+    """Every pair closer than the sum of its two cutoffs, once each (i < j), as ASE's
+    ``neighbor_list("ijdS")`` gives them, for an orthogonal periodic box at least four
+    cutoffs wide (so each pair has one image within reach). None when that does not
+    hold, or the structure is small enough for ASE to be quick."""
+    n = len(atoms)
+    if n < TREE_FROM_ATOMS or not atoms.pbc.all():
+        return None
+    cell = np.asarray(atoms.cell, float)
+    if not np.allclose(cell, np.diag(np.diag(cell))):
+        return None
+    sides = np.diag(cell)
+    cuts = np.asarray(cuts, float)
+    reach = 2.0 * float(cuts.max())
+    if np.any(sides <= 2.0 * reach):
+        return None
+    from scipy.spatial import cKDTree
+
+    positions = atoms.get_positions()
+    wrapped = np.mod(positions, sides)
+    wrapped[wrapped >= sides] = 0.0
+    pairs = cKDTree(wrapped, boxsize=sides).query_pairs(reach, output_type="ndarray")
+    if not len(pairs):
+        empty = np.zeros(0, dtype=np.int64)
+        return empty, empty, np.zeros(0), np.zeros((0, 3), dtype=np.int64)
+    i, j = pairs[:, 0].astype(np.int64), pairs[:, 1].astype(np.int64)
+    swap = i > j
+    i[swap], j[swap] = j[swap], i[swap]
+    # the image of j nearest i, in the positions as given (not wrapped)
+    diff = positions[j] - positions[i]
+    shift = -np.round(diff / sides).astype(np.int64)
+    vectors = diff + shift * sides
+    d = np.linalg.norm(vectors, axis=1)
+    near = d < cuts[i] + cuts[j]
+    return i[near], j[near], d[near], shift[near]
 
 
 def _metal_metal(rule: BondRule, numbers) -> bool:

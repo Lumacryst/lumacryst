@@ -70,7 +70,44 @@ def build_bulk(
             f"cannot build {name} as {crystalstructure or 'its reference state'}: {e}"
         ) from e
     atoms.pbc = True
+    _antiferromagnet(atoms)
     return atoms
+
+
+#: Elemental antiferromagnets with a commensurate model in their conventional cell:
+#: element → (crystal structure, moment in μB). ASE gives starting moments to the
+#: ferromagnets Fe, Co and Ni only. Chromium's real order is an incommensurate spin
+#: density wave of about 0.6 μB at most; the commensurate B2 order (corner up, body
+#: centre down) is the usual model for it in DFT, and its starting moment here.
+ANTIFERROMAGNETS = {"Cr": ("bcc", 0.6)}
+
+
+def _antiferromagnet(atoms) -> None:
+    """Give an elemental antiferromagnet up and down starting moments when its cell
+    can hold the order: the conventional bcc cell of Cr (two atoms), not the
+    primitive one (one atom), where a note says so instead."""
+    symbols = set(atoms.get_chemical_symbols())
+    if len(symbols) != 1:
+        return
+    element = symbols.pop()
+    if element not in ANTIFERROMAGNETS or atoms.get_initial_magnetic_moments().any():
+        return
+    structure, moment = ANTIFERROMAGNETS[element]
+    cell = np.asarray(atoms.cell, float)
+    if len(atoms) != 2 or not np.allclose(cell, np.diag(np.diag(cell))):
+        atoms.info["magnetism_note"] = (
+            f"{element} is antiferromagnetic: build the conventional cubic cell (two "
+            "atoms) to give it up and down starting moments"
+        )
+        return
+    fractional = atoms.get_scaled_positions(wrap=True)
+    at_edge = np.isclose(fractional, 0.0, atol=1e-6) | np.isclose(fractional, 1.0, atol=1e-6)
+    corner = np.all(at_edge, axis=1)
+    atoms.set_initial_magnetic_moments(np.where(corner, moment, -moment))
+    atoms.info["magnetism_note"] = (
+        f"{element}: antiferromagnetic starting moments ±{moment} μB (the commensurate "
+        f"order of its {structure} cell)"
+    )
 
 
 def _perovskite(name: str, a: float):
