@@ -435,3 +435,57 @@ def test_the_window_opens_larger_but_inside_the_screen() -> None:
     free = QGuiApplication.primaryScreen().availableGeometry()
     assert width <= max(free.width(), 800) and height <= max(free.height(), 560)
     assert (width, height) != (1200, 820) or free.width() < 1300
+
+
+def test_a_stall_is_logged_with_what_the_window_was_doing(caplog) -> None:
+    from lumacryst.gui.stall_watch import StallWatch
+
+    watch = StallWatch(threshold=0.15)
+    try:
+        _pump(0.2)
+
+        def busy_on_the_window_thread():
+            time.sleep(0.5)
+
+        with caplog.at_level("WARNING", logger="lumacryst.gui.stall_watch"):
+            busy_on_the_window_thread()
+            _pump(0.2)
+        assert watch.stalls and "busy_on_the_window_thread" in watch.stalls[0][1]
+        assert any("answered again" in r.message for r in caplog.records)
+    finally:
+        watch.stop()
+
+
+def test_export_type_follows_the_filter_even_by_name() -> None:
+    from lumacryst.gui.main_window import EXPORT_DEFAULT, EXPORT_FILTERS
+    from lumacryst.io.images import suffix_for_filter
+
+    assert EXPORT_FILTERS.startswith(EXPORT_DEFAULT)
+    assert suffix_for_filter("structure.png", "PDF image", EXPORT_FILTERS).suffix == ".pdf"
+    assert suffix_for_filter("structure.png", "", EXPORT_FILTERS).suffix == ".png"
+    assert suffix_for_filter("fig.pdf", "SVG vector drawing (*.svg)").suffix == ".svg"
+
+
+def test_large_exports_are_not_supersampled(monkeypatch) -> None:
+    import pygfx
+
+    from lumacryst.render.realtime import view
+
+    seen = []
+    real = pygfx.renderers.WgpuRenderer
+
+    class Spy(real):
+        def __init__(self, *a, **k):
+            seen.append(k.get("pixel_ratio"))
+            super().__init__(*a, **k)
+
+    monkeypatch.setattr(pygfx.renderers, "WgpuRenderer", Spy)
+    from ase.build import bulk
+
+    from lumacryst.core.data import DataCollection, Structure
+    from lumacryst.visual.build import build_scene
+
+    rs = build_scene(DataCollection(structure=Structure.from_ase(bulk("Cu", cubic=True))))
+    view.render_image(rs, size=(200, 150))
+    view.render_image(rs, size=(2400, 1800))
+    assert seen == [2, 1]

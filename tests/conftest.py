@@ -23,6 +23,7 @@ def isolated_settings(tmp_path_factory, monkeypatch):
     # and a view command lands at once instead of gliding there (tests/test_glide.py
     # turns gliding back on)
     monkeypatch.setenv("LUMACRYST_GLIDE", "0")
+    monkeypatch.setenv("LUMACRYST_STALL_WATCH", "0")  # slow steps are expected here
 
 
 @pytest.fixture(autouse=True)

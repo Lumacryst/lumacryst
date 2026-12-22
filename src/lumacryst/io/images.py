@@ -22,15 +22,25 @@ class ImageError(ValueError):
     """The picture cannot be saved under that name."""
 
 
-def suffix_for_filter(path: str | Path, chosen_filter: str) -> Path:
+def suffix_for_filter(path: str | Path, chosen_filter: str, filters: str = "") -> Path:
     """``path`` with the suffix of the file-dialog filter the user picked.
 
     A save dialog hands back the name as typed. Choosing "PDF (*.pdf)" and leaving
     the suggested ``structure.png`` in the box used to write a PNG, because the
     name said so; the filter is the more deliberate of the two choices, so it wins
     whenever the name's suffix is not one the filter lists.
+
+    Some file dialogs (the desktop portal on Linux) hand back the filter's name
+    without its patterns; ``filters``, the ";;"-separated list the dialog was given,
+    finds the patterns of such a name.
     """
     path = Path(path)
+    chosen_filter = (chosen_filter or "").strip()
+    if "(" not in chosen_filter and chosen_filter and filters:
+        for entry in filters.split(";;"):
+            if entry.split("(")[0].strip().lower() == chosen_filter.lower():
+                chosen_filter = entry
+                break
     inside = chosen_filter[chosen_filter.rfind("(") + 1 : chosen_filter.rfind(")")]
     wanted = [p.strip().lstrip("*").lower() for p in inside.split() if p.strip().startswith("*.")]
     if not wanted or path.suffix.lower() in wanted:

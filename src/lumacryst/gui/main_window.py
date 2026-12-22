@@ -149,12 +149,13 @@ def _shape_changed(before, after, tolerance: float = RESHAPE_TOLERANCE) -> bool:
 
 
 #: What Export Image offers. "drawing" in a filter's name means vector art; the
-#: plain PDF is the same picture as the PNG, on a page.
+#: plain PDF is the same picture as the PNG, on a page. PDF first: the owner's
+#: default (21 Dec). No commas in the names: some desktop dialogs split on them.
 EXPORT_FILTERS = (
-    "PNG image (*.png);;JPEG image (*.jpg);;TIFF image (*.tif);;"
-    "PDF, the same picture (*.pdf);;"
+    "PDF image (*.pdf);;PNG image (*.png);;JPEG image (*.jpg);;TIFF image (*.tif);;"
     "SVG vector drawing (*.svg);;PDF vector drawing (*.pdf);;EPS vector drawing (*.eps)"
 )
+EXPORT_DEFAULT = "PDF image (*.pdf)"
 
 
 class MainWindow(QMainWindow):
@@ -380,6 +381,10 @@ class MainWindow(QMainWindow):
         from lumacryst.gui.showcase import Showcase
 
         self.showcase = Showcase(self)
+        # what the window was doing when it stops answering, in the log (gui.stall_watch)
+        from lumacryst.gui import stall_watch
+
+        self.stall_watch = stall_watch.StallWatch(self) if stall_watch.enabled() else None
         # a note in the corner when a long background job ends (gui.toasts)
         from lumacryst.gui.toasts import Toasts
 
@@ -3420,6 +3425,8 @@ class MainWindow(QMainWindow):
             return
         self.keep_thumbnail()
         self.toasts.clear()
+        if self.stall_watch is not None:
+            self.stall_watch.stop()
         self._autosave_timer.stop()
         self._autosave_soon.stop()
         self._autosave.close()  # a clean exit: nothing to recover next time (R31)
@@ -3553,16 +3560,32 @@ class MainWindow(QMainWindow):
         dlg = self.export_image_dialog()
         if not exec_modal(dlg):
             return
-        path, chosen = QFileDialog.getSaveFileName(self, "Save Image", "structure.png",
-                                                   EXPORT_FILTERS)  # fmt: skip
-        if path:
-            from lumacryst.io.images import suffix_for_filter
+        path, chosen = QFileDialog.getSaveFileName(self, "Save Image", "structure.pdf",
+                                                   EXPORT_FILTERS, EXPORT_DEFAULT)  # fmt: skip
+        if not path:
+            return
+        from lumacryst.io.images import suffix_for_filter
 
+        target = suffix_for_filter(path, chosen, EXPORT_FILTERS)
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
             self.export_image(
-                suffix_for_filter(path, chosen), dlg.scale.currentData(),
-                dlg.transparent.isChecked(), vector="drawing" in chosen,
-                white_background=dlg.white.isChecked(), crop=dlg.preview.crop,
+                target, dlg.scale.currentData(), dlg.transparent.isChecked(),
+                vector="drawing" in (chosen or ""), white_background=dlg.white.isChecked(),
+                crop=dlg.preview.crop,
             )  # fmt: skip
+        except Exception as error:  # say so: a 4× picture once failed without a word
+            QApplication.restoreOverrideCursor()
+            log.warning("could not export %s", target.name, exc_info=True)
+            QMessageBox.warning(self, "Export Image",
+                                f"Could not save {target.name}: {error}\n\nA smaller "
+                                "resolution may work on this graphics card.")  # fmt: skip
+            return
+        QApplication.restoreOverrideCursor()
+        if not Path(target).is_file():
+            QMessageBox.warning(self, "Export Image", f"{target.name} was not written.")
+            return
+        self.statusBar().showMessage(f"Saved {target}", 6000)
 
     def export_image_dialog(self) -> QDialog:
         """The Export Image dialog: resolution, background, and a preview of the view

@@ -151,6 +151,15 @@ version is 0, a minor bump may change behaviour.
     them, and writes a `job.sh` in every folder and `submit_all.sh`, which skips runs
     that have finished. Surface structures get the dipole correction; isolated atoms
     are spin polarised, as a reference energy needs.
+  - Export Image at 4× saved nothing on some graphics cards: pictures above 4
+    million pixels are no longer drawn at twice their size first (42 million pixels
+    did not fit in the card's memory), and a failed export now says why.
+  - Export Image offers PDF first (structure.pdf), and the type chosen in the file
+    dialog decides the file's ending even where the desktop's dialog gives back only
+    the type's name.
+  - The log notes when the window stops answering for more than a quarter of a
+    second, with what it was doing (Home → About LumaCryst → Open Log Folder), to
+    find stutters that happen on one machine only.
   - The user guide has a worked example for *fcc planar faults*: a copper edge
     dislocation relaxed with EMT splits into two partials with about 60 atoms of
     intrinsic stacking fault between them.

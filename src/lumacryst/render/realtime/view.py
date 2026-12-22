@@ -508,7 +508,11 @@ def render_image(
     gpu.configure(safe_mode)
     w, h = size
     canvas = RenderCanvas(size=(w, h), pixel_ratio=1)
-    renderer = gfx.renderers.WgpuRenderer(canvas)
+    # pygfx draws at twice the size and scales down, for smooth edges. A big picture
+    # needs no help, and four times its pixels in GPU memory (a 4× export, 3740 ×
+    # 2812, is 42 million) did not fit on the owner's card: nothing was saved.
+    ratio = 2 if w * h <= SUPERSAMPLE_UP_TO else 1
+    renderer = gfx.renderers.WgpuRenderer(canvas, pixel_ratio=ratio)
     graph = SceneGraph()
     graph.set_scene(rs)
     if transparent:
@@ -544,6 +548,10 @@ def render_image(
     if transparent:
         img = _unpremultiply(img)
     return img
+
+
+#: Pictures of up to this many pixels are drawn at twice the size and scaled down.
+SUPERSAMPLE_UP_TO = 4_000_000
 
 
 def _unpremultiply(img: np.ndarray) -> np.ndarray:
