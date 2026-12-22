@@ -695,6 +695,11 @@ def standard_commands() -> list[Command]:
         C("dyn.run_md", "Run MD", "Dynamics", "Setup", "flame",
           "Molecular dynamics in the app with EMT or a machine-learned potential (NVE, "
           "NVT, NPT); the run opens as a new tab", S, size="large"),
+        C("dyn.lammps_inputs", "LAMMPS Inputs", "Dynamics", "Setup", "terminal",
+          "A LAMMPS run of this structure, written to a folder: minimisation with or "
+          "without the cell, NVT, NPT or NVE dynamics, or a tensile or shear test at a "
+          "constant strain rate, with EAM, MEAM, Tersoff, SW, MACE, NEP or your own "
+          "lines, and a job script (R56)", S, size="large"),
         C("dyn.play", "Play", "Dynamics", "Playback", "play", "Play the trajectory", TRAJ,
           checkable=True),
         C("dyn.process", "Clean Up", "Dynamics", "Playback", "unfold-vertical",

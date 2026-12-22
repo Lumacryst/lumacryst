@@ -379,9 +379,9 @@ def lammps_run(atoms, kind: str, model: str, elements: list[str] | None = None,
                 f"pair_coeff    * * {model} {' '.join(elements)}"]  # fmt: skip
         head = ["atom_modify   map yes", "newton        on"]
     elif kind == "nep":
-        pair = [f"pair_style    nep {model}",
-                "pair_coeff    * *   # NEP_CPU: types 1, 2, ... are the model's elements "
-                f"in order ({' '.join(elements)})"]  # fmt: skip
+        # NEP_CPU's interface: the model file on the pair_coeff line, then the element
+        # of each type, named as on the model's first line
+        pair = ["pair_style    nep", f"pair_coeff    * * {model} {' '.join(elements)}"]
         head = []
     else:
         raise TrainingFilesError("kind is 'mace' or 'nep'")

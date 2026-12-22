@@ -173,7 +173,7 @@ def test_run_files(copper, tmp_path):
     assert "pair_style    mace no_domain_decomposition" in script
     assert "pair_coeff    * * cu.model-lammps.pt Cu" in script and "1 atom types" in data
     nep, _ = mt.lammps_run(copper, "nep", "nep.txt", ["Cu"])
-    assert "pair_style    nep nep.txt" in nep
+    assert "pair_style    nep\n" in nep and "pair_coeff    * * nep.txt" in nep
     with pytest.raises(mt.TrainingFilesError, match="does not know"):
         mt.lammps_run(copper, "nep", "nep.txt", ["Ni"])
     w = mt.write_run(copper, tmp_path, "gpumd", "nep.txt", job=JobSpec(gpus_per_node=1))

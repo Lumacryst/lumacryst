@@ -41,7 +41,52 @@ writes frames as it goes (Stop keeps what was written) and opens the run as a ne
 tab. From a terminal: `lumacryst md`.
 
 This is for short runs that prepare or check a structure. Production runs belong in
-LAMMPS or a similar code, for which **Electronic → Other Codes** writes the input.
+LAMMPS or a similar code.
+
+## LAMMPS inputs
+
+*From version 0.1.1.* **Dynamics → LAMMPS Inputs** writes a folder LAMMPS runs as it
+stands: `structure.data`, `in.lammps` and, if you tick it, a SLURM or PBS `job.sh`.
+Choose a task:
+
+- **Energy minimisation**, of the atoms or also of the cell (`fix box/relax`) to a
+  pressure you set, the cell free as one scale, axis by axis, or with its angles. The
+  energy and volume per atom are printed at the end of the log.
+- **NVT, NPT or NVE** dynamics with a Nosé–Hoover thermostat and barostat, damped
+  over 100 and 1000 steps as the LAMMPS manual recommends.
+- **Tensile test**: equilibrated at the temperature and pressure first, then
+  stretched along x, y or z at a constant strain rate (`fix deform erate`). The
+  sides are free (zero lateral stress, the usual test) or held (uniaxial strain).
+- **Shear test**: the box sheared in xy, xz or yz at a constant rate.
+
+The tests write `stress_strain.txt`, with the engineering strain and the stress
+along the load in GPa, ready to plot; the slope at small strain is the modulus.
+Every task ends with `final.data` and `final.dump`, and MD runs write frames to
+`dump.lammpstrj` with element names, so **File → Open** reads them without asking
+which type is which, and **Dynamics → Run Log** reads `log.lammps`.
+
+For the potential, choose EAM (setfl, Finnis–Sinclair, or one funcfl file per
+element), MEAM (the library file, then the parameter file), Tersoff,
+Stillinger–Weber, a trained MACE or NEP model, or *Type the lines myself* for
+anything else (a hybrid, a Buckingham potential with charges and `kspace_style`).
+Give file names as LAMMPS will find them from the folder. *Type order* sets which
+element is type 1, 2, …; any order works as long as every element is named.
+
+- LAMMPS boxes are x along the first cell vector, y in the plane of the first two.
+  A tensile test along x pulls along *a*.
+- Directions the structure is not periodic in are shrink-wrapped, so a slab keeps
+  its vacuum. Barostats act on the periodic directions only.
+- Atoms held with **Edit → Fix Atoms** get no force and no velocity and are left
+  out of the thermostat. Runs that change the box refuse held atoms.
+- If the structure has velocities (from **Dynamics → Velocities**), they are kept;
+  otherwise they are drawn at the temperature.
+- Strain rates are per second. 10⁸ to 10¹⁰ /s is what MD can reach; slower rates
+  mean more steps, and the step count is shown before writing.
+
+Checked by running the scripts in LAMMPS: energies and stresses of Cu, Cu-Ni and Si
+cells match ASE's EAM and Tersoff calculators. Copper relaxes to the potential's
+lattice constant, and the tensile and shear tests give its C11, C44 and Young's
+modulus to within 3 %.
 
 ## Radiation damage
 
@@ -193,7 +238,7 @@ NVT run of the open structure with a trained model:
 
 - LAMMPS with `pair_style mace` (the model converted with MACE's
   `create_lammps_model.py`);
-- LAMMPS with `pair_style nep` (NEP_CPU);
+- LAMMPS with `pair_style nep` (NEP_CPU's interface);
 - GPUMD (`run.in` and `model.xyz`).
 
 Atom types follow the element order of the training set.
