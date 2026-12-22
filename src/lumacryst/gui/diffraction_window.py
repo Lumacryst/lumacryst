@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -29,6 +29,7 @@ from lumacryst.analysis.diffraction import (
     electron,
     powder,
 )
+from lumacryst.gui.plot_toolbar import PlotToolbar
 
 #: How many reflections to name in the plot before it gets crowded.
 LABELS = 8
@@ -93,7 +94,7 @@ class DiffractionWindow(QWidget):
         form.addRow("", self.name_peaks)
         self.figure = Figure(figsize=(6, 3.2), dpi=100)
         self.canvas = FigureCanvasQTAgg(self.figure)
-        self.toolbar = NavigationToolbar2QT(self.canvas, self)
+        self.toolbar = PlotToolbar(self.canvas, self)
         self.table = QPlainTextEdit()
         self.table.setReadOnly(True)
         self.table.setMaximumHeight(140)
@@ -139,7 +140,7 @@ class DiffractionWindow(QWidget):
         electron_form.addRow("", self.spot_labels)
         self.electron_figure = Figure(figsize=(4.2, 4.2), dpi=100)
         self.electron_canvas = FigureCanvasQTAgg(self.electron_figure)
-        self.electron_toolbar = NavigationToolbar2QT(self.electron_canvas, self)
+        self.electron_toolbar = PlotToolbar(self.electron_canvas, self)
         self.electron_note = QLabel()
         self.electron_note.setWordWrap(True)
         electron_tab = QWidget()

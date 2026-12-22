@@ -82,3 +82,21 @@ def test_training_set_folders_carry_dipole_spin_and_job_scripts(tmp_path) -> Non
         task="static", dipole="off"))  # fmt: skip
     assert not (plain / "submit_all.sh").exists()
     assert all("LDIPOL" not in (p / "INCAR").read_text() for p in plain.iterdir() if p.is_dir())
+
+
+def test_noble_gases_fill_their_space():
+    """A potentiostat's Ne layer looked full of holes in space-filling: Ne was drawn
+    from its covalent radius (0.58 Å). It is now its van der Waals size (22 Dec)."""
+    from ase import Atoms
+    from ase.build import fcc111
+
+    from lumacryst.core.data import Structure
+    from lumacryst.visual.build import Style, atom_radii
+
+    slab = fcc111("Mg", (3, 4, 4), a=4.5, vacuum=10.0)
+    top = slab.positions[:, 2].max() + 16.0
+    slab += Atoms("Ne12", positions=[[3.19 * x, 3.19 * y, top] for x in range(3) for y in range(4)])
+    s = Structure.from_ase(slab)
+    r = atom_radii(np.asarray(s.numbers), Style(mode="space-filling"), s)
+    assert abs(r[-1] - 1.54) < 1e-5 and 2 * r[-1] > 3.0  # neighbours 3.19 Å apart
+    assert r[0] < 1.7  # the metal is still drawn touching, not at its vdW size

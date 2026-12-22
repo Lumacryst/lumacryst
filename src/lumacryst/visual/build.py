@@ -574,6 +574,10 @@ def touching_scale(structure) -> float | None:
     return float(np.percentile(apart[fine] / reach[fine], _TOUCH_PERCENTILE))
 
 
+#: He, Ne, Ar, Kr, Xe, Rn.
+NOBLE_GASES = (2, 10, 18, 36, 54, 86)
+
+
 def is_solid(structure) -> bool:
     """Whether space-filling means "atoms that touch" for this structure: a periodic
     one (a crystal, a slab, a wire) or a large one. A small structure without a
@@ -593,7 +597,13 @@ def atom_radii(numbers: np.ndarray, style: Style, structure=None) -> np.ndarray:
         scale = touching_scale(structure) if is_solid(structure) else None
         if scale is None:
             return full
-        return np.minimum(full, scale * covalent_radius(numbers)).astype(np.float32)
+        touching = np.minimum(full, scale * covalent_radius(numbers)).astype(np.float32)
+        # Noble gases bond to nothing: their covalent radius (Ne 0.58 Å) is not their
+        # size, so a Ne layer drawn from it looked full of holes. Their van der Waals
+        # radius is the size at which they touch (solid Ne: 3.16 Å apart, 1.54 Å).
+        noble = np.isin(np.asarray(numbers), NOBLE_GASES)
+        touching[noble] = full[noble]
+        return touching
     if style.mode == "stick":
         return np.full(len(numbers), style.bond_radius, dtype=np.float32)
     relative = style.atom_scale / DEFAULT_ATOM_SCALE  # the slider still has an effect

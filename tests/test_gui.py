@@ -875,6 +875,25 @@ def test_slices_window(window, chgcar_file, h2o_file, tmp_path):
     w.auto_range.setChecked(False)
     assert w.vmin.isEnabled() and w.vmin.value() < 0
     assert w.export_figure(tmp_path / "s.png", dpi=60).stat().st_size > 3000
+    # the resolution chosen sets the picture's size; the file type chosen wins (22 Dec)
+    from PIL import Image
+
+    from lumacryst.gui import slices_window as sw
+
+    w.resolution.setCurrentIndex(w.resolution.findData(2))
+    two = Image.open(w.export_figure(tmp_path / "two.png")).size
+    assert abs(two[0] - w.picture_size(2)[0]) <= 2 and "2×" in w.resolution.currentText()
+    picked = tmp_path / "slice.png"
+    monkey = {"path": str(picked), "filter": "PDF (*.pdf)"}
+    original = sw.QFileDialog.getSaveFileName
+    sw.QFileDialog.getSaveFileName = staticmethod(
+        lambda *a, **k: (monkey["path"], monkey["filter"])
+    )
+    try:
+        w.export_dialog()
+    finally:
+        sw.QFileDialog.getSaveFileName = original
+    assert (tmp_path / "slice.pdf").read_bytes()[:4] == b"%PDF" and not picked.exists()
     assert w.export_csv(tmp_path / "s.csv").exists()
     w.show_in_3d.setChecked(False)
     w.recompute()

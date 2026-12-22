@@ -2264,5 +2264,9 @@
  "The pressure the cell is relaxed or held at; in a test, the pressure on the free sides": "晶胞弛豫或保持的压力；试验中为自由侧面上的压力",
  "Time at the temperature and pressure before loading": "加载前在该温度和压力下的时间",
  "Use the structure's velocities when it has them": "若结构带有速度则使用其速度",
- "e.g. Cu_mishin1.eam.alloy, as LAMMPS will find it": "例如 Cu_mishin1.eam.alloy，按 LAMMPS 能找到的方式填写"
+ "e.g. Cu_mishin1.eam.alloy, as LAMMPS will find it": "例如 Cu_mishin1.eam.alloy，按 LAMMPS 能找到的方式填写",
+ "Margins": "边距",
+ "Save Figure": "保存图形",
+ "The size of a PNG, as a multiple of the plot on the screen. In a PDF or SVG the lines and text are drawn at any size; this sets the detail of the map.": "PNG 的尺寸，为屏幕上图形的倍数。PDF 或 SVG 中线条和文字可任意缩放；此项决定图的细节。",
+ "This plot sets its own margins and spacing, and keeps them right when the window is resized, so there is nothing to adjust here.": "此图自行设定边距和间距，并在窗口缩放时保持合适，因此这里无需调整。"
 }

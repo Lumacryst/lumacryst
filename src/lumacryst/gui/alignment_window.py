@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -33,6 +33,7 @@ from lumacryst.analysis.alignment import (
 )
 from lumacryst.core.data import DataCollection
 from lumacryst.gui import theme
+from lumacryst.gui.plot_toolbar import PlotToolbar
 from lumacryst.io.volumetric import VolumetricReadError, read_volumetric
 
 
@@ -82,7 +83,7 @@ class AlignmentWindow(QWidget):
         self.summary.setMaximumHeight(120)
         self.figure = Figure(figsize=(5, 3), dpi=100)
         self.canvas = FigureCanvasQTAgg(self.figure)
-        self.toolbar = NavigationToolbar2QT(self.canvas, self)
+        self.toolbar = PlotToolbar(self.canvas, self)
 
         defects = QGroupBox("Defect alignment")
         box = QVBoxLayout(defects)

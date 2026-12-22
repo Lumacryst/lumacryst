@@ -4,7 +4,7 @@ alloy atoms and coordination over a run, for a molten salt on an alloy."""
 from __future__ import annotations
 
 import numpy as np
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -29,6 +29,7 @@ from lumacryst.analysis.salt import (
     formal_charges,
     species_profile,
 )
+from lumacryst.gui.plot_toolbar import PlotToolbar
 
 MAX_FRAMES = 400  # of a long run, this many evenly spaced frames are analysed
 SALT_ELEMENTS = {"F", "Cl", "O", "H", "Li", "Na", "K", "Rb", "Cs", "Be", "Mg", "Ca", "Te"}
@@ -59,7 +60,7 @@ class SaltWindow(QWidget):
         self.result = None  # the last analysis, for tests and for selecting atoms
         self.figure = Figure(figsize=(6.0, 3.8), dpi=100)
         self.canvas = FigureCanvasQTAgg(self.figure)
-        self.toolbar = NavigationToolbar2QT(self.canvas, self)
+        self.toolbar = PlotToolbar(self.canvas, self)
         self.note = QPlainTextEdit()
         self.note.setReadOnly(True)
         self.note.setMaximumHeight(110)

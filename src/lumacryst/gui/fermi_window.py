@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 
 from lumacryst.analysis.fermi_surface import FermiSurfaceError, fermi_surface
 from lumacryst.gui import theme
+from lumacryst.gui.plot_toolbar import PlotToolbar
 
 SHEET_COLORS = ("#3b75c4", "#d9822b", "#3f9e5a", "#c0392b", "#8e5bb5", "#b8860b")
 
@@ -72,7 +73,7 @@ class FermiSurfaceWindow(QWidget):
         left_widget.setFixedWidth(300)
         self.figure = Figure(figsize=(6, 6), dpi=100)
         self.canvas = FigureCanvasQTAgg(self.figure)
-        toolbar = NavigationToolbar2QT(self.canvas, self)
+        toolbar = PlotToolbar(self.canvas, self)
         right = QVBoxLayout()
         right.addWidget(toolbar)
         right.addWidget(self.canvas, 1)

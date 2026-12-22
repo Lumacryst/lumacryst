@@ -2264,5 +2264,9 @@
  "The pressure the cell is relaxed or held at; in a test, the pressure on the free sides": "Der Druck, auf den die Zelle relaxiert oder bei dem sie gehalten wird; im Versuch der Druck auf die freien Seiten",
  "Time at the temperature and pressure before loading": "Zeit bei Temperatur und Druck vor der Belastung",
  "Use the structure's velocities when it has them": "Die Geschwindigkeiten der Struktur verwenden, wenn sie welche hat",
- "e.g. Cu_mishin1.eam.alloy, as LAMMPS will find it": "z. B. Cu_mishin1.eam.alloy, so wie LAMMPS sie findet"
+ "e.g. Cu_mishin1.eam.alloy, as LAMMPS will find it": "z. B. Cu_mishin1.eam.alloy, so wie LAMMPS sie findet",
+ "Margins": "Ränder",
+ "Save Figure": "Abbildung speichern",
+ "The size of a PNG, as a multiple of the plot on the screen. In a PDF or SVG the lines and text are drawn at any size; this sets the detail of the map.": "Die Größe eines PNG als Vielfaches des Diagramms auf dem Bildschirm. In PDF oder SVG werden Linien und Text in jeder Größe gezeichnet; dies bestimmt die Detailschärfe der Karte.",
+ "This plot sets its own margins and spacing, and keeps them right when the window is resized, so there is nothing to adjust here.": "Dieses Diagramm legt Ränder und Abstände selbst fest und passt sie beim Ändern der Fenstergröße an; hier ist nichts einzustellen."
 }

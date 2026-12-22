@@ -10,7 +10,7 @@ from __future__ import annotations
 import csv
 
 import numpy as np
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontDatabase
@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from lumacryst.gui import theme
+from lumacryst.gui.plot_toolbar import PlotToolbar
 from lumacryst.visual import dft_post as plots
 
 FIGURE_FILTER = "PNG image (*.png);;PDF (*.pdf);;SVG (*.svg)"
@@ -94,7 +95,7 @@ class _FigureWindow(QWidget):
         panel.setFixedWidth(self.PANEL)
         self._panel = panel
         right = QVBoxLayout()
-        right.addWidget(NavigationToolbar2QT(self.canvas, self))
+        right.addWidget(PlotToolbar(self.canvas, self))
         right.addWidget(self.canvas, 1)
         lay = QHBoxLayout(self)
         lay.addWidget(panel)

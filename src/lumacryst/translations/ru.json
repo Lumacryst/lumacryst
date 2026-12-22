@@ -2264,5 +2264,9 @@
  "The pressure the cell is relaxed or held at; in a test, the pressure on the free sides": "Давление, к которому релаксирует или при котором удерживается ячейка; в испытании — давление на свободные грани",
  "Time at the temperature and pressure before loading": "Время при заданных температуре и давлении до нагружения",
  "Use the structure's velocities when it has them": "Использовать скорости структуры, если они есть",
- "e.g. Cu_mishin1.eam.alloy, as LAMMPS will find it": "напр. Cu_mishin1.eam.alloy, так, как его найдёт LAMMPS"
+ "e.g. Cu_mishin1.eam.alloy, as LAMMPS will find it": "напр. Cu_mishin1.eam.alloy, так, как его найдёт LAMMPS",
+ "Margins": "Поля",
+ "Save Figure": "Сохранить рисунок",
+ "The size of a PNG, as a multiple of the plot on the screen. In a PDF or SVG the lines and text are drawn at any size; this sets the detail of the map.": "Размер PNG, кратный размеру графика на экране. В PDF или SVG линии и текст рисуются в любом размере; это задаёт детализацию карты.",
+ "This plot sets its own margins and spacing, and keeps them right when the window is resized, so there is nothing to adjust here.": "Этот график сам задаёт поля и интервалы и сохраняет их при изменении размера окна, поэтому здесь нечего настраивать."
 }
