@@ -126,7 +126,8 @@ hidden in saved pictures.
 **Home → Export Image** (Ctrl+E) saves at up to several times the screen
 resolution:
 
-- PNG, TIFF or JPEG, or a PDF of the same picture;
+- a PDF of the picture (the first choice), or PNG, TIFF or JPEG. The type chosen in
+  the file dialog decides the file's ending, whatever the name typed;
 - a transparent background, or white whatever the canvas colour is;
 - drag on the preview to save only part of the view;
 - **SVG, PDF or EPS as a vector drawing**, with every atom a circle and every bond a
