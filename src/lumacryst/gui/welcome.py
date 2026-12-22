@@ -41,12 +41,13 @@ log = logging.getLogger(__name__)
 
 SETTING = "welcome.enabled"
 #: The examples offered, in order (keys of ``support.gallery``).
-EXAMPLES = ("perovskite", "rutile", "nacl", "co_pt", "cu211", "cluster")
+EXAMPLES = ("perovskite", "nacl", "co_pt", "cluster")
 PICTURES = Path(__file__).parent / "pictures"
-CARD = QSize(192, 128)
+CARD = QSize(156, 104)
 CARD_WIDTH = CARD.width() + 24
-#: The page's content is kept to this width and centred on a wide screen.
-MOST_WIDTH = 1040
+#: Cards in a row: the four most recent files, and four examples (owner, 21 Dec).
+ROW = 4
+GAP = 12
 
 
 @dataclass(frozen=True)
@@ -163,14 +164,20 @@ class WelcomePage(QScrollArea):
         self.example_cards: list[Card] = []
         self._columns = 0
 
+        # the page is as wide as a row of cards and sits in the middle of the window,
+        # across and, when there is room, down
         inner = QWidget()
-        outer = QHBoxLayout(inner)
-        outer.addStretch(1)
+        down = QVBoxLayout(inner)
+        down.addStretch(1)
+        across = QHBoxLayout()
+        across.addStretch(1)
         self.body = QWidget()
-        self.body.setMaximumWidth(MOST_WIDTH)
-        self.body.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        outer.addWidget(self.body, 100)
-        outer.addStretch(1)
+        self.body.setFixedWidth(ROW * CARD_WIDTH + (ROW - 1) * GAP + 48)
+        self.body.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
+        across.addWidget(self.body)
+        across.addStretch(1)
+        down.addLayout(across)
+        down.addStretch(1)
         col = QVBoxLayout(self.body)
         col.setContentsMargins(24, 24, 24, 24)
         col.setSpacing(14)
@@ -223,7 +230,7 @@ class WelcomePage(QScrollArea):
         row.addWidget(self.clear_button)
         col.addLayout(row)
         self.recent_grid = QGridLayout()
-        self.recent_grid.setHorizontalSpacing(8)
+        self.recent_grid.setHorizontalSpacing(GAP)
         self.recent_grid.setVerticalSpacing(8)
         col.addLayout(self.recent_grid)
         self.no_recent = QLabel(theme.span("Files you open appear here, with a picture of "
@@ -240,7 +247,7 @@ class WelcomePage(QScrollArea):
         row.addWidget(more)
         col.addLayout(row)
         self.example_grid = QGridLayout()
-        self.example_grid.setHorizontalSpacing(8)
+        self.example_grid.setHorizontalSpacing(GAP)
         self.example_grid.setVerticalSpacing(8)
         col.addLayout(self.example_grid)
         self._make_examples()
@@ -257,7 +264,6 @@ class WelcomePage(QScrollArea):
         self.show_box.setChecked(enabled())
         self.show_box.toggled.connect(self._toggled)
         col.addWidget(self.show_box)
-        col.addStretch(1)
         self.setWidget(inner)
 
     # ------------------------------------------------------------------ content
@@ -269,7 +275,8 @@ class WelcomePage(QScrollArea):
             self.recent_grid.removeWidget(card)
             card.deleteLater()
         self.recent_cards = []
-        for item in recent.entries(limit=8):
+        recent.prune()  # a file deleted or moved since is forgotten
+        for item in recent.entries(limit=ROW):
             folder = item.path.parent.name
             detail = folder if item.exists else "not found"
             card = Card(item.path.name, detail, recent.thumbnail(item.path), "file-code")
@@ -321,8 +328,7 @@ class WelcomePage(QScrollArea):
         self._lay_out()
 
     def _lay_out(self) -> None:
-        width = min(self.viewport().width(), MOST_WIDTH) - 48
-        columns = max(2, width // (CARD_WIDTH + 8))
+        columns = ROW
         if columns == self._columns:
             return
         self._columns = columns

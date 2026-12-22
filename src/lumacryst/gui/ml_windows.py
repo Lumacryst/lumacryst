@@ -4,6 +4,7 @@ model's errors (R03), as three pages of one window."""
 from __future__ import annotations
 
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -14,8 +15,11 @@ from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QDialog,
+    QDialogButtonBox,
     QFileDialog,
     QFormLayout,
+    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -44,6 +48,143 @@ def _note(text: str) -> QLabel:
     label = QLabel(text)
     label.setWordWrap(True)
     return label
+
+
+class TrainingDftDialog(QDialog):
+    """Write DFT Inputs: the VASP settings every structure of the set is computed
+    with, and a job script for each folder (owner, 21 Dec: the defaults may not be
+    what a user's group uses, and a few hundred folders want a script each). The
+    choices are remembered for the next set."""
+
+    SETTING = "training.dft"
+
+    def __init__(self, parent=None):
+        from lumacryst.core import settings as stored
+        from lumacryst.io import vasp_inputs as vi
+
+        super().__init__(parent)
+        self.setWindowTitle("DFT Inputs for the Training Set")
+        saved = stored.get(self.SETTING, {}) or {}
+        if not isinstance(saved, dict):
+            saved = {}
+
+        def combo(items, chosen):
+            box = QComboBox()
+            for key, text in items:
+                box.addItem(text, key)
+            index = box.findData(chosen)
+            box.setCurrentIndex(max(index, 0))
+            return box
+
+        functionals = [(k, v) for k, v in vi.FUNCTIONALS.items() if k != "HSE06"]
+        self.functional = combo(functionals, saved.get("functional", "PBE"))
+        self.spin = combo([("auto", "Automatic (on with magnetic elements or moments)"),
+                           ("on", "On for every structure"), ("off", "Off")],
+                          saved.get("spin", "auto"))  # fmt: skip
+        self.hubbard = combo([("auto", "Materials Project values"), ("off", "None")],
+                             saved.get("hubbard_u", "auto"))  # fmt: skip
+        self.vdw = combo(list(vi.VDW.items()), saved.get("vdw", "none"))
+        self.encut = _spin(0, 2000, float(saved.get("encut", 0.0)), 10, " eV", 0)
+        self.encut.setSpecialValueText("Automatic (1.3 × the largest ENMAX)")
+        self.kspacing = _spin(0.08, 0.6, float(saved.get("kspacing", 0.25)), 0.01, " Å⁻¹", 2)
+        self.dipole = QCheckBox("Dipole correction on the surface structures")
+        self.dipole.setChecked(bool(saved.get("dipole", True)))
+        self.dipole.setToolTip(
+            "IDIPOL = 3 and LDIPOL along the surface normal, on the surface structures "
+            "only. An alloy slab's two faces differ, so the slab has a dipole; without "
+            "the correction its field across the vacuum spoils the energy and forces.")  # fmt: skip
+
+        settings_box = QGroupBox("VASP settings (the same for every structure)")
+        form = QFormLayout(settings_box)
+        form.addRow("Functional", self.functional)
+        form.addRow("Spin polarisation", self.spin)
+        form.addRow("Hubbard U", self.hubbard)
+        form.addRow("Dispersion", self.vdw)
+        form.addRow("Cut-off energy", self.encut)
+        form.addRow("k-point spacing", self.kspacing)
+        form.addRow(self.dipole)
+
+        job = saved.get("job", {}) if isinstance(saved.get("job"), dict) else {}
+        self.job_box = QGroupBox("A job script in each folder, and submit_all.sh")
+        self.job_box.setCheckable(True)
+        self.job_box.setChecked(bool(saved.get("write_job", True)))
+        self.scheduler = combo([("slurm", "SLURM (sbatch)"), ("pbs", "PBS / Torque (qsub)")],
+                               job.get("scheduler", "slurm"))  # fmt: skip
+        self.nodes = _ispin(1, 512, int(job.get("nodes", 1)))
+        self.tasks = _ispin(1, 512, int(job.get("tasks_per_node", 32)))
+        self.walltime = QLineEdit(str(job.get("walltime", "04:00:00")))
+        self.partition = QLineEdit(str(job.get("partition", "")))
+        self.account = QLineEdit(str(job.get("account", "")))
+        self.modules = QLineEdit(" ".join(job.get("modules", [])))
+        self.modules.setPlaceholderText("e.g. vasp/6.4.3 (space-separated)")
+        self.setup = QLineEdit(str(job.get("setup", "")))
+        self.setup.setPlaceholderText("a line run first, e.g. export OMP_NUM_THREADS=1")
+        self.command = QLineEdit(str(job.get("command", "")))
+        self.command.setPlaceholderText("empty: vasp_std, or vasp_gam for a single Γ point")
+        jf = QFormLayout(self.job_box)
+        jf.addRow("Scheduler", self.scheduler)
+        jf.addRow("Nodes", self.nodes)
+        jf.addRow("Tasks per node", self.tasks)
+        jf.addRow("Wall time", self.walltime)
+        jf.addRow("Partition / queue", self.partition)
+        jf.addRow("Account", self.account)
+        jf.addRow("Modules", self.modules)
+        jf.addRow("Set-up line", self.setup)
+        jf.addRow("VASP program", self.command)
+
+        note = _note(
+            "Every structure is a single point with these settings, so their energies "
+            "can be compared; a model learns from differences between them. POTCARs "
+            "come from the folder set in Electronic → VASP Inputs. submit_all.sh "
+            "submits each folder and skips those whose run has finished.")  # fmt: skip
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
+                                   | QDialogButtonBox.StandardButton.Cancel)  # fmt: skip
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Choose Folder and Write…")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        col = QVBoxLayout(self)
+        col.addWidget(settings_box)
+        col.addWidget(self.job_box)
+        col.addWidget(note)
+        col.addWidget(buttons)
+
+    def vasp_settings(self):
+        from lumacryst.builders.training_set import default_settings
+
+        encut = float(self.encut.value()) or None
+        return replace(default_settings(), functional=self.functional.currentData(),
+                       spin=self.spin.currentData(), hubbard_u=self.hubbard.currentData(),
+                       vdw=self.vdw.currentData(), encut=encut,
+                       kspacing=float(self.kspacing.value()),
+                       dipole="auto" if self.dipole.isChecked() else "off")  # fmt: skip
+
+    def job(self):
+        from lumacryst.io.jobscripts import JobSpec
+
+        if not self.job_box.isChecked():
+            return None
+        return JobSpec(scheduler=self.scheduler.currentData(), name="training",
+                       nodes=int(self.nodes.value()), tasks_per_node=int(self.tasks.value()),
+                       walltime=self.walltime.text().strip() or "04:00:00",
+                       partition=self.partition.text().strip(),
+                       account=self.account.text().strip(),
+                       modules=self.modules.text().split(), setup=self.setup.text().strip(),
+                       command=self.command.text().strip())  # fmt: skip
+
+    def remember(self) -> None:
+        from dataclasses import asdict
+
+        from lumacryst.core import settings as stored
+
+        s = self.vasp_settings()
+        job = self.job()
+        stored.set(self.SETTING, {
+            "functional": s.functional, "spin": s.spin, "hubbard_u": s.hubbard_u,
+            "vdw": s.vdw, "encut": s.encut or 0.0, "kspacing": s.kspacing,
+            "dipole": s.dipole != "off", "write_job": job is not None,
+            "job": asdict(job) if job is not None else (stored.get(self.SETTING, {}) or {}
+                                                        ).get("job", {}),
+        })  # fmt: skip
 
 
 class MLPotentialsWindow(QWidget):
@@ -229,28 +370,46 @@ class MLPotentialsWindow(QWidget):
             self.main.open_file(path)
         return path
 
-    def write_inputs(self, folder):
+    def write_inputs(self, folder, settings=None, job=None):
         from lumacryst.builders import training_set as ts
         from lumacryst.io import potcar as pot
+        from lumacryst.io.jobscripts import JobScriptError
 
         if self.training is None and self.generate() is None:
             return None
         library = pot.configured_library()
-        written = ts.write_dft(self.training, folder, library=library)
+        try:
+            written = ts.write_dft(self.training, folder, settings=settings,
+                                   library=library, job=job)  # fmt: skip
+        except (JobScriptError, ValueError, OSError) as error:
+            self.set_summary.setPlainText(f"Could not write the inputs: {error}")
+            return None
         (Path(folder) / "recipe.json").write_text(self.recipe().to_json() + "\n",
                                                   encoding="utf-8")  # fmt: skip
         potcars = "with POTCARs from your library"
         if library is None:
             potcars = "with POTCAR.spec (set your POTCAR folder in Electronic → VASP Inputs)"
+        folders = len(self.training.frames)
+        jobs = (" Each has a job.sh; submit_all.sh submits them all." if job is not None
+                else "")  # fmt: skip
         self.set_summary.setPlainText(
-            f"Wrote {len(written)} single-point folders to {folder}, {potcars}, "
-            "structures.extxyz and recipe.json. Run them all, then Collect Runs."
+            f"Wrote {folders} single-point folders to {folder}, {potcars}, "
+            f"structures.extxyz and recipe.json.{jobs} Run them all, then Collect Runs."
         )
         return written
 
     def write_dialog(self):
+        """Write DFT Inputs: first the settings and the job script, then the folder."""
+        from lumacryst.gui.dialogs import exec_modal
+
+        dialog = TrainingDftDialog(self)
+        if not exec_modal(dialog, self):
+            return None
+        dialog.remember()
         folder = QFileDialog.getExistingDirectory(self, "Folder for the DFT runs")
-        return self.write_inputs(folder) if folder else None
+        if not folder:
+            return None
+        return self.write_inputs(folder, dialog.vasp_settings(), dialog.job())
 
     def collect_runs(self, folder):
         from ase.io import write

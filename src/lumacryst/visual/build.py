@@ -446,6 +446,24 @@ def atom_colors(data: DataCollection, style: Style) -> np.ndarray:
     return colours
 
 
+def _coloured_by_data(data: DataCollection, style: Style) -> np.ndarray:
+    """Which atoms have a colour that says something about them: all of them when
+    atoms are coloured by a property or the identified structure, else those a
+    colour rule took."""
+    n = len(data.structure)
+    if style.color_by:
+        from lumacryst.analysis.properties import values_of
+
+        values = values_of(data, style.color_by)
+        if values is not None and len(values) == n:
+            return np.ones(n, bool)
+    taken = np.zeros(n, bool)
+    for _rule, mask, _error in rule_masks(data, style):
+        if mask is not None:
+            taken |= np.asarray(mask, bool)
+    return taken
+
+
 def _hex_rgb(text: str) -> tuple[float, float, float]:
     text = text.lstrip("#")
     return tuple(int(text[k : k + 2], 16) / 255.0 for k in (0, 2, 4))
@@ -490,9 +508,12 @@ def structure_labels(data: DataCollection, style: Style) -> tuple[str, ...]:
 #: (a nanoparticle, a cut-out grain) and not as a molecule; see ``atom_radii``. The
 #: window opens a structure space-filling from the same number, so that atoms behind
 #: hide the background. It was 10,000 until a 5,000-atom bicrystal drawn as balls and
-#: sticks could be seen through (owner, 21 Dec); from a few thousand atoms the inside
-#: of a ball-and-stick picture is a lattice of gaps, not something to read.
-SOLID_FROM_ATOMS = 2_000
+#: sticks could be seen through (owner, 21 Dec), then 2,000 until a 973-atom screw
+#: dislocation showed the background through it (owner, 21 Dec evening, against
+#: OVITO's picture of the same file): past a few hundred atoms the inside of a
+#: ball-and-stick picture is a lattice of gaps, not something to read. The same
+#: number stops starting magnetic moments being drawn as arrows on every atom.
+SOLID_FROM_ATOMS = 500
 #: How many atoms, around the middle of the structure, the neighbour distances are
 #: measured on.
 _TOUCH_SAMPLE = 4000
@@ -583,6 +604,16 @@ def atom_radii(numbers: np.ndarray, style: Style, structure=None) -> np.ndarray:
     return style.atom_scale * covalent_radius(numbers) + 0.12
 
 
+def preview_radii(numbers: np.ndarray, style: Style) -> np.ndarray:
+    """Radii of atoms shown before they are placed (an adsorbate, an interstitial):
+    ball-and-stick size whatever the style. Space-filling would draw the C and O of a
+    CO as one lump on a site (owner, 21 Dec); a preview is to show where atoms go."""
+    if style.mode in ("ball-and-stick", "polyhedral"):
+        return atom_radii(numbers, style)
+    return atom_radii(numbers, replace(style, mode="ball-and-stick",
+                                       atom_scale=DEFAULT_ATOM_SCALE))  # fmt: skip
+
+
 def cell_edges(cell: np.ndarray) -> np.ndarray:
     """(24, 3) endpoints of the 12 unit-cell edges."""
     a, b, c = cell
@@ -610,6 +641,14 @@ def _vector_field(data, style) -> tuple[VectorField, float | None, float] | None
     extra = style.vector_extra if isinstance(style.vector_extra, dict) else None
     if source == "auto":
         if not style.show_moments:
+            return None
+        s = data.structure
+        if getattr(data, "magnetism", None) is None and s is not None and len(s) >= (
+            SOLID_FROM_ATOMS
+        ):  # fmt: skip
+            # starting moments (ASE gives Fe, Co, Ni some) are not worth an arrow on
+            # every atom of a large model; a run's moments still are, and View →
+            # Vectors → Magnetic moments draws them anyway
             return None
         field = vector_fields.by_key(data, "moments")
         return (field, style.moment_scale, style.moment_threshold) if field is not None else None
@@ -688,7 +727,10 @@ def build_scene(
     radii = atom_radii(numbers, style, s)
     fixed = s.fixed
     if style.show_fixed and fixed.any():
-        colors[fixed, :3] = (1 - FIXED_MIX) * colors[fixed, :3] + FIXED_MIX * FIXED_COLOR
+        # fixed atoms are muted only in element colours: a colour that carries data
+        # (a property, the identified structure, a colour rule) is shown as chosen
+        muted = fixed & ~_coloured_by_data(data, style)
+        colors[muted, :3] = (1 - FIXED_MIX) * colors[muted, :3] + FIXED_MIX * FIXED_COLOR
     if spotlight:
         lit = np.zeros(len(s), bool)
         lit[np.fromiter((i for i in spotlight if 0 <= i < len(s)), dtype=np.int64)] = True

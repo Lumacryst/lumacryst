@@ -23,6 +23,9 @@ class Session:
     style: Style = field(default_factory=Style)
     project_path: Path | None = None
     selection: set[int] = field(default_factory=set)
+    #: The user closed the Identify panel on this tab: it stays closed when the tab
+    #: comes back (owner, 21 Dec), until Identify is chosen again.
+    identify_closed: bool = False
     selection_order: list[int] = field(default_factory=list)
     hidden: set[int] = field(default_factory=set)
     clean: tuple | None = None  # (pipeline state, style) when last saved or opened

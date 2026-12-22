@@ -110,7 +110,7 @@ and its properties such as charge, magnetic moment or the force on it. Nothing i
 looked up while the pointer moves or a button is held, so turning the view is as
 fast as before.
 
-A structure of two thousand atoms or more opens with full-size atoms
+A structure of 500 atoms or more opens with full-size atoms
 (space-filling), so that a polycrystal or a large cell is solid and its inside and
 far side are not seen through it. Choose another style for that tab if you want one;
 smaller structures still open in the style you last chose.

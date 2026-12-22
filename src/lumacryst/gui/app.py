@@ -81,6 +81,10 @@ def set_app_icon(app) -> bool:
     return True
 
 
+#: Seconds a thread may hold the interpreter lock before another may take it.
+GIL_TURN = 0.001
+
+
 def create_window(files=(), safe_mode: bool = False, note=None):
     """Create QApplication (if needed) and the main window, without entering the event loop.
 
@@ -90,6 +94,11 @@ def create_window(files=(), safe_mode: bool = False, note=None):
     note = note or (lambda text: None)
 
     app = QApplication.instance() or QApplication(sys.argv[:1])
+    # A background job (Quick Relax, phonons, MD) runs Python in a thread, and the
+    # window has to win the interpreter lock back for every event and frame. With
+    # Python's default 5 ms turns, turning the view while a relaxation ran stuttered
+    # (owner, 21 Dec); 1 ms turns keep the window smooth for a small cost to the job.
+    sys.setswitchinterval(GIL_TURN)
     app.setApplicationName("LumaCryst")
     app.setOrganizationName("LumaCryst")
     set_app_icon(app)

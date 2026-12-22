@@ -44,8 +44,9 @@ one. Unavailable tools are listed too, with the reason.
 
 With no structure open, the window shows the welcome page instead of an empty view:
 
-- **Recent Files**, each with a picture of how it looked when you last saved or
-  closed it. Click one to open it; right-click it to remove it from the list.
+- **Recent Files**: the last four, each with a picture of how it looked when you last
+  saved or closed it. Click one to open it; right-click it to remove it from the
+  list. A file that was deleted or moved drops out of the list by itself.
 - **Examples** to open with one click, and *More Examples and Tutorials* for the rest.
 - **What's New**: the main changes in this version, each with a link to the tool.
 

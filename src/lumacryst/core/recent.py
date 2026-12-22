@@ -3,9 +3,10 @@
 Kept in the settings file as a list of absolute paths, newest first. Nothing here
 touches Qt: the list is ordinary data, so the CLI and the tests can read it too.
 
-A path that has since been deleted or unmounted stays in the list rather than being
-dropped silently — a file on a network share is not gone just because the share is
-not mounted this morning — but ``exists`` lets the menu show it greyed out.
+``entries`` lists every remembered path, with ``exists`` saying whether it is still
+there. The window calls ``prune`` before showing the list, so a file that was deleted
+or moved drops out of it (the owner's choice, 21 Dec; until then it stayed, greyed
+out, in case it was on a share not mounted that day).
 
 Each file can also have a small picture of how it looked when it was last saved or
 closed, for the welcome page (``thumbnail``, ``save_thumbnail``). The pictures are in
@@ -60,6 +61,15 @@ def entries(limit: int = LIMIT) -> list[Recent]:
         if len(found) >= limit:
             break
     return found
+
+
+def prune() -> list[Path]:
+    """Forget the files that are no longer where they were (deleted or moved), with
+    their pictures. Returns the paths forgotten."""
+    gone = [item.path for item in entries(limit=LIMIT * 2) if not item.exists]
+    for path in gone:
+        forget(path)
+    return gone
 
 
 def remember(path: str | Path) -> list[Recent]:

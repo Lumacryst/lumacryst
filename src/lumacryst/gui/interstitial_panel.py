@@ -38,7 +38,7 @@ from lumacryst.builders.adsorption import spaced_sites
 from lumacryst.builders.defects import DefectError, InterstitialSite, every_interstitial_site
 from lumacryst.gui import theme
 from lumacryst.pipeline.steps import PointDefect
-from lumacryst.visual.build import Style, atom_radii
+from lumacryst.visual.build import Style, preview_radii
 from lumacryst.visual.elements import element_colors
 from lumacryst.visual.scene import SphereBatch
 
@@ -446,7 +446,7 @@ class InterstitialPanel(QDockWidget):
         numbers = np.full(len(points), atomic_numbers[symbol])
         colors = np.array(element_colors(numbers, style.color_scheme), float)
         colors[:, :3] += (1.0 - colors[:, :3]) * GHOST_WHITEN
-        return SphereBatch(np.array(points), atom_radii(numbers, style), colors,
+        return SphereBatch(np.array(points), preview_radii(numbers, style), colors,
                            np.full(len(points), -1), role="preview")  # fmt: skip
 
     def _describe(self) -> None:

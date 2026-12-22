@@ -52,6 +52,20 @@ For simulations of thousands to millions of atoms.
   extrinsic one; three or more, a multi-layer fault). The notes give the area of
   each kind, and an expression such as `structure == 'intrinsic stacking fault'`
   selects one.
+
+  It finds faults only in an fcc crystal, and only where atoms are really in hcp
+  stacking: a bcc metal has no stable stacking fault, and a dislocation straight
+  from the builder has not split yet. A worked example that shows one:
+
+  1. **Build → Bulk Crystal**: Cu, fcc, a = 3.615 Å, *Conventional cubic cell* ticked.
+  2. **Build → Dislocation**: the preset `fcc edge ½[1̄10](111)`, radius 40 Å. About
+     3,750 atoms; the outer 5 Å are held fixed.
+  3. **Electronic → Quick Relax** with EMT, largest force 0.02 eV/Å. The edge
+     dislocation splits into two Shockley partials with a ribbon of stacking fault
+     between them (about a minute or less).
+  4. **Analyze → Identify**, method *fcc planar faults*, Update. About 60 atoms are
+     named intrinsic stacking fault, in two {111} layers between the partials.
+     Before step 3 there are none.
 - **Analyze → Grains** splits a polycrystal into grains by orientation.
 - **Analyze → Dislocations** finds dislocation lines in fcc, bcc, hcp and diamond
   crystals, with their Burgers vectors, partials, lengths and the dislocation
