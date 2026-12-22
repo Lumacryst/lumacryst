@@ -722,7 +722,7 @@ def _merge_close(atoms, cutoff: float):
         first = np.asarray(first)[order] if len(pairs) else first
         second = np.asarray(second)[order] if len(pairs) else second
     else:
-        from ase.neighborlist import neighbor_list
+        from lumacryst.core.neighbors import neighbor_list
 
         first, second = neighbor_list("ij", atoms, float(cutoff))
     if not len(first):
@@ -744,7 +744,7 @@ def _closest(atoms) -> float:
     if tree is not None:
         distances, _ = tree.query(tree.data, k=2)
         return float(distances[:, 1].min())
-    from ase.neighborlist import neighbor_list
+    from lumacryst.core.neighbors import neighbor_list
 
     found = neighbor_list("d", atoms, 4.0)
     return float(found.min()) if len(found) else 0.0

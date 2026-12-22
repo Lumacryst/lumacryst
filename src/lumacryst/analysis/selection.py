@@ -63,7 +63,9 @@ def slab_layers(structure: Structure, tol: float = 0.5) -> np.ndarray:
 
 def coordination(structure: Structure, factor: float = 1.2) -> np.ndarray:
     """Neighbours within ``factor`` × the sum of covalent radii (12 in fcc metals)."""
-    from ase.neighborlist import natural_cutoffs, neighbor_list
+    from ase.neighborlist import natural_cutoffs
+
+    from lumacryst.core.neighbors import neighbor_list
 
     atoms = structure.to_ase()
     i = neighbor_list("i", atoms, natural_cutoffs(atoms, mult=factor))

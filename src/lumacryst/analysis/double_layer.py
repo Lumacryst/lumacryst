@@ -47,7 +47,7 @@ def _normal(atoms, axis: int) -> tuple[np.ndarray, float]:
 
 def waters(atoms, cutoff: float = 1.25) -> tuple[list[tuple[int, int, int]], int]:
     """(O, H, H) of each water, and how many other O-H groups there are."""
-    from ase.neighborlist import neighbor_list
+    from lumacryst.core.neighbors import neighbor_list
 
     symbols = np.array(atoms.get_chemical_symbols())
     i, j = neighbor_list("ij", atoms, cutoff)

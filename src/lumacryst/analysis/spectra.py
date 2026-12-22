@@ -232,7 +232,7 @@ class ExafsShells:
 def exafs_shells(frames, absorber: str, reach: float = 6.0, gap: float = 0.25) -> ExafsShells:
     """Shells of neighbours round every atom of ``absorber``, averaged over them and
     over ``frames``. Distances closer together than ``gap`` Å are one shell."""
-    from ase.neighborlist import neighbor_list
+    from lumacryst.core.neighbors import neighbor_list
 
     frames = list(frames)
     if not frames:

@@ -92,7 +92,7 @@ def find_clusters(structure, cutoff: float, elements=(), min_size: int = 1,
     Clusters smaller than ``min_size`` are dropped (their atoms get label −1). The
     clusters are numbered from the largest.
     """
-    from ase.neighborlist import neighbor_list
+    from lumacryst.core.neighbors import neighbor_list
 
     atoms = structure.to_ase() if hasattr(structure, "to_ase") else structure
     n = len(atoms)

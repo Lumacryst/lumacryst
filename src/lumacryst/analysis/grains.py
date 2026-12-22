@@ -137,9 +137,10 @@ def segment(atoms, orientations: np.ndarray, crystalline: np.ndarray, *, thresho
     ``symmetry``: the lattice's proper rotations as quaternions (default: the cube's 24;
     give :func:`_hexagonal_quaternions` for an hcp crystal).
     """
-    from ase.neighborlist import neighbor_list
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
+
+    from lumacryst.core.neighbors import neighbor_list
 
     atoms = atoms.to_ase() if hasattr(atoms, "to_ase") else atoms
     n = len(atoms)

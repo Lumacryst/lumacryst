@@ -354,9 +354,11 @@ def _neighbours(atoms: Atoms, slack: float) -> list[list[int]]:
     from ase.data import covalent_radii
     from ase.neighborlist import NeighborList
 
+    from lumacryst.core.neighbors import enclosed
+
     radii = [covalent_radii[z] + slack / 2 for z in atoms.numbers]
     found = NeighborList(radii, self_interaction=False, bothways=True, skin=0.0)
-    found.update(atoms)
+    found.update(enclosed(atoms))
     return [list(found.get_neighbors(k)[0]) for k in range(len(atoms))]
 
 

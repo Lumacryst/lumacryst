@@ -234,7 +234,7 @@ class SteppedReport:
 
 def surface_census(atoms, side: int = 1) -> dict[int, int]:
     """How many atoms of one face have each coordination below the bulk's 12."""
-    from ase.neighborlist import neighbor_list
+    from lumacryst.core.neighbors import neighbor_list
 
     first = neighbor_list("d", atoms, 6.0).min()
     i = neighbor_list("i", atoms, 1.2 * first)

@@ -121,7 +121,7 @@ def dimer_rows(atoms, across: int = 0, bond: float | None = None, both_faces: bo
 
 
 def shortest_bond(atoms) -> float:
-    from ase.neighborlist import neighbor_list
+    from lumacryst.core.neighbors import neighbor_list
 
     d = neighbor_list("d", atoms, 6.0)
     if len(d) == 0:

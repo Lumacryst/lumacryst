@@ -50,7 +50,7 @@ class LocalOrderError(ValueError):
 
 # ------------------------------------------------------------------ neighbours
 def _neighbours(atoms, cutoff: float):
-    from ase.neighborlist import neighbor_list
+    from lumacryst.core.neighbors import neighbor_list
 
     return neighbor_list("ijdD", atoms, float(cutoff))
 

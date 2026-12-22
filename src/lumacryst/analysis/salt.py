@@ -219,7 +219,7 @@ def coordination_series(frames, centre: str, ligand: str = "F", cutoff: float = 
     """How many ``ligand`` atoms lie within ``cutoff`` Å of each ``centre`` atom,
     frame by frame (periodic). ``centres`` restricts it to some atoms, for example
     the chromium atoms that have dissolved."""
-    from ase.neighborlist import neighbor_list
+    from lumacryst.core.neighbors import neighbor_list
 
     frames = list(frames)
     if not frames:

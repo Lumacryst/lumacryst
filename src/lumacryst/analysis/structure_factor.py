@@ -181,7 +181,7 @@ class SpatialCorrelation:
 def spatial_correlation(atoms, values, r_max: float = 10.0, bins: int = 100,
                         name: str = "") -> SpatialCorrelation:  # fmt: skip
     """C(r) of a per-atom property ``values`` (see the module docstring)."""
-    from ase.neighborlist import neighbor_list
+    from lumacryst.core.neighbors import neighbor_list
 
     p = np.asarray(values, float)
     if p.shape != (len(atoms),):
