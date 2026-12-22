@@ -159,7 +159,7 @@ def insert_crack(atoms, mode: str = "I", k: float = 1.0, mu: float = 50.0, nu: f
     if largest > 0.5 * reach:
         notes.append("The displacements are as large as the sample: K is far beyond what "
                      "this size can hold. Typical values are 0.2 to 2 MPa·√m.")  # fmt: skip
-    from ase.neighborlist import neighbor_list
+    from lumacryst.core.neighbors import neighbor_list
 
     d = neighbor_list("d", out, 3.0) if len(out) > 1 else np.array([])
     closest = float(d.min()) if len(d) else float("nan")

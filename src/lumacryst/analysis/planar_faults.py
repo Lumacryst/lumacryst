@@ -166,7 +166,7 @@ def _neighbours(atoms, is_fcc_or_hcp):
     """The twelve nearest neighbours of every close-packed atom, as indices and
     vectors (minimum image through the periodic cell), and the nearest-neighbour
     distance."""
-    from ase.neighborlist import neighbor_list
+    from lumacryst.core.neighbors import neighbor_list
 
     n = len(atoms)
     volume = abs(atoms.cell.volume) if atoms.cell.rank == 3 and atoms.pbc.all() else 0.0

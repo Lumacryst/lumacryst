@@ -75,7 +75,7 @@ class SurfaceMesh:
 
 
 def default_probe(atoms) -> float:
-    from ase.neighborlist import neighbor_list
+    from lumacryst.core.neighbors import neighbor_list
 
     d = neighbor_list("d", atoms, 6.0)
     return float(0.9 * d.min()) if len(d) else 2.5

@@ -50,7 +50,7 @@ def classify(atoms, metal: set[str] | None = None, oh: float = 1.25, hh: float =
     """Species of one frame: a dict species -> list of atom indices (the O for water
     species, both H for H2), with the counter electrode (Ne) and the electrolyte's
     other atoms left out."""
-    from ase.neighborlist import neighbor_list
+    from lumacryst.core.neighbors import neighbor_list
 
     symbols = np.array(atoms.get_chemical_symbols())
     i, j, d = neighbor_list("ijd", atoms, max(oh, hh))

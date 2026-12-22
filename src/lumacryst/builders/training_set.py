@@ -142,7 +142,7 @@ class TrainingSet:
 
 
 def _nn(atoms) -> float:
-    from ase.neighborlist import neighbor_list
+    from lumacryst.core.neighbors import neighbor_list
 
     d = neighbor_list("d", atoms, 6.0)
     if not len(d):

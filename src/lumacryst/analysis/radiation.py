@@ -461,7 +461,7 @@ def defect_clusters(reference, defects: DefectFrame, cutoff: float) -> DefectClu
 def suggested_cluster_cutoff(reference) -> float:
     """Half-way between the second and third neighbour shells of the reference: the
     usual choice (defects up to second neighbours count as one cluster)."""
-    from ase.neighborlist import neighbor_list
+    from lumacryst.core.neighbors import neighbor_list
 
     ref = reference.to_ase() if hasattr(reference, "to_ase") else reference
     if len(ref) < 2:

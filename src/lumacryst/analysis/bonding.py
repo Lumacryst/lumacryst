@@ -156,7 +156,7 @@ def detect_bonds(structure: Structure, rule: BondRule | None = None,
     else:
         # imported here: ase.neighborlist brings scipy.sparse with it, a quarter of a
         # second of every start for something only needed once a structure is open (R43)
-        from ase.neighborlist import neighbor_list
+        from lumacryst.core.neighbors import neighbor_list
 
         i, j, d, S = neighbor_list("ijdS", atoms, cuts, self_interaction=False)
         # Each bond appears twice (i→j and j→i); keep one copy.

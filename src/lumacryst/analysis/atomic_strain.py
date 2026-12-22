@@ -87,7 +87,7 @@ def atomic_strain(
     cell first, so a homogeneous deformation of the whole cell does not count and
     only what the atoms did on their own is left (as OVITO's option of that name).
     """
-    from ase.neighborlist import neighbor_list
+    from lumacryst.core.neighbors import neighbor_list
 
     x0, c0, pbc0, sym0 = _arrays(reference)
     x1, c1, _pbc1, sym1 = _arrays(current)
@@ -157,7 +157,7 @@ def atomic_strain(
 
 def suggested_cutoff(structure) -> float:
     """Between the first and second neighbour shells: a little past the first."""
-    from ase.neighborlist import neighbor_list
+    from lumacryst.core.neighbors import neighbor_list
 
     atoms = structure.to_ase() if hasattr(structure, "to_ase") else structure
     if len(atoms) < 2:

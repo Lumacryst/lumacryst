@@ -186,7 +186,7 @@ def build_from_spacegroup(spacegroup: int, sites, a: float, b: float = 0.0, c: f
 
 
 def _check_distances(atoms, parsed: list[Site]) -> None:
-    from ase.neighborlist import neighbor_list
+    from lumacryst.core.neighbors import neighbor_list
 
     if len(atoms) < 2 and min(atoms.cell.lengths()) >= MIN_DISTANCE:
         return

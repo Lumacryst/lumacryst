@@ -92,7 +92,7 @@ class InterstitialSite:
 
 
 def _shortest_distance(atoms) -> float:
-    from ase.neighborlist import neighbor_list
+    from lumacryst.core.neighbors import neighbor_list
 
     cut = 1.0
     while cut < 8.0:

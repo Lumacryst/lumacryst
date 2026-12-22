@@ -101,7 +101,7 @@ def _closest(atoms) -> float:
     if len(atoms) < 2:
         return 0.0
     if len(atoms) > 4000:  # the full matrix gets expensive; a sample is enough to report
-        from ase.neighborlist import neighbor_list
+        from lumacryst.core.neighbors import neighbor_list
 
         found = neighbor_list("d", atoms, 4.0)
         return float(found.min()) if len(found) else 0.0

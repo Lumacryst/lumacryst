@@ -73,9 +73,11 @@ class CoverageResult:
 
 def _molecules(structure: Structure, members: np.ndarray) -> list[list[int]]:
     """Connected groups of the atoms ``members`` (bonded by covalent radii × 1.1)."""
-    from ase.neighborlist import natural_cutoffs, neighbor_list
+    from ase.neighborlist import natural_cutoffs
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
+
+    from lumacryst.core.neighbors import neighbor_list
 
     atoms = structure.to_ase()[members.tolist()]
     if len(atoms) == 0:

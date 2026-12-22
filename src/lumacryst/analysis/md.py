@@ -60,7 +60,7 @@ class RDFResult:
 def rdf(frames, rmax: float = 8.0, nbins: int = 200, pairs=None) -> RDFResult:
     """RDFs of ASE Atoms ``frames`` (3D periodic). ``pairs``: (A, B) element pairs for
     partial RDFs; default every pair of elements present."""
-    from ase.neighborlist import neighbor_list
+    from lumacryst.core.neighbors import neighbor_list
 
     frames = list(frames)
     if not frames:

@@ -56,7 +56,7 @@ class StepSites:
 
 
 def _coordination(atoms) -> tuple[np.ndarray, float]:
-    from ase.neighborlist import neighbor_list
+    from lumacryst.core.neighbors import neighbor_list
 
     first = float(neighbor_list("d", atoms, 6.0).min())
     i = neighbor_list("i", atoms, 1.2 * first)

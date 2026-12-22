@@ -106,7 +106,8 @@ class ExchangeResult:
 def _pairs(config: Configuration, cutoff: float):
     """Distances and e_i·e_j of every ordered pair of magnetic atoms within cutoff."""
     from ase import Atoms
-    from ase.neighborlist import neighbor_list
+
+    from lumacryst.core.neighbors import neighbor_list
 
     atoms = config.atoms
     index = config.magnetic()

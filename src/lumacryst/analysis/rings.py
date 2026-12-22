@@ -73,7 +73,9 @@ class RingStatistics:
 
 
 def _adjacency(atoms, cutoff, elements, pairs):
-    from ase.neighborlist import natural_cutoffs, neighbor_list
+    from ase.neighborlist import natural_cutoffs
+
+    from lumacryst.core.neighbors import neighbor_list
 
     if pairs is not None:  # bonds given as (i, j, offset) rows
         i, j, shift = pairs

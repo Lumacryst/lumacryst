@@ -210,7 +210,7 @@ def guess_shells(atoms, cutoff: float = PAIR_CUTOFF):
     """Find shells in a structure that came without labels: of two atoms of one
     element closer than ``cutoff``, the later one in the file is the shell. Returns
     (atoms, report) with ``shell`` and ``cs_id`` set."""
-    from ase.neighborlist import neighbor_list
+    from lumacryst.core.neighbors import neighbor_list
 
     if cutoff <= 0:
         raise CoreShellError("the distance must be positive")

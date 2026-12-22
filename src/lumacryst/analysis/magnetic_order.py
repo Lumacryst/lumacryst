@@ -289,7 +289,8 @@ def neighbour_shells(cell: Structure, n_shells: int = 2, tol: float = 0.03) -> t
         return ()
     mag = np.flatnonzero(np.abs(m) > 1e-8)
     from ase import Atoms
-    from ase.neighborlist import neighbor_list
+
+    from lumacryst.core.neighbors import neighbor_list
 
     atoms = cell.to_ase()
     sub = Atoms(numbers=atoms.numbers[mag], positions=atoms.positions[mag],

@@ -2188,7 +2188,7 @@ class RemoveDuplicates(Step):
     same_element: bool = True
 
     def duplicates(self, structure) -> np.ndarray:
-        from ase.neighborlist import neighbor_list
+        from lumacryst.core.neighbors import neighbor_list
 
         if self.tolerance <= 0:
             raise StepError("the tolerance must be positive")
@@ -2386,7 +2386,7 @@ class Separate(Step):
     passes: int = 20
 
     def apply(self, data):
-        from ase.neighborlist import neighbor_list
+        from lumacryst.core.neighbors import neighbor_list
 
         s = _structure(data)
         if self.min_distance <= 0:

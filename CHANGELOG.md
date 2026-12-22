@@ -136,6 +136,12 @@ version is 0, a minor bump may change behaviour.
 
 ### Fixed
 
+- A cluster or nanoparticle that sticks out of its non-periodic box (for example one
+  centred on the box's corner) no longer hangs LumaCryst for minutes and uses
+  gigabytes of memory when it is opened or a trajectory of it is played. Bonds and
+  every other neighbour search now stretch a non-periodic box to enclose the atoms
+  before searching; the neighbours found are the same.
+
 - The NEP lines in the LAMMPS run files of Training Files (R02) follow NEP_CPU's
   current interface: `pair_style nep` and the model file on the `pair_coeff` line
   with the element of each type.
