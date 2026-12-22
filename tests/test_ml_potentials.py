@@ -298,7 +298,7 @@ def test_random_alloy_volumes_follow_vegard(alloy_set, tungsten):
 
 def test_alloy_surfaces_and_isolated_atoms(alloy_set):
     surfaces = [f for f in alloy_set.frames if f.info["config_type"] == "alloy surface"]
-    assert len(surfaces) == 3 * 2  # three low-index faces at two compositions
+    assert len(surfaces) == 3 * 6  # three low-index faces at six compositions
     for slab in surfaces:
         assert len(set(slab.get_chemical_symbols())) == 4
         heights = slab.positions[:, 2]
@@ -308,11 +308,32 @@ def test_alloy_surfaces_and_isolated_atoms(alloy_set):
     assert isolated == {"Nb", "Mo", "Ta", "W"}
 
 
+def test_every_element_of_the_ranges_is_also_built_alone(tungsten, alloy_set):
+    unaries = [f for f in alloy_set.frames if f.info["config_type"] == "unary"]
+    by_element = {}
+    for f in unaries:
+        (element,) = set(f.get_chemical_symbols())
+        by_element.setdefault(element, []).append(f)
+    assert set(by_element) == {"Nb", "Mo", "Ta"}  # W is the open crystal: it has its own
+    for element, frames in by_element.items():
+        assert len(frames) == 8, element
+        sizes = sorted(len(f) for f in frames)
+        assert sizes[0] == sizes[-1] - 1  # one of them has a vacancy
+        assert len(frames[0]) == len(tungsten.repeat((3, 3, 3)))  # the alloy's own lattice
+    recipe = ts.Recipe(families=("random alloy",), alloy=ts.parse_alloy(RHEA), alloy_cells=3,
+                       unaries=False)  # fmt: skip
+    assert not [f for f in ts.generate(tungsten, recipe).frames
+                if f.info["config_type"] == "unary"]  # fmt: skip
+
+
 def test_alloy_sites_of_a_compound_are_the_named_ones():
     salt = bulk("NaCl", "rocksalt", a=5.64, cubic=True)
     recipe = ts.Recipe(families=("random alloy",), alloy=ts.parse_alloy("Na 40-60 K 40-60"),
                        alloy_cells=3)  # fmt: skip
-    for f in ts.generate(salt, recipe).frames[::4]:
+    frames = ts.generate(salt, recipe).frames
+    pure = [f for f in frames if f.info["config_type"] == "unary"]
+    assert pure and all(set(f.get_chemical_symbols()) == {"K", "Cl"} for f in pure)  # KCl
+    for f in [f for f in frames if f.info["config_type"] != "unary"][::4]:
         symbols = np.array(f.get_chemical_symbols())
         assert np.sum(symbols == "Cl") == len(f) // 2  # the anions untouched
         assert set(symbols) == {"Na", "K", "Cl"}

@@ -132,10 +132,15 @@ Four more families can be ticked:
   the open lattice (open bcc W for a refractory alloy; for a compound, only the
   sites of the elements you name), and the cell's volume follows Vegard's law.
   Each composition gives four structures: as made, rattled, strained and rattled,
-  and with one vacancy. With *surface* ticked, each surface is also made at two of
-  the compositions (`alloy surface`). A potential does not need every composition
-  of your screening range: it learns local environments, and these cells cover
-  the environments the range holds;
+  and with one vacancy. With *surface* ticked, each surface is also made at six of
+  the compositions (`alloy surface`; the number is set beside it). With *Each
+  element alone too* (on by default), every element of the ranges that the open
+  crystal does not hold is also put on every site of the lattice (`unary`: as made,
+  ±2 and ±4 % volume, two rattles and a vacancy), so pure Mo, Ta and W are known as
+  well as the open Nb. A potential does not need every composition of your
+  screening range: it learns local environments, and these cells cover the
+  environments the range holds. 60 to 100 compositions are enough for four
+  elements; more cost DFT time without adding new environments;
 - *grain boundary*: the Σ5 (310) boundary, cubic crystals only;
 - *md*: snapshots of a short run at the temperatures you type, with a built-in
   calculator.

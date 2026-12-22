@@ -160,6 +160,12 @@ version is 0, a minor bump may change behaviour.
   - The log notes when the window stops answering for more than a quarter of a
     second, with what it was doing (Home → About LumaCryst → Open Log Folder), to
     find stutters that happen on one machine only.
+  - **Training Set, random alloys:** every element of the ranges is now also put
+    alone on the alloy's lattice (pure Mo, Ta and W beside the open Nb: as made, ±2
+    and ±4 % volume, two rattles and a vacancy; *Each element alone too*), and each
+    surface is made at six compositions instead of two, set beside it (*Alloy surfaces
+    per face*). A 300-composition NbMoTaW set had 96 % of its atoms in alloy bulk and
+    0.4 % in alloy surfaces; 80 compositions now give 79 %, 6 % pure ends and 4 %.
   - The user guide has a worked example for *fcc planar faults*: a copper edge
     dislocation relaxed with EMT splits into two partials with about 60 atoms of
     intrinsic stacking fault between them.

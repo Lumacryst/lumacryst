@@ -2087,7 +2087,6 @@
  "Fine-tune a model file…": "微调模型文件…",
  "For your own MD runs (ab initio MD of a melt, an interface): take every Nth frame of each run instead of its last one": "用于您自己的 MD 运行(熔体或界面的从头算 MD):每次运行每隔 N 帧取一帧,而不仅取最后一帧",
  "Frames to leave out at the start of each run (equilibration)": "每次运行开头舍弃的帧数(平衡阶段)",
- "How many compositions; each gives four structures": "成分数量;每种成分生成四个结构",
  "Random alloy": "随机合金",
  "Start from": "起点",
  "Start from a foundation model that already knows the periodic table: far less data and fewer epochs than training from scratch, the usual choice for many elements": "从已了解整个周期表的基础模型开始:所需数据和训练轮数远少于从头训练,是多元素体系的常用选择",
@@ -2236,5 +2235,11 @@
  "IDIPOL = 3 and LDIPOL along the surface normal, on the surface structures only. An alloy slab's two faces differ, so the slab has a dipole; without the correction its field across the vacuum spoils the energy and forces.": "仅对表面结构沿表面法向设置 IDIPOL = 3 和 LDIPOL。合金平板的两个表面不同，因此平板有偶极；不加修正，其穿过真空的电场会影响能量和力。",
  "VASP settings (the same for every structure)": "VASP 设置（所有结构相同）",
  "a line run first, e.g. export OMP_NUM_THREADS=1": "先运行的一行，例如 export OMP_NUM_THREADS=1",
- "empty: vasp_std, or vasp_gam for a single Γ point": "留空：vasp_std，单个 Γ 点时为 vasp_gam"
+ "empty: vasp_std, or vasp_gam for a single Γ point": "留空：vasp_std，单个 Γ 点时为 vasp_gam",
+ "Each element alone too": "也包括每种元素单独",
+ "could not export %s": "无法导出 %s",
+ "Every element of the ranges that the open crystal does not hold, on every site of the lattice: as made, ±2 and ±4 % volume, two rattles and a vacancy (8 each). Without them only the open element's pure crystal is in the set": "范围中开放晶体不含的每种元素，放在晶格的每个位置上：原样、±2 和 ±4 % 体积、两次随机扰动和一个空位（各 8 个）。没有它们，集合中只有开放元素的纯晶体",
+ "How many compositions; each gives four structures. 60-100 cover a four-element range well; more costs DFT time without new environments": "组成的数量；每个组成给出四个结构。对四元素范围，60-100 个已足够；更多只会增加 DFT 时间而无新环境",
+ "The window answered again after %.0f ms": "窗口在 %.0f ms 后恢复响应",
+ "With Surface ticked: each low-index face is also made at this many of the alloy compositions": "勾选表面时：每个低指数面也按这么多个合金组成生成"
 }

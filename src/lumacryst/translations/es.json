@@ -2087,7 +2087,6 @@
  "Fine-tune a model file…": "Ajustar un archivo de modelo…",
  "For your own MD runs (ab initio MD of a melt, an interface): take every Nth frame of each run instead of its last one": "Para sus propias simulaciones de MD (MD ab initio de un fundido, de una interfaz): tomar uno de cada N fotogramas de cada simulación en lugar del último",
  "Frames to leave out at the start of each run (equilibration)": "Fotogramas que se omiten al inicio de cada simulación (equilibrado)",
- "How many compositions; each gives four structures": "Cuántas composiciones; cada una da cuatro estructuras",
  "Random alloy": "Aleación aleatoria",
  "Start from": "Partir de",
  "Start from a foundation model that already knows the periodic table: far less data and fewer epochs than training from scratch, the usual choice for many elements": "Partir de un modelo fundacional que ya conoce la tabla periódica: muchos menos datos y épocas que entrenar desde cero; la opción habitual con muchos elementos",
@@ -2236,5 +2235,11 @@
  "IDIPOL = 3 and LDIPOL along the surface normal, on the surface structures only. An alloy slab's two faces differ, so the slab has a dipole; without the correction its field across the vacuum spoils the energy and forces.": "IDIPOL = 3 y LDIPOL a lo largo de la normal a la superficie, solo en las estructuras de superficie. Las dos caras de una placa de aleación difieren, así que la placa tiene un dipolo; sin la corrección, su campo a través del vacío estropea la energía y las fuerzas.",
  "VASP settings (the same for every structure)": "Ajustes de VASP (los mismos para cada estructura)",
  "a line run first, e.g. export OMP_NUM_THREADS=1": "una línea que se ejecuta primero, p. ej. export OMP_NUM_THREADS=1",
- "empty: vasp_std, or vasp_gam for a single Γ point": "vacío: vasp_std, o vasp_gam para un solo punto Γ"
+ "empty: vasp_std, or vasp_gam for a single Γ point": "vacío: vasp_std, o vasp_gam para un solo punto Γ",
+ "Each element alone too": "Cada elemento solo también",
+ "could not export %s": "no se pudo exportar %s",
+ "Every element of the ranges that the open crystal does not hold, on every site of the lattice: as made, ±2 and ±4 % volume, two rattles and a vacancy (8 each). Without them only the open element's pure crystal is in the set": "Cada elemento de los intervalos que el cristal abierto no contiene, en cada sitio de la red: tal cual, volumen ±2 y ±4 %, dos agitaciones y una vacante (8 cada uno). Sin ellos solo el cristal puro del elemento abierto está en el conjunto",
+ "How many compositions; each gives four structures. 60-100 cover a four-element range well; more costs DFT time without new environments": "Cuántas composiciones; cada una da cuatro estructuras. 60-100 cubren bien un intervalo de cuatro elementos; más cuesta tiempo de DFT sin entornos nuevos",
+ "The window answered again after %.0f ms": "La ventana volvió a responder tras %.0f ms",
+ "With Surface ticked: each low-index face is also made at this many of the alloy compositions": "Con Superficie marcada: cada cara de índices bajos se crea también en este número de composiciones de aleación"
 }
