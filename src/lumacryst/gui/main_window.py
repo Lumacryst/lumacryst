@@ -2925,6 +2925,28 @@ class MainWindow(QMainWindow):
             self.set_selection([params["atom"]])
         return done
 
+    def lammps_inputs_dialog(self, folder=None):
+        """A LAMMPS run of the open structure: minimisation, MD, or a tensile or shear
+        test, written to a folder (R56)."""
+        if not self.data or self.data.structure is None:
+            return None
+        from lumacryst.gui.lammps_dialog import LammpsInputsDialog
+        from lumacryst.io.lammps_inputs import LammpsInputError
+
+        if folder is None and self.data.source:
+            folder = Path(self.data.source).parent / "lammps"
+        dlg = LammpsInputsDialog(self.data.structure, self, folder=folder)
+        result = None
+        if exec_modal(dlg):
+            try:
+                result = dlg.write()
+            except (LammpsInputError, OSError) as error:
+                QMessageBox.warning(self, "LAMMPS Inputs", str(error))
+            else:
+                QMessageBox.information(self, "LAMMPS Inputs", result.summary())
+        dlg.deleteLater()
+        return result
+
     def cascade_inputs_dialog(self, folder=None):
         """LAMMPS inputs for the cascade the recoil starts (R41)."""
         if not self.data or self.data.structure is None:
@@ -6639,6 +6661,7 @@ class MainWindow(QMainWindow):
         r.bind("surface.rectangular", self.rectangular_surface)
         r.bind("dyn.cascade", self.show_cascade)
         r.bind("dyn.cascade_inputs", self.cascade_inputs_dialog)
+        r.bind("dyn.lammps_inputs", self.lammps_inputs_dialog)
         r.bind("dyn.vdos", self.show_vdos)
         r.bind("dyn.structure_factor", self.show_structure_factor)
         r.bind("analyze.rings", self.show_rings)

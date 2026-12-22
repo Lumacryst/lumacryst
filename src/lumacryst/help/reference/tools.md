@@ -2,7 +2,7 @@
 
 # Every tool
 
-All 274 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
+All 275 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
 
 Tools that cannot be used on what is open are greyed out; their tooltip says what they need. **Ctrl+K** (Find Tool) searches all of them by name.
 
@@ -482,6 +482,7 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 |---|---|---|
 | **Velocities** | Initial velocities from a Maxwell-Boltzmann distribution (B36) |  |
 | **Run MD** | Molecular dynamics in the app with EMT or a machine-learned potential (NVE, NVT, NPT); the run opens as a new tab |  |
+| **LAMMPS Inputs** | A LAMMPS run of this structure, written to a folder: minimisation with or without the cell, NVT, NPT or NVE dynamics, or a tensile or shear test at a constant strain rate, with EAM, MEAM, Tersoff, SW, MACE, NEP or your own lines, and a job script (R56) |  |
 
 ### Dynamics: Playback
 

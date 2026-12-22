@@ -9,6 +9,14 @@ version is 0, a minor bump may change behaviour.
 
 ### Added
 
+- **LAMMPS Inputs** (R56, Dynamics → LAMMPS Inputs). A folder LAMMPS runs as it
+  stands: the structure, an input script and, if wanted, a SLURM or PBS job script.
+  Tasks: energy minimisation with or without the cell, NVT, NPT or NVE dynamics, and
+  tensile and shear tests at a constant strain rate that write the stress-strain
+  curve in GPa. Potentials: EAM, MEAM, Tersoff, Stillinger–Weber, a trained MACE or
+  NEP model, or your own lines. Held atoms stay still, slabs keep their vacuum.
+  Checked by running every task in LAMMPS against ASE's calculators and the
+  potential's elastic constants.
 - **Welcome page** (O13). With no structure open, the window shows recent files with
   a picture of how each was left (the last four; files deleted or moved since drop
   out of the list), four examples to open with one click and what is new,
@@ -127,6 +135,10 @@ version is 0, a minor bump may change behaviour.
 - The window is built about 0.3 s faster (icons are drawn when first shown).
 
 ### Fixed
+
+- The NEP lines in the LAMMPS run files of Training Files (R02) follow NEP_CPU's
+  current interface: `pair_style nep` and the model file on the `pair_coeff` line
+  with the element of each type.
 
 - **From the owner's test, 21 Dec (evening).**
   - The window opens a little larger (1290 × 890, within the screen).

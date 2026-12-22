@@ -1,0 +1,40 @@
+name: LAMMPS inputs against LAMMPS
+
+# LAMMPS Inputs (R56) writes inputs for LAMMPS; here they are run. LAMMPS is GPL, so
+# it goes into a virtual environment of its own on the runner, never into LumaCryst's
+# install; its pip wheel brings the potential files the checks use (Mishin Cu, CuNi,
+# Tersoff Si). validation/lammps_inputs.py compares single points with ASE's EAM and
+# Tersoff calculators, relaxes cells, runs NVT, NVE and NPT, and reads elastic
+# constants off the tensile and shear tests. Runs when the code involved changes.
+on:
+  pull_request:
+    paths:
+      - "src/lumacryst/io/lammps_inputs.py"
+      - "src/lumacryst/io/jobscripts.py"
+      - "validation/lammps_inputs.py"
+      - ".github/workflows/lammps-inputs.yml"
+  workflow_dispatch:
+
+jobs:
+  lmp:
+    name: LAMMPS inputs run with lmp
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install LumaCryst
+        run: python -m pip install -e .
+      - name: Install LAMMPS in its own environment
+        run: |
+          python -m venv "$RUNNER_TEMP/lmp"
+          "$RUNNER_TEMP/lmp/bin/pip" install --quiet "lammps[mpi]"
+          echo "LUMACRYST_LMP=$RUNNER_TEMP/lmp/bin/lmp" >> "$GITHUB_ENV"
+          echo "LUMACRYST_LAMMPS_POTENTIALS=$(find "$RUNNER_TEMP/lmp" -type d \
+            -path '*share/lammps/potentials' | head -1)" >> "$GITHUB_ENV"
+      - name: Run the inputs
+        run: |
+          python validation/lammps_inputs.py | tee "$RUNNER_TEMP/lmp.txt"
+          ! grep -q "^Skipped" "$RUNNER_TEMP/lmp.txt"
