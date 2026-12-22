@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import (
@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from lumacryst.builders.polycrystal import PolycrystalError, polycrystal
 from lumacryst.builders.wulff import COMMON_FACETS, WulffError, habit
+from lumacryst.gui.plot_toolbar import PlotToolbar
 
 #: Colours for the facet families, in the order they are listed.
 FAMILY_COLOURS = ("#4c78a8", "#f58518", "#54a24b", "#e45756", "#72b7b2", "#b279a2")
@@ -120,7 +121,7 @@ class WulffWindow(QWidget):
 
         self.figure = Figure(figsize=(4.6, 4.6), dpi=100)
         self.canvas = FigureCanvasQTAgg(self.figure)
-        self.toolbar = NavigationToolbar2QT(self.canvas, self)
+        self.toolbar = PlotToolbar(self.canvas, self)
         self.note = QPlainTextEdit()
         self.note.setReadOnly(True)
         self.note.setMaximumHeight(120)

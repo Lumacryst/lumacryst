@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -29,6 +29,7 @@ from lumacryst.analysis.optical import (
     band_centre,
     from_electronic,
 )
+from lumacryst.gui.plot_toolbar import PlotToolbar
 
 
 class OpticalWindow(QWidget):
@@ -264,7 +265,7 @@ def _spin(low, high, value, step=1.0, suffix="", decimals=2) -> QDoubleSpinBox:
 def _figure(parent, width=6.0, height=3.6):
     figure = Figure(figsize=(width, height), dpi=100)
     canvas = FigureCanvasQTAgg(figure)
-    return figure, canvas, NavigationToolbar2QT(canvas, parent)
+    return figure, canvas, PlotToolbar(canvas, parent)
 
 
 def _lay_out(form, toolbar, canvas, note, save) -> QWidget:

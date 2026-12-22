@@ -136,6 +136,18 @@ version is 0, a minor bump may change behaviour.
 
 ### Fixed
 
+- **Slices → Export Figure** saves the file type chosen even when the name typed ends
+  in another (``slice.png`` with PDF chosen now writes ``slice.pdf``), offers PDF
+  first, and has a *Resolution* choice, 1×, 2× or 4× the plot on screen, with the
+  size in pixels.
+- **Tight layout** in a plot's *Configure subplots* button failed with a traceback on
+  plots with a colour bar (slices, STM, diffraction maps). Those plots set their own
+  margins, and the button now says so. The toolbar's own **Save** button in every
+  plot keeps the file type chosen too.
+- In **space-filling**, noble gases are drawn at their van der Waals size. A
+  potentiostat's Ne layer was drawn from neon's covalent radius (0.58 Å) and looked
+  full of holes; the neon atoms now nearly touch, as they do in solid neon.
+
 - A cluster or nanoparticle that sticks out of its non-periodic box (for example one
   centred on the box's corner) no longer hangs LumaCryst for minutes and uses
   gigabytes of memory when it is opened or a trajectory of it is played. Bonds and

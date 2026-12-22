@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -27,6 +27,7 @@ from lumacryst.analysis.stm import (
     STMError,
     image,
 )
+from lumacryst.gui.plot_toolbar import PlotToolbar
 
 #: Colour maps an STM image is usually shown in.
 COLOURMAPS = ("afmhot", "gray", "copper", "viridis", "inferno")
@@ -83,7 +84,7 @@ class STMWindow(QWidget):
         self.note.setWordWrap(True)
         self.figure = Figure(figsize=(5.2, 4.6), dpi=100)
         self.canvas = FigureCanvasQTAgg(self.figure)
-        self.toolbar = NavigationToolbar2QT(self.canvas, self)
+        self.toolbar = PlotToolbar(self.canvas, self)
         save = QPushButton("Save the image…")
         save.clicked.connect(self.save_dialog)
         export = QPushButton("Export the heights…")

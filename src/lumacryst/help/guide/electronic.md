@@ -126,7 +126,7 @@ Open a CHGCAR, LOCPOT, ELFCAR, PARCHG or cube file.
 | Tool | Does |
 |---|---|
 | **Electronic → Isosurfaces** | Levels, colours, positive and negative lobes; or the whole field as a cloud |
-| **Electronic → Slices** | A 2D map through any (hkl) plane, with contours |
+| **Electronic → Slices** | A 2D map through any (hkl) plane, with contours; exported as PDF, PNG (1×, 2× or 4× the plot on screen) or SVG, or as a table of values |
 | **Electronic → Density Difference** | AB − A − B, and the charge displaced across each plane |
 | **Electronic → Bader Charges** | Charges from your own `bader` program |
 | **Electronic → Wavefunction Grid**, **Electronic → Wavefunctions** | One state of a WAVECAR in real space; character and localisation of states |

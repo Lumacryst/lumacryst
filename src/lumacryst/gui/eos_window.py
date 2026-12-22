@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 
 from lumacryst.analysis.eos import FORMS, EosFit, EosPoint, fit
 from lumacryst.core.data import DataCollection
+from lumacryst.gui.plot_toolbar import PlotToolbar
 from lumacryst.io.eos import EosReadError, read_path, write_strained_inputs
 from lumacryst.visual import eos as plots
 
@@ -121,7 +122,7 @@ class EosWindow(QWidget):
 
         self.figure = Figure(figsize=(6, 4.6), dpi=100, layout="constrained")
         self.canvas = FigureCanvasQTAgg(self.figure)
-        self.toolbar = NavigationToolbar2QT(self.canvas, self)
+        self.toolbar = PlotToolbar(self.canvas, self)
         right = QVBoxLayout()
         right.addWidget(self.toolbar)
         right.addWidget(self.canvas, 1)

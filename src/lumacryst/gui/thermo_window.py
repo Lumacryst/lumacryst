@@ -6,7 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontDatabase
@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 
 from lumacryst.analysis.thermo import ThermoResult, adsorbate, gas, point_group
 from lumacryst.core.data import DataCollection
+from lumacryst.gui.plot_toolbar import PlotToolbar
 from lumacryst.io.thermo import Frequencies, ThermoReadError, parse_list, read_frequencies
 from lumacryst.visual import thermo as plots
 
@@ -132,7 +133,7 @@ class ThermoWindow(QWidget):
 
         self.figure = Figure(figsize=(6, 4.4), dpi=100, layout="constrained")
         self.canvas = FigureCanvasQTAgg(self.figure)
-        self.toolbar = NavigationToolbar2QT(self.canvas, self)
+        self.toolbar = PlotToolbar(self.canvas, self)
         right = QVBoxLayout()
         right.addWidget(self.toolbar)
         right.addWidget(self.canvas, 1)

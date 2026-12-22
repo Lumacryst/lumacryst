@@ -2264,5 +2264,9 @@
  "The pressure the cell is relaxed or held at; in a test, the pressure on the free sides": "셀을 완화하거나 유지하는 압력; 시험에서는 자유 측면의 압력",
  "Time at the temperature and pressure before loading": "하중을 가하기 전 해당 온도와 압력에서의 시간",
  "Use the structure's velocities when it has them": "구조에 속도가 있으면 그 속도 사용",
- "e.g. Cu_mishin1.eam.alloy, as LAMMPS will find it": "예: Cu_mishin1.eam.alloy (LAMMPS가 찾을 수 있는 이름으로)"
+ "e.g. Cu_mishin1.eam.alloy, as LAMMPS will find it": "예: Cu_mishin1.eam.alloy (LAMMPS가 찾을 수 있는 이름으로)",
+ "Margins": "여백",
+ "Save Figure": "그림 저장",
+ "The size of a PNG, as a multiple of the plot on the screen. In a PDF or SVG the lines and text are drawn at any size; this sets the detail of the map.": "PNG 크기(화면 그래프의 배수). PDF나 SVG에서는 선과 글자가 어떤 크기로든 그려지며, 이 값은 지도의 세밀함을 정합니다.",
+ "This plot sets its own margins and spacing, and keeps them right when the window is resized, so there is nothing to adjust here.": "이 그래프는 여백과 간격을 스스로 정하고 창 크기가 바뀌어도 맞게 유지하므로 여기서 조정할 것이 없습니다."
 }

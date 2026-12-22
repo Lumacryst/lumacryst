@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
@@ -25,10 +25,13 @@ from PySide6.QtWidgets import (
 from lumacryst.analysis.slices import Slice, SlicePlane, compute_slice
 from lumacryst.core.data import DataCollection
 from lumacryst.gui import theme
+from lumacryst.gui.plot_toolbar import PlotToolbar
 from lumacryst.visual import slices as slice_plots
 from lumacryst.visual.slices import DIVERGING, SEQUENTIAL, SliceStyle
 
-FIGURE_FILTER = "PNG image (*.png);;PDF (*.pdf);;SVG (*.svg)"
+FIGURE_FILTER = "PDF (*.pdf);;PNG image (*.png);;SVG drawing (*.svg)"
+#: Picture sizes offered, as multiples of the plot's size on screen.
+SCALES = (1, 2, 4)
 STEPS = 1000
 
 
@@ -138,11 +141,23 @@ class SlicesWindow(QWidget):
         form.addRow("", self.show_in_3d)
         self.info = QLabel("")
         self.info.setWordWrap(True)
+        self.resolution = QComboBox()
+        for factor in SCALES:
+            self.resolution.addItem(f"{factor}×", factor)
+        self.resolution.setCurrentIndex(len(SCALES) - 1)
+        self.resolution.setToolTip(
+            "The size of a PNG, as a multiple of the plot on the screen. In a PDF or SVG "
+            "the lines and text are drawn at any size; this sets the detail of the map."
+        )
         self.export_button = QPushButton("Export Figure…")
         self.csv_button = QPushButton("Export Data (CSV)…")
         left = QVBoxLayout()
         left.addLayout(form)
         left.addWidget(self.info)
+        resolution = QHBoxLayout()
+        resolution.addWidget(QLabel("Resolution"))
+        resolution.addWidget(self.resolution, 1)
+        left.addLayout(resolution)
         left.addWidget(self.export_button)
         left.addWidget(self.csv_button)
         left.addStretch(1)
@@ -152,7 +167,7 @@ class SlicesWindow(QWidget):
 
         self.figure = Figure(figsize=(6, 5), dpi=100, layout="constrained")
         self.canvas = FigureCanvasQTAgg(self.figure)
-        self.toolbar = NavigationToolbar2QT(self.canvas, self)
+        self.toolbar = PlotToolbar(self.canvas, self)
         self.message = QLabel("")
         right = QVBoxLayout()
         right.addWidget(self.toolbar)
@@ -176,6 +191,8 @@ class SlicesWindow(QWidget):
         self.label_size.valueChanged.connect(self._changed)
         self.through_button.clicked.connect(lambda: self.through_selection())
         self.export_button.clicked.connect(self.export_dialog)
+        self.canvas.mpl_connect("resize_event", lambda _event: self._name_resolutions())
+        self._name_resolutions()
         self.csv_button.clicked.connect(self.csv_dialog)
 
     # ------------------------------------------------------------------ state
@@ -311,13 +328,29 @@ class SlicesWindow(QWidget):
         self.plane_changed.emit()  # take the plane out of the 3D view
 
     # ------------------------------------------------------------------ export
-    def export_dialog(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(self, "Export Figure", "slice.png", FIGURE_FILTER)
-        if path:
-            self.export_figure(path)
+    def picture_size(self, factor: int) -> tuple[int, int]:
+        """Pixels of a picture ``factor`` times the plot on screen."""
+        return (round(self.canvas.width() * factor), round(self.canvas.height() * factor))
 
-    def export_figure(self, path, dpi: int = 300) -> Path:
-        self.figure.savefig(path, dpi=dpi, bbox_inches="tight")
+    def _name_resolutions(self) -> None:
+        for k, factor in enumerate(SCALES):
+            w, h = self.picture_size(factor)
+            self.resolution.setItemText(k, f"{factor}× ({w} × {h} px)")
+
+    def export_dialog(self) -> None:
+        from lumacryst.io.images import suffix_for_filter
+
+        path, chosen = QFileDialog.getSaveFileName(self, "Export Figure", "slice.pdf",
+                                                   FIGURE_FILTER)  # fmt: skip
+        if path:
+            self.export_figure(suffix_for_filter(path, chosen, FIGURE_FILTER))
+
+    def export_figure(self, path, dpi: float | None = None) -> Path:
+        """Save the plot; ``dpi`` defaults to the chosen resolution."""
+        if dpi is None:
+            factor = self.resolution.currentData() or SCALES[-1]
+            dpi = factor * self.canvas.width() / max(self.figure.get_size_inches()[0], 1e-6)
+        self.figure.savefig(path, dpi=dpi)
         return Path(path)
 
     def csv_dialog(self) -> None:

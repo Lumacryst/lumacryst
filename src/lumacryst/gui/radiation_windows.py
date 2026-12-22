@@ -6,7 +6,7 @@ import contextlib
 from pathlib import Path
 
 import numpy as np
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 from lumacryst.analysis import radiation as rad
 from lumacryst.gui import theme
 from lumacryst.gui.builder_dialogs import _BuilderDialog, _ispin, _spin
+from lumacryst.gui.plot_toolbar import PlotToolbar
 
 FIGURE_FILTER = "PNG image (*.png);;PDF (*.pdf);;SVG (*.svg)"
 UNITS = (("eV", 1.0), ("keV", 1.0e3), ("MeV", 1.0e6))
@@ -388,7 +389,7 @@ class CascadeWindow(QWidget):
         self.figure = Figure(figsize=(6, 5), dpi=100, layout="constrained")
         self.canvas = FigureCanvasQTAgg(self.figure)
         right = QVBoxLayout()
-        right.addWidget(NavigationToolbar2QT(self.canvas, self))
+        right.addWidget(PlotToolbar(self.canvas, self))
         right.addWidget(self.canvas, 1)
         page = QWidget()
         lay = QHBoxLayout(page)
@@ -645,7 +646,7 @@ class CascadeWindow(QWidget):
         self.dpa_figure = Figure(figsize=(6, 5), dpi=100, layout="constrained")
         self.dpa_canvas = FigureCanvasQTAgg(self.dpa_figure)
         right = QVBoxLayout()
-        right.addWidget(NavigationToolbar2QT(self.dpa_canvas, self))
+        right.addWidget(PlotToolbar(self.dpa_canvas, self))
         right.addWidget(self.dpa_canvas, 1)
         page = QWidget()
         lay = QHBoxLayout(page)

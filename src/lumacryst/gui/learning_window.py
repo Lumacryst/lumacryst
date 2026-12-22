@@ -13,7 +13,7 @@ import threading
 from pathlib import Path
 
 import numpy as np
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QFontDatabase
@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 )
 
 from lumacryst.gui.builder_dialogs import _ispin
+from lumacryst.gui.plot_toolbar import PlotToolbar
 
 PAGES = ("data", "models", "explain", "predict")
 TABLES = "Tables (*.csv *.tsv *.txt *.dat *.xlsx *.xls *.json);;All (*)"
@@ -369,7 +370,7 @@ class LearningWindow(QWidget):
         row.addWidget(QLabel("Show"))
         row.addWidget(self.shown, 1)
         right.addLayout(row)
-        right.addWidget(NavigationToolbar2QT(self.models_canvas, self))
+        right.addWidget(PlotToolbar(self.models_canvas, self))
         right.addWidget(self.models_canvas, 3)
         right.addWidget(self.models_summary, 2)
         body = QHBoxLayout()
@@ -541,7 +542,7 @@ class LearningWindow(QWidget):
             "Features that move together share their importance, and the list says "
             "which they are. Importance is about the model, not proof of a cause."))  # fmt: skip
         lay.addLayout(row)
-        lay.addWidget(NavigationToolbar2QT(self.explain_canvas, self))
+        lay.addWidget(PlotToolbar(self.explain_canvas, self))
         lay.addWidget(self.explain_canvas, 3)
         lay.addWidget(self.explain_summary, 2)
         return page

@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from lumacryst.gui.builder_dialogs import _ispin, _spin
 from lumacryst.gui.ml_windows import _note, _summary_box
+from lumacryst.gui.plot_toolbar import PlotToolbar
 
 PAGES = ("cell", "run", "results")
 SPECIES_COLOURS = {"OH": "#2b6cb0", "H": "#7a7a7a", "H2": "#c05cc0", "H3O+": "#2f9e44",
@@ -399,7 +400,7 @@ class PotentiostatWindow(QWidget):
             "interface along the trajectory."))  # fmt: skip
         lay.addWidget(_row(read, species, trajectory, "every", self.every_frame, "steps"))
         lay.addWidget(self.results_summary)
-        lay.addWidget(NavigationToolbar2QT(self.canvas, self))
+        lay.addWidget(PlotToolbar(self.canvas, self))
         lay.addWidget(self.canvas, 1)
         return page
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontDatabase
@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 
 from lumacryst.analysis.md import DIMS, msd, rdf, unwrap
 from lumacryst.core.data import DataCollection
+from lumacryst.gui.plot_toolbar import PlotToolbar
 from lumacryst.gui.timeline import Timeline  # noqa: F401  (its old home)
 from lumacryst.visual import md as plots
 
@@ -82,7 +83,7 @@ class _AnalysisWindow(QWidget):
         panel.setFixedWidth(380)
         self._panel = panel
         right = QVBoxLayout()
-        right.addWidget(NavigationToolbar2QT(self.canvas, self))
+        right.addWidget(PlotToolbar(self.canvas, self))
         right.addWidget(self.canvas, 1)
         lay = QHBoxLayout(self)
         lay.addWidget(panel)

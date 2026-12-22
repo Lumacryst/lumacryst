@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -30,6 +30,7 @@ from lumacryst.analysis.property_plots import (
     histogram,
     profile,
 )
+from lumacryst.gui.plot_toolbar import PlotToolbar
 from lumacryst.io.runlog import RunLogError, from_trajectory, read
 
 #: Properties every structure has, whatever else it carries.
@@ -78,7 +79,7 @@ class PlotsWindow(QWidget):
     def _figure(self, width=6.0, height=3.6):
         figure = Figure(figsize=(width, height), dpi=100)
         canvas = FigureCanvasQTAgg(figure)
-        toolbar = NavigationToolbar2QT(canvas, self)
+        toolbar = PlotToolbar(canvas, self)
         return figure, canvas, toolbar
 
     def _histogram_tab(self) -> QWidget:

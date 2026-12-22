@@ -8,7 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontDatabase
@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
 )
 
 from lumacryst.gui.builder_dialogs import _ispin, _spin
+from lumacryst.gui.plot_toolbar import PlotToolbar
 
 PAGES = ("set", "files", "errors")
 
@@ -709,7 +710,7 @@ class MLPotentialsWindow(QWidget):
             "overall and for each config type; and the training history."))  # fmt: skip
         lay.addLayout(row)
         lay.addLayout(row2)
-        lay.addWidget(NavigationToolbar2QT(self.canvas, self))
+        lay.addWidget(PlotToolbar(self.canvas, self))
         lay.addWidget(self.canvas, 2)
         lay.addWidget(self.errors_summary, 1)
         return page

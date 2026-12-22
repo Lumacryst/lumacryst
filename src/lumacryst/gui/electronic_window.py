@@ -6,7 +6,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 
 from lumacryst.analysis.electronic import describe_gap
 from lumacryst.core.electronic import ElectronicStructure
+from lumacryst.gui.plot_toolbar import PlotToolbar
 from lumacryst.visual import plots
 from lumacryst.visual.plots import PlotSettings
 
@@ -127,7 +128,7 @@ class ElectronicWindow(QWidget):
         # Fixed screen dpi: other libraries may change the global matplotlib defaults.
         self.figure = Figure(figsize=(7, 5), dpi=100, layout="constrained")
         self.canvas = FigureCanvasQTAgg(self.figure)
-        self.toolbar = NavigationToolbar2QT(self.canvas, self)
+        self.toolbar = PlotToolbar(self.canvas, self)
         self.message = QLabel("")
         self.message.setAlignment(Qt.AlignmentFlag.AlignCenter)
         right = QVBoxLayout()
