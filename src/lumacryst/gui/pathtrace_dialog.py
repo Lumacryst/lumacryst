@@ -423,7 +423,7 @@ class PathTraceDialog(QDialog):
         took = _duration(time.monotonic() - self._started)
         self.status.setText(f"Done: {w} × {h} in {took}.")
         tell(self.window_, "Path trace finished", f"{w} × {h} in {took}", forward(self),
-             "Show", started=self._started)  # fmt: skip
+             "Show", started=self._started, window=self)  # fmt: skip
 
     def _on_failed(self, message: str) -> None:
         self._set_busy(False)
@@ -431,7 +431,7 @@ class PathTraceDialog(QDialog):
         self.status.setText("Stopped." if not message else f"Render failed: {message}")
         if message:
             tell(self.window_, "Path trace failed", message, forward(self), "Show",
-                 failed=True)  # fmt: skip
+                 failed=True, window=self)  # fmt: skip
 
     def _show(self, image: np.ndarray) -> None:
         h, w = image.shape[:2]

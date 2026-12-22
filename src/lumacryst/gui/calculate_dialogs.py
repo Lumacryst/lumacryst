@@ -204,14 +204,14 @@ class VibrationsDialog(_CalcDialog):
             self.show_report(report)
             tell(self.main, "Vibrations ready", "The frequencies and the thermochemistry "
                  "are in the Vibrations window", forward(self), "Show",
-                 started=getattr(job, "started_at", None))  # fmt: skip
+                 started=getattr(job, "started_at", None), window=self)  # fmt: skip
 
     def _job_failed(self, job, why: str) -> None:
         if self._job_over(job):
             self.report = None
             self.say(why)
             tell(self.main, "Vibration calculation failed", str(why).splitlines()[-1],
-                 forward(self), "Show", failed=True)  # fmt: skip
+                 forward(self), "Show", failed=True, window=self)  # fmt: skip
 
     def _job_stopped(self, job) -> None:
         if self._job_over(job):

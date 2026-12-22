@@ -270,13 +270,14 @@ class PhononWindow(QWidget):
             tell(self.main, "Phonons ready",
                  f"{self.setup.n_displacements} displaced cells computed; the dispersion "
                  "and the density of states are in the Phonons window",
-                 forward(self), "Show", started=getattr(job, "started_at", None))  # fmt: skip
+                 forward(self), "Show", started=getattr(job, "started_at", None),
+                 window=self)  # fmt: skip
 
     def _job_failed(self, job, why: str) -> None:
         if self._job_over(job):
             self._fail(why)
             tell(self.main, "Phonon calculation failed", str(why).splitlines()[-1],
-                 forward(self), "Show", failed=True)  # fmt: skip
+                 forward(self), "Show", failed=True, window=self)  # fmt: skip
 
     def _job_stopped(self, job) -> None:
         if self._job_over(job):

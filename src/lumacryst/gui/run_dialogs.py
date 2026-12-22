@@ -244,14 +244,14 @@ class MDDialog(QDialog):
             self.output.setPlainText(error)
             if error:
                 tell(main, "MD run failed", str(error).splitlines()[-1], None, "",
-                     failed=True)  # fmt: skip
+                     failed=True, window=self)  # fmt: skip
             return
         self.report = report
         self.output.setPlainText(report.text())
         tell(main, "MD run finished",
              f"{report.frames} frame(s)"
              + (f" in {Path(report.path).name}" if report.path else ""),
-             None, "", started=started)  # fmt: skip
+             None, "", started=started, window=self)  # fmt: skip
         if report.frames and main is not None and hasattr(main, "open_file"):
             main.open_file(report.path)
             if hasattr(main, "note_use"):

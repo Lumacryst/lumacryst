@@ -250,13 +250,14 @@ class Toasts(QObject):
 
 
 def tell(main, title: str, text: str = "", action=None, label: str = "Show",
-         failed: bool = False, started: float | None = None):  # fmt: skip
+         failed: bool = False, started: float | None = None, window=None):  # fmt: skip
     """For the windows that run their own jobs (Phonons, Vibrations, MD, Path
-    Trace): a note through their main window, when there is one."""
+    Trace): a note through their main window, when there is one. ``window``: the
+    job's own window, which gets no note while it is the active one."""
     if main is None or not hasattr(main, "notify"):
         return None
     try:
-        return main.notify(title, text, action, label, failed, started)
+        return main.notify(title, text, action, label, failed, started, window=window)
     except Exception:  # a note must never break the window that finished
         log.debug("could not show a note", exc_info=True)
         return None

@@ -202,6 +202,14 @@ class StructureIdPanel(QDockWidget):
                 return k
         return None
 
+    def closeEvent(self, event) -> None:
+        """Closed by the user (its × button): it stays closed on this tab, also after
+        going to another tab and back, until Identify is chosen again."""
+        session = getattr(self.main, "_session", None)
+        if session is not None:
+            session.identify_closed = True
+        super().closeEvent(event)
+
     def follow_document(self) -> None:
         """Another structure, or none, is open now. Stay only for a structure whose
         pipeline has an identification, showing that one; otherwise close."""
@@ -211,7 +219,8 @@ class StructureIdPanel(QDockWidget):
         document = self.main.document
         found = [s for s in document.state.steps if isinstance(s, IdentifyStructure)] if (
             document is not None) else []  # fmt: skip
-        if not found:
+        session = getattr(self.main, "_session", None)
+        if not found or (session is not None and session.identify_closed):
             self.hide()
             return
         if found[-1].method != self.spec().id:

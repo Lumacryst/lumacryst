@@ -10,7 +10,8 @@ version is 0, a minor bump may change behaviour.
 ### Added
 
 - **Welcome page** (O13). With no structure open, the window shows recent files with
-  a picture of how each was left, six examples to open with one click and what is new,
+  a picture of how each was left (the last four; files deleted or moved since drop
+  out of the list), four examples to open with one click and what is new,
   each line with a link to its tool. Help → Welcome Page shows it at any time; a tick
   box turns it off.
 - **Smooth camera moves** (G21). Along a/b/c, [uvw], (hkl) and Reset View turn the view
@@ -127,6 +128,32 @@ version is 0, a minor bump may change behaviour.
 
 ### Fixed
 
+- **From the owner's test, 21 Dec (evening).**
+  - The window opens a little larger (1290 × 890, within the screen).
+  - The welcome page shows one row of the last four files and one row of four
+    examples, with smaller pictures, in the middle of the window.
+  - View → Along a/b/c, [uvw] and (hkl) keep the zoom and the point looked at; only
+    Reset View frames the whole structure again. They no longer build the scene again
+    first, which took about two seconds with bonded neighbours drawn.
+  - Turning the view while a relaxation runs is smooth: the relaxation's picture
+    waits while the mouse is held or the wheel turns, and the window takes the
+    interpreter back from the job in 1 ms turns instead of 5.
+  - A note that a job has ended comes only when its tab, or its window, is not the
+    one you are looking at.
+  - A closed Identify Structure panel stays closed when you come back to its tab.
+  - Adsorbate and interstitial previews are drawn at ball-and-stick size in the
+    space-filling style (a CO was one lump on its site).
+  - Nanoribbon names the open structure and says why it cannot be used when it is a
+    bulk crystal: a ribbon is cut from a sheet, so cleave a slab first (a slab of a
+    compound such as rutile works).
+  - **Dynamics → Training Set → Write DFT Inputs** first asks for the VASP settings
+    (functional, spin, U, dispersion, cut-off, k-spacing) and a job script, remembers
+    them, and writes a `job.sh` in every folder and `submit_all.sh`, which skips runs
+    that have finished. Surface structures get the dipole correction; isolated atoms
+    are spin polarised, as a reference energy needs.
+  - The user guide has a worked example for *fcc planar faults*: a copper edge
+    dislocation relaxed with EMT splits into two partials with about 60 atoms of
+    intrinsic stacking fault between them.
 - **Faster building and first openings** (owner's report, 21 Dec).
   - Polycrystals are built about seven times faster: a k-d tree for the grains, the
     merging and the closest pair (41,600 atoms: 0.65 s, was 4.7 s). The window used to
@@ -139,8 +166,14 @@ version is 0, a minor bump may change behaviour.
   - pymatgen, ASE's builders and the input writers load in the background a few
     seconds after start, so VASP Inputs, QE Inputs and Bulk Crystal open at once the
     first time (VASP Inputs 0.13 s, was 1.4 s here).
-- **Large structures open solid from 2,000 atoms** (E01), not 10,000: a 5,000-atom
-  bicrystal drawn as balls and sticks could be seen through.
+- **Large structures open solid from 500 atoms** (E01), not 10,000: a 5,000-atom
+  bicrystal and a 973-atom dislocation drawn as balls and sticks could be seen
+  through. From the same size, starting magnetic moments are no longer drawn as an
+  arrow on every atom (View → Vectors still draws them, and a run's moments show).
+- **Fixed atoms keep the colour chosen for them** (E09): they are muted grey only in
+  element colours, not when atoms are coloured by the identified structure, a
+  property or a colour rule (the fixed outer shell of a built dislocation showed grey
+  where "other" was set to white).
 - **Bulk chromium is antiferromagnetic** (B01): the conventional bcc cell gets ±0.6 μB
   starting moments, drawn as up and down arrows (ASE gives moments to Fe, Co and Ni
   only); for the primitive cell the Bulk Crystal dialog says to build the cubic one.

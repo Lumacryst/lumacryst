@@ -65,7 +65,7 @@ from __future__ import annotations
 
 import contextlib
 import json
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -538,25 +538,80 @@ def _md_frames(cell, recipe: Recipe, rng, add, notes) -> None:
 
 
 # ---------------------------------------------------------------- DFT inputs and results
-def write_dft(training: TrainingSet, folder, settings=None, library=None) -> list[Path]:
+def default_settings():
+    """The VASP settings a training set is written with unless others are chosen:
+    single points, k-spacing 0.25 Å⁻¹, the dipole correction on the surfaces only.
+    One set of settings for every structure, so their energies can be compared."""
+    from lumacryst.io import vasp_inputs as vi
+
+    return vi.VaspSettings(task="static", kspacing=0.25, dipole="auto")
+
+
+def write_dft(training: TrainingSet, folder, settings=None, library=None,
+              job=None) -> list[Path]:  # fmt: skip
     """A VASP single-point folder per structure (``0000_volume`` and so on), all with
     the same settings so their energies can be compared, ``structures.extxyz`` with
-    every structure, and ``recipe.json`` if given in ``training.notes``."""
+    every structure, and ``recipe.json`` if given in ``training.notes``.
+
+    ``settings``: a :class:`VaspSettings` (default :func:`default_settings`). With
+    ``dipole="auto"`` the surface structures get the dipole correction along their
+    normal and the others none; with ``spin="auto"`` the isolated atoms are spin
+    polarised whatever the element. ``job``: a :class:`jobscripts.JobSpec`; each folder
+    then gets a ``job.sh`` (the VASP build chosen from its own INCAR and KPOINTS: a
+    Γ-only isolated atom runs vasp_gam) and the top folder ``submit_all.sh``, which
+    submits every folder that has no finished run yet."""
     from ase.io import write
 
     from lumacryst.core.data import Structure
+    from lumacryst.io import jobscripts
     from lumacryst.io import vasp_inputs as vi
 
-    settings = settings or vi.VaspSettings(task="static", kspacing=0.25, dipole="off")
+    settings = settings or default_settings()
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     written = []
+    names = []
     for k, atoms in enumerate(training.frames):
         name = f"{k:04d}_{atoms.info['config_type'].replace(' ', '_').replace('+', '_')}"
-        files = vi.prepare(Structure.from_ase(atoms), settings, library)
+        chosen = settings
+        if atoms.info.get("config_type") == "IsolatedAtom" and settings.spin == "auto":
+            # a free atom keeps its unpaired electrons (Hund's rule), so its reference
+            # energy (the E0 a model is fitted against) is a spin-polarised one
+            chosen = replace(settings, spin="on")
+        files = vi.prepare(Structure.from_ase(atoms), chosen, library)
         written += vi.write_inputs(files, folder / name, library)
+        if job is not None:
+            spec, _notes = jobscripts.for_folder(replace(job, name=f"ts{k:04d}"),
+                                                 folder / name)  # fmt: skip
+            written.append(jobscripts.write(spec, folder / name / "job.sh"))
+        names.append(name)
     write(folder / "structures.extxyz", training.frames, format="extxyz")
+    if job is not None:
+        written.append(_submit_all(folder, names, jobscripts.submit_command(job)))
     return written
+
+
+def _submit_all(folder: Path, names: list[str], submit: str) -> Path:
+    """A script that submits each folder's job.sh, skipping finished runs."""
+    lines = [
+        "#!/bin/bash",
+        "# Submit every structure of the training set (written by LumaCryst).",
+        "# A folder whose OUTCAR already ends with timing information is skipped,",
+        "# so running this again only resubmits what did not finish.",
+        'cd "$(dirname "$0")"',
+        "for d in " + " ".join(names) + "; do",
+        '  if [ -f "$d/OUTCAR" ] && grep -q "General timing" "$d/OUTCAR"; then',
+        '    echo "$d: finished, skipped"; continue',
+        "  fi",
+        f'  (cd "$d" && {submit})',
+        "done",
+        "",
+    ]
+    path = folder / "submit_all.sh"
+    path.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+    with contextlib.suppress(OSError):
+        path.chmod(path.stat().st_mode | 0o111)
+    return path
 
 
 def _result(folder: Path):

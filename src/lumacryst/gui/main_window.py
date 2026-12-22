@@ -104,6 +104,9 @@ from lumacryst.visual.elements import COLOR_SCHEMES
 log = logging.getLogger(__name__)
 #: How long the mouse rests on an atom before the status bar names it (in ms).
 HOVER_MS = 500
+#: Seconds after the last turn of the wheel during which the view counts as being
+#: zoomed, so a running job's picture waits.
+WHEEL_QUIET = 0.35
 
 MAX_ATOMS_FOR_SYMMETRY = 3000
 #: How often the window looks at a trajectory scan still running (ms). Often
@@ -162,7 +165,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("LumaCryst")
-        self.resize(1200, 820)
+        self.resize(*opening_size())
         self.setAcceptDrops(True)
 
         self.document: Document | None = None
@@ -320,6 +323,14 @@ class MainWindow(QMainWindow):
         self.renderer.add_event_handler(self._on_double, "double_click")
         self.renderer.add_event_handler(self._on_wheel, "wheel")
         self.renderer.add_event_handler(lambda _e: self._end_hover(), "pointer_leave")
+        # a relaxation's pictures wait while the view is being turned (_relax_moved)
+        self._held = False
+        self._wheel_at = 0.0
+        self._picture_waiting = False
+        self._picture_timer = QTimer(self)
+        self._picture_timer.setSingleShot(True)
+        self._picture_timer.setInterval(int(WHEEL_QUIET * 1000) + 50)
+        self._picture_timer.timeout.connect(self._show_waiting_picture)
         # the atom under a resting mouse, in the status bar (_hover)
         self._hover_point: tuple[float, float] | None = None
         self._hover_text = ""
@@ -674,6 +685,8 @@ class MainWindow(QMainWindow):
             self.structure_id_panel = StructureIdPanel(self)
             self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.structure_id_panel)
         panel = self.structure_id_panel
+        if self._session is not None:
+            self._session.identify_closed = False
         if method:
             panel.set_method(method)
         panel.show()
@@ -873,6 +886,12 @@ class MainWindow(QMainWindow):
             return
         record.positions, record.cell = positions, cell
         if record.session is self._session:
+            if self._view_busy():
+                # rebuilding the scene under a turning view made it stutter (owner,
+                # 21 Dec): the newest picture is shown when the mouse lets go
+                self._picture_waiting = True
+                self._picture_timer.start()
+                return
             self.refresh()
 
     def _drawn_data(self):
@@ -947,7 +966,8 @@ class MainWindow(QMainWindow):
         self.notify("Relaxation finished",
                     f"{name}: {how} in {report.steps} steps; largest force "
                     f"{report.max_force_after:.3f} eV/Å",
-                    lambda: self.show_session(session), "Show", started=_started(job))  # fmt: skip
+                    lambda: self.show_session(session), "Show", started=_started(job),
+                    session=session)  # fmt: skip
 
     def _relax_failed(self, job, why: str) -> None:
         record = self._end_job(job)
@@ -961,7 +981,8 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"{record.session.title}: {why}", 15000)
             session = record.session
             self.notify("Relaxation failed", f"{session.title}: {why.splitlines()[-1]}",
-                        lambda: self.show_session(session), "Show", failed=True)  # fmt: skip
+                        lambda: self.show_session(session), "Show", failed=True,
+                        session=session)  # fmt: skip
 
     def _after_job(self, showing: bool) -> None:
         self._show_job()
@@ -1296,7 +1317,7 @@ class MainWindow(QMainWindow):
         self.notify("SQS search finished",
                     f"{session.title}: {len(candidates)} candidate(s); the best matches "
                     f"{best.matched} of {len(best.deviations)} orbits",
-                    show, "Show Candidates", started=_started(job))  # fmt: skip
+                    show, "Show Candidates", started=_started(job), session=session)  # fmt: skip
 
     def _sqs_failed(self, job, why: str) -> None:
         session = self._sqs_ended(job)
@@ -1307,7 +1328,8 @@ class MainWindow(QMainWindow):
         else:
             self.statusBar().showMessage(f"{session.title}: {why.splitlines()[-1]}", 15000)
             self.notify("SQS search failed", f"{session.title}: {why.splitlines()[-1]}",
-                        lambda: self.show_session(session), "Show", failed=True)  # fmt: skip
+                        lambda: self.show_session(session), "Show", failed=True,
+                        session=session)  # fmt: skip
 
     def stop_sqs(self) -> None:
         """Stop the search of the showing tab; what it has found so far is kept."""
@@ -1766,6 +1788,20 @@ class MainWindow(QMainWindow):
 
     def _on_wheel(self, _event) -> None:
         self.glide.stop()  # zooming during a glide goes on from the view on screen
+        self._wheel_at = time.monotonic()
+        if self._picture_waiting:
+            self._picture_timer.start()
+
+    def _view_busy(self) -> bool:
+        """The user is turning or zooming the view right now."""
+        return self._held or time.monotonic() - self._wheel_at < WHEEL_QUIET
+
+    def _show_waiting_picture(self) -> None:
+        if self._picture_waiting and not self._view_busy():
+            self._picture_waiting = False
+            self.refresh()
+        elif self._picture_waiting:
+            self._picture_timer.start()
 
     # ------------------------------------------------------------------ files
     def open_dialog(self) -> None:
@@ -2076,6 +2112,7 @@ class MainWindow(QMainWindow):
         from lumacryst.core import recent
 
         menu.clear()
+        recent.prune()  # a file deleted or moved since drops out of the list
         found = recent.entries()
         for item in found:
             action = menu.addAction(item.label)
@@ -4055,6 +4092,12 @@ class MainWindow(QMainWindow):
         self._hover_text = ""
 
     def _on_pointer(self, event) -> None:
+        # a running job's picture waits while the view is held (see _relax_moved)
+        if event.type == "pointer_down":
+            self._held = True
+        elif event.type == "pointer_up":
+            self._held = False
+            self._show_waiting_picture()
         if self.region_mode is not None and self.data is not None:
             if event.type == "pointer_down" and event.button == 1:
                 self.begin_region(event.x, event.y, tuple(event.modifiers or ()))
@@ -5503,10 +5546,21 @@ class MainWindow(QMainWindow):
         return recent.save_thumbnail(source, frame)
 
     def notify(self, title: str, text: str = "", action=None, label: str = "Show",
-               failed: bool = False, started: float | None = None):  # fmt: skip
+               failed: bool = False, started: float | None = None, session=None,
+               window=None):  # fmt: skip
         """A note in the corner that a background job has ended (gui.toasts), with a
         button that runs ``action``. ``started`` (time.monotonic() at the start): a
-        job that took only a few seconds while the window was active gets none."""
+        job that took only a few seconds while the window was active gets none.
+
+        A job of ``session`` (a tab) gets no note while that tab is the one showing
+        and LumaCryst is in front: the user is looking at the result (owner, 21 Dec).
+        The same for a job of ``window`` (Phonons, Vibrations ...) while that window
+        is the active one."""
+        if self.toasts.active():
+            if session is not None and session is self._session:
+                return None
+            if window is not None and window.isActiveWindow():
+                return None
         return self.toasts.show(title, text, action, label, failed, started)
 
     def show_session(self, session) -> bool:
@@ -6237,14 +6291,38 @@ class MainWindow(QMainWindow):
             up = np.cross(direction, (1.0, 0.0, 0.0))
             if np.linalg.norm(up) < 1e-6:
                 up = np.cross(direction, (0.0, 1.0, 0.0))
-        rs = build_scene(self.data, self.style_)
-        spec = replace(rs.camera, view_dir=tuple(-direction),
+        # the scene on screen already knows how to frame the structure: building it
+        # again took seconds with bonded neighbours drawn (owner, 21 Dec)
+        shown = getattr(self.graph, "render_scene", None)
+        base = getattr(shown, "camera", None)
+        if base is None:
+            base = build_scene(self.data, self.style_).camera
+        spec = replace(base, view_dir=tuple(-direction),
                        up=tuple(up / np.linalg.norm(up)))  # fmt: skip
         spec = replace(spec, projection=self.active_projection())
         camera = self.active_camera
-        self.glide.move(camera, lambda: fit_camera(camera, spec))  # glides there
+        self.glide.move(camera, lambda: self._turn_keeping_zoom(camera, spec))
         self.canvas.request_draw()
         return True
+
+    def _turn_keeping_zoom(self, camera, spec) -> None:
+        """Turn ``camera`` to the direction of ``spec`` about the point it looks at,
+        keeping how far it is zoomed: Along a after zooming in stays zoomed in (owner,
+        21 Dec). Reset View is what frames the whole structure again."""
+        from lumacryst.gui.camera_glide import distance_factor, pivot, rotate
+
+        before = dict(camera.get_state())
+        fit_camera(camera, spec)
+        after = dict(camera.get_state())
+        if float(before.get("fov", 0.0)) != float(after.get("fov", 0.0)):
+            return  # a change of projection: frame afresh
+        centre = pivot(before)
+        size = 0.5 * (float(before["width"]) + float(before["height"]))
+        d = distance_factor(float(after.get("fov", 0.0))) * size
+        after.update(width=before["width"], height=before["height"],
+                     zoom=before.get("zoom", after.get("zoom", 1.0)),
+                     position=centre + rotate(after["rotation"], (0.0, 0.0, d)))  # fmt: skip
+        camera.set_state(after)
 
     def view_direction_dialog(self, plane: bool = False):
         """Look along a lattice direction [uvw], or normal to a plane (hkl) (G08)."""
@@ -6952,6 +7030,23 @@ def snapshot_widget(window: MainWindow) -> np.ndarray:
 
 #: Settings key: show the menu bar (off by default, except on macOS).
 MENU_BAR_SETTING = "window/menu_bar"
+
+
+#: The window's size when it opens, in logical pixels (1200 × 820 until 21 Dec; the
+#: owner asked for a little more), and never more than this share of the screen.
+OPENING_SIZE = (1290, 890)
+OPENING_SHARE = 0.92
+
+
+def opening_size() -> tuple[int, int]:
+    """OPENING_SIZE, shrunk to fit the screen's free area (a laptop's task bar)."""
+    width, height = OPENING_SIZE
+    screen = QGuiApplication.primaryScreen()
+    if screen is not None:
+        free = screen.availableGeometry()
+        width = min(width, int(free.width() * OPENING_SHARE))
+        height = min(height, int(free.height() * OPENING_SHARE))
+    return max(width, 800), max(height, 560)
 
 
 def _started(job) -> float | None:

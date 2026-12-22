@@ -835,6 +835,21 @@ class LowDimensionalDialog(_BuilderDialog):
         if self.open_sheet is not None:
             self.ribbon_source.addItem(f"The open sheet ({formula})", "open")
             self.ribbon_source.setCurrentIndex(1)
+        elif is_crystal:
+            # said, not hidden: a ribbon is cut from a sheet, so a bulk crystal needs
+            # a slab first (owner, 21 Dec, with rutile open)
+            self.ribbon_source.addItem(
+                f"The open structure ({formula}): cleave a slab first", "needs_sheet"
+            )
+            item = self.ribbon_source.model().item(1)
+            item.setEnabled(False)
+            item.setToolTip("A ribbon is cut from a sheet: a layer with vacuum above and "
+                            "below. Make one from this crystal with Surface → Cleave Slab, "
+                            "then open this dialog again.")  # fmt: skip
+        self.ribbon_source.setToolTip(
+            "A ribbon is cut from a sheet: a honeycomb sheet of an element, or the open "
+            "structure when it is a slab or a 2D layer (a compound too). For a bulk "
+            "crystal, cleave a slab first.")  # fmt: skip
         self.ribbon_axis = QComboBox()
         self.ribbon_axis.addItem("Wide along the first in-plane axis", 0)
         self.ribbon_axis.addItem("Wide along the second in-plane axis", 1)

@@ -37,12 +37,21 @@ def test_the_list_is_capped() -> None:
 
 
 def test_a_missing_file_is_kept_but_marked(tmp_path: Path) -> None:
-    """A file on a share that is not mounted today is not gone for good."""
+    """entries() marks a missing file; prune() is what drops it."""
     gone = tmp_path / "unmounted.cif"
     recent.remember(gone)
     (entry,) = recent.entries()
     assert entry.path == gone
     assert not entry.exists
+
+
+def test_prune_forgets_files_that_are_gone(tmp_path: Path) -> None:
+    here = tmp_path / "here.cif"
+    here.write_text("")
+    recent.remember(tmp_path / "moved.cif")
+    recent.remember(here)
+    assert recent.prune() == [tmp_path / "moved.cif"]
+    assert [r.path for r in recent.entries()] == [here]
 
 
 def test_forget_and_clear(tmp_path: Path) -> None:
@@ -98,9 +107,9 @@ def test_opening_a_file_fills_the_recent_menu(tmp_path: Path, qt_window) -> None
 def test_a_recent_file_that_has_gone_is_dropped(tmp_path: Path, qt_window) -> None:
     missing = tmp_path / "vanished.cif"
     recent.remember(missing)
-    qt_window._fill_recent_menu()
-    greyed = [a for a in qt_window.recent_menu.actions() if not a.isEnabled()]
-    assert any("vanished" in a.text() for a in greyed)
+    qt_window._fill_recent_menu()  # deleted or moved: it leaves the list (21 Dec)
+    assert not any("vanished" in a.text() for a in qt_window.recent_menu.actions())
+    assert recent.entries() == []
 
 
 def test_clearing_the_list_empties_the_menu(tmp_path: Path, qt_window) -> None:

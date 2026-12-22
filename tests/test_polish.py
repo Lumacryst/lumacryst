@@ -291,7 +291,7 @@ def test_welcome_page_when_nothing_is_open(window, tmp_path) -> None:
     from lumacryst.core import recent
 
     assert not window.welcome.isHidden() and window.canvas.isHidden()
-    assert len(window.welcome.example_cards) == 6
+    assert len(window.welcome.example_cards) == 4
     path = tmp_path / "Cu.cif"
     write(path, bulk("Cu", cubic=True))
     assert window.open_file(path)
@@ -355,3 +355,83 @@ def test_thumbnails_are_three_by_two_and_go_with_the_list(tmp_path) -> None:
     assert recent.save_thumbnail(path, np.zeros((2, 2, 3), np.uint8)) is None
     recent.forget(path)
     assert recent.thumbnail(path) is None
+
+
+# ------------------------------------------------------------------ 21 Dec, evening
+def test_view_along_keeps_the_zoom_and_the_point_looked_at(window) -> None:
+    _copper(window)
+    camera = window.camera
+    state = dict(camera.get_state())
+    state["width"] *= 0.4  # zoomed in
+    state["height"] *= 0.4
+    camera.set_state(state)
+    before = dict(camera.get_state())
+    window.view_along(0)
+    after = camera.get_state()
+    assert np.isclose(after["width"], before["width"])
+    assert np.allclose(cg.pivot(after), cg.pivot(before))
+    assert not np.allclose(after["rotation"], before["rotation"])
+    window.reset_view()  # frames the whole structure again
+    assert camera.get_state()["width"] > before["width"] * 1.5
+
+
+def test_view_along_does_not_build_the_scene_again(window, monkeypatch) -> None:
+    from lumacryst.gui import main_window as mw
+
+    _copper(window)
+    window.refresh()
+    monkeypatch.setattr(mw, "build_scene", lambda *a, **k: pytest.fail("scene rebuilt"))
+    window.view_along(1)  # would fail the test if it built the scene
+
+
+def test_no_note_for_a_job_of_the_tab_in_view(window, monkeypatch) -> None:
+    _copper(window)
+    monkeypatch.setattr(window.toasts, "active", lambda: True)
+    here = window._session
+    assert window.notify("Relaxation finished", session=here) is None
+    window.open_example("silicon")
+    assert window.notify("Relaxation finished", session=here) is not None
+    monkeypatch.setattr(window.toasts, "active", lambda: False)
+    monkeypatch.setattr(window.toasts, "_from_behind", lambda *a: None)
+    assert window.notify("Relaxation finished", session=window._session) is not None
+
+
+def test_a_closed_identify_panel_stays_closed_on_its_tab(window) -> None:
+    from lumacryst.pipeline.steps import IdentifyStructure
+
+    _copper(window)
+    window.apply_step(IdentifyStructure(method="cna"))
+    panel = window.structure_id_window()
+    first = window._session
+    panel.close()  # the user's ×
+    window.open_example("silicon")
+    window.show_session(first)
+    assert panel.isHidden()
+    window.structure_id_window()  # chosen again: it comes back
+    assert not panel.isHidden()
+
+
+def test_relaxation_pictures_wait_while_the_view_is_held(window, monkeypatch) -> None:
+    _copper(window)
+    record = type("Record", (), {"session": window._session, "positions": None,
+                                 "cell": None})()  # fmt: skip
+    monkeypatch.setattr(window, "_record_of", lambda job: record)
+    drawn = []
+    monkeypatch.setattr(window, "refresh", lambda *a, **k: drawn.append(1))
+    window._held = True
+    window._relax_moved(None, np.zeros((4, 3)), np.eye(3))
+    assert not drawn and window._picture_waiting
+    window._held = False
+    window._show_waiting_picture()  # what letting go of the mouse does
+    assert drawn == [1] and not window._picture_waiting
+
+
+def test_the_window_opens_larger_but_inside_the_screen() -> None:
+    from PySide6.QtGui import QGuiApplication
+
+    from lumacryst.gui.main_window import opening_size
+
+    width, height = opening_size()
+    free = QGuiApplication.primaryScreen().availableGeometry()
+    assert width <= max(free.width(), 800) and height <= max(free.height(), 560)
+    assert (width, height) != (1200, 820) or free.width() < 1300

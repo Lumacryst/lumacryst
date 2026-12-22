@@ -44,7 +44,7 @@ from lumacryst.builders.adsorption import (
 )
 from lumacryst.gui import theme
 from lumacryst.pipeline.steps import AddAdlayer, AddAdsorbate
-from lumacryst.visual.build import Style, atom_radii
+from lumacryst.visual.build import Style, atom_radii, preview_radii
 from lumacryst.visual.elements import element_colors
 from lumacryst.visual.scene import SphereBatch
 
@@ -385,7 +385,7 @@ class AdsorptionPanel(QDockWidget):
         colors = np.array(element_colors(numbers, style.color_scheme), float)
         colors[:, :3] += (1.0 - colors[:, :3]) * GHOST_WHITEN
         return SphereBatch(
-            np.concatenate(centres), atom_radii(numbers, style), colors,
+            np.concatenate(centres), preview_radii(numbers, style), colors,
             np.full(len(numbers), -1), role="preview",
         )  # fmt: skip
 
@@ -454,7 +454,7 @@ class AdsorptionPanel(QDockWidget):
         if not idx or self.structure is None:
             return None
         s = self.structure
-        radii = atom_radii(np.asarray(s.numbers), style)
+        radii = atom_radii(np.asarray(s.numbers), style, s)  # as the atoms are drawn
         centres, colors = [], []
         for k in idx:
             site = self.sites[k]
