@@ -224,7 +224,8 @@ def alloys() -> bool:
     w = bulk("W", "bcc", a=3.16, cubic=True)
     recipe = ts.Recipe(families=("random alloy",), alloy=ts.parse_alloy(
         "Nb 5-35 Mo 5-35 Ta 5-35 W 5-35"), alloy_cells=30)  # fmt: skip
-    made = ts.generate(w, recipe).frames[::4]
+    alloyed = [f for f in ts.generate(w, recipe).frames if f.info["config_type"] == "random alloy"]
+    made = alloyed[::4]  # the as-made cell of each composition (the pure ends are apart)
     one = 100 / len(made[0])
     shares = np.array([[100 * np.mean(np.array(f.get_chemical_symbols()) == e)
                         for e in ("Nb", "Mo", "Ta", "W")] for f in made])  # fmt: skip

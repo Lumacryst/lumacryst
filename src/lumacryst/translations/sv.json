@@ -2087,7 +2087,6 @@
  "Fine-tune a model file…": "Finjustera en modellfil…",
  "For your own MD runs (ab initio MD of a melt, an interface): take every Nth frame of each run instead of its last one": "För egna MD-körningar (ab initio-MD av en smälta, ett gränssnitt): ta var N:te bild i varje körning i stället för den sista",
  "Frames to leave out at the start of each run (equilibration)": "Bilder att hoppa över i början av varje körning (jämviktning)",
- "How many compositions; each gives four structures": "Antal sammansättningar; var och en ger fyra strukturer",
  "Random alloy": "Slumplegering",
  "Start from": "Utgå från",
  "Start from a foundation model that already knows the periodic table: far less data and fewer epochs than training from scratch, the usual choice for many elements": "Utgå från en grundmodell som redan kan periodiska systemet: mycket mindre data och färre epoker än att träna från början, det vanliga valet för många grundämnen",
@@ -2236,5 +2235,11 @@
  "IDIPOL = 3 and LDIPOL along the surface normal, on the surface structures only. An alloy slab's two faces differ, so the slab has a dipole; without the correction its field across the vacuum spoils the energy and forces.": "IDIPOL = 3 och LDIPOL längs ytnormalen, endast för ytstrukturerna. En legeringsslabs två sidor skiljer sig, så slaben har en dipol; utan korrektionen förstör dess fält över vakuumet energin och krafterna.",
  "VASP settings (the same for every structure)": "VASP-inställningar (samma för varje struktur)",
  "a line run first, e.g. export OMP_NUM_THREADS=1": "en rad som körs först, t.ex. export OMP_NUM_THREADS=1",
- "empty: vasp_std, or vasp_gam for a single Γ point": "tomt: vasp_std, eller vasp_gam för en enda Γ-punkt"
+ "empty: vasp_std, or vasp_gam for a single Γ point": "tomt: vasp_std, eller vasp_gam för en enda Γ-punkt",
+ "Each element alone too": "Varje grundämne ensamt också",
+ "could not export %s": "%s kunde inte exporteras",
+ "Every element of the ranges that the open crystal does not hold, on every site of the lattice: as made, ±2 and ±4 % volume, two rattles and a vacancy (8 each). Without them only the open element's pure crystal is in the set": "Varje grundämne i intervallen som den öppna kristallen saknar, på varje gitterplats: som skapad, ±2 och ±4 % volym, två skakningar och en vakans (8 vardera). Utan dem finns bara det öppna grundämnets rena kristall i mängden",
+ "How many compositions; each gives four structures. 60-100 cover a four-element range well; more costs DFT time without new environments": "Hur många sammansättningar; var och en ger fyra strukturer. 60-100 täcker ett fyrämnesintervall väl; fler kostar DFT-tid utan nya miljöer",
+ "The window answered again after %.0f ms": "Fönstret svarade igen efter %.0f ms",
+ "With Surface ticked: each low-index face is also made at this many of the alloy compositions": "Med Yta markerad: varje lågindexyta skapas också vid så många av legeringssammansättningarna"
 }

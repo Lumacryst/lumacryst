@@ -2087,7 +2087,6 @@
  "Fine-tune a model file…": "모델 파일 미세조정…",
  "For your own MD runs (ab initio MD of a melt, an interface): take every Nth frame of each run instead of its last one": "직접 수행한 MD(용융체나 계면의 제일원리 MD): 각 실행의 마지막 프레임 대신 N번째 프레임마다 가져옵니다",
  "Frames to leave out at the start of each run (equilibration)": "각 실행 시작에서 제외할 프레임(평형화)",
- "How many compositions; each gives four structures": "조성 개수; 각 조성마다 구조 4개",
  "Random alloy": "무작위 합금",
  "Start from": "시작 모델",
  "Start from a foundation model that already knows the periodic table: far less data and fewer epochs than training from scratch, the usual choice for many elements": "주기율표를 이미 아는 파운데이션 모델에서 시작: 처음부터 학습하는 것보다 훨씬 적은 데이터와 에포크로 충분하며, 원소가 많을 때 일반적인 선택입니다",
@@ -2236,5 +2235,11 @@
  "IDIPOL = 3 and LDIPOL along the surface normal, on the surface structures only. An alloy slab's two faces differ, so the slab has a dipole; without the correction its field across the vacuum spoils the energy and forces.": "표면 구조에만 표면 법선 방향으로 IDIPOL = 3과 LDIPOL을 적용합니다. 합금 슬랩의 두 면은 서로 달라 쌍극자가 생기며, 보정하지 않으면 진공을 가로지르는 그 전기장이 에너지와 힘을 왜곡합니다.",
  "VASP settings (the same for every structure)": "VASP 설정(모든 구조에 동일)",
  "a line run first, e.g. export OMP_NUM_THREADS=1": "먼저 실행할 줄, 예: export OMP_NUM_THREADS=1",
- "empty: vasp_std, or vasp_gam for a single Γ point": "비우면: vasp_std, 단일 Γ점이면 vasp_gam"
+ "empty: vasp_std, or vasp_gam for a single Γ point": "비우면: vasp_std, 단일 Γ점이면 vasp_gam",
+ "Each element alone too": "각 원소 단독도 포함",
+ "could not export %s": "%s을(를) 내보낼 수 없습니다",
+ "Every element of the ranges that the open crystal does not hold, on every site of the lattice: as made, ±2 and ±4 % volume, two rattles and a vacancy (8 each). Without them only the open element's pure crystal is in the set": "열린 결정에 없는 범위의 각 원소를 격자의 모든 자리에 놓습니다: 그대로, 부피 ±2 및 ±4 %, 두 번의 흔들기와 공공 하나(각 8개). 이것이 없으면 열린 원소의 순수 결정만 세트에 들어갑니다",
+ "How many compositions; each gives four structures. 60-100 cover a four-element range well; more costs DFT time without new environments": "조성 개수. 각 조성은 구조 4개를 만듭니다. 원소 4개 범위에는 60-100개면 충분하며, 더 많으면 새 환경 없이 DFT 시간만 듭니다",
+ "The window answered again after %.0f ms": "창이 %.0f ms 후 다시 응답했습니다",
+ "With Surface ticked: each low-index face is also made at this many of the alloy compositions": "표면을 선택하면 각 저지수 면을 이 개수의 합금 조성으로도 만듭니다"
 }

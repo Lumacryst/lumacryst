@@ -48,7 +48,12 @@ law on atomic volumes (from ASE's reference crystals), scaled from the open cell
 Nb-rich cell is not squeezed into tungsten's volume. Each composition gives four
 structures: as made, rattled (5 %), strained (±2 %) and rattled, and with one vacancy
 (the element taken in turn). With the surface family on, each surface is also made at
-``alloy_surface_cells`` of the compositions (``alloy surface``).
+``alloy_surface_cells`` (6) of the compositions (``alloy surface``; it was 2, which
+left a 300-composition set with 0.4 % of its atoms in alloy surfaces). Each element of
+the ranges that the open crystal does not hold is also put on every alloy site of the
+open lattice (``unary``: as made at its Vegard volume, ±2 and ±4 % volume, two rattles
+and a vacancy), so every pure end is known, not only the open element's;
+``unaries=False`` leaves them out.
 
 **Vacancies in a disordered cell.** A random alloy has no symmetry, so "one vacancy
 on each distinct site" would be one per atom (162 of 205 structures for a 54-atom
@@ -102,7 +107,11 @@ class Recipe:
     substitutions: tuple[tuple[str, str, float], ...] = ()  # (host, guest, share)
     alloy: tuple[tuple[str, float, float], ...] = ()  # (element, lowest %, highest %)
     alloy_cells: int = 30
-    alloy_surface_cells: int = 2
+    alloy_surface_cells: int = 6
+    #: With random alloys: each other element of the ranges on every alloy site too
+    #: (as made, ±2 and ±4 % volume, two rattles, a vacancy), so the pure ends are
+    #: known for every element and not only for the open one.
+    unaries: bool = True
     md_temperatures: tuple[float, ...] = (600.0, 1200.0)
     md_frames: int = 5
     md_calculator: str = "emt"
@@ -273,6 +282,8 @@ def generate(crystal, recipe: Recipe | None = None) -> TrainingSet:
                 del hole[int(rng.choice(np.flatnonzero(np.array(symbols) == gone)))]
                 add(_rattled(hole, 0.03 * nn, rng), "random alloy", composition=label,
                     vacancy=gone)  # fmt: skip
+    if alloys and recipe.unaries:
+        _unaries(cell, crystal, recipe, rng, add, notes)
     if "surface" in fams:
         from lumacryst.builders.crystals import BuildError, cleave
 
@@ -491,6 +502,38 @@ def _decorated(atoms, symbols, slab: bool = False):
     middle = 0.5 * (height.min() + height.max())
     out.positions += np.outer((height - middle) * (ratio - 1.0), normal)
     return out
+
+
+#: The volume strains of each pure end of an alloy's ranges.
+UNARY_STRAINS = (-0.04, -0.02, 0.02, 0.04)
+
+
+def _unaries(cell, crystal, recipe: Recipe, rng, add, notes) -> None:
+    """Each element of the ranges that the open crystal does not hold, on every alloy
+    site of the open lattice (config_type ``unary``): as made at its Vegard volume,
+    ±2 and ±4 % volume, two rattles and a vacancy. Without them only the open
+    crystal's element has strained, rattled and vacancy cells, and a model of NbMoTaW
+    started from Nb would know pure Nb and not pure W. On the alloy's own lattice
+    because those are the environments the alloy has (bcc W for a bcc alloy); for a
+    compound only its alloy sublattice changes ((Na,K)Cl gives KCl, not metallic K)."""
+    own = set(crystal.get_chemical_symbols())
+    sites = _alloy_sites(cell, recipe)
+    for element, _low, _high in recipe.alloy:
+        if element in own:
+            continue
+        symbols = np.array(cell.get_chemical_symbols(), dtype=object)
+        symbols[sites] = element
+        pure = _decorated(cell, symbols)
+        nn = _nn(pure)
+        add(pure, "unary", element=element)
+        for strain in UNARY_STRAINS:
+            add(_strained(pure, strain * np.eye(3)), "unary", element=element,
+                strain=float(strain))  # fmt: skip
+        for _ in range(2):
+            add(_rattled(pure, 0.05 * nn, rng), "unary", element=element)
+        hole = pure.copy()
+        del hole[int(rng.choice(sites))]
+        add(_rattled(hole, 0.03 * nn, rng), "unary", element=element, vacancy=element)
 
 
 def _grain_boundary(crystal, add, notes) -> None:

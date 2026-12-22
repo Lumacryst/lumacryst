@@ -247,7 +247,22 @@ class MLPotentialsWindow(QWidget):
         )
         self.alloy.textEdited.connect(lambda text: self._tick("random alloy", bool(text.strip())))
         self.alloy_cells = _ispin(1, 1000, 30)
-        self.alloy_cells.setToolTip("How many compositions; each gives four structures")
+        self.alloy_cells.setToolTip(
+            "How many compositions; each gives four structures. 60-100 cover a "
+            "four-element range well; more costs DFT time without new environments"
+        )
+        self.alloy_surfaces = _ispin(0, 100, 6)
+        self.alloy_surfaces.setToolTip(
+            "With Surface ticked: each low-index face is also made at this many of the "
+            "alloy compositions"
+        )
+        self.unaries = QCheckBox("Each element alone too")
+        self.unaries.setChecked(True)
+        self.unaries.setToolTip(
+            "Every element of the ranges that the open crystal does not hold, on every "
+            "site of the lattice: as made, ±2 and ±4 % volume, two rattles and a vacancy "
+            "(8 each). Without them only the open element's pure crystal is in the set"
+        )
         self.md_temperatures = QLineEdit("600 1200")
         self.md_calculator = QComboBox()
         from lumacryst.analysis.calculators import available
@@ -275,6 +290,8 @@ class MLPotentialsWindow(QWidget):
         form.addRow("Largest structure", self.max_atoms)
         form.addRow("Substitutions", self.substitutions)
         form.addRow("Random alloy", self._pair(self.alloy, self.alloy_cells))
+        form.addRow("", self._pair(self._labelled("Alloy surfaces per face", self.alloy_surfaces),
+                                   self.unaries))  # fmt: skip
         form.addRow("MD temperatures (K)", self.md_temperatures)
         form.addRow("MD calculator", self.md_calculator)
         form.addRow("Seed", self.seed)
@@ -342,6 +359,8 @@ class MLPotentialsWindow(QWidget):
                          md_temperatures=temps or (600.0,),
                          md_calculator=self.md_calculator.currentData() or "emt",
                          alloy=alloy, alloy_cells=int(self.alloy_cells.value()),
+                         alloy_surface_cells=int(self.alloy_surfaces.value()),
+                         unaries=self.unaries.isChecked(),
                          seed=int(self.seed.value()))  # fmt: skip
 
     def generate(self):
