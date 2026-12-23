@@ -136,6 +136,11 @@ version is 0, a minor bump may change behaviour.
 
 ### Fixed
 
+- **Path tracing with Mitsuba 3.10**, released this month: it failed on every
+  structure with bonds or isosurfaces (Mitsuba changed how a triangle mesh is made),
+  and a transparent background came out opaque (the lights showed). Both Mitsuba
+  3.9 and 3.10 now give the same picture.
+
 - **Quick Relax** uses LBFGS in place of BFGS past 500 atoms, and the window picks it
   for such structures. BFGS keeps a matrix that grows with the square of the atoms:
   the guide's split dislocation (3,750 atoms) ran for many minutes and now relaxes in
