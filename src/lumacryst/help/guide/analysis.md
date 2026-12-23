@@ -60,12 +60,14 @@ For simulations of thousands to millions of atoms.
   1. **Build → Bulk Crystal**: Cu, fcc, a = 3.615 Å, *Conventional cubic cell* ticked.
   2. **Build → Dislocation**: the preset `fcc edge ½[1̄10](111)`, radius 40 Å. About
      3,750 atoms; the outer 5 Å are held fixed.
-  3. **Electronic → Quick Relax** with EMT, largest force 0.02 eV/Å. The edge
-     dislocation splits into two Shockley partials with a ribbon of stacking fault
-     between them (about a minute or less).
-  4. **Analyze → Identify**, method *fcc planar faults*, Update. About 60 atoms are
-     named intrinsic stacking fault, in two {111} layers between the partials.
-     Before step 3 there are none.
+  3. **Electronic → Quick Relax** with EMT and LBFGS (chosen for you at this size),
+     largest force 0.02 eV/Å. The edge dislocation splits into two Shockley partials
+     with a ribbon of stacking fault between them, about 3 nm wide (about 140 steps,
+     under a minute).
+  4. **Analyze → Identify**, method *fcc planar faults*, Identify. About 100 atoms
+     are named intrinsic stacking fault, in two {111} layers between the partials.
+     Before step 3 there are none. To see the fault alone, click the fcc row,
+     *Select*, and **Home → Hide Selected** (H).
 - **Analyze → Grains** splits a polycrystal into grains by orientation.
 - **Analyze → Dislocations** finds dislocation lines in fcc, bcc, hcp and diamond
   crystals, with their Burgers vectors, partials, lengths and the dislocation

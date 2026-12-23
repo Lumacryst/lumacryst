@@ -43,6 +43,11 @@ OPTIMISERS = {
     "lbfgs": "LBFGS — the same with less memory, for large cells",
     "fire": "FIRE — damped dynamics, slower but steadier far from a minimum",
 }
+#: Atoms past which BFGS gives way to LBFGS. BFGS keeps the full 3N × 3N Hessian and
+#: diagonalises it every step: 3,750 atoms (the guide's split dislocation) is an
+#: 11,250 × 11,250 matrix, minutes per step, where LBFGS took 26 s for the whole
+#: relaxation (22 Dec report).
+BFGS_UP_TO = 500
 #: Force convergence when none is given (eV/Å).
 DEFAULT_FMAX = 0.05
 #: Steps allowed when none is given.
@@ -139,6 +144,9 @@ def relax(
         )
     if len(atoms) == 0:
         raise RelaxError("there is nothing to relax")
+    swapped = optimiser == "bfgs" and len(atoms) > BFGS_UP_TO
+    if swapped:
+        optimiser = "lbfgs"
 
     if fix_mask is not None:
         from ase.constraints import FixAtoms
@@ -210,6 +218,9 @@ def relax(
         ),
         stopped=stopped,
     )
+    if swapped:
+        report.notes.append(f"LBFGS was used: BFGS keeps a matrix that grows with the "
+                            f"square of the atoms and is slow past {BFGS_UP_TO} atoms")  # fmt: skip
     if device_note(calculator):
         report.notes.append(device_note(calculator))
     if stopped:

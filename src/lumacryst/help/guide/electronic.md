@@ -95,6 +95,8 @@ structure.
 installed one, a machine-learned potential, including a MACE model you trained
 yourself (*A MACE model file…* in the list; see Dynamics → Model Errors). It is for settling a hand-built
 structure before writing inputs, not for energies you would quote.
+Past 500 atoms it uses LBFGS in place of BFGS, which keeps a matrix that grows with
+the square of the atoms and slows to minutes a step.
 It runs in the background: the window stays usable, the status bar shows the step
 and the largest force for that tab, and the view follows the atoms. **Stop** keeps
 the structure it has reached. The result is applied as one step that
