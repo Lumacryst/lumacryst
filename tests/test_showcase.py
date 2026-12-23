@@ -96,7 +96,7 @@ def test_it_turns_and_puts_the_view_back_exactly(window, show) -> None:
               if isinstance(v, np.ndarray)}  # fmt: skip
     pivot = np.asarray(window.graph.render_scene.camera.center)
     distance = np.linalg.norm(np.asarray(window.camera.local.position) - pivot)
-    assert showcase.start(manual=True), showcase.can_start(manual=True)
+    assert showcase.start(manual=True), showcase.refused
     assert showcase.running
     clock.now += 6.0
     showcase.turn(6.0)
@@ -140,7 +140,7 @@ def test_it_starts_by_itself_after_the_idle_time_and_only_then(window, show, mon
     assert not showcase.running
     clock.now += 2
     showcase._tick()
-    assert showcase.running, showcase.can_start()
+    assert showcase.running, getattr(showcase, "refused", "?")
     showcase.stop()
     # not behind another program, and not when turned off
     monkeypatch.setattr(window, "isActiveWindow", lambda: False)
@@ -161,7 +161,7 @@ def test_showcase_now_and_its_grace(window, show) -> None:
     showcase, clock = show
     assert not window.showcase_now()  # nothing open
     _copper(window, solutes=False)
-    assert window.showcase_now(), showcase.can_start(manual=True)
+    assert window.showcase_now(), getattr(showcase, "refused", "?")
     assert showcase.running
     assert showcase.user_input(pressed=False) is False and showcase.running  # the click
     clock.now += 2.0

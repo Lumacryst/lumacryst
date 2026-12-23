@@ -190,6 +190,8 @@ class Showcase(QObject):
         self.main = main
         self.clock = clock
         self.running = False
+        #: Why the last start was refused, or "" (for logs and tests).
+        self.refused = ""
         self._last_input = clock()
         self._cursor = QCursor.pos()
         self._armed_at = 0.0
@@ -313,6 +315,7 @@ class Showcase(QObject):
         if self.running:
             return True
         why = self.can_start(manual)
+        self.refused = why
         if why:
             log.debug("showcase not started: %s", why)
             return False

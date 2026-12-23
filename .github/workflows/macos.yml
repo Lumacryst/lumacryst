@@ -2,9 +2,13 @@ name: macOS
 
 # Not run on every pull request: GitHub's hosted macOS runners are frequently
 # unavailable ("capacity constraints"). Start it from the Actions tab, or let the
-# weekly schedule run it.
+# weekly schedule run it. A pull request that changes this file runs it too, so a
+# fix for a macOS failure can be checked before it is merged.
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/macos.yml"
   schedule:
     - cron: "23 7 * * 1"  # Mondays 07:23 UTC
 
