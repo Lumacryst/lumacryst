@@ -138,7 +138,7 @@ allowed-confusables = ["×", "–", "−", "·", "…", "→"]
 [tool.briefcase]
 project_name = "LumaCryst"
 bundle = "io.github.lumacryst"
-version = "0.1.0"
+version = "0.1.1"
 url = "https://github.com/Lumacryst/lumacryst"
 author = "The LumaCryst Developers"
 author_email = "noreply@github.com"
