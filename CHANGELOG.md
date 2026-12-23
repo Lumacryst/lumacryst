@@ -7,6 +7,8 @@ version is 0, a minor bump may change behaviour.
 
 ## [Unreleased]
 
+## [0.1.1] — 2026-12-25
+
 ### Added
 
 - **LAMMPS Inputs** (R56, Dynamics → LAMMPS Inputs). A folder LAMMPS runs as it
@@ -417,5 +419,6 @@ far only seen files written in the documented layout rather than real output
 - The first start of an installed app is slow (several seconds) while it compiles
   its Python modules into a cache; later starts are quicker.
 
-[Unreleased]: https://github.com/Lumacryst/lumacryst/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Lumacryst/lumacryst/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/Lumacryst/lumacryst/releases/tag/v0.1.1
 [0.1.0]: https://github.com/Lumacryst/lumacryst/releases/tag/v0.1.0

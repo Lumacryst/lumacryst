@@ -47,7 +47,7 @@ theme:
         icon: material/weather-sunny
         name: Light
 extra:
-  version: "0.1.0"
+  version: "0.1.1"
   keywords: >-
     LumaCryst, crystal structure software, crystal structure visualization,
     crystallography software, materials science software, atomistic simulation,
