@@ -322,7 +322,32 @@ def build_mitsuba_scene(
     # ---- fields drawn as clouds (F07): one box of scattering medium per copy
     for j, cloud in enumerate(getattr(rs, "volumes", None) or []):
         scene.update(_cloud(mi, cloud, f"v{j}"))
+    if not backdrop and _version(mi) >= (3, 10):
+        _hide_lights(scene)
     return scene
+
+
+def _version(mi) -> tuple[int, int]:
+    try:
+        major, minor = mi.__version__.split(".")[:2]
+        return int(major), int(minor)
+    except (AttributeError, ValueError):
+        return (0, 0)
+
+
+def _hide_lights(scene: dict) -> None:
+    """Keep the lights out of the picture while they still light the structure.
+
+    Mitsuba 3.10 ignores ``hide_emitters`` inside the AOV integrator, so the lights
+    filled the background and a transparent picture came out opaque (23 Dec). From
+    3.10 each light, or the shape carrying it, takes ``visibility: "secondary"``:
+    seen by reflections and lighting, not by the camera."""
+    scene["integrator"]["inner"].pop("hide_emitters", None)
+    for value in scene.values():
+        if not isinstance(value, dict):
+            continue
+        if value.get("type") in ("constant", "envmap") or "emitter" in value:
+            value["visibility"] = "secondary"
 
 
 def _spheres(mi, centres: np.ndarray, radii: np.ndarray, bsdf: dict) -> dict:
@@ -378,15 +403,33 @@ def tube_mesh(starts, ends, radii, sides: int = TUBE_SIDES):
 def _tubes(mi, starts, ends, radii, bsdf: dict):
     """Every cylinder of one material as a single triangle mesh."""
     vertices, faces, normals = tube_mesh(starts, ends, radii)
-    props = mi.Properties()
-    props["bsdf"] = mi.load_dict(bsdf)
-    mesh = mi.Mesh(f"tubes_{len(vertices)}_{id(bsdf)}", len(vertices), len(faces), props=props,
-                   has_vertex_normals=True)  # fmt: skip
+    return triangle_mesh(mi, f"tubes_{len(vertices)}_{id(bsdf)}", vertices, faces, normals,
+                         bsdf)  # fmt: skip
+
+
+def triangle_mesh(mi, name: str, vertices, faces, normals, bsdf: dict):
+    """An in-memory triangle mesh with vertex normals and one material.
+
+    Mitsuba 3.10 replaced the constructor ``Mesh(name, n_vertices, n_faces, props,
+    has_vertex_normals)`` with one that takes the arrays themselves; both are used,
+    whichever the installed Mitsuba has (path tracing failed with 3.10, 23 Dec)."""
+    vertices = np.ascontiguousarray(vertices, dtype=np.float32)
+    faces = np.ascontiguousarray(faces, dtype=np.uint32)
+    normals = np.ascontiguousarray(normals, dtype=np.float32)
+    material = mi.load_dict(bsdf)
+    try:
+        props = mi.Properties()
+        props["bsdf"] = material
+        mesh = mi.Mesh(name, len(vertices), len(faces), props=props, has_vertex_normals=True)
+    except TypeError:  # Mitsuba 3.10 and later
+        mesh = mi.Mesh(name, faces=mi.TensorXu(faces), positions=mi.TensorXf(vertices),
+                       normals=mi.TensorXf(normals),
+                       texcoords=mi.TensorXf(np.zeros((0, 2), dtype=np.float32)))  # fmt: skip
+        mesh.set_bsdf(material)
+        return mesh
     params = mi.traverse(mesh)
-    for key, arr in (("vertex_positions", vertices.astype(np.float32)),
-                     ("faces", faces.astype(np.uint32)),
-                     ("vertex_normals", normals.astype(np.float32))):  # fmt: skip
-        params[key] = type(params[key])(np.ascontiguousarray(arr).ravel())
+    for key, arr in (("vertex_positions", vertices), ("faces", faces), ("vertex_normals", normals)):
+        params[key] = type(params[key])(arr.ravel())
     params.update()
     return mesh
 
@@ -573,19 +616,7 @@ def _mesh(mi, m, material=None):
     opacity = a if chosen.transmission else a * chosen.opacity
     bsdf = surface if opacity >= 0.999 else {"type": "mask", "opacity": opacity,
                                              "material": surface}  # fmt: skip
-    props = mi.Properties()
-    props["bsdf"] = mi.load_dict(bsdf)
-    mesh = mi.Mesh(f"mesh_{id(m)}", len(m.vertices), len(m.faces), props=props,
-                   has_vertex_normals=True)  # fmt: skip
-    params = mi.traverse(mesh)
-    for key, arr in (
-        ("vertex_positions", m.vertices),
-        ("faces", m.faces.astype(np.uint32)),
-        ("vertex_normals", m.normals),
-    ):
-        params[key] = type(params[key])(np.ascontiguousarray(arr).ravel())
-    params.update()
-    return mesh
+    return triangle_mesh(mi, f"mesh_{id(m)}", m.vertices, m.faces, m.normals, bsdf)
 
 
 def _lights(preset: str, centre, radius, f, u, r) -> dict:
