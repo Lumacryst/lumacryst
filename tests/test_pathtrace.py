@@ -287,3 +287,18 @@ def test_isosurfaces_are_path_traced():
     rgb = img[..., :3].astype(int)
     yellow = (rgb[..., 0] > 150) & (rgb[..., 1] > 110) & (rgb[..., 2] < 90)
     assert yellow.sum() > 50
+
+
+def test_lights_stay_out_of_the_picture_with_mitsuba_3_10():
+    """Mitsuba 3.10 ignores hide_emitters inside the AOV integrator; the lights are
+    then marked visibility="secondary" instead (23 Dec)."""
+    scene = {
+        "integrator": {"type": "aov", "inner": {"type": "path", "hide_emitters": True}},
+        "env": {"type": "constant"},
+        "key": {"type": "rectangle", "emitter": {"type": "area"}},
+        "atoms": {"type": "sphere"},
+    }
+    mb._hide_lights(scene)
+    assert "hide_emitters" not in scene["integrator"]["inner"]
+    assert scene["env"]["visibility"] == scene["key"]["visibility"] == "secondary"
+    assert "visibility" not in scene["atoms"]
