@@ -136,6 +136,12 @@ version is 0, a minor bump may change behaviour.
 
 ### Fixed
 
+- **Quick Relax** uses LBFGS in place of BFGS past 500 atoms, and the window picks it
+  for such structures. BFGS keeps a matrix that grows with the square of the atoms:
+  the guide's split dislocation (3,750 atoms) ran for many minutes and now relaxes in
+  under a minute. The guide's worked example says so and gives the numbers it
+  reaches.
+
 - **Slices → Export Figure** saves the file type chosen even when the name typed ends
   in another (``slice.png`` with PDF chosen now writes ``slice.pdf``), offers PDF
   first, and has a *Resolution* choice, 1×, 2× or 4× the plot on screen, with the

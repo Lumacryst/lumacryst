@@ -200,3 +200,22 @@ def test_an_unknown_thermochemistry_kind_is_refused():
     report = frequencies(Structure.from_ase(water), "emt")
     with pytest.raises(VibrationError, match="unknown kind"):
         thermochemistry(report, kind="solid")
+
+
+def test_large_structures_relax_with_lbfgs():
+    """BFGS keeps a 3N × 3N matrix; past BFGS_UP_TO atoms LBFGS is used (22 Dec: the
+    guide's 3,750-atom dislocation ran for many minutes with BFGS)."""
+    from ase.build import bulk
+
+    from lumacryst.analysis import relax as rx
+    from lumacryst.core.data import Structure
+
+    big = bulk("Cu", "fcc", a=3.6, cubic=True).repeat((5, 5, 6))  # 600 atoms
+    big.rattle(0.02, seed=1)
+    assert len(big) > rx.BFGS_UP_TO
+    _atoms, report = rx.relax(Structure.from_ase(big), optimiser="bfgs", fmax=0.5, steps=3)
+    assert report.optimiser == "lbfgs" and any("LBFGS was used" in n for n in report.notes)
+    small = bulk("Cu", "fcc", a=3.6, cubic=True).repeat(2)
+    small.rattle(0.02, seed=1)
+    _atoms, report = rx.relax(Structure.from_ase(small), optimiser="bfgs", fmax=0.5, steps=3)
+    assert report.optimiser == "bfgs" and not any("LBFGS" in n for n in report.notes)

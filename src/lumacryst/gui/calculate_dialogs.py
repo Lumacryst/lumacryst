@@ -79,6 +79,8 @@ class RelaxDialog(_CalcDialog):
         self.optimiser = QComboBox()
         for key, label in relax.OPTIMISERS.items():
             self.optimiser.addItem(label, key)
+        if len(structure.positions) > relax.BFGS_UP_TO:  # BFGS would crawl (22 Dec)
+            self.optimiser.setCurrentIndex(self.optimiser.findData("lbfgs"))
         self.fmax = _spin(0.001, 1.0, relax.DEFAULT_FMAX, 0.01, " eV/Å", 3)
         self.steps = _ispin(1, 5000, relax.DEFAULT_STEPS)
         self.cell = QComboBox()
