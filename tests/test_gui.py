@@ -3852,3 +3852,55 @@ def test_double_clicking_a_tab_opens_a_copy_beside_it(window):
     assert len(window.data.structure) == 4
     window.doc_tabs.setCurrentIndex(window._tab_index(copy))
     assert len(window.data.structure) == 16
+
+
+def test_double_clicking_an_atom_centres_the_view(window, tmp_path):
+    """Qt's real sequence (press, release, double-click, release) centres the view on
+    the atom. pygfx makes a double-click only when both clicks hit the same object,
+    and the first click redraws the selected atom, so this never worked (24 Dec)."""
+    import time
+
+    from ase.build import bulk
+    from ase.io import write
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QApplication
+
+    path = tmp_path / "nacl.cif"
+    write(path, bulk("NaCl", "rocksalt", a=5.64, cubic=True))
+    window.open_file(str(path))
+    for _ in range(30):  # picking reads the last drawn frame
+        QApplication.processEvents()
+        time.sleep(0.02)
+    canvas = window.canvas
+    target = next(
+        (x, y)
+        for y in range(60, canvas.height() - 60, 15)
+        for x in range(60, canvas.width() - 60, 15)
+        if (hit := window.graph.pick(window.renderer.get_pick_info((x, y)))) and hit[0] == "atom"
+    )
+    centred = []
+    window.centre_on = lambda point: centred.append(point) or True
+
+    def send(kind, buttons):
+        pos = QPointF(*target)
+        event = QMouseEvent(kind, pos, canvas.mapToGlobal(pos), Qt.MouseButton.LeftButton,
+                            buttons, Qt.KeyboardModifier.NoModifier)  # fmt: skip
+        QApplication.sendEvent(canvas, event)
+        for _ in range(3):
+            QApplication.processEvents()
+            time.sleep(0.01)
+
+    left, none = Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton
+    send(QEvent.Type.MouseButtonPress, left)
+    send(QEvent.Type.MouseButtonRelease, none)
+    assert not centred  # a single click selects, it does not move the view
+    send(QEvent.Type.MouseButtonDblClick, left)
+    send(QEvent.Type.MouseButtonRelease, none)
+    # the canvas hands events on when it next draws, which can take a while on Windows
+    deadline = time.monotonic() + 3.0
+    while not centred and time.monotonic() < deadline:
+        canvas.request_draw()
+        QApplication.processEvents()
+        time.sleep(0.02)
+    assert len(centred) == 1
