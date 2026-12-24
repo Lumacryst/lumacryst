@@ -24,7 +24,10 @@ gets written to a file stay as they are.
 - **View → Polyhedra** chooses the central atoms of the polyhedra;
   **View → Lattice Planes** draws (hkl) planes; **View → Display Options** gathers
   these settings in one dialog. On its Lattice Planes page, *Preview* shows a plane
-  before it is added, and *Through Selected Atoms* finds the lattice plane that
+  before it is added. A new (h k l) is placed through the middle of the cell, where
+  it cuts the largest section; the page says when a plane is seen edge-on from the
+  view or misses the cell, and *Face It* turns the view to look straight at it.
+  *Through Selected Atoms* finds the lattice plane that
   best passes through three or more atoms selected in the view. An atom on a
   corner, edge or face of the cell is drawn several times; a click selects it where
   it was clicked, and only that copy is highlighted. Shift-click another copy of the

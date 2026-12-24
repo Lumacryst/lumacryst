@@ -2268,5 +2268,8 @@
  "Margins": "Ränder",
  "Save Figure": "Abbildung speichern",
  "The size of a PNG, as a multiple of the plot on the screen. In a PDF or SVG the lines and text are drawn at any size; this sets the detail of the map.": "Die Größe eines PNG als Vielfaches des Diagramms auf dem Bildschirm. In PDF oder SVG werden Linien und Text in jeder Größe gezeichnet; dies bestimmt die Detailschärfe der Karte.",
- "This plot sets its own margins and spacing, and keeps them right when the window is resized, so there is nothing to adjust here.": "Dieses Diagramm legt Ränder und Abstände selbst fest und passt sie beim Ändern der Fenstergröße an; hier ist nichts einzustellen."
+ "This plot sets its own margins and spacing, and keeps them right when the window is resized, so there is nothing to adjust here.": "Dieses Diagramm legt Ränder und Abstände selbst fest und passt sie beim Ändern der Fenstergröße an; hier ist nichts einzustellen.",
+ "Face It": "Draufsehen",
+ "Distance from the origin in units of d; changing h, k or l moves the plane to the middle of the cell": "Abstand vom Ursprung in Einheiten von d; eine Änderung von h, k oder l legt die Ebene in die Mitte der Zelle",
+ "Turn the view to look straight at this plane": "Die Ansicht so drehen, dass man direkt auf diese Ebene blickt"
 }

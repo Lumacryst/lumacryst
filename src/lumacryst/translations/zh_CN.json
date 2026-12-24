@@ -2268,5 +2268,8 @@
  "Margins": "边距",
  "Save Figure": "保存图形",
  "The size of a PNG, as a multiple of the plot on the screen. In a PDF or SVG the lines and text are drawn at any size; this sets the detail of the map.": "PNG 的尺寸，为屏幕上图形的倍数。PDF 或 SVG 中线条和文字可任意缩放；此项决定图的细节。",
- "This plot sets its own margins and spacing, and keeps them right when the window is resized, so there is nothing to adjust here.": "此图自行设定边距和间距，并在窗口缩放时保持合适，因此这里无需调整。"
+ "This plot sets its own margins and spacing, and keeps them right when the window is resized, so there is nothing to adjust here.": "此图自行设定边距和间距，并在窗口缩放时保持合适，因此这里无需调整。",
+ "Face It": "正对平面",
+ "Distance from the origin in units of d; changing h, k or l moves the plane to the middle of the cell": "距原点的距离（以 d 为单位）；更改 h、k 或 l 时平面移到晶胞中央",
+ "Turn the view to look straight at this plane": "旋转视图以正对此平面"
 }

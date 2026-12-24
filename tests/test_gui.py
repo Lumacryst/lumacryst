@@ -3904,3 +3904,40 @@ def test_double_clicking_an_atom_centres_the_view(window, tmp_path):
         QApplication.processEvents()
         time.sleep(0.02)
     assert len(centred) == 1
+
+
+def test_lattice_plane_preview_is_seen_and_says_when_it_is_not(window, tmp_path):
+    """24 Dec report: Preview and Add drew nothing until Through Selected Atoms. The
+    default (1 1 1) at 1 d was seen edge-on from the default view, and (1 0 0) at 1 d
+    lies on a face of the cell. A new (h k l) now goes through the middle of the cell,
+    the window opens on (1 1 0), says when a plane is edge-on or misses the cell, and
+    Face It turns the view to look at it."""
+    from ase.build import bulk
+    from ase.io import write
+
+    from lumacryst.gui.display_dialog import distance_range, middle_distance
+
+    assert middle_distance((1, 1, 1)) == 1.5 and middle_distance((1, 0, 0), (2, 1, 1)) == 1.0
+    assert distance_range((1, -1, 0)) == (-1.0, 1.0)
+    path = tmp_path / "nacl.cif"
+    write(path, bulk("NaCl", "rocksalt", a=5.64, cubic=True))
+    window.open_file(str(path))
+    dialog = window.display_options("Lattice Planes")
+    assert (dialog.h.value(), dialog.k.value(), dialog.l.value()) == (1, 1, 0)
+    dialog.preview.click()
+    assert window._plane_preview == (1, 1, 0, 1.0)
+    dialog.h.setValue(1)
+    dialog.k.setValue(0)
+    dialog.l.setValue(0)
+    assert dialog.distance.value() == 0.5  # the middle, not the face at 1 d
+    window.look_towards(np.array([0.0, 1.0, 0.0]))  # along b: (1 0 0) is edge-on
+    window.glide.finish()
+    dialog._show_preview()
+    assert "edge-on" in dialog.through_note.text()
+    assert dialog.face_plane() and dialog.through_note.text() == ""
+    window.glide.finish()
+    assert abs(float(window.view_direction() @ np.array([1.0, 0.0, 0.0]))) > 0.99
+    dialog.distance.setValue(3.0)
+    note = dialog.through_note.text()
+    assert "misses the cell" in note and "0 and 1" in note
+    dialog.close()

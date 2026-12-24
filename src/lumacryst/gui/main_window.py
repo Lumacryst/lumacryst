@@ -6317,6 +6317,17 @@ class MainWindow(QMainWindow):
         cell = self.data.structure.cell
         self.look_towards(cell[axis], up=cell[2] if axis != 2 else cell[1])
 
+    def view_direction(self):
+        """Unit vector from the structure towards the viewer in the active pane, or
+        None with nothing open."""
+        if self.data is None:
+            return None
+        from lumacryst.gui.camera_glide import rotate
+
+        v = np.asarray(rotate(self.active_camera.get_state()["rotation"], (0.0, 0.0, 1.0)), float)
+        n = float(np.linalg.norm(v))
+        return v / n if n > 0 else None
+
     def look_towards(self, direction, up=None) -> bool:
         """Point the camera at the structure from along ``direction`` (a Cartesian vector
         that points from the structure towards the viewer). ``up`` is a hint; the lattice

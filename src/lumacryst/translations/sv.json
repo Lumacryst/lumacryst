@@ -2268,5 +2268,8 @@
  "Margins": "Marginaler",
  "Save Figure": "Spara figur",
  "The size of a PNG, as a multiple of the plot on the screen. In a PDF or SVG the lines and text are drawn at any size; this sets the detail of the map.": "Storleken på en PNG, som en multipel av diagrammet på skärmen. I PDF eller SVG ritas linjer och text i valfri storlek; detta anger kartans detaljrikedom.",
- "This plot sets its own margins and spacing, and keeps them right when the window is resized, so there is nothing to adjust here.": "Diagrammet sätter sina egna marginaler och avstånd och håller dem rätt när fönstret ändrar storlek, så här finns inget att justera."
+ "This plot sets its own margins and spacing, and keeps them right when the window is resized, so there is nothing to adjust here.": "Diagrammet sätter sina egna marginaler och avstånd och håller dem rätt när fönstret ändrar storlek, så här finns inget att justera.",
+ "Face It": "Se rakt på",
+ "Distance from the origin in units of d; changing h, k or l moves the plane to the middle of the cell": "Avstånd från origo i enheter av d; ändras h, k eller l flyttas planet till mitten av cellen",
+ "Turn the view to look straight at this plane": "Vrid vyn så att du ser rakt på planet"
 }

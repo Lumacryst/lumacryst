@@ -2268,5 +2268,8 @@
  "Margins": "Поля",
  "Save Figure": "Сохранить рисунок",
  "The size of a PNG, as a multiple of the plot on the screen. In a PDF or SVG the lines and text are drawn at any size; this sets the detail of the map.": "Размер PNG, кратный размеру графика на экране. В PDF или SVG линии и текст рисуются в любом размере; это задаёт детализацию карты.",
- "This plot sets its own margins and spacing, and keeps them right when the window is resized, so there is nothing to adjust here.": "Этот график сам задаёт поля и интервалы и сохраняет их при изменении размера окна, поэтому здесь нечего настраивать."
+ "This plot sets its own margins and spacing, and keeps them right when the window is resized, so there is nothing to adjust here.": "Этот график сам задаёт поля и интервалы и сохраняет их при изменении размера окна, поэтому здесь нечего настраивать.",
+ "Face It": "Смотреть прямо",
+ "Distance from the origin in units of d; changing h, k or l moves the plane to the middle of the cell": "Расстояние от начала координат в единицах d; при изменении h, k или l плоскость переносится в середину ячейки",
+ "Turn the view to look straight at this plane": "Повернуть вид, чтобы смотреть прямо на эту плоскость"
 }

@@ -2268,5 +2268,8 @@
  "Margins": "여백",
  "Save Figure": "그림 저장",
  "The size of a PNG, as a multiple of the plot on the screen. In a PDF or SVG the lines and text are drawn at any size; this sets the detail of the map.": "PNG 크기(화면 그래프의 배수). PDF나 SVG에서는 선과 글자가 어떤 크기로든 그려지며, 이 값은 지도의 세밀함을 정합니다.",
- "This plot sets its own margins and spacing, and keeps them right when the window is resized, so there is nothing to adjust here.": "이 그래프는 여백과 간격을 스스로 정하고 창 크기가 바뀌어도 맞게 유지하므로 여기서 조정할 것이 없습니다."
+ "This plot sets its own margins and spacing, and keeps them right when the window is resized, so there is nothing to adjust here.": "이 그래프는 여백과 간격을 스스로 정하고 창 크기가 바뀌어도 맞게 유지하므로 여기서 조정할 것이 없습니다.",
+ "Face It": "정면으로 보기",
+ "Distance from the origin in units of d; changing h, k or l moves the plane to the middle of the cell": "원점으로부터의 거리(d 단위). h, k, l을 바꾸면 평면이 셀 가운데로 옮겨집니다",
+ "Turn the view to look straight at this plane": "이 평면을 정면으로 보도록 시점을 돌립니다"
 }
