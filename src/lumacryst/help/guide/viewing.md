@@ -38,9 +38,9 @@ gets written to a file stay as they are.
 ## Colour
 
 **View → Colour** colours by element (Jmol, CPK or VESTA scheme) or by a per-atom
-property through a colour map with a colour bar. The same dialog simulates how the
-colours look to colour-blind readers and in greyscale, names the pairs that clash,
-and offers a safe palette.
+property through a colour map with a colour bar. At the bottom, the colour-blind and
+greyscale check says whether the colours stay distinct for colour-blind readers and
+in greyscale, names the pairs that clash, and offers a safe palette.
 
 ### Colour rules
 

@@ -321,7 +321,10 @@ class MainWindow(QMainWindow):
         self.renderer.add_event_handler(self._on_pointer, "pointer_down", "pointer_up")
         self.renderer.add_event_handler(self._on_key, "key_down")
         self.renderer.add_event_handler(self._on_move, "pointer_move")
-        self.renderer.add_event_handler(self._on_double, "double_click")
+        # The double-click comes from the canvas: pygfx makes its own only when both
+        # clicks hit the same object, and the first click redraws the selected atom as
+        # a new one, so double-clicking an atom never centred the view (24 Dec).
+        self.canvas.add_event_handler(self._on_double, "double_click")
         self.renderer.add_event_handler(self._on_wheel, "wheel")
         self.renderer.add_event_handler(lambda _e: self._end_hover(), "pointer_leave")
         # a relaxation's pictures wait while the view is being turned (_relax_moved)
@@ -1777,12 +1780,14 @@ class MainWindow(QMainWindow):
         return self.centre_on(np.mean(np.asarray(points, float), axis=0))
 
     def _on_double(self, event) -> None:
-        """Double-click an atom to centre the view on it (the image that was clicked)."""
-        if self.data is None or getattr(event, "button", 1) != 1 or self._manip is not None:
+        """Double-click an atom to centre the view on it (the image that was clicked).
+        ``event`` is the canvas's event (a dict) or an object with the same fields."""
+        get = event.get if isinstance(event, dict) else lambda k, d=None: getattr(event, k, d)
+        if self.data is None or get("button", 1) != 1 or self._manip is not None:
             return
         if self.region_mode is not None or self.measuring:
             return
-        info = self.renderer.get_pick_info((event.x, event.y))
+        info = self.renderer.get_pick_info((get("x"), get("y")))
         hit = self.graph.pick(info)
         if not hit or hit[0] != "atom":
             return

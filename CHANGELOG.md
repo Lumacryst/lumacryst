@@ -7,6 +7,14 @@ version is 0, a minor bump may change behaviour.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Double-clicking an atom** centres the view on it again. The double-click only
+  worked from the right-click menu: pygfx makes a double-click only when both clicks
+  hit the same object, and the first click redraws the selected atom as a new one.
+- The user guide's View → Colour section said the window simulates how colours look
+  to colour-blind readers; it checks them and names the pairs that clash.
+
 ## [0.1.1] — 2026-12-25
 
 ### Added
