@@ -3897,4 +3897,10 @@ def test_double_clicking_an_atom_centres_the_view(window, tmp_path):
     assert not centred  # a single click selects, it does not move the view
     send(QEvent.Type.MouseButtonDblClick, left)
     send(QEvent.Type.MouseButtonRelease, none)
+    # the canvas hands events on when it next draws, which can take a while on Windows
+    deadline = time.monotonic() + 3.0
+    while not centred and time.monotonic() < deadline:
+        canvas.request_draw()
+        QApplication.processEvents()
+        time.sleep(0.02)
     assert len(centred) == 1
