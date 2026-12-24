@@ -88,14 +88,17 @@ class DisplayOptionsDialog(QDialog):
     # ------------------------------------------------------------------ planes
     def _planes_tab(self) -> QWidget:
         self.h, self.k, self.l = (self._index_box() for _ in range(3))
-        self.k.setValue(1)
-        self.l.setValue(1)
+        # (1 1 0): (1 1 1) is seen nearly edge-on from the default view (24 Dec)
         self.h.setValue(1)
+        self.k.setValue(1)
+        self.l.setValue(0)
         self.distance = QDoubleSpinBox()
         self.distance.setRange(-10.0, 10.0)
         self.distance.setSingleStep(0.25)
-        self.distance.setValue(1.0)
+        self.distance.setValue(1.0)  # (1 1 0) through the middle of the cell
         self.distance.setSuffix(" × d")
+        self.distance.setToolTip("Distance from the origin in units of d; changing h, k or l "
+                                 "moves the plane to the middle of the cell")  # fmt: skip
         add = QPushButton("Add")
         add.clicked.connect(self.add_plane)
         # Look before adding: the plane is drawn while this is down, and follows the
@@ -104,8 +107,13 @@ class DisplayOptionsDialog(QDialog):
         self.preview.setCheckable(True)
         self.preview.setToolTip("Show this plane in the view without adding it to the list")
         self.preview.toggled.connect(self._show_preview)
-        for box in (self.h, self.k, self.l, self.distance):
-            box.valueChanged.connect(self._show_preview)
+        for box in (self.h, self.k, self.l):
+            box.valueChanged.connect(self._indices_changed)
+        self.distance.valueChanged.connect(self._show_preview)
+        # Face It: turn the view to look straight at the plane
+        self.face = QPushButton("Face It")
+        self.face.setToolTip("Turn the view to look straight at this plane")
+        self.face.clicked.connect(lambda: self.face_plane())
         self.through = QPushButton("Through Selected Atoms")
         self.through.setToolTip(
             "Set (h k l) and the distance to the lattice plane that best passes through "
@@ -124,6 +132,7 @@ class DisplayOptionsDialog(QDialog):
         row.addWidget(add)
         second = QHBoxLayout()
         second.addWidget(self.through)
+        second.addWidget(self.face)
         second.addWidget(self.through_note, 1)
         self.planes = QTableWidget(0, 3)
         self.planes.setHorizontalHeaderLabels(["(h k l)", "Distance", "d (Å)"])
@@ -153,10 +162,60 @@ class DisplayOptionsDialog(QDialog):
         hkl = (self.h.value(), self.k.value(), self.l.value())
         return (*hkl, float(self.distance.value())) if any(hkl) else None
 
+    def _indices_changed(self, *_) -> None:
+        """New (h k l): put the plane through the middle of the cell, where it is
+        largest. At 1 × d a (1 0 0) plane lies on a face of the cell, and (1 1 1) is
+        a small triangle across a corner (24 Dec report)."""
+        hkl = (self.h.value(), self.k.value(), self.l.value())
+        if any(hkl):
+            self.distance.blockSignals(True)
+            self.distance.setValue(middle_distance(hkl, self.main.style_.repeat))
+            self.distance.blockSignals(False)
+        self._show_preview()
+
     def _show_preview(self, *_) -> None:
         """Draw the typed plane while Preview is down; it is not in the list."""
         plane = self.typed_plane() if self.preview.isChecked() else None
         self.main.preview_plane(plane)
+        self.through_note.setText(self.plane_note(self.typed_plane()))
+
+    def plane_note(self, plane) -> str:
+        """Why a plane would not be seen: it misses the cell, or the view looks along
+        it. Empty when it shows."""
+        from lumacryst.gui import theme
+        from lumacryst.visual.decorations import LatticePlane, plane_polygon
+
+        data = self.main.data
+        if plane is None or data is None or data.structure is None or not data.structure.has_cell:
+            return ""
+        cell = np.asarray(data.structure.cell, float)
+        h, k, l_, distance = plane
+        lattice = LatticePlane((int(h), int(k), int(l_)), float(distance))
+        if len(plane_polygon(cell, lattice, self.main.style_.repeat)) < 3:
+            lo, hi = distance_range((h, k, l_), self.main.style_.repeat)
+            return theme.span(f"({h} {k} {l_}) at {distance:g} d misses the cell: try a "
+                              f"distance between {lo:g} and {hi:g}.", "warn")  # fmt: skip
+        normal = np.linalg.solve(cell, np.array([h, k, l_], float))
+        normal /= np.linalg.norm(normal)
+        towards_viewer = self.main.view_direction()
+        if towards_viewer is not None and abs(float(normal @ towards_viewer)) < 0.2:
+            return theme.span(f"({h} {k} {l_}) is seen edge-on from this view: click "
+                              "Face It or turn the view.", "warn")  # fmt: skip
+        return ""
+
+    def face_plane(self) -> bool:
+        """Turn the view to look straight at the typed plane."""
+        from lumacryst.builders.orient import normal_of
+
+        plane = self.typed_plane()
+        data = self.main.data
+        if plane is None or data is None or not data.structure.has_cell:
+            return False
+        normal = normal_of(np.asarray(data.structure.cell, float), plane[:3])
+        ok = self.main.look_towards(normal)
+        self.main.preview_plane(plane if self.preview.isChecked() else None)
+        self.through_note.setText("")  # the view is gliding to face it
+        return bool(ok)
 
     def through_selection(self, indices=None) -> bool:
         """Set the boxes to the lattice plane through the selected atoms, and show it."""
@@ -207,9 +266,11 @@ class DisplayOptionsDialog(QDialog):
         note = f"({h} {k} {l_}) at {distance:.3f} d"
         if found.angle > 0.05:
             note += f", {found.angle:.1f}° from the plane through the atoms"
-        self.through_note.setText(theme.span(note + ". Add keeps it."))
         self.preview.setChecked(True)
         self._show_preview()
+        warning = self.plane_note(self.typed_plane())
+        text = theme.span(note + ". Add keeps it.")
+        self.through_note.setText(text + (" " + warning if warning else ""))
         return True
 
     def add_plane(self) -> bool:
@@ -302,3 +363,18 @@ class DisplayOptionsDialog(QDialog):
         finally:
             for wdg in widgets:
                 wdg.blockSignals(False)
+
+
+def middle_distance(hkl, repeat=(1, 1, 1)) -> float:
+    """The distance (in d) of the plane (h k l) through the middle of the displayed
+    cells, where it cuts the largest section: h·(r/2)."""
+    r = [max(1, int(x)) for x in repeat]
+    return 0.5 * float(sum(int(x) * n for x, n in zip(hkl, r, strict=True)))
+
+
+def distance_range(hkl, repeat=(1, 1, 1)) -> tuple[float, float]:
+    """The distances (in d) at which the plane (h k l) meets the displayed cells."""
+    r = [max(1, int(x)) for x in repeat]
+    lo = float(sum(min(0, int(x)) * n for x, n in zip(hkl, r, strict=True)))
+    hi = float(sum(max(0, int(x)) * n for x, n in zip(hkl, r, strict=True)))
+    return lo, hi

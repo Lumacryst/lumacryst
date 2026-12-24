@@ -2268,5 +2268,8 @@
  "Margins": "Márgenes",
  "Save Figure": "Guardar figura",
  "The size of a PNG, as a multiple of the plot on the screen. In a PDF or SVG the lines and text are drawn at any size; this sets the detail of the map.": "El tamaño de un PNG, como múltiplo del gráfico en pantalla. En PDF o SVG las líneas y el texto se dibujan a cualquier tamaño; esto fija el detalle del mapa.",
- "This plot sets its own margins and spacing, and keeps them right when the window is resized, so there is nothing to adjust here.": "Este gráfico fija sus propios márgenes y espacios y los mantiene al cambiar el tamaño de la ventana; no hay nada que ajustar aquí."
+ "This plot sets its own margins and spacing, and keeps them right when the window is resized, so there is nothing to adjust here.": "Este gráfico fija sus propios márgenes y espacios y los mantiene al cambiar el tamaño de la ventana; no hay nada que ajustar aquí.",
+ "Face It": "Ver de frente",
+ "Distance from the origin in units of d; changing h, k or l moves the plane to the middle of the cell": "Distancia al origen en unidades de d; cambiar h, k o l lleva el plano al centro de la celda",
+ "Turn the view to look straight at this plane": "Girar la vista para mirar este plano de frente"
 }

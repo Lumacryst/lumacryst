@@ -7,14 +7,6 @@ version is 0, a minor bump may change behaviour.
 
 ## [Unreleased]
 
-### Fixed
-
-- **Double-clicking an atom** centres the view on it again. The double-click only
-  worked from the right-click menu: pygfx makes a double-click only when both clicks
-  hit the same object, and the first click redraws the selected atom as a new one.
-- The user guide's View → Colour section said the window simulates how colours look
-  to colour-blind readers; it checks them and names the pairs that clash.
-
 ## [0.1.1] — 2026-12-25
 
 ### Added
@@ -145,6 +137,18 @@ version is 0, a minor bump may change behaviour.
 - The window is built about 0.3 s faster (icons are drawn when first shown).
 
 ### Fixed
+
+- **Double-clicking an atom** now centres the view on it. Centring only
+  worked from the right-click menu: pygfx makes a double-click only when both clicks
+  hit the same object, and the first click redraws the selected atom as a new one.
+- The user guide's View → Colour section said the window simulates how colours look
+  to colour-blind readers; it checks them and names the pairs that clash.
+
+- **Lattice planes** showed nothing after Preview or Add. The window opened on
+  (1 1 1) at 1 d, which the default view sees almost edge-on, and (1 0 0) at 1 d
+  lies on a face of the cell. A new (h k l) now goes through the middle of the cell,
+  the window opens on (1 1 0), says when a plane is edge-on or misses the cell, and
+  *Face It* turns the view to look straight at the plane.
 
 - **Path tracing with Mitsuba 3.10**, released this month: it failed on every
   structure with bonds or isosurfaces (Mitsuba changed how a triangle mesh is made),
