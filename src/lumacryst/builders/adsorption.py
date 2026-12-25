@@ -24,7 +24,20 @@ import numpy as np
 
 from lumacryst.core.data import Structure
 
-SITE_KINDS = ("ontop", "bridge", "fcc", "hcp", "3fold", "4fold")
+SITE_KINDS = ("ontop", "bridge", "fcc", "hcp", "3fold", "4fold", "octahedral", "tetrahedral")
+#: Kinds of site below the surface, between its first and second layers (R46).
+SUBSURFACE_KINDS = ("octahedral", "tetrahedral")
+FACES = ("top", "bottom")
+#: How a subsurface site names the surface site above it.
+UNDER = {
+    "ontop": "a top atom",
+    "bridge": "a bridge site",
+    "fcc": "an fcc hollow",
+    "hcp": "an hcp hollow",
+    "3fold": "a 3-fold hollow",
+    "4fold": "a 4-fold hollow",
+}
+DEPTHS = ("surface", "subsurface")
 SITE_LABELS = {
     "ontop": "On-top",
     "bridge": "Bridge",
@@ -32,6 +45,8 @@ SITE_LABELS = {
     "hcp": "hcp hollow",
     "3fold": "3-fold hollow",
     "4fold": "4-fold hollow",
+    "octahedral": "Octahedral, subsurface",
+    "tetrahedral": "Tetrahedral, subsurface",
 }
 SITE_COLORS = {  # sRGB, distinguishable for common colour-vision deficiencies
     "ontop": (0.12, 0.47, 0.71),
@@ -40,9 +55,20 @@ SITE_COLORS = {  # sRGB, distinguishable for common colour-vision deficiencies
     "hcp": (0.58, 0.40, 0.74),
     "3fold": (0.50, 0.50, 0.50),
     "4fold": (0.09, 0.75, 0.81),
+    "octahedral": (0.84, 0.15, 0.16),
+    "tetrahedral": (0.74, 0.74, 0.13),
 }
 #: Default adsorbate height above each site (Å), as used by ACAT.
-DEFAULT_HEIGHTS = {"ontop": 1.8, "bridge": 1.5, "fcc": 1.3, "hcp": 1.3, "3fold": 1.3, "4fold": 1.3}
+DEFAULT_HEIGHTS = {
+    "ontop": 1.8,
+    "bridge": 1.5,
+    "fcc": 1.3,
+    "hcp": 1.3,
+    "3fold": 1.3,
+    "4fold": 1.3,
+    "octahedral": 0.0,
+    "tetrahedral": 0.0,
+}  # a subsurface atom sits in its void
 
 ACAT_SURFACES = (
     "fcc100", "fcc110", "fcc111", "fcc211", "fcc221", "fcc311", "fcc322", "fcc331", "fcc332",
@@ -128,13 +154,36 @@ def find_sites(
     surface: str | None = None,
     bond_factor: float = 1.3,
     substrate=None,
+    face: str = "top",
+    depth: str = "surface",
 ) -> list[Site]:
-    """Adsorption sites on the top side of a slab.
+    """Adsorption sites of a slab: on its top or bottom ``face``, and at the surface
+    or, with ``depth`` "subsurface", in the voids between its first and second layers
+    (R46).
 
     ``substrate`` names the elements the surface itself is made of, for surfaces the
     metal rule does not fit -- oxides and mixed oxides (D13). See
     :func:`substrate_mask`.
     """
+    if face not in FACES:
+        raise SiteError(f"a face is top or bottom, not {face!r}")
+    if depth not in DEPTHS:
+        raise SiteError(f"sites are at the surface or subsurface, not {depth!r}")
+    if face == "bottom" or depth == "subsurface":
+        if engine != "lumacryst":
+            raise SiteError("the bottom face and subsurface sites are found by LumaCryst's "
+                            "own engine")  # fmt: skip
+        if is_particle(structure):
+            raise SiteError("a particle has no top or bottom face, and no layers to find "
+                            "subsurface sites between")  # fmt: skip
+        turned = _turned_over(structure) if face == "bottom" else None
+        source = turned[0] if turned is not None else structure
+        found = (_find_subsurface_sites(source, bond_factor, substrate)
+                 if depth == "subsurface"
+                 else _find_sites_generic(source, bond_factor, substrate=substrate))  # fmt: skip
+        if turned is None:
+            return found
+        return [_turn_site(site, *turned[1:]) for site in found]
     if engine == "acat":
         if not surface:
             raise SiteError("the ACAT engine needs the facet, e.g. 'fcc111'")
@@ -303,6 +352,150 @@ def _merge_planes(equations: np.ndarray, tol: float = 0.05) -> np.ndarray:
                    for q in planes):  # fmt: skip
             planes.append(e)
     return np.array(planes)
+
+
+def _turned_over(structure: Structure):
+    """The slab turned upside down (half a turn about an in-plane axis, through the
+    middle of the slab), so that its bottom face is on top; with the rotation and the
+    point it turned about, to turn the sites found back."""
+    n = surface_normal(structure)
+    a = np.asarray(structure.cell[0], float)
+    e1 = a - (a @ n) * n
+    e1 /= np.linalg.norm(e1)
+    rotation = 2 * np.outer(e1, e1) - np.eye(3)  # half a turn about e1
+    centre = structure.positions.mean(axis=0)
+    positions = (structure.positions - centre) @ rotation.T + centre
+    # turn a and b with the atoms, and keep c as it was so that its direction still
+    # picks the normal that now points at the old bottom face
+    cell = np.asarray(structure.cell, float).copy()
+    cell[0], cell[1] = cell[0] @ rotation.T, cell[1] @ rotation.T
+    if np.cross(cell[0], cell[1]) @ cell[2] < 0:
+        cell[1] = -cell[1]
+    atoms = structure.to_ase()
+    atoms.set_cell(cell, scale_atoms=False)
+    atoms.set_positions(positions)
+    return Structure.from_ase(atoms), rotation, centre
+
+
+def _turn_site(site: Site, rotation: np.ndarray, centre: np.ndarray) -> Site:
+    position = (np.asarray(site.position) - centre) @ rotation.T + centre
+    normal = np.asarray(site.normal) @ rotation.T
+    return Site(site.kind, tuple(float(x) for x in position), tuple(float(x) for x in normal),
+                site.atoms, site.morphology)  # fmt: skip
+
+
+def _find_subsurface_sites(structure: Structure, bond_factor: float = 1.3,
+                           substrate=None) -> list[Site]:  # fmt: skip
+    """The voids below the top surface: between its first and second layers, and in
+    the plane of the second layer itself where that plane has voids, as on the open
+    faces (the octahedral void under each top atom of fcc(100); on fcc(110) every void
+    lies in an atomic plane) (R46).
+
+    The substrate atoms of the top three layers, with their images in the plane, are
+    joined by a Delaunay triangulation. The centres of its empty spheres (tetrahedral
+    voids, and fcc's octahedral ones) and the midpoints of second neighbours (bcc's
+    octahedral voids, two atoms near and four farther) in that depth are the
+    candidates; each is named as the interstitial finder (B11) names a void, and kept
+    when it is octahedral or tetrahedral.
+    Each is named by the surface site it lies under (on fcc(111): octahedral under the
+    fcc hollow, tetrahedral under the hcp hollow and under each top atom)."""
+    from scipy.spatial import Delaunay
+
+    n = surface_normal(structure)
+    mask = substrate_mask(structure, n, substrate)
+    numbers = np.asarray(structure.numbers)
+    metal = ~np.isin(numbers, list(_METALLOID_AND_NONMETAL))
+    if substrate is None and metal.any():
+        mask &= metal  # an atom already in a void is not part of the host
+    sub = np.flatnonzero(mask)
+    if len(sub) < 4:
+        raise SiteError("too few substrate atoms to find subsurface sites")
+    pos = structure.positions[sub]
+    h = pos @ n
+    levels = np.sort(h)[::-1]
+    tops = [levels[0]]
+    for value in levels[1:]:
+        if tops[-1] - value > 0.4:
+            tops.append(value)
+        if len(tops) == 3:
+            break
+    if len(tops) < 3:
+        raise SiteError("subsurface sites need a slab of at least three layers")
+    deep = h > tops[2] - 0.2
+    cell = structure.cell
+    span = (-2, -1, 0, 1, 2)
+    shifts = np.array([i * cell[0] + j * cell[1] for i in span for j in span])
+    ext = (pos[deep][None, :, :] + shifts[:, None, :]).reshape(-1, 3)
+    ext_id = np.tile(sub[deep], len(shifts))
+    d0 = _nearest_neighbour_distance(ext, int(deep.sum()), [s for s in shifts])
+    try:
+        tri = Delaunay(ext)
+    except Exception as error:  # a flat or degenerate set of points
+        raise SiteError(f"could not triangulate the top layers: {error}") from error
+    corners = ext[tri.simplices]  # (T, 4, 3)
+    a0 = corners[:, 0]
+    rows = corners[:, 1:] - a0[:, None, :]
+    rhs = 0.5 * np.einsum("tij,tij->ti", rows, rows)
+    good = np.abs(np.linalg.det(rows)) > 1e-6
+    centres = a0[good] + np.linalg.solve(rows[good], rhs[good][:, :, None])[:, :, 0]
+    # the centres of empty spheres (tetrahedral and fcc octahedral voids), and the
+    # midpoints of second neighbours (bcc's octahedral voids, where two atoms are
+    # nearer than the other four and the void is no sphere's centre)
+    from scipy.spatial import cKDTree
+
+    tree = cKDTree(ext)
+    pairs = np.array(sorted(tree.query_pairs(1.25 * d0)))
+    if len(pairs):
+        lengths = np.linalg.norm(ext[pairs[:, 0]] - ext[pairs[:, 1]], axis=1)
+        second = pairs[lengths > 1.05 * d0]
+        centres = np.vstack([centres, 0.5 * (ext[second[:, 0]] + ext[second[:, 1]])])
+    room, _ = tree.query(centres)
+    height = centres @ n
+    keep = (room >= 0.55 * d0) & (room < 0.8 * d0)
+    keep &= (height < tops[0] - 0.1) & (height > tops[1] - 0.1)
+    plane = np.asarray(cell, float)[:2]
+    flat_c = centres - np.outer(centres @ n, n)
+    frac = np.linalg.lstsq(plane.T, flat_c.T, rcond=None)[0].T
+    keep &= np.all((frac > -1e-6) & (frac < 1 - 1e-6), axis=1)
+    candidates, radii = centres[keep], room[keep]
+    from lumacryst.builders.defects import _kind
+
+    surface = _find_sites_generic(structure, bond_factor, substrate=substrate)
+    flat = np.array([np.asarray(t.position) - (np.asarray(t.position) @ n) * n for t in surface])
+    sites: list[Site] = []
+    taken: list[np.ndarray] = []
+    for point, r in sorted(zip(candidates, radii, strict=True), key=lambda pr: -pr[1]):
+        if any(np.linalg.norm(point - q) < 0.3 for q in taken):
+            continue  # one octahedron is four tetrahedra with one centre
+        near = tree.query_ball_point(point, r * 1.1 + 0.05)
+        outer = tree.query_ball_point(point, r * 1.45)
+        name = _kind(ext[near] - point, len(outer))
+        kind = ("octahedral" if name.startswith("octahedral")
+                else "tetrahedral" if name == "tetrahedral" else None)  # fmt: skip
+        if kind is None:
+            continue
+        taken.append(point)
+        under = ""
+        if len(flat):
+            p_flat = point - (point @ n) * n
+            gaps = np.linalg.norm(flat[None, :, :] + shifts[:, None, :] - p_flat, axis=2)
+            by_kind: dict[str, float] = {}
+            for k, gap in enumerate(gaps.min(axis=0)):
+                kind_k = surface[k].kind
+                by_kind[kind_k] = min(by_kind.get(kind_k, np.inf), float(gap))
+            ranked = sorted(by_kind.items(), key=lambda item: item[1])
+            if ranked and ranked[0][1] < 0.35 * d0:
+                if len(ranked) > 1 and ranked[1][1] - ranked[0][1] < 0.1:
+                    first, second = sorted((ranked[0][0], ranked[1][0]), key=SITE_KINDS.index)
+                    under = f"between {UNDER[first]} and {UNDER[second]}"
+                else:
+                    under = f"under {UNDER[ranked[0][0]]}"
+        atoms = tuple(sorted({int(ext_id[j]) for j in near}))
+        sites.append(Site(kind, tuple(float(x) for x in point), tuple(float(x) for x in n),
+                          atoms, under or "terrace"))  # fmt: skip
+    if not sites:
+        raise SiteError("no voids were found between the first and second layers")
+    return sites
 
 
 def _find_sites_generic(structure: Structure, bond_factor: float,

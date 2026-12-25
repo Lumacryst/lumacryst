@@ -1551,10 +1551,11 @@ class AddAdsorbate(Step):
         object.__setattr__(self, "rotation", float(self.rotation))
 
     def apply(self, data):
-        from lumacryst.builders.adsorption import SiteError, place_adsorbate
+        from lumacryst.builders.adsorption import SUBSURFACE_KINDS, SiteError, place_adsorbate
 
         s = _structure(data)
-        if not 0.3 <= self.height <= 6.0:
+        in_void = self.site in SUBSURFACE_KINDS  # an atom in a subsurface void (R46)
+        if not (0.3 <= self.height <= 6.0 or (in_void and 0.0 <= self.height <= 6.0)):
             raise StepError("adsorbate height must be between 0.3 and 6 Å")
         if np.linalg.norm(self.normal) < 1e-6:
             raise StepError("the site normal is zero")

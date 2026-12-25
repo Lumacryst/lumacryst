@@ -28,6 +28,10 @@ version is 0, a minor bump may change behaviour.
   shared between the open crystal and a second one by volume, at random orientations
   or with each bcc grain at the Kurdjumov–Sachs or Nishiyama–Wassermann relationship
   to its fcc neighbour. Each atom's phase is kept as the property `phase`.
+- **Subsurface and bottom-face adsorption sites** (R46, Adsorption panel, *Face* and
+  *Where*). The octahedral and tetrahedral voids between a slab's first and second
+  layers, named by the surface site above them, on either face; an atom placed there
+  sits in the void. Surface sites on the bottom face too.
 - **Per-atom properties in expressions.** A structure's numeric per-atom properties
   (`grain`, `phase`, …) can be used by name in selections and colour rules.
 

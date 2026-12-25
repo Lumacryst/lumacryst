@@ -30,6 +30,25 @@ on any crystal; Step-Edge Paths needs a stepped slab.
 The same panel can fill every free site of a kind, keeping the adsorbates a chosen
 distance apart, for a full or partial layer.
 
+**Either face, and below the surface.** *From version 0.1.2.* At the top of the panel,
+**Face** chooses the top or the bottom face of the slab, and **Where** chooses the sites
+at the surface or in the **first subsurface** layer. Subsurface sites are the voids
+between the first and second layers. Where the second layer's own plane has voids,
+as on the open faces, those count too. Each is named by the surface site above it:
+
+- on fcc(111) and hcp(0001): an octahedral void under each fcc hollow, and
+  tetrahedral voids under each hcp hollow and each top atom;
+- on fcc(100): an octahedral void under each top atom, and two tetrahedral voids per
+  surface atom between the layers;
+- on bcc faces: tetrahedral voids and distorted octahedral ones (two atoms near, four
+  farther).
+
+An atom placed in a subsurface site sits at the centre of its void (height 0); its
+neighbours are those of the same void in the bulk crystal, as the Interstitials tool
+finds them. A site with an atom already in its void counts as occupied. Hydrogen,
+carbon, nitrogen and oxygen are the usual subsurface species. The bottom face's sites
+point out of that face, so an adsorbate placed there hangs below the slab.
+
 | Tool | Does |
 |---|---|
 | **Surface → Coverage Patterns** | Random layers at a coverage |

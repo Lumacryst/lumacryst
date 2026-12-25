@@ -35,6 +35,7 @@ from lumacryst.builders.adsorption import (
     SITE_COLORS,
     SITE_KINDS,
     SITE_LABELS,
+    SUBSURFACE_KINDS,
     Site,
     SiteError,
     find_sites,
@@ -87,6 +88,23 @@ class AdsorptionPanel(QDockWidget):
         self.info = QLabel()
         self.info.setWordWrap(True)
         lay.addWidget(self.info)
+
+        # which face, and at the surface or below it (R46)
+        self.face = QComboBox()
+        self.face.addItem("Top face", "top")
+        self.face.addItem("Bottom face", "bottom")
+        self.depth = QComboBox()
+        self.depth.addItem("At the surface", "surface")
+        self.depth.addItem("First subsurface (between layers 1 and 2)", "subsurface")
+        self.depth.setToolTip("Subsurface sites are the octahedral and tetrahedral voids "
+                              "between the first and second layers, named by the surface "
+                              "site above them; an atom placed there sits in the void")  # fmt: skip
+        where = QFormLayout()
+        where.addRow("Face", self.face)
+        where.addRow("Where", self.depth)
+        lay.addLayout(where)
+        self.face.currentIndexChanged.connect(lambda _i: self.recompute(self.structure))
+        self.depth.currentIndexChanged.connect(lambda _i: self.recompute(self.structure))
 
         self.kind_box = QGroupBox("Show sites")
         kind_lay = QVBoxLayout(self.kind_box)
@@ -234,8 +252,9 @@ class AdsorptionPanel(QDockWidget):
             self.info.setText("Open a slab to see its adsorption sites.")
             self.changed.emit()
             return
+        face, depth = self.face.currentData(), self.depth.currentData()
         try:
-            self.sites = find_sites(structure)
+            self.sites = find_sites(structure, face=face, depth=depth)
         except SiteError as e:
             self.info.setText(theme.span(str(e), "error"))
             self.current = None
@@ -258,10 +277,16 @@ class AdsorptionPanel(QDockWidget):
         for m, cb in self.morph_checks.items():
             cb.setVisible(len(morphologies) > 1 and m in morphologies)
         particle = bool(morphologies & {"vertex", "edge", "facet"})
+        for cb in self.morph_checks.values():  # a subsurface site's "morphology" is a name
+            cb.setVisible(cb.isVisible() and depth == "surface")
         free = int((~self.occupied).sum())
+        where = ("particle" if particle
+                 else f"{face} surface" if depth == "surface"
+                 else f"first subsurface layer, below the {face} face")  # fmt: skip
         self.info.setText(
-            f"<b>{len(self.sites)}</b> sites on the "
-            + ("particle" if particle else "top surface")
+            f"<b>{len(self.sites)}</b> sites "
+            + ("in the " if depth == "subsurface" else "on the ")
+            + where
             + (f", {len(self.sites) - free} occupied" if free < len(self.sites) else "")
             + "."
         )
@@ -420,15 +445,34 @@ class AdsorptionPanel(QDockWidget):
         self.summary.setText(text + ".")
 
     def _occupied(self, structure) -> np.ndarray:
-        """A site is occupied when an adsorbate atom sits above it (within 0.9 Å sideways)."""
-        ads = structure.positions[~substrate_mask(structure)]
+        """A site is occupied when an adsorbate atom sits above it (within 0.9 Å sideways),
+        or, for a subsurface site, when an atom that is not the host's sits in its void
+        (within 0.8 Å)."""
         occ = np.zeros(len(self.sites), bool)
-        if len(ads) == 0:
+        if not self.sites:
             return occ
+        normal = np.asarray(self.sites[0].normal, float)
+        try:
+            ads = structure.positions[~substrate_mask(structure, normal)]
+        except SiteError:
+            ads = np.zeros((0, 3))
+        from lumacryst.builders.adsorption import _METALLOID_AND_NONMETAL
+
+        numbers = np.asarray(structure.numbers)
+        light = np.isin(numbers, list(_METALLOID_AND_NONMETAL))
+        guests = structure.positions[light] if (~light).any() else np.zeros((0, 3))
         cell = structure.cell if structure.has_cell else np.zeros((3, 3))
         images = [i * cell[0] + j * cell[1] for i in (-1, 0, 1) for j in (-1, 0, 1)]
-        ext = np.concatenate([ads + im for im in images])
+        ext = np.concatenate([ads + im for im in images]) if len(ads) else ads
+        inside = np.concatenate([guests + im for im in images]) if len(guests) else guests
         for k, s in enumerate(self.sites):
+            if s.kind in SUBSURFACE_KINDS:
+                if len(inside):
+                    occ[k] = bool(np.linalg.norm(inside - np.asarray(s.position), axis=1).min()
+                                  < 0.8)  # fmt: skip
+                continue
+            if not len(ext):
+                continue
             n = np.asarray(s.normal)
             rel = ext - np.asarray(s.position)
             up = rel @ n
@@ -460,6 +504,10 @@ class AdsorptionPanel(QDockWidget):
             site = self.sites[k]
             n = np.asarray(site.normal)
             p = np.asarray(site.position)
+            if site.kind in SUBSURFACE_KINDS:  # in the void itself, between the layers
+                centres.append(p)
+                colors.append((*SITE_COLORS[site.kind], 1.0))
+                continue
             lift = 0.0
             for a in site.atoms:
                 rel = p - s.positions[a]
