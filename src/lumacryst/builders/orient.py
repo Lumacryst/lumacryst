@@ -125,3 +125,21 @@ def orthogonal_cell(cell: np.ndarray, axis, max_index: int = 6,
             if np.linalg.det(np.array([ua, ub, c])) > 1e-9:
                 return ua.astype(int), ub.astype(int), np.round(c).astype(int)
     return None
+
+
+def recut(atoms, a, b, c, tolerance: float = 0.01):
+    """``atoms`` in the cell whose vectors are the lattice directions ``a``, ``b``,
+    ``c``, with every atom of it.
+
+    Integer, right-handed directions go through ``ase.build.make_supercell``, which
+    builds the new cell from whole lattice translations and so always holds N·det
+    atoms. ASE's ``cut`` picks atoms with a tolerance and dropped one lying on a
+    boundary: Cu(111) from Cleave Slab made rectangular had 11 atoms of 12, Fe(311)
+    85 of 88 (25 Dec report). ``cut`` remains for fractional directions."""
+    from ase.build import cut, make_supercell
+
+    vectors = np.array([a, b, c], float)
+    whole = np.allclose(vectors, np.round(vectors), atol=1e-9)
+    if whole and np.linalg.det(vectors) > 0:
+        return make_supercell(atoms, np.round(vectors).astype(int), wrap=True)
+    return cut(atoms, a=a, b=b, c=c, tolerance=tolerance)
