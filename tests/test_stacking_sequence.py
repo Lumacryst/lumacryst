@@ -80,7 +80,7 @@ def test_stacking_fault_dialog(window):
     from lumacryst.gui.structure_dialogs import StackingFaultDialog
 
     assert window.build_new("bulk", name="Cu", cubic=True)
-    assert window.actions["build.stacking_fault"].isEnabled()
+    assert window.actions["surface.insert_fault"].isEnabled()
     dialog = StackingFaultDialog(window)
     assert dialog.ok.isEnabled() and "ABCABCACABCA" in dialog.note.text()
     assert not dialog.hcp_layers.isEnabled()

@@ -223,7 +223,6 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 | **Dislocation** | A straight edge, screw or mixed dislocation in a cylinder of the crystal, with the isotropic or anisotropic elastic field (B19) |  |
 | **Polycrystal** | Fill a box with randomly oriented grains, by Voronoi tessellation (B26) |  |
 | **Crack** | The displacement field of a mode I, II or III crack tip at a chosen stress intensity (B32) |  |
-| **Stacking Fault** | An intrinsic or extrinsic stacking fault, a twin boundary or planes of hcp stacking in an fcc crystal; I1, I2 or E in hcp. Changes the stacking, so no dislocation is needed (R54) |  |
 
 ### Build: Alloys
 
@@ -312,6 +311,7 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 | **Surface Phase Diagram** | Which coverage is stable at a temperature and gas pressure: ab initio thermodynamics (D21) |  |
 | **Cleavage and Adhesion** | Open a stack along a plane: work of separation, Griffith toughness and the binding-energy curve (R24) |  |
 | **Stacking Faults** | Generalised stacking-fault energies of a slip plane: inputs, a quick estimate, and the gamma line or surface from finished runs (R33) |  |
+| **Insert Stacking Fault** | Put a stacking fault into the crystal by changing its stacking, no dislocation needed: intrinsic, extrinsic, a twin boundary or planes of hcp stacking in fcc; I1, I2 or E in hcp (R54) |  |
 
 ### Surface: Steps
 

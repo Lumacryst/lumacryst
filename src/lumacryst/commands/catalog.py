@@ -309,10 +309,6 @@ def standard_commands() -> list[Command]:
         C("build.crack", "Crack", "Build", "Defects", "zap",
           "The displacement field of a mode I, II or III crack tip at a chosen stress "
           "intensity (B32)", CELL, size="small"),
-        C("build.stacking_fault", "Stacking Fault", "Build", "Defects", "between-horizontal-start",
-          "An intrinsic or extrinsic stacking fault, a twin boundary or planes of hcp "
-          "stacking in an fcc crystal; I1, I2 or E in hcp. Changes the stacking, so no "
-          "dislocation is needed (R54)", CELL, size="small"),
         C("build.sqs", "SQS", "Build", "Alloys", "shuffle",
           "A special quasirandom structure on this lattice, annealed towards the "
           "random correlations (B09)",
@@ -437,6 +433,11 @@ def standard_commands() -> list[Command]:
         C("surface.stacking_fault", "Stacking Faults", "Surface", "Energetics", "blinds",
           "Generalised stacking-fault energies of a slip plane: inputs, a quick estimate, "
           "and the gamma line or surface from finished runs (R33)", CELL, size="small"),
+        C("surface.insert_fault", "Insert Stacking Fault", "Surface", "Energetics",
+          "between-horizontal-start",
+          "Put a stacking fault into the crystal by changing its stacking, no dislocation "
+          "needed: intrinsic, extrinsic, a twin boundary or planes of hcp stacking in fcc; "
+          "I1, I2 or E in hcp (R54)", CELL),
         C("surface.stepped", "Stepped Surface", "Surface", "Steps", "trending-up",
           "A vicinal surface by its terraces and steps, such as 4(111)×(100) (D22)",
           size="large"),

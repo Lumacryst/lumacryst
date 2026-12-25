@@ -9,7 +9,7 @@ version is 0, a minor bump may change behaviour.
 
 ### Added
 
-- **Stacking Fault** (R54, Build → Defects). A stacking fault put into a crystal by
+- **Insert Stacking Fault** (R54, Surface → Energetics, next to Stacking Faults). A stacking fault put into a crystal by
   changing its stacking, with no dislocation needed: an intrinsic or extrinsic fault,
   a twin boundary or planes of hcp stacking in fcc, and I1, I2 or E in hcp. In a
   periodic cell (c tilted so that the image carries on the stacking, as Surface →

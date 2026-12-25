@@ -65,11 +65,11 @@ molecule in 2D and builds it in 3D.
 | **Build → Dislocation** | An edge, screw or mixed dislocation with its elastic field |
 | **Build → Polycrystal** | A box of randomly oriented grains |
 | **Build → Crack** | The displacement field of a crack tip at a stress intensity |
-| **Build → Stacking Fault** | A stacking fault put into the crystal by changing its stacking (below) |
+| **Surface → Insert Stacking Fault** | A stacking fault put into the crystal by changing its stacking (below) |
 
 ### Stacking faults
 
-**Build → Stacking Fault** cuts the open crystal with its close-packed planes normal to z and changes their stacking. No dislocation is needed.
+**Surface → Insert Stacking Fault**, next to Surface → Stacking Faults, cuts the open crystal with its close-packed planes normal to z and changes their stacking. No dislocation is needed.
 
 - **In fcc**, on {111}: an intrinsic fault (…ABCA|BCA…, one plane missing), an extrinsic fault (…ABCACBCA…, one plane extra), a twin boundary, or a run of planes in hcp stacking.
 - **In hcp**, on the basal plane: I1 (…ABABCBCB…), I2 (…ABABCACA…) or E (…ABABCABAB…), with one, two and three fcc-like planes.
