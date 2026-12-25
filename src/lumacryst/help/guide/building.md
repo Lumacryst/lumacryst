@@ -29,8 +29,17 @@ molecule in 2D and builds it in 3D.
 | **Build → Nanoparticle** | Icosahedra, decahedra, octahedra, Wulff shapes, spheres |
 | **Build → Nanocrystal** | A faceted crystal carved out of *any* crystal by Wulff's construction |
 | **Build → Nanowire** | A wire along [uvw], round, hexagonal or square. With an fcc, bcc, hcp, diamond or simple cubic element open, the wire starts from that crystal and its lattice constant. *Periodic Table…* beside the element picks it and fills in its crystal and lattice constant; elements that cannot be built are greyed out (the same button is on Nanotube and Nanoribbon). From version 0.1.1, with any crystal open, *From: The open structure* cuts the wire from that crystal itself, a compound as well as an element. |
-| **Build → Nanotube** | An (n, m) tube |
+| **Build → Nanotube** | An (n, m) tube. From version 0.1.2, with *Walls* above 1, a multi-walled tube (below) |
 | **Build → Nanoribbon** | A ribbon of graphene or, from version 0.1.1, of the 2D sheet you have open (*From: The open sheet*), whatever it is made of |
+
+### Multi-walled nanotubes
+
+On the Nanotube page, set **Walls** above 1 for concentric walls round one axis. They can be:
+
+- **Chosen for you, at a spacing.** Each wall is of the inner tube's family, as close to the spacing outside the last as whole numbers allow: 3.4 Å for carbon (graphite's layer spacing), about 3.3 Å for the rest. For example (5,5) @ (10,10) @ (15,15), 3.39 Å apart, or (9,0) @ (18,0), 3.52 Å apart. Walls of one family share one period along the axis, so the cell is periodic with no strain. The inner tube must then be armchair (n = m) or zigzag (m = 0).
+- **Typed**: each wall as n m, inside out, separated by commas, such as `10 0, 10 10`. Walls of different families have different periods. Each is stretched or squeezed along the axis to the common length that needs the least strain, and the dialog shows that strain (0.14 % for this example). Walls that need more than 3 % are refused.
+
+The walls are the same as the single-walled tubes of the same (n, m), atom for atom.
 
 ## Layers and interfaces
 

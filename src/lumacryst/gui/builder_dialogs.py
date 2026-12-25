@@ -790,6 +790,22 @@ class LowDimensionalDialog(_BuilderDialog):
         self.ribbon_symbol.textChanged.connect(self.symbol.setText)
         self.n, self.m = _ispin(1, 60, 6), _ispin(0, 60, 6)
         self.length = _ispin(1, 40, 2)
+        # multi-walled tubes (R52)
+        self.walls = _ispin(1, 10, 1)
+        self.walls.setToolTip("How many concentric walls. More than one: walls of the "
+                              "inner tube's family at the spacing below, or the walls "
+                              "you type")  # fmt: skip
+        self.wall_mode = QComboBox()
+        self.wall_mode.addItem("Chosen for you, at a spacing", "auto")
+        self.wall_mode.addItem("Typed below", "typed")
+        self.wall_spacing = _spin(2.0, 10.0, 3.4, 0.05, " Å")
+        self.wall_spacing.setToolTip("Between neighbouring walls: 3.4 Å for carbon (graphite's "
+                                     "layer spacing), about 3.3 Å for boron nitride")  # fmt: skip
+        self.wall_list = QLineEdit("5 5, 10 10, 15 15")
+        self.wall_list.setToolTip("Each wall as n m, inside out, separated by commas. Walls "
+                                  "of one family (all armchair or all zigzag) share a period; "
+                                  "others are fitted to a common length, and the strain "
+                                  "this takes is shown")  # fmt: skip
         self.width = _ispin(1, 40, 3)
         self.ribbon_length = _ispin(1, 40, 4)
         self.edge = QComboBox()
@@ -867,6 +883,10 @@ class LowDimensionalDialog(_BuilderDialog):
                 ("n", self.n),
                 ("m", self.m),
                 ("Length", self.length),
+                ("Walls", self.walls),
+                ("Choose walls", self.wall_mode),
+                ("Wall spacing", self.wall_spacing),
+                ("Walls (n m, inside out)", self.wall_list),
             ),
             (
                 ("From", self.ribbon_source),
@@ -899,6 +919,11 @@ class LowDimensionalDialog(_BuilderDialog):
         self.form.addRow("Vacuum", self.vacuum)
         self.form.addRow("", self.cap)
 
+        for widget in (self.walls, self.wall_spacing):
+            widget.valueChanged.connect(self._update)
+        self.wall_mode.currentIndexChanged.connect(self._update)
+        self.wall_list.textChanged.connect(self._update)
+        self.symbol.textChanged.connect(self._spacing_for_element)
         for widget in (self.n, self.m, self.length, self.width, self.ribbon_length,
                        self.a, self.diameter, self.wire_length, self.vacuum,
                        *self.direction):  # fmt: skip
@@ -982,10 +1007,42 @@ class LowDimensionalDialog(_BuilderDialog):
         self.a.setValue(a)
         return found
 
+    def _spacing_for_element(self, symbol: str) -> None:
+        from lumacryst.builders.lowdim import DEFAULT_WALL_SPACING, WALL_SPACING
+
+        self.wall_spacing.setValue(WALL_SPACING.get(symbol.strip(), DEFAULT_WALL_SPACING))
+
+    def wall_pairs(self) -> list[tuple[int, int]]:
+        """The walls, inside out: chosen for the inner (n, m), or as typed."""
+        from lumacryst.builders.lowdim import TUBE_BONDS, choose_walls
+
+        if self.wall_mode.currentData() == "typed":
+            walls = []
+            for part in self.wall_list.text().split(","):
+                numbers = part.replace("(", " ").replace(")", " ").split()
+                if not numbers:
+                    continue
+                if len(numbers) != 2:
+                    raise ValueError("type each wall as two numbers, n m, separated by commas")
+                walls.append((int(numbers[0]), int(numbers[1])))
+            return walls
+        symbol = self.symbol.text().strip() or "C"
+        return choose_walls(self.n.value(), self.m.value(), self.walls.value(),
+                            self.wall_spacing.value(), TUBE_BONDS.get(symbol, 1.42))  # fmt: skip
+
+    def multiwalled(self) -> bool:
+        return self.kind.currentData() == "tube" and (
+            self.walls.value() > 1 or self.wall_mode.currentData() == "typed"
+        )
+
     def params(self) -> dict:
         kind = self.kind.currentData()
         common = {"kind": kind, "vacuum": round(self.vacuum.value(), 3),
                   "passivate": self.cap.isChecked()}  # fmt: skip
+        if kind == "tube" and self.multiwalled():
+            return {**common, "kind": "walls", "walls": tuple(self.wall_pairs()),
+                    "length": self.length.value(),
+                    "symbol": self.symbol.text().strip() or "C"}  # fmt: skip
         if kind == "tube":
             return {**common, "n": self.n.value(), "m": self.m.value(),
                     "length": self.length.value(),
@@ -1037,18 +1094,35 @@ class LowDimensionalDialog(_BuilderDialog):
 
         self.pages.setCurrentIndex(self.kind.currentIndex())
         self._sync_sources()
-        params = self.params()
-        step = self.step()
+        typed = self.wall_mode.currentData() == "typed"
+        self.wall_mode.setEnabled(self.walls.value() > 1 or typed)
+        self.walls.setEnabled(not typed)
+        self.wall_spacing.setEnabled(self.walls.value() > 1 and not typed)
+        self.wall_list.setEnabled(typed)
+        for box in (self.n, self.m):
+            box.setEnabled(not typed)
+        report = None
         try:
+            params = self.params()
+            step = self.step()
             if step is not None:
                 atoms = step.apply(self.main.data).structure.to_ase()
+            elif params["kind"] == "walls":
+                from lumacryst.builders.lowdim import multiwall_nanotube, passivate
+
+                wall_params = {k: v for k, v in params.items() if k not in ("kind", "passivate")}
+                atoms, report = multiwall_nanotube(**wall_params)
+                if params["passivate"]:
+                    atoms = passivate(atoms)
             else:
                 atoms = build_from_params(**params)
         except (LowDimError, BuildError, StepError, ValueError, RuntimeError) as e:
             self._show(False, str(e))
             return
         note = f"{atoms.get_chemical_formula()} · {len(atoms)} atoms"
-        if params["kind"] == "tube":
+        if report is not None:
+            note += f" · {report.text()} · {2 * report.radii[-1]:.2f} Å across"
+        elif params["kind"] == "tube":
             note += f" · {tube_diameter(atoms):.2f} Å across"
         extent = np.ptp(atoms.positions[:, 2]) if len(atoms) else 0.0
         self._show(True, f"{note} · {extent:.1f} Å long")

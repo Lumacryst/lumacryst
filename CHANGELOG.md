@@ -21,6 +21,9 @@ version is 0, a minor bump may change behaviour.
   round it: Frank loops (b = ⅓<111>, a stacking fault inside) in fcc, and perfect
   ½<111> and <100> prismatic loops in bcc. Relax them with a potential before
   analysing them.
+- **Multi-walled nanotubes** (R52, Build → Nanotube, *Walls*). Concentric walls of the
+  inner tube's family at a spacing (3.4 Å for carbon), periodic with no strain, or
+  walls you type, fitted to a common length with the strain shown.
 
 ### Fixed
 

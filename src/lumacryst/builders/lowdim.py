@@ -19,6 +19,7 @@ been, at a sensible bond length.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import pairwise
 
 import numpy as np
 from ase import Atoms
@@ -75,6 +76,125 @@ def nanotube(n: int = 6, m: int = 6, length: int = 1, symbol: str = "C",
     )  # fmt: skip
     made.pbc = (False, False, True)
     return made
+
+
+#: Spacing between the walls of a multi-walled tube (Å): graphite's interlayer
+#: distance for carbon; about 3.3 Å for boron nitride and the default for the rest.
+WALL_SPACING = {"C": 3.4}
+DEFAULT_WALL_SPACING = 3.3
+
+
+@dataclass(frozen=True)
+class WallsReport:
+    """What a multi-walled tube was made of."""
+
+    walls: tuple[tuple[int, int], ...]
+    radii: tuple[float, ...]  # Å, of each wall as built
+    length: float  # the periodic repeat along the axis, Å
+    repeats: tuple[int, ...]  # unit cells of each wall along that repeat
+    strains: tuple[float, ...]  # axial strain of each wall, to fit the common repeat
+
+    def text(self) -> str:
+        names = " @ ".join(f"({n},{m})" for n, m in self.walls)
+        gaps = np.diff(self.radii)
+        spacing = f", walls {gaps.min():.2f}–{gaps.max():.2f} Å apart" if len(gaps) else ""
+        worst = max((abs(e) for e in self.strains), default=0.0)
+        strain = f", axial strain up to {100 * worst:.2f} %" if worst > 1e-9 else ", no strain"
+        return f"{names}: {self.length:.2f} Å repeat{spacing}{strain}"
+
+
+def tube_radius(n: int, m: int, bond: float) -> float:
+    """The radius (Å) of an (n, m) tube of a honeycomb sheet with this bond length."""
+    return float(np.sqrt(3.0) * bond * np.sqrt(n * n + n * m + m * m) / (2 * np.pi))
+
+
+def tube_period(n: int, m: int, bond: float) -> float:
+    """The length (Å) of one unit cell of an (n, m) tube along its axis."""
+    from math import gcd
+
+    d_r = gcd(2 * m + n, 2 * n + m)
+    return float(3.0 * bond * np.sqrt(n * n + n * m + m * m) / d_r)
+
+
+def choose_walls(n: int, m: int, count: int, spacing: float, bond: float) -> list[tuple[int, int]]:
+    """``count`` walls of the inner tube's family (armchair or zigzag), each as close
+    to ``spacing`` outside the last as whole n allow. One family keeps one period."""
+    if count < 1:
+        raise BuildError("a tube has at least one wall")
+    if m not in (0, n):
+        raise BuildError("walls chosen for you keep the inner tube's family, so it must be "
+                         "armchair (n = m) or zigzag (m = 0); for a chiral tube, type the "
+                         "walls")  # fmt: skip
+    if spacing <= 0:
+        raise BuildError("the spacing between walls must be positive")
+    walls = [(n, m)]
+    for _ in range(count - 1):
+        last = walls[-1][0]
+        per_n = tube_radius(1, 1 if m else 0, bond)  # radius gained per step of n
+        nxt = max(last + 1, round(last + spacing / per_n))
+        walls.append((nxt, nxt if m else 0))
+    return walls
+
+
+def _common_repeat(periods: list[float], max_length: float = 60.0):
+    """Whole numbers of unit cells of each wall that come closest to one length."""
+    best = None
+    for p0 in range(1, int(max_length / periods[0]) + 1):
+        target = p0 * periods[0]
+        counts = [max(1, round(target / p)) for p in periods]
+        length = float(np.mean([c * p for c, p in zip(counts, periods, strict=True)]))
+        strains = [length / (c * p) - 1 for c, p in zip(counts, periods, strict=True)]
+        worst = max(abs(e) for e in strains)
+        if best is None or worst < best[0] - 1e-9:
+            best = (worst, counts, length, strains)
+        if worst < 1e-6:
+            break
+    return best
+
+
+def multiwall_nanotube(walls, length: int = 1, symbol: str = "C", bond: float | None = None,
+                       vacuum: float = 10.0, max_strain: float = 0.03):  # fmt: skip
+    """Concentric walls (n, m), inside out, about one axis (z): a multi-walled tube.
+
+    Walls of one family share a period and stack without strain. Walls with different
+    periods are each stretched or squeezed along the axis to the common repeat that
+    needs the least strain (at most ``max_strain``), and the report says how much.
+    ``length`` repeats the whole along the axis. Returns (atoms, report)."""
+    walls = [(int(n), int(m)) for n, m in walls]
+    if not walls:
+        raise BuildError("give at least one wall")
+    if any(n < 1 or m < 0 for n, m in walls):
+        raise BuildError("every wall needs n ≥ 1 and m ≥ 0")
+    if length < 1:
+        raise BuildError("a tube needs at least one unit along its length")
+    bond = bond or TUBE_BONDS.get(symbol, 1.42)
+    radii = [tube_radius(n, m, bond) for n, m in walls]
+    if any(b <= a + 1.0 for a, b in pairwise(radii)):
+        raise BuildError("each wall must be wider than the one inside it (list them inside out)")
+    periods = [tube_period(n, m, bond) for n, m in walls]
+    worst, counts, repeat, strains = _common_repeat(periods)
+    if worst > max_strain:
+        raise BuildError(f"these walls do not share a repeat along the axis within "
+                         f"{100 * max_strain:.0f} % strain (the best is {100 * worst:.1f} %); "
+                         "choose walls of one family")  # fmt: skip
+    parts = []
+    for (n, m), cells in zip(walls, counts, strict=True):
+        tube = nanotube(n, m, length=cells, symbol=symbol, bond=bond, vacuum=0.0)
+        positions = tube.positions.copy()
+        positions[:, :2] -= positions[:, :2].mean(axis=0)
+        positions[:, 2] *= repeat / tube.cell[2, 2]
+        parts.append(positions)
+    positions = np.vstack(parts)
+    outer = radii[-1]
+    side = 2 * outer + 2 * float(vacuum or 0.0) + 2 * bond
+    positions[:, :2] += side / 2
+    made = Atoms(symbols=[symbol] * len(positions), positions=positions,
+                 cell=[side, side, repeat], pbc=(False, False, True))  # fmt: skip
+    if length > 1:
+        made = made.repeat((1, 1, int(length)))
+    report = WallsReport(tuple(walls), tuple(radii), repeat * int(length),
+                         tuple(counts), tuple(strains))  # fmt: skip
+    return made, report
 
 
 def tube_diameter(atoms: Atoms, axis: int = 2) -> float:
@@ -422,6 +542,8 @@ def build_from_params(kind: str = "tube", **params) -> Atoms:
     saturate = bool(params.pop("passivate", False))
     if kind == "tube":
         made = nanotube(**params)
+    elif kind == "walls":
+        made, _report = multiwall_nanotube(**params)
     elif kind == "ribbon":
         made = nanoribbon(**params)
     elif kind == "wire":
@@ -431,5 +553,5 @@ def build_from_params(kind: str = "tube", **params) -> Atoms:
         source = build_bulk(**{k[5:]: v for k, v in bulk_params.items()})
         made, _report = nanowire(source, **params)
     else:
-        raise BuildError(f"unknown kind {kind!r}: choose tube, ribbon or wire")
+        raise BuildError(f"unknown kind {kind!r}: choose tube, walls, ribbon or wire")
     return passivate(made) if saturate else made
