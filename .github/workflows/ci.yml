@@ -129,6 +129,8 @@ jobs:
         run: python validation/phase_polycrystal.py
       - name: Subsurface adsorption sites against bulk voids (fcc, bcc, hcp; both faces)
         run: python validation/subsurface_sites.py
+      - name: GPUMD inputs against the manual's grammar and the LAMMPS inputs (GPUMD not run)
+        run: python validation/gpumd_inputs.py
       - name: Hydrogen electrode, Pourbaix, volcano, G(r), EXAFS shells and infrared vs closed forms
         run: python validation/electrochem_spectra.py
       - name: Crack-tip fields vs textbook stresses, and stress vs closed forms and EMT
