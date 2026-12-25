@@ -72,9 +72,17 @@ The walls are the same as the single-walled tubes of the same (n, m), atom for a
 | **Build → Interstitials** | Interstitials placed by hand with a live preview of every site |
 | **Build → Grain Boundary** | Coincidence-site-lattice tilt and twist boundaries, chosen by Σ. For two grains at any angle you type, see **Build → Bicrystal** below |
 | **Build → Dislocation** | An edge, screw or mixed dislocation with its elastic field, or a prismatic loop (below) |
-| **Build → Polycrystal** | A box of randomly oriented grains |
+| **Build → Polycrystal** | A box of randomly oriented grains, of one phase or, from version 0.1.2, two (below) |
 | **Build → Crack** | The displacement field of a crack tip at a stress intensity |
 | **Surface → Insert Stacking Fault** | A stacking fault put into the crystal by changing its stacking (below) |
+
+### Polycrystals of two phases
+
+In the polycrystal part of **Build → Polycrystal** (the Wulff Shape window), tick **Two phases** to share the grains between the open crystal and a second one. Give the second crystal as a formula (or element), its crystal structure and its lattice constant, and say what share of the volume it fills; the open crystal fills the rest. Austenite and ferrite, or a matrix and a precipitate phase, are typical. Grains are given whole, largest first, to whichever phase is furthest short of its share. The report gives each phase's share asked for and got, which differ by at most about one grain.
+
+**Orientations.** By default every grain is turned at random. With one phase fcc and the other bcc, **Kurdjumov–Sachs** ({111}fcc ∥ {110}bcc, <110>fcc ∥ <111>bcc) or **Nishiyama–Wassermann** ({111}fcc ∥ {110}bcc, <112>fcc ∥ <110>bcc) turns each bcc grain to that relationship with its nearest fcc grain. Each bcc grain takes one of the relationship's variants at random.
+
+Atoms too close at the boundaries are merged, as in a one-phase polycrystal. Each atom keeps its phase as the property `phase` (and its grain as `grain`), so `phase == 1` selects the second phase, and a colour rule colours it.
 
 ### Dislocation loops
 

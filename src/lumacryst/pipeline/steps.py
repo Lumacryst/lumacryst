@@ -1279,24 +1279,51 @@ class BuildPolycrystal(Step):
     grains: int = 8
     seed: int = 0
     merge: float = 0.0
+    #: More phases (R55): each (formula, crystal structure, a in Å, volume fraction);
+    #: the open crystal is the first phase and takes the rest.
+    phases: tuple = ()
+    relationship: str = "random"
+
+    def __post_init__(self):
+        object.__setattr__(self, "phases", tuple(
+            (str(n), str(k), float(a), float(f)) for n, k, a, f in self.phases))  # fmt: skip
+
+    def _phase_args(self):
+        return [((n, k, a), f) for n, k, a, f in self.phases]
 
     def apply(self, data):
-        from lumacryst.builders.polycrystal import PolycrystalError, polycrystal
+        from lumacryst.builders.polycrystal import (
+            PolycrystalError,
+            phase_polycrystal,
+            polycrystal,
+        )  # fmt: skip
 
         s = _structure(data)
         if not s.has_cell:
             raise StepError("a polycrystal is built from a periodic crystal")
+        merge = float(self.merge) if self.merge else None
         try:
-            atoms, report = polycrystal(
-                s, size=float(self.size), grains=int(self.grains), seed=int(self.seed),
-                merge=float(self.merge) if self.merge else None,
-            )  # fmt: skip
+            if self.phases:
+                atoms, report = phase_polycrystal(
+                    s, phases=self._phase_args(), size=float(self.size), grains=int(self.grains),
+                    seed=int(self.seed), relationship=self.relationship, merge=merge,
+                )  # fmt: skip
+            else:
+                atoms, report = polycrystal(s, size=float(self.size), grains=int(self.grains),
+                                            seed=int(self.seed), merge=merge)  # fmt: skip
         except PolycrystalError as error:
             raise StepError(str(error)) from error
         out = _rebuild(data, atoms, magnetism=None)
         return out.replace(metadata={**out.metadata, "polycrystal": report.summary()})
 
     def python(self):
+        if self.phases:
+            return [
+                "from lumacryst.builders.polycrystal import phase_polycrystal",
+                f"atoms, report = phase_polycrystal(atoms, phases={self._phase_args()!r}, "
+                f"size={float(self.size)!r}, grains={int(self.grains)}, seed={int(self.seed)}, "
+                f"relationship={self.relationship!r})",
+            ]
         return [
             "from lumacryst.builders.polycrystal import polycrystal",
             f"atoms, report = polycrystal(atoms, size={float(self.size)!r}, "
@@ -1304,7 +1331,10 @@ class BuildPolycrystal(Step):
         ]
 
     def describe(self):
-        return f"Polycrystal: {int(self.grains)} grains in {float(self.size):g} Å"
+        text = f"Polycrystal: {int(self.grains)} grains in {float(self.size):g} Å"
+        if self.phases:
+            text += ", " + ", ".join(f"{100 * f:.0f} % {n} ({k})" for n, k, _a, f in self.phases)
+        return text
 
 
 @register_step

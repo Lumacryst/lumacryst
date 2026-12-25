@@ -205,7 +205,7 @@ def test_every_step_type_roundtrips():
         "supercell": Supercell((2, 3, 1)),
         "wrap": Wrap(),
         "carve_nanocrystal": CarveNanocrystal(((1, 1, 1), (1, 0, 0)), (1.0, 1.15), 20.0, False),
-        "build_polycrystal": BuildPolycrystal(30.0, 4, 1, 0.0),
+        "build_polycrystal": BuildPolycrystal(30.0, 4, 1, 0.0, (("Fe", "bcc", 2.866, 0.4),), "KS"),
         "build_bicrystal": BuildBicrystal(
             (40.0, 20.0, 20.0),
             "x",

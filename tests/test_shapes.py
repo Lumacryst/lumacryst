@@ -344,6 +344,46 @@ def test_the_window_carves_and_grows(window):
     assert "polycrystal" in window.data.metadata
 
 
+def test_the_window_grows_two_phases(window):
+    """R55: austenite and ferrite at Kurdjumov-Sachs, from the Wulff window."""
+    window.build_new("bulk", name="Fe", crystalstructure="fcc", a=3.59, cubic=True)
+    win = window.wulff_dialog()
+    assert not win.phase_name.isEnabled()
+    win.two_phases.setChecked(True)
+    assert win.phase_name.isEnabled() and win.relationship.isEnabled()
+    win.relationship.setCurrentIndex(win.relationship.findData("KS"))
+    win.box.setValue(30.0)
+    win.grains.setValue(4)
+    params = win.polycrystal_params()
+    assert params["phases"] == (("Fe", "bcc", 2.866, 0.4),) and params["relationship"] == "KS"
+    assert win.grow() and win.wait()
+    assert window.last_step_error is None
+    text = window.data.metadata["polycrystal"]
+    assert "Phases:" in text and "Kurdjumov–Sachs" in text
+    phases = window.data.structure.to_ase().get_array("phase")
+    assert set(phases.tolist()) == {0, 1}
+
+
+def test_phase_polycrystal_builder():
+    from lumacryst.builders.polycrystal import phase_polycrystal
+
+    fcc = bulk("Cu", "fcc", a=3.61, cubic=True)
+    atoms, report = phase_polycrystal(fcc, phases=[(("Fe", "bcc", 2.87), 0.3)], size=30.0,
+                                      grains=6, seed=2)  # fmt: skip
+    assert report.grains[0] + report.grains[1] == 6 and min(report.grains) >= 1
+    assert sum(report.got) == pytest.approx(1.0)
+    assert set(atoms.get_chemical_symbols()) == {"Cu", "Fe"}
+    phase = atoms.get_array("phase")
+    symbols = np.array(atoms.get_chemical_symbols())
+    assert set(symbols[phase == 0]) == {"Cu"} and set(symbols[phase == 1]) == {"Fe"}
+    with pytest.raises(PolycrystalError, match="add up to one"):
+        phase_polycrystal(fcc, phases=[(("Fe", "bcc", 2.87), 1.2)])
+    with pytest.raises(PolycrystalError, match="fcc phase and a bcc phase"):
+        phase_polycrystal(fcc, phases=[(("Ni", "fcc", 3.52), 0.5)], relationship="KS")
+    with pytest.raises(PolycrystalError, match="one grain per phase"):
+        phase_polycrystal(fcc, phases=[(("Fe", "bcc", 2.87), 0.5)], grains=1)
+
+
 def test_a_build_that_fails_says_why_and_keeps_the_window(window, monkeypatch):
     from lumacryst.builders.polycrystal import PolycrystalError
     from lumacryst.gui import wulff_window
@@ -513,3 +553,18 @@ def test_grain_boundary_energy_is_the_excess_per_area():
     for bad in (dict(area=0.0), dict(boundaries=3)):
         with pytest.raises(se.EnergeticsError):
             se.boundary_energy([100], [-349.0], **{"area": 50.0, "bulk_energy": -3.5, **bad})
+
+
+def test_a_phase_can_be_selected_and_coloured_by_expression():
+    from lumacryst.analysis import selection as sel
+    from lumacryst.pipeline.steps import BuildPolycrystal
+
+    data = DataCollection(structure=Structure.from_ase(bulk("Fe", "fcc", a=3.59, cubic=True)))
+    out = BuildPolycrystal(30.0, 4, 1, 0.0, (("Fe", "bcc", 2.866, 0.4),)).apply(data)
+    phase = np.asarray(out.structure.get_property("phase"))
+    assert sel.evaluate("phase == 1", out.structure).sum() == (phase == 1).sum() > 0
+    assert sel.evaluate("grain == 0", out.structure).any()
+    rules = sel.colour_rules([("phase == 1", "#ff0000", "ferrite")], out.structure)
+    assert rules[0][1].sum() == (phase == 1).sum()
+    with pytest.raises(sel.SelectionError, match="grain, phase"):
+        sel.evaluate("banana > 1", out.structure)
