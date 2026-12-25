@@ -2238,7 +2238,7 @@ class OrientCrystal(Step):
     tolerance: float = 0.01
 
     def apply(self, data):
-        from ase.build import cut
+        from lumacryst.builders.orient import recut
 
         s = _structure(data)
         if not s.has_cell:
@@ -2249,23 +2249,33 @@ class OrientCrystal(Step):
         if np.linalg.det(vectors) < 0:
             raise StepError("the three directions are left-handed; swap two of them")
         try:
-            atoms = cut(s.to_ase(), a=self.a, b=self.b, c=self.c, tolerance=self.tolerance)
+            atoms = recut(s.to_ase(), self.a, self.b, self.c, self.tolerance)
         except (ValueError, RuntimeError, IndexError) as e:
             raise StepError(f"cannot cut this cell: {e}") from None
         if not len(atoms):
             raise StepError("the new cell came out empty; check the directions")
         if self.standard_orientation:
-            atoms.set_cell(atoms.cell.standard_form()[0], scale_atoms=False)
+            # a along x, b in the xy plane. The atoms turn with the cell (same
+            # fractional coordinates): with scale_atoms=False only the cell turned,
+            # so a slab whose a was not along x already (one from Cleave Slab) got
+            # atoms folded onto each other by the wrap (25 Dec report).
+            atoms.set_cell(atoms.cell.standard_form()[0], scale_atoms=True)
             atoms.wrap()
         return _rebuild(data, atoms)
 
     def python(self):
-        lines = ["from ase.build import cut",
-                 f"atoms = cut(atoms, a={self.a}, b={self.b}, c={self.c}, "
-                 f"tolerance={self.tolerance!r})"]  # fmt: skip
+        vectors = np.array([self.a, self.b, self.c], float)
+        if np.allclose(vectors, np.round(vectors)) and np.linalg.det(vectors) > 0:
+            matrix = np.round(vectors).astype(int).tolist()
+            lines = ["from ase.build import make_supercell",
+                     f"atoms = make_supercell(atoms, {matrix}, wrap=True)"]  # fmt: skip
+        else:
+            lines = ["from ase.build import cut",
+                     f"atoms = cut(atoms, a={self.a}, b={self.b}, c={self.c}, "
+                     f"tolerance={self.tolerance!r})"]  # fmt: skip
         if self.standard_orientation:
             lines += [
-                "atoms.set_cell(atoms.cell.standard_form()[0], scale_atoms=False)",
+                "atoms.set_cell(atoms.cell.standard_form()[0], scale_atoms=True)",
                 "atoms.wrap()",
             ]
         return lines

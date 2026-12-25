@@ -7,6 +7,16 @@ version is 0, a minor bump may change behaviour.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A slab from Cleave Slab made rectangular** (B27, Rectangular Cell or Orient
+  Crystal) had atoms on top of each other and others missing, for any surface whose
+  first cell vector was not already along x, such as FCC (111), (311) and (210). The
+  atoms now turn with the cell, and the new cell is filled from whole lattice
+  translations, so it always holds every atom (Cu(111) gave 11 of 12, Fe(311) 85 of
+  88). Wires along a direction (B20) are filled the same way. The Python script that
+  a pipeline exports does the same as the app.
+
 ## [0.1.1] — 2026-12-25
 
 ### Added

@@ -206,9 +206,7 @@ def _along_z(bulk: Atoms, direction, max_index: int = 6) -> Atoms:
     The other two axes are as close to perpendicular as the lattice allows, so the
     cross-section of the wire is cut in a plane rather than a shear.
     """
-    from ase.build import cut
-
-    from lumacryst.builders.orient import orthogonal_cell
+    from lumacryst.builders.orient import orthogonal_cell, recut
 
     found = orthogonal_cell(np.asarray(bulk.cell, float), direction, max_index)
     if found is None:
@@ -217,7 +215,7 @@ def _along_z(bulk: Atoms, direction, max_index: int = 6) -> Atoms:
             f"axes perpendicular, up to index {max_index}. Try a simpler direction."
         )
     a, b, c = found
-    rod = cut(bulk, a=a, b=b, c=c)
+    rod = recut(bulk, a, b, c)
     # stand it up: the third cell vector along z, the first along x
     rod.rotate(np.asarray(rod.cell, float)[2], "z", rotate_cell=True)
     rod.rotate(np.asarray(rod.cell, float)[0], "x", rotate_cell=True)

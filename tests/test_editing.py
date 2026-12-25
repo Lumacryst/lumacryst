@@ -418,6 +418,46 @@ def test_orient_crystal_and_orthogonal_cells():
         OrientCrystal((0, 1, 0), (1, 0, 0), (0, 0, 1)).apply(data)
 
 
+@pytest.mark.parametrize(
+    ("element", "lattice", "a0", "hkl"),
+    [("Cu", "fcc", 3.615, (1, 1, 1)), ("Ni", "fcc", 3.52, (3, 1, 1)),
+     ("Pt", "fcc", 3.92, (2, 1, 0)), ("Fe", "bcc", 2.87, (3, 1, 1))],
+)  # fmt: skip
+def test_cleaved_slab_made_rectangular_keeps_every_atom(element, lattice, a0, hkl):
+    """Reported 25 Dec: an FCC slab from Cleave Slab, made rectangular with the
+    Rectangular Cell button or Orient Crystal, had atoms on top of each other and
+    others missing. The atoms did not turn with the cell, and ASE's cut dropped
+    boundary atoms (Cu(111): 11 of 12)."""
+    from ase.build import bulk
+
+    from lumacryst.builders.orient import rectangular_surface_cell
+    from lumacryst.core.data import DataCollection, Structure
+    from lumacryst.pipeline.steps import CleaveSlab, OrientCrystal
+
+    crystal = Structure.from_ase(bulk(element, lattice, a=a0, cubic=True))
+    step = CleaveSlab(miller=hkl, thickness=10.0, vacuum=15.0, exact_vacuum=True)
+    slab = step.apply(DataCollection(structure=crystal))
+    f = rectangular_surface_cell(np.asarray(slab.structure.cell, float))
+    assert f is not None
+    orient = OrientCrystal(a=f[0], b=f[1], c=f[2], standard_orientation=True)
+    out = orient.apply(slab).structure.to_ase()
+
+    area = round(abs(np.linalg.det(np.array(f, float))))
+    assert len(out) == len(slab.structure) * area
+    assert np.allclose(out.cell.cellpar()[3:], 90, atol=1e-6)
+    assert np.allclose(out.cell[0][1:], 0, atol=1e-9)  # a along x
+    d = out.get_all_distances(mic=True)
+    np.fill_diagonal(d, np.inf)
+    before = slab.structure.to_ase().get_all_distances(mic=True)
+    np.fill_diagonal(before, np.inf)
+    assert d.min() == pytest.approx(before.min(), abs=1e-6)  # nothing on top of anything
+    # the exported Python script gives the same structure
+    space = {"atoms": slab.structure.to_ase()}
+    exec("\n".join(orient.python()), space)
+    assert len(space["atoms"]) == len(out)
+    assert np.allclose(space["atoms"].positions, out.positions)
+
+
 def test_merge_and_stack(tmp_path):
     from ase.build import fcc111
 
