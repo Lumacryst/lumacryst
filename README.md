@@ -6,7 +6,7 @@
   <a href="https://github.com/Lumacryst/lumacryst/releases/latest"><img alt="Download" src="https://img.shields.io/github/v/release/Lumacryst/lumacryst?label=download&color=2d6cdf"></a>
   <a href="https://pypi.org/project/lumacryst/"><img alt="PyPI" src="https://img.shields.io/pypi/v/lumacryst?color=2d6cdf"></a>
   <a href="https://lumacryst.github.io/lumacryst/"><img alt="User guide" src="https://img.shields.io/badge/user%20guide-online-2d6cdf"></a>
-  <a href="https://doi.org/10.5281/zenodo.25225680"><img alt="DOI" src="https://img.shields.io/badge/DOI-10.5281%2Fzenodo.25225680-blue"></a>
+  <a href="https://doi.org/10.5281/zenodo.25621069"><img alt="DOI" src="https://img.shields.io/badge/DOI-10.5281%2Fzenodo.25621069-blue"></a>
   <a href="https://github.com/Lumacryst/lumacryst/blob/main/LICENSE"><img alt="BSD-3-Clause" src="https://img.shields.io/badge/license-BSD--3--Clause-green"></a>
   <img alt="Windows, macOS, Linux" src="https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-lightgrey">
 </p>
@@ -179,7 +179,7 @@ Use **Home → Report a Bug** or **Help → Feedback** in the app, or [open an i
 
 ## Citing
 
-LumaCryst is written by Dennis Boakye ([ORCID 0009-0000-5394-058X](https://orcid.org/0009-0000-5394-058X)). If it helps your research, please cite it; the metadata is in [`CITATION.cff`](https://github.com/Lumacryst/lumacryst/blob/main/CITATION.cff). Version 0.1.0 is archived on Zenodo: [doi:10.5281/zenodo.25225680](https://doi.org/10.5281/zenodo.25225680). **Home → Cite What I Used** writes BibTeX for the methods and libraries a session used.
+LumaCryst is written by Dennis Boakye ([ORCID 0009-0000-5394-058X](https://orcid.org/0009-0000-5394-058X)). If it helps your research, please cite it; the metadata is in [`CITATION.cff`](https://github.com/Lumacryst/lumacryst/blob/main/CITATION.cff). Version 0.1.1 is archived on Zenodo: [doi:10.5281/zenodo.25621069](https://doi.org/10.5281/zenodo.25621069). **Home → Cite What I Used** writes BibTeX for the methods and libraries a session used.
 
 ## License
 

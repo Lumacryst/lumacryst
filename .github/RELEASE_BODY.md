@@ -1,4 +1,4 @@
-LumaCryst 0.1.1: a free program for building, viewing and analysing crystal structures, with publication rendering built in. New in this version: LAMMPS inputs (minimisation, MD, tensile and shear tests), Quantum ESPRESSO inputs, the computational potentiostat and constant-potential electrochemistry, machine-learned potentials (training sets, MACE and NEP files, model errors), learning from a table of data, radiation-damage cascades, fcc stacking faults, soft modes, superconducting Tc, a welcome page, smooth camera moves, crash recovery, and many fixes. Everything is in the [changelog](https://github.com/Lumacryst/lumacryst/blob/v0.1.1/CHANGELOG.md); how to use it is in the user guide, inside the app under **Home → User Guide** (F1).
+LumaCryst 0.1.2: a free program for building, viewing and analysing crystal structures, with publication rendering built in. **This version fixes a bug in 0.1.1**: making a slab from Cleave Slab rectangular, or orienting a crystal with Orient Crystal, could put atoms on top of each other and leave others out. New in this version: stacking faults put straight into a crystal (fcc and hcp), Frank and prismatic dislocation loops, multi-walled nanotubes, two-phase polycrystals with Kurdjumov–Sachs and Nishiyama–Wassermann orientations, subsurface and bottom-face adsorption sites, and GPUMD runs from the LAMMPS Inputs window. Everything is in the [changelog](https://github.com/Lumacryst/lumacryst/blob/v0.1.2/CHANGELOG.md); how to use it is in the user guide, inside the app under **Home → User Guide** (F1).
 
 ## Installing
 
@@ -9,7 +9,7 @@ LumaCryst 0.1.1: a free program for building, viewing and analysing crystal stru
 | Ubuntu 24.04 (x86-64) | the `.deb` with `noble` in its name | `sudo apt install ./lumacryst_*noble*.deb` |
 | Ubuntu 26.04 (x86-64) | the `.deb` with `resolute` in its name | `sudo apt install ./lumacryst_*resolute*.deb` |
 | Other Linux, or an older Ubuntu | the `.whl`, as in the last row | `lumacryst` |
-| Any, with Python ≥ 3.12 | the `.whl` below: `pip install "lumacryst-0.1.1-py3-none-any.whl[gui,pathtrace]"` | `lumacryst` |
+| Any, with Python ≥ 3.12 | the `.whl` below: `pip install "lumacryst-0.1.2-py3-none-any.whl[gui,pathtrace]"` | `lumacryst` |
 
 LumaCryst is not on PyPI yet; the wheel attached to this release installs with pip.
 

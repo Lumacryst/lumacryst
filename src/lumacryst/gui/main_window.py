@@ -6612,7 +6612,7 @@ class MainWindow(QMainWindow):
         r.bind("render.live", self.set_live_render)
         for cid, name in (("build.strain", "StrainDialog"), ("build.clean", "CleanDialog"),
                           ("build.stress", "StressDialog"), ("build.crack", "CrackDialog"),
-                          ("surface.insert_fault", "StackingFaultDialog"),
+                          ("build.stacking_fault", "StackingFaultDialog"),
                           ("build.bicrystal", "BicrystalDialog"),
                           ("build.cell", "CellDialog"),
                           ("build.center", "CenterDialog"),
@@ -7096,6 +7096,8 @@ MENU_BAR_SETTING = "window/menu_bar"
 
 #: The window's size when it opens, in logical pixels (1200 × 820 until 21 Dec; the
 #: owner asked for a little more), and never more than this share of the screen.
+#: Every ribbon tab must fit this width (tests/test_gui.py), so it is also the room
+#: the ribbon has: Build is 1217 px on Windows with Stacking Fault (25 Dec).
 OPENING_SIZE = (1290, 890)
 OPENING_SHARE = 0.92
 

@@ -96,7 +96,7 @@ Source = "https://github.com/Lumacryst/lumacryst"
 Download = "https://github.com/Lumacryst/lumacryst/releases/latest"
 Issues = "https://github.com/Lumacryst/lumacryst/issues"
 Changelog = "https://github.com/Lumacryst/lumacryst/blob/main/CHANGELOG.md"
-Citation = "https://doi.org/10.5281/zenodo.25225680"
+Citation = "https://doi.org/10.5281/zenodo.25621069"
 
 [tool.hatch.version]
 path = "src/lumacryst/__init__.py"
@@ -138,7 +138,7 @@ allowed-confusables = ["×", "–", "−", "·", "…", "→"]
 [tool.briefcase]
 project_name = "LumaCryst"
 bundle = "io.github.lumacryst"
-version = "0.1.1"
+version = "0.1.2"
 url = "https://github.com/Lumacryst/lumacryst"
 author = "The LumaCryst Developers"
 author_email = "noreply@github.com"

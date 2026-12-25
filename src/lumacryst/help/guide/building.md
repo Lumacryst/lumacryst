@@ -74,7 +74,7 @@ The walls are the same as the single-walled tubes of the same (n, m), atom for a
 | **Build → Dislocation** | An edge, screw or mixed dislocation with its elastic field, or a prismatic loop (below) |
 | **Build → Polycrystal** | A box of randomly oriented grains, of one phase or, from version 0.1.2, two (below) |
 | **Build → Crack** | The displacement field of a crack tip at a stress intensity |
-| **Surface → Insert Stacking Fault** | A stacking fault put into the crystal by changing its stacking (below) |
+| **Build → Stacking Fault** | A stacking fault put into the crystal by changing its stacking (below) |
 
 ### Polycrystals of two phases
 
@@ -97,7 +97,7 @@ The planes round the disc move by the loop's Volterra field: the solid angle the
 
 ### Stacking faults
 
-**Surface → Insert Stacking Fault**, next to Surface → Stacking Faults, cuts the open crystal with its close-packed planes normal to z and changes their stacking. No dislocation is needed.
+**Build → Stacking Fault** cuts the open crystal with its close-packed planes normal to z and changes their stacking. No dislocation is needed.
 
 - **In fcc**, on {111}: an intrinsic fault (…ABCA|BCA…, one plane missing), an extrinsic fault (…ABCACBCA…, one plane extra), a twin boundary, or a run of planes in hcp stacking.
 - **In hcp**, on the basal plane: I1 (…ABABCBCB…), I2 (…ABABCACA…) or E (…ABABCABAB…), with one, two and three fcc-like planes.
