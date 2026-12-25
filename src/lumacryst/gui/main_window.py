@@ -6613,6 +6613,7 @@ class MainWindow(QMainWindow):
         r.bind("render.live", self.set_live_render)
         for cid, name in (("build.strain", "StrainDialog"), ("build.clean", "CleanDialog"),
                           ("build.stress", "StressDialog"), ("build.crack", "CrackDialog"),
+                          ("surface.insert_fault", "StackingFaultDialog"),
                           ("build.bicrystal", "BicrystalDialog"),
                           ("build.cell", "CellDialog"),
                           ("build.center", "CenterDialog"),

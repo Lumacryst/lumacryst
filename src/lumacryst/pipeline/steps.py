@@ -664,6 +664,62 @@ class InsertDislocation(Step):
 
 @register_step
 @dataclass(frozen=True)
+class InsertStackingFault(Step):
+    """Cut the crystal with its close-packed planes normal to z and change their
+    stacking: an intrinsic or extrinsic fault, a twin boundary or planes of hcp
+    stacking in fcc; I1, I2 or E in hcp (R54)."""
+
+    type_name: ClassVar[str] = "stacking_fault"
+    kind: str = "intrinsic"
+    layers: int = 12
+    hcp_layers: int = 2
+    position: float = 0.5
+    slab: bool = False
+    vacuum: float = 15.0
+    repeat: tuple[int, int] = (1, 1)
+
+    def __post_init__(self):
+        object.__setattr__(self, "repeat", tuple(int(v) for v in self.repeat))
+
+    def apply(self, data):
+        from lumacryst.builders.planar_fault import insert_fault
+        from lumacryst.builders.stacking_fault import FaultError
+
+        s = _structure(data)
+        if not s.has_cell:
+            raise StepError("a stacking fault needs a crystal with a unit cell")
+        try:
+            out, report = insert_fault(
+                s.to_ase(), self.kind, layers=int(self.layers), hcp_layers=int(self.hcp_layers),
+                position=float(self.position), slab=bool(self.slab),
+                vacuum=float(self.vacuum), repeat=self.repeat,
+            )  # fmt: skip
+        except FaultError as error:
+            raise StepError(str(error)) from error
+        built = _rebuild(data, out, magnetism=None)
+        text = "\n".join([report.summary(), *report.notes])
+        return built.replace(metadata={**built.metadata, "stacking_fault": text})
+
+    def python(self):
+        return [
+            "from lumacryst.builders.planar_fault import insert_fault",
+            f"atoms, report = insert_fault(atoms, {self.kind!r}, layers={int(self.layers)}, "
+            f"hcp_layers={int(self.hcp_layers)}, position={float(self.position)!r}, "
+            f"slab={bool(self.slab)}, vacuum={float(self.vacuum)!r}, repeat={self.repeat!r})",
+        ]
+
+    def describe(self):
+        from lumacryst.builders.planar_fault import LABELS
+
+        label = LABELS.get(self.kind, self.kind)
+        if self.kind == "hcp":
+            label = f"{int(self.hcp_layers)} planes of hcp stacking"
+        where = "a slab" if self.slab else "a periodic cell"
+        return f"{label} in {where} of {int(self.layers)} planes"
+
+
+@register_step
+@dataclass(frozen=True)
 class Twist(Step):
     """Twist about an axis: each slice rotated by an angle set by its position (B29)."""
 

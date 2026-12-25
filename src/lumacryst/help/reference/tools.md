@@ -2,7 +2,7 @@
 
 # Every tool
 
-All 275 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
+All 276 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
 
 Tools that cannot be used on what is open are greyed out; their tooltip says what they need. **Ctrl+K** (Find Tool) searches all of them by name.
 
@@ -311,6 +311,7 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 | **Surface Phase Diagram** | Which coverage is stable at a temperature and gas pressure: ab initio thermodynamics (D21) |  |
 | **Cleavage and Adhesion** | Open a stack along a plane: work of separation, Griffith toughness and the binding-energy curve (R24) |  |
 | **Stacking Faults** | Generalised stacking-fault energies of a slip plane: inputs, a quick estimate, and the gamma line or surface from finished runs (R33) |  |
+| **Insert Stacking Fault** | Put a stacking fault into the crystal by changing its stacking, no dislocation needed: intrinsic, extrinsic, a twin boundary or planes of hcp stacking in fcc; I1, I2 or E in hcp (R54) |  |
 
 ### Surface: Steps
 

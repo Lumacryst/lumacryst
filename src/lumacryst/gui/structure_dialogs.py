@@ -31,6 +31,7 @@ from lumacryst.pipeline.steps import (
     ConvertUnits,
     CoreShell,
     InsertCrack,
+    InsertStackingFault,
     MergeStructures,
     OrientCrystal,
     Rattle,
@@ -962,6 +963,70 @@ class CenterDialog(_StepDialog):
             vacuum=round(self.vacuum.value(), 3),
             axes=tuple(box.isChecked() for box in self.axes),
         )
+
+
+class StackingFaultDialog(_StepDialog):
+    """Put a stacking fault into the crystal by changing its stacking (R54)."""
+
+    def __init__(self, main):
+        super().__init__(main, "Stacking Fault")
+        from lumacryst.builders.planar_fault import FCC_KINDS, HCP_KINDS, LABELS, _lattice_of
+        from lumacryst.builders.stacking_fault import FaultError
+
+        self.kind = QComboBox()
+        self.lattice = None
+        s = self.structure
+        try:
+            self.lattice = _lattice_of(s.to_ase())[0] if s is not None and s.has_cell else None
+        except FaultError:
+            self.lattice = None
+        for key in HCP_KINDS if self.lattice == "hcp" else FCC_KINDS:
+            self.kind.addItem(LABELS[key], key)
+        self.hcp_layers = _int_spin(2, 1, 12)
+        self.hcp_layers.setToolTip("How many planes in hcp stacking. An odd number turns the "
+                                   "stacking round, so a periodic cell holds a second "
+                                   "boundary")  # fmt: skip
+        self.layers = _int_spin(12, 6, 120)
+        self.layers.setToolTip("The least number of close-packed planes in the cell")
+        self.position = _spin(0.0, 1.0, 0.5, 0.05, "", 2)
+        self.position.setToolTip("Where the fault sits, as a fraction of the height")
+        self.slab = QCheckBox("A slab with vacuum (one boundary, two surfaces)")
+        self.slab.setToolTip("Unticked: a periodic cell with no surface, c tilted so that "
+                             "the image carries on the stacking")  # fmt: skip
+        self.vacuum = _spin(0.0, 100.0, 15.0, 1.0, " Å", 1)
+        self.repeat = [_int_spin(1, 1, 40), _int_spin(1, 1, 40)]
+        self.form.addRow("Fault", self.kind)
+        self.form.addRow("Planes of hcp stacking", self.hcp_layers)
+        self.form.addRow("Planes in the cell", self.layers)
+        self.form.addRow("Fault at height", self.position)
+        self.form.addRow("", self.slab)
+        self.form.addRow("Vacuum", self.vacuum)
+        self.form.addRow("Repeat in the plane", _row(*self.repeat))
+        for w in (self.hcp_layers, self.layers, *self.repeat):
+            w.valueChanged.connect(self._update)
+        for w in (self.position, self.vacuum):
+            w.valueChanged.connect(self._update)
+        self.kind.currentIndexChanged.connect(self._update)
+        self.slab.toggled.connect(self._update)
+        self._update()
+
+    def step(self) -> InsertStackingFault:
+        return InsertStackingFault(
+            kind=self.kind.currentData() or "intrinsic", layers=self.layers.value(),
+            hcp_layers=self.hcp_layers.value(), position=self.position.value(),
+            slab=self.slab.isChecked(), vacuum=self.vacuum.value(),
+            repeat=(self.repeat[0].value(), self.repeat[1].value()),
+        )  # fmt: skip
+
+    def preview(self, step: InsertStackingFault) -> str:
+        self.hcp_layers.setEnabled(step.kind == "hcp")
+        self.vacuum.setEnabled(step.slab)
+        if self.lattice is None:
+            raise StepError("open an fcc crystal (the fault goes on {111}) or an hcp one "
+                            "(on the basal plane), of one element")  # fmt: skip
+        out = step.apply(self.main.data)
+        text = out.metadata.get("stacking_fault", step.describe())
+        return text.replace("\n", "<br>") + f"<br>{len(out.structure)} atoms."
 
 
 class OrientDialog(_StepDialog):

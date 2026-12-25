@@ -65,6 +65,22 @@ molecule in 2D and builds it in 3D.
 | **Build → Dislocation** | An edge, screw or mixed dislocation with its elastic field |
 | **Build → Polycrystal** | A box of randomly oriented grains |
 | **Build → Crack** | The displacement field of a crack tip at a stress intensity |
+| **Surface → Insert Stacking Fault** | A stacking fault put into the crystal by changing its stacking (below) |
+
+### Stacking faults
+
+**Surface → Insert Stacking Fault**, next to Surface → Stacking Faults, cuts the open crystal with its close-packed planes normal to z and changes their stacking. No dislocation is needed.
+
+- **In fcc**, on {111}: an intrinsic fault (…ABCA|BCA…, one plane missing), an extrinsic fault (…ABCACBCA…, one plane extra), a twin boundary, or a run of planes in hcp stacking.
+- **In hcp**, on the basal plane: I1 (…ABABCBCB…), I2 (…ABABCACA…) or E (…ABABCABAB…), with one, two and three fcc-like planes.
+
+The dialog shows the stacking it will build, bottom to top. The crystal must be of one element: for an alloy, build the fault in the pure crystal, then set the elements with SQS or Point Defects.
+
+**Periodic cell or slab.** In a periodic cell the top plane must be followed by the image of the bottom one, in the site the stacking calls for. So the cell's c vector is tilted sideways, as the tilted-cell method of Surface → Stacking Faults does. Every cell then holds exactly the fault you asked for, with no surface and nothing at the cell's edge. A hcp I1 or E cell may need one plane fewer than you asked for, and the dialog says so. A twin boundary, or an odd number of hcp planes in fcc, turns the stacking round; a periodic cell then holds a second boundary at its bottom, half a cell away. Tick **A slab with vacuum** for a single boundary between two surfaces.
+
+**The energy.** The fault energy per area is (E − N e<sub>bulk</sub>) / (n A): N atoms, e<sub>bulk</sub> the bulk energy per atom, n faults in the cell, A its cross-section. Before relaxing, the intrinsic fault's energy is the stable-fault minimum of the γ-line from Surface → Stacking Faults. Relax the atoms along z only, or the fault can slide away.
+
+**Checking it.** Analyze → Identify Structure with *fcc planar faults* names each fault in fcc. In hcp, count the fcc-like planes: one for I1, two for I2, three for E.
 
 ## Alloys
 

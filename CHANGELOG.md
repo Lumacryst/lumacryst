@@ -7,6 +7,16 @@ version is 0, a minor bump may change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- **Insert Stacking Fault** (R54, Surface → Energetics, next to Stacking Faults). A stacking fault put into a crystal by
+  changing its stacking, with no dislocation needed: an intrinsic or extrinsic fault,
+  a twin boundary or planes of hcp stacking in fcc, and I1, I2 or E in hcp. In a
+  periodic cell (c tilted so that the image carries on the stacking, as Surface →
+  Stacking Faults does) or a slab. Checked by the fcc planar-fault classifier naming
+  each fault, by counting fcc-like planes in hcp, and by the intrinsic fault's
+  energy against the stable fault of the γ-line.
+
 ### Fixed
 
 - **A slab from Cleave Slab made rectangular** (B27, Rectangular Cell or Orient
