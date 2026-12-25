@@ -17,6 +17,9 @@
   <code>pip install lumacryst</code>
 </p>
 
+> [!WARNING]
+> **Known issue in LumaCryst 0.1.1: Rectangular Cell and Orient Crystal can put atoms on top of each other.** Fixed in 0.1.2, due on 30 December 2026. [What is affected and what to do until then](#known-issue-in-lumacryst-011)
+
 ![The LumaCryst window: a copper polycrystal coloured grain by grain](https://raw.githubusercontent.com/Lumacryst/lumacryst/main/src/lumacryst/help/images/gallery/grains.png)
 
 LumaCryst is a desktop application for **crystallography, materials science and atomistic simulation**, on Windows, macOS and Linux. In one window you can:
@@ -27,6 +30,24 @@ LumaCryst is a desktop application for **crystallography, materials science and 
 - make **path-traced figures** for a paper or a cover.
 
 It stands on [ASE](https://wiki.fysik.dtu.dk/ase/), [pymatgen](https://pymatgen.org) and [spglib](https://spglib.readthedocs.io), and adds the window, the renderers and the analyses they lack. If you use VESTA, OVITO or VASPKIT, much of it will feel familiar, in one program.
+
+
+## Known issue in LumaCryst 0.1.1
+
+**Rectangular Cell and Orient Crystal can put atoms on top of each other, and can leave atoms out.** Fixed in **0.1.2, due on 30 December 2026**. Affected:
+
+- **Surface → Rectangular Cell on a slab made with Cleave Slab**, for any face whose first cell side does not already run along x: fcc (111), (311) and (210), for example. A Cu(111) slab came out with 11 atoms instead of 12, two of them in the same place.
+- **Build → Orient Crystal with "Turn a along x and b into the xy plane" ticked** (the default), whenever the new a is not along x. Copper turned to [1-10] [11-2] [111] had atoms 0.89 Å apart.
+
+Not affected: slabs from **Surface → Standard Surface**, made rectangular or not.
+
+Until 0.1.2:
+
+- For fcc (111), (100), (110), (211), bcc (110), (100), (111), hcp (0001), (10-10) and diamond (111), (100), build the slab with **Standard Surface** and then use Rectangular Cell.
+- For Orient Crystal on a bulk crystal, **untick "Turn a along x and b into the xy plane"**. The crystal is then right, only not turned.
+- For other faces cut with Cleave Slab, 0.1.1 has no safe way to make the cell rectangular. Please wait for 0.1.2.
+
+Structures already made this way in 0.1.1 should be built again. A project saved in 0.1.1 builds its structures correctly when it is opened in 0.1.2.
 
 ## See what it does
 

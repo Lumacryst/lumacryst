@@ -48,6 +48,12 @@ theme:
         name: Light
 extra:
   version: "0.1.1"
+  # A line shown above every page (HTML). Empty it when it no longer applies.
+  announce: >-
+    <b>Known issue in LumaCryst 0.1.1:</b> Rectangular Cell and Orient Crystal can put
+    atoms on top of each other. Fixed in 0.1.2, due on 30 December.
+    <a href="https://github.com/Lumacryst/lumacryst#known-issue-in-lumacryst-011">What is
+    affected and what to do until then</a>
   keywords: >-
     LumaCryst, crystal structure software, crystal structure visualization,
     crystallography software, materials science software, atomistic simulation,

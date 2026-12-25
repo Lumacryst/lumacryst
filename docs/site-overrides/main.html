@@ -4,6 +4,10 @@
     and twitter: tags to show a picture with a shared link. -#}
 {% extends "base.html" %}
 
+{% block announce %}
+  {%- if config.extra.announce %}{{ config.extra.announce }}{% endif %}
+{% endblock %}
+
 {% block htmltitle %}
   {%- if page and page.file.src_uri == "index.md" %}
   <title>LumaCryst – free crystal structure software: build, visualise and analyse materials</title>
