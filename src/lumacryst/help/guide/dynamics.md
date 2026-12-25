@@ -105,8 +105,8 @@ for one GPU. The tasks use GPUMD's own commands:
   every direction periodic;
 - the tensile and shear tests with `deform`, growing the box by the strain rate
   times the time step times its length every step. A tensile test needs an
-  orthogonal box (make one with **Surface → Rectangular Cell** or **Build → Orient
-  Crystal**).
+  orthogonal box: make one with **Surface → Rectangular Cell** or
+  **Build → Orient Crystal**.
 
 Held atoms are group 1 in `model.xyz` and are kept still with `fix` in every run;
 they count in GPUMD's temperature, which therefore reads a little low. Frames go
