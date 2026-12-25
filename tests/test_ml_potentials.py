@@ -177,7 +177,7 @@ def test_run_files(copper, tmp_path):
     with pytest.raises(mt.TrainingFilesError, match="does not know"):
         mt.lammps_run(copper, "nep", "nep.txt", ["Ni"])
     w = mt.write_run(copper, tmp_path, "gpumd", "nep.txt", job=JobSpec(gpus_per_node=1))
-    assert (tmp_path / "run.in").read_text().startswith("potential     nep.txt")
+    assert (tmp_path / "run.in").read_text().splitlines()[1] == "potential     nep.txt"
     assert "gpumd" in (tmp_path / "job.sh").read_text() and len(w.files) == 3
 
 

@@ -1887,6 +1887,7 @@
  "G(r) = 4πr·n₀·[g(r) − 1], what total scattering gives, with each pair weighted by how strongly it scatters. Load a measured G(r) to lay it over the calculated one: the scale is fitted and the residual R_w given.": "G(r) = 4πr·n₀·[g(r) − 1] — то, что даёт полное рассеяние; каждая пара взвешена по силе рассеяния. Загрузите измеренную G(r), чтобы наложить её на рассчитанную: масштаб подгоняется и выводится невязка R_w.",
  "G(r) as total scattering measures it, X-ray or neutron weighted, to lay over a measured one (H12)": "G(r), как её измеряет полное рассеяние, с рентгеновскими или нейтронными весами, для наложения на измеренную (H12)",
  "G(r) with the share of each pair": "G(r) с вкладом каждой пары",
+ "GPUMD runs the same tasks with a trained NEP model: it writes model.xyz and run.in, and needs an NVIDIA GPU": "GPUMD выполняет те же задачи с обученной моделью NEP: пишет model.xyz и run.in и требует GPU NVIDIA",
  "Gap, VBM and CBM": "Щель, VBM и CBM",
  "Generalised stacking-fault energies of a slip plane: inputs, a quick estimate, and the gamma line or surface from finished runs (R33)": "Обобщённые энергии дефектов упаковки плоскости скольжения: входные файлы, быстрая оценка и гамма-линия или гамма-поверхность по готовым расчётам (R33)",
  "Give boundary atoms to the neighbouring grain": "Отнести граничные атомы к соседнему зерну",

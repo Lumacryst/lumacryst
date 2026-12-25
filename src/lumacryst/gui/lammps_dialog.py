@@ -65,6 +65,10 @@ class LammpsInputsDialog(_BuilderDialog):
             value = saved.get(key, default)
             return value if isinstance(value, type(default)) else default
 
+        self.program = _combo({"lammps": "LAMMPS", "gpumd": "GPUMD (a NEP model, on a GPU)"},
+                              get("program", d.program))  # fmt: skip
+        self.program.setToolTip("GPUMD runs the same tasks with a trained NEP model: it "
+                                "writes model.xyz and run.in, and needs an NVIDIA GPU")  # fmt: skip
         self.task = _combo(li.TASKS, get("task", d.task))
         self.style = _combo(li.POTENTIALS, get("pair_style", d.pair_style))
         self.potential = QLineEdit(get("potential", ""))
@@ -129,6 +133,7 @@ class LammpsInputsDialog(_BuilderDialog):
             "strain_rate": self.strain_rate, "max_strain": self.max_strain,
         }  # fmt: skip
         f = self.form
+        f.addRow("Program", self.program)
         f.addRow("Task", self.task)
         f.addRow("Potential", self.style)
         f.addRow("Potential file", self.potential)
@@ -182,6 +187,7 @@ class LammpsInputsDialog(_BuilderDialog):
 
         self.task.currentIndexChanged.connect(self._update)
         self.style.currentIndexChanged.connect(self._update)
+        self.program.currentIndexChanged.connect(self._program_changed)
         for line in (self.potential, self.order, self.folder, self.walltime):
             line.textChanged.connect(self._update)
         self.custom.textChanged.connect(self._update)
@@ -196,6 +202,18 @@ class LammpsInputsDialog(_BuilderDialog):
         self.job_box.toggled.connect(self._update)
         self.job_box.toggled.connect(self._fold)
         self._fold(self.job_box.isChecked())
+        self._program_changed()  # sets the potential for GPUMD, then updates
+
+    def _program_changed(self, *_) -> None:
+        """GPUMD runs NEP models only: the potential follows the program."""
+        gpumd = self.program.currentData() == "gpumd"
+        if gpumd:
+            self.style.setCurrentIndex(max(0, self.style.findData("nep")))
+            if not self.potential.text().strip():
+                self.potential.setText("nep.txt")
+        self.style.setEnabled(not gpumd)
+        self.order.setEnabled(not gpumd)
+        self.command.setPlaceholderText("gpumd" if gpumd else "empty: lmp -in in.lammps")
         self._update()
 
     def _fold(self, open_: bool) -> None:
@@ -223,6 +241,7 @@ class LammpsInputsDialog(_BuilderDialog):
             dump_every=self.dump_every.value(), axis=self.axis.currentData(),
             plane=self.plane.currentData(), strain_rate=self.strain_rate.value() * 1e9,
             max_strain=self.max_strain.value(), sides_free=self.sides_free.isChecked(),
+            program=self.program.currentData(),
         )  # fmt: skip
 
     def job(self):
@@ -252,10 +271,17 @@ class LammpsInputsDialog(_BuilderDialog):
         if not self.folder.text().strip():
             self._show(False, "Choose a folder for the inputs")
             return
+        gpumd = self.program.currentData() == "gpumd"
         try:
             s = self.settings()
-            notes = li.check(self.atoms, s)
-            li.script(self.atoms, s)
+            if gpumd:
+                from lumacryst.io import gpumd_inputs as gi
+
+                notes = gi.check(self.atoms, s)
+                gi.script(self.atoms, s)
+            else:
+                notes = li.check(self.atoms, s)
+                li.script(self.atoms, s)
             if self.job_box.isChecked():
                 from lumacryst.io import jobscripts
 
@@ -264,11 +290,17 @@ class LammpsInputsDialog(_BuilderDialog):
             self._show(False, str(error))
             return
         eq, main = li.steps_of(s)
-        lines = [f"Writes {li.DATA_NAME} and {li.SCRIPT_NAME}"
-                 + (" and job.sh" if self.job_box.isChecked() else "") + "."]  # fmt: skip
+        files = "model.xyz and run.in" if gpumd else f"{li.DATA_NAME} and {li.SCRIPT_NAME}"
+        if gpumd and task in ("tensile", "shear"):
+            files = "model.xyz, run.in and make_curve.py"
+        lines = [f"Writes {files}"
+                 + (" and job.sh (one GPU)" if self.job_box.isChecked() and gpumd
+                    else " and job.sh" if self.job_box.isChecked() else "") + "."]  # fmt: skip
         if task in ("tensile", "shear"):
+            how = (f"make_curve.py turns thermo.out into {li.CURVE_NAME}" if gpumd
+                   else f"the curve goes to {li.CURVE_NAME}")  # fmt: skip
             lines.append(f"{eq:,} steps to equilibrate, then {main:,} steps of loading; "
-                         f"the curve goes to {li.CURVE_NAME} (strain, stress in GPa).")  # fmt: skip
+                         f"{how} (strain, stress in GPa).")  # fmt: skip
         elif main:
             lines.append(f"{main:,} steps.")
         lines += [n[0].upper() + n[1:] + "." for n in notes]

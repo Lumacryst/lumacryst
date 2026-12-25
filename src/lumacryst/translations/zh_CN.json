@@ -1887,6 +1887,7 @@
  "G(r) = 4πr·n₀·[g(r) − 1], what total scattering gives, with each pair weighted by how strongly it scatters. Load a measured G(r) to lay it over the calculated one: the scale is fitted and the residual R_w given.": "G(r) = 4πr·n₀·[g(r) − 1]，即全散射给出的量，每对原子按其散射强度加权。载入实测 G(r) 可叠加到计算结果上：自动拟合标度并给出残差 R_w。",
  "G(r) as total scattering measures it, X-ray or neutron weighted, to lay over a measured one (H12)": "全散射所测的 G(r)，按 X 射线或中子加权，可与实测曲线叠加 (H12)",
  "G(r) with the share of each pair": "G(r) 及各原子对的贡献",
+ "GPUMD runs the same tasks with a trained NEP model: it writes model.xyz and run.in, and needs an NVIDIA GPU": "GPUMD 用训练好的 NEP 模型运行同样的任务：写出 model.xyz 和 run.in，需要 NVIDIA GPU",
  "Gap, VBM and CBM": "带隙、VBM 和 CBM",
  "Generalised stacking-fault energies of a slip plane: inputs, a quick estimate, and the gamma line or surface from finished runs (R33)": "滑移面的广义层错能：输入文件、快速估算，以及由完成的计算得到的 γ 线或 γ 面 (R33)",
  "Give boundary atoms to the neighbouring grain": "将晶界原子归入相邻晶粒",

@@ -1890,6 +1890,7 @@
   "G(r) = 4πr·n₀·[g(r) − 1], what total scattering gives, with each pair weighted by how strongly it scatters. Load a measured G(r) to lay it over the calculated one: the scale is fitted and the residual R_w given.",
   "G(r) as total scattering measures it, X-ray or neutron weighted, to lay over a measured one (H12)",
   "G(r) with the share of each pair",
+  "GPUMD runs the same tasks with a trained NEP model: it writes model.xyz and run.in, and needs an NVIDIA GPU",
   "Gap, VBM and CBM",
   "Generalised stacking-fault energies of a slip plane: inputs, a quick estimate, and the gamma line or surface from finished runs (R33)",
   "Give boundary atoms to the neighbouring grain",

@@ -1887,6 +1887,7 @@
  "G(r) = 4πr·n₀·[g(r) − 1], what total scattering gives, with each pair weighted by how strongly it scatters. Load a measured G(r) to lay it over the calculated one: the scale is fitted and the residual R_w given.": "G(r) = 4πr·n₀·[g(r) − 1], 전산란이 주는 양으로, 각 쌍은 산란 세기에 따라 가중됩니다. 측정한 G(r)을 불러와 계산값 위에 겹쳐 보십시오: 스케일이 피팅되고 잔차 R_w가 표시됩니다.",
  "G(r) as total scattering measures it, X-ray or neutron weighted, to lay over a measured one (H12)": "전산란이 측정하는 G(r), X선 또는 중성자 가중, 측정값 위에 겹쳐 보기 위한 것 (H12)",
  "G(r) with the share of each pair": "각 쌍의 기여가 표시된 G(r)",
+ "GPUMD runs the same tasks with a trained NEP model: it writes model.xyz and run.in, and needs an NVIDIA GPU": "GPUMD는 학습된 NEP 모델로 같은 작업을 실행합니다: model.xyz와 run.in을 쓰며 NVIDIA GPU가 필요합니다",
  "Gap, VBM and CBM": "띠틈, VBM 및 CBM",
  "Generalised stacking-fault energies of a slip plane: inputs, a quick estimate, and the gamma line or surface from finished runs (R33)": "미끄럼면의 일반화 적층 결함 에너지: 입력 파일, 빠른 추정, 완료된 계산에서 얻은 감마 선 또는 면 (R33)",
  "Give boundary atoms to the neighbouring grain": "경계 원자를 이웃 결정립에 할당",

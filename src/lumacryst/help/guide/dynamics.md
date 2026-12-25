@@ -88,6 +88,38 @@ cells match ASE's EAM and Tersoff calculators. Copper relaxes to the potential's
 lattice constant, and the tensile and shear tests give its C11, C44 and Young's
 modulus to within 3 %.
 
+### GPUMD
+
+*From version 0.1.2.* Set **Program** to *GPUMD* to run the same tasks with a trained
+NEP model in GPUMD, which needs an NVIDIA GPU. The potential becomes the NEP model
+file (`nep.txt` unless you name another). The folder holds `model.xyz` (the
+structure, which LumaCryst also opens), `run.in`, and, if ticked, a `job.sh` asking
+for one GPU. The tasks use GPUMD's own commands:
+
+- minimisation with FIRE, and the box with it (hydrostatically for *Iso*), to zero
+  stress: GPUMD does not relax the box to another pressure;
+- NVT with a Nosé–Hoover chain (`nvt_nhc`) and NPT with stochastic cell rescaling
+  (`npt_scr`), coupled over 100 and 1000 steps; the barostat's elastic constants are
+  a rough 100 GPa, as GPUMD needs only their order of magnitude. *Iso* needs an
+  orthogonal box periodic in every direction, *Aniso* an orthogonal box, *Triclinic*
+  every direction periodic;
+- the tensile and shear tests with `deform`, growing the box by the strain rate
+  times the time step times its length every step. A tensile test needs an
+  orthogonal box (make one with **Surface → Rectangular Cell** or **Build → Orient
+  Crystal**).
+
+Held atoms are group 1 in `model.xyz` and are kept still with `fix` in every run;
+they count in GPUMD's temperature, which therefore reads a little low. Frames go
+to `movie.xyz` and the last structure to `final.xyz`. GPUMD writes pressures, not
+the curve, so a test also gets `make_curve.py`: run `python3 make_curve.py` in the
+folder after GPUMD finishes, and it writes `stress_strain.txt` from `thermo.out`,
+with the stress as minus the pressure, as in LAMMPS.
+
+Not run here, for want of a GPU. The inputs are checked against GPUMD's manual,
+against the LAMMPS inputs for the same task (steps, temperatures, couplings, rates)
+and for the files they write. Run one test in both programs with the same NEP model
+before relying on the GPUMD numbers; the sign of a shear curve especially.
+
 ## Radiation damage
 
 *From version 0.1.1.* Three tools prepare and read displacement cascades. The cascade itself is run

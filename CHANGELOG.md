@@ -32,11 +32,18 @@ version is 0, a minor bump may change behaviour.
   *Where*). The octahedral and tetrahedral voids between a slab's first and second
   layers, named by the surface site above them, on either face; an atom placed there
   sits in the void. Surface sites on the bottom face too.
+- **GPUMD runs** (R57, Dynamics → LAMMPS Inputs, *Program: GPUMD*). The same tasks
+  (minimisation, NVT, NPT, NVE, tensile and shear tests) for a trained NEP model in
+  GPUMD: `model.xyz`, `run.in`, `make_curve.py` for the stress-strain curve, and a job
+  script for one GPU. Checked against GPUMD's manual and the LAMMPS inputs; not yet
+  run with GPUMD.
 - **Per-atom properties in expressions.** A structure's numeric per-atom properties
   (`grain`, `phase`, …) can be used by name in selections and colour rules.
 
 ### Fixed
 
+- **Training Files' GPUMD run** (R02) used `dump_exyz`, which GPUMD no longer has; it
+  is now the NVT task of the GPUMD writer, with `dump_xyz`.
 - **Analyze → Dislocations missed interstitial Frank loops** (N08) wider than a few
   atoms: the plane in the middle of their extrinsic fault was taken for a grain of its
   own, so the loop read as a grain boundary. That plane now takes the orientation of

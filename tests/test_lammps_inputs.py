@@ -222,6 +222,16 @@ def test_the_window(tmp_path):
     assert saved["task"] == "tensile" and saved["write_job"] is True
     again = LammpsInputsDialog(structure, folder=tmp_path / "out")
     assert again.task.currentData() == "tensile" and again.job_box.isChecked()
+    # GPUMD (R57): the potential follows the program
+    again.program.setCurrentIndex(again.program.findData("gpumd"))
+    assert again.style.currentData() == "nep" and not again.style.isEnabled()
+    assert again.potential.text() and "make_curve.py" in again.preview.text()
+    assert "job.sh (one GPU)" in again.preview.text()
+    result = again.write()
+    names = {p.name for p in result.files}
+    assert {"model.xyz", "run.in", "make_curve.py", "job.sh"} <= names
+    job = (tmp_path / "out" / "job.sh").read_text()
+    assert "gpumd" in job and "--gpus-per-node=1" in job
     for d in (dlg, again):
         d.deleteLater()
 

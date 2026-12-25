@@ -122,6 +122,8 @@ class LammpsSettings:
     strain_rate: float = 1.0e9  # per second
     max_strain: float = 0.2
     sides_free: bool = True  # tensile: zero lateral stress; else the sides are held
+    #: "lammps", or "gpumd" for a NEP model in GPUMD (R57, io.gpumd_inputs)
+    program: str = "lammps"
     notes: list[str] = field(default_factory=list)
 
 
@@ -547,7 +549,14 @@ def data_text(atoms, order: list[str], velocities: bool) -> str:
 
 
 def write(atoms, folder, settings: LammpsSettings, job=None) -> LammpsInputs:
-    """Write the data file, the input script and (with a JobSpec) job.sh."""
+    """Write the data file, the input script and (with a JobSpec) job.sh; for GPUMD,
+    model.xyz and run.in (R57)."""
+    if settings.program == "gpumd":
+        from lumacryst.io import gpumd_inputs
+
+        return gpumd_inputs.write(atoms, folder, settings, job=job)
+    if settings.program != "lammps":
+        raise LammpsInputError(f"unknown program {settings.program!r}")
     notes = list(settings.notes) + check(atoms, settings)
     order = type_order(atoms, settings.elements)
     text = script(atoms, settings, order)

@@ -409,23 +409,20 @@ def lammps_run(atoms, kind: str, model: str, elements: list[str] | None = None,
 
 def gpumd_run(atoms, temperature: float = 300.0, steps: int = 10000,
               timestep_fs: float = 1.0) -> tuple[str, str]:  # fmt: skip
-    """(run.in, model.xyz) for an NVT run with nep.txt in GPUMD."""
-    cell = atoms.cell.array
-    lines = [str(len(atoms)),
-             'pbc="T T T" lattice="' + " ".join(f"{x:.10f}" for x in cell.ravel())
-             + '" properties=species:S:1:pos:R:3']  # fmt: skip
-    for symbol, r in zip(atoms.get_chemical_symbols(), atoms.positions, strict=True):
-        lines.append(f"{symbol} {r[0]:.10f} {r[1]:.10f} {r[2]:.10f}")
-    run = [
-        "potential     nep.txt",
-        f"velocity      {temperature:g}",
-        f"time_step     {timestep_fs:g}",
-        f"ensemble      nvt_ber {temperature:g} {temperature:g} 100",
-        "dump_thermo   100",
-        "dump_exyz     1000",
-        f"run           {steps}",
-    ]
-    return "\n".join(run) + "\n", "\n".join(lines) + "\n"
+    """(run.in, model.xyz) for an NVT run with nep.txt in GPUMD: the NVT task of the
+    GPUMD writer (R57), which replaced the run written here before (its dump_exyz is
+    no longer a GPUMD keyword)."""
+    from lumacryst.io import gpumd_inputs
+    from lumacryst.io.lammps_inputs import LammpsSettings
+
+    settings = LammpsSettings(task="nvt", pair_style="nep", potential="nep.txt",
+                              program="gpumd", temperature=float(temperature),
+                              timestep_fs=float(timestep_fs),
+                              run_time=int(steps) * float(timestep_fs) / 1000.0,
+                              dump_every=1000 * float(timestep_fs) / 1000.0,
+                              keep_velocities=False)  # fmt: skip
+    keep = False
+    return gpumd_inputs.script(atoms, settings), gpumd_inputs.model_text(atoms, keep)
 
 
 def write_run(atoms, folder, kind: str, model: str, elements=None, job=None,
