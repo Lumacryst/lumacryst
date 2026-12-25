@@ -9,10 +9,12 @@ from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
+    QComboBox,
     QDoubleSpinBox,
     QFormLayout,
     QHBoxLayout,
     QHeaderView,
+    QLineEdit,
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
@@ -101,6 +103,28 @@ class WulffWindow(QWidget):
         self.box = _spin(10.0, 400.0, 40.0, 5.0, " Å", 1)
         self.seed = QSpinBox()
         self.seed.setRange(0, 1_000_000)
+        # a second phase (R55)
+        self.two_phases = QCheckBox("Two phases")
+        self.two_phases.setToolTip("Share the grains between the open crystal and a second "
+                                   "crystal, by volume")  # fmt: skip
+        self.phase_name = QLineEdit("Fe")
+        self.phase_structure = QComboBox()
+        for name in ("bcc", "fcc", "hcp", "diamond", "sc", "rocksalt", "cesiumchloride"):
+            self.phase_structure.addItem(name, name)
+        self.phase_a = _spin(1.0, 20.0, 2.866, 0.01, " Å", 3)
+        self.phase_fraction = _spin(1.0, 99.0, 40.0, 5.0, " %", 0)
+        self.phase_fraction.setToolTip("The volume the second phase fills; the open crystal "
+                                       "fills the rest")  # fmt: skip
+        self.relationship = QComboBox()
+        from lumacryst.builders.polycrystal import RELATIONSHIP_NAMES
+
+        for key, label in RELATIONSHIP_NAMES.items():
+            self.relationship.addItem(label, key)
+        self.relationship.setToolTip(
+            "Random orientations, or each bcc grain at the Kurdjumov–Sachs or "
+            "Nishiyama–Wassermann relationship to its nearest fcc grain (one phase fcc, "
+            "the other bcc)")  # fmt: skip
+        self.two_phases.toggled.connect(self._sync_phases)
         carve = QPushButton("Carve the nanocrystal")
         carve.clicked.connect(lambda: self.carve())
         grow = QPushButton("Build a polycrystal")
@@ -118,6 +142,13 @@ class WulffWindow(QWidget):
         form.addRow("Polycrystal grains", self.grains)
         form.addRow("Polycrystal box", self.box)
         form.addRow("Random seed", self.seed)
+        form.addRow("", self.two_phases)
+        form.addRow("Second phase", self.phase_name)
+        form.addRow("Its crystal", self.phase_structure)
+        form.addRow("Its a", self.phase_a)
+        form.addRow("Its volume", self.phase_fraction)
+        form.addRow("Orientations", self.relationship)
+        self._sync_phases()
 
         self.figure = Figure(figsize=(4.6, 4.6), dpi=100)
         self.canvas = FigureCanvasQTAgg(self.figure)
@@ -241,12 +272,25 @@ class WulffWindow(QWidget):
 
         return self._start(work, CarveNanocrystal(**params), "Carving the nanocrystal")
 
+    def _sync_phases(self, *_) -> None:
+        on = self.two_phases.isChecked()
+        for widget in (self.phase_name, self.phase_structure, self.phase_a,
+                       self.phase_fraction, self.relationship):  # fmt: skip
+            widget.setEnabled(on)
+
     def polycrystal_params(self) -> dict:
-        return {
+        params = {
             "size": round(float(self.box.value()), 3),
             "grains": int(self.grains.value()),
             "seed": int(self.seed.value()),
         }
+        if self.two_phases.isChecked():
+            params["phases"] = ((self.phase_name.text().strip() or "Fe",
+                                 self.phase_structure.currentData(),
+                                 round(float(self.phase_a.value()), 4),
+                                 round(float(self.phase_fraction.value()) / 100, 4)),)  # fmt: skip
+            params["relationship"] = self.relationship.currentData()
+        return params
 
     def grow(self) -> bool:
         """Build the polycrystal in the background, grain by grain with a progress
@@ -260,7 +304,16 @@ class WulffWindow(QWidget):
         structure = self.structure
 
         def work(report):
-            polycrystal(structure, progress=report, **params)
+            if params.get("phases"):
+                from lumacryst.builders.polycrystal import phase_polycrystal
+
+                phase_polycrystal(structure, phases=[((n, k, a), f) for n, k, a, f in
+                                                     params["phases"]],
+                                  size=params["size"], grains=params["grains"],
+                                  seed=params["seed"], relationship=params["relationship"],
+                                  progress=report)  # fmt: skip
+            else:
+                polycrystal(structure, progress=report, **params)
 
         return self._start(work, BuildPolycrystal(**params), "Building the polycrystal")
 
@@ -328,9 +381,9 @@ class WulffWindow(QWidget):
 def _spin(low, high, value, step=1.0, suffix="", decimals=2) -> QDoubleSpinBox:
     box = QDoubleSpinBox()
     box.setRange(low, high)
+    box.setDecimals(decimals)  # before the value, or the value is rounded to two places
     box.setValue(value)
     box.setSingleStep(step)
-    box.setDecimals(decimals)
     if suffix:
         box.setSuffix(suffix)
     return box

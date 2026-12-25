@@ -83,6 +83,28 @@ def variables(structure: Structure) -> dict[str, np.ndarray]:
     if structure.has_cell:
         frac = np.linalg.solve(structure.cell.T, pos.T).T
         out.update(a=frac[:, 0], b=frac[:, 1], c=frac[:, 2])
+    out.update(atom_properties(structure, taken=set(out) | RESERVED))
+    return out
+
+
+#: Names the expressions give a meaning of their own; a property may not hide them.
+RESERVED = {"layer", "cn", "structure", "True", "False"}
+
+
+def atom_properties(structure: Structure, taken=frozenset()) -> dict[str, np.ndarray]:
+    """The structure's numeric per-atom properties whose names can be written in an
+    expression: ``grain`` and ``phase`` of a polycrystal (B26, R55), charges, …"""
+    out = {}
+    n = len(structure)
+    for name in getattr(structure, "property_names", ()):
+        if not name.isidentifier() or name in taken:
+            continue
+        try:
+            values = np.asarray(structure.get_property(name))
+        except Exception:
+            continue
+        if values.shape == (n,) and np.issubdtype(values.dtype, np.number):
+            out[name] = values
     return out
 
 
@@ -157,8 +179,11 @@ def evaluate(expression: str, structure: Structure, extra: dict | None = None) -
                 return node.id == "True"
             hint = "" if "structure" in names else (
                 " (structure needs a structure identification: Analyze → Identify)")  # fmt: skip
-            raise SelectionError(f"unknown name {node.id!r}; use x, y, z, a, b, c, element, Z, "
-                                 f"index, layer, cn, fixed, r or structure{hint}")  # fmt: skip
+            own = sorted(k for k in atom_properties(structure, taken=RESERVED) if k in names)
+            more = f", or this structure's {', '.join(own)}" if own else ""
+            raise SelectionError(
+                f"unknown name {node.id!r}; use x, y, z, a, b, c, element, Z, index, layer, "
+                f"cn, fixed, r or structure{more}{hint}")  # fmt: skip
         if isinstance(node, ast.BoolOp):
             values = [np.asarray(ev(v), bool) for v in node.values]
             fn = np.logical_and if isinstance(node.op, ast.And) else np.logical_or

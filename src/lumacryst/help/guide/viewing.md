@@ -56,6 +56,11 @@ so the panels of one figure come out alike. Make one with the *Colour These…* 
 reorder; the Atoms column counts the matches). A later rule wins over an earlier one,
 and the legend counts each atom once, under the last rule that took it.
 
+A structure's own numeric per-atom properties can be used by name too. A polycrystal
+has `grain` (the grain each atom belongs to) and, with two phases, `phase` (0 for the
+open crystal, 1 for the second), so `phase == 1` selects or colours the second phase.
+An unknown name's message lists the properties the structure has.
+
 After **Analyze → Identify**, the name `structure` in an expression is the label each
 atom was given (`bcc`, `fcc`, `hcp`, `other` ...; capitals do not matter). To show
 solute segregation to grain boundaries as in a PTM figure:

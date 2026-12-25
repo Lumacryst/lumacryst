@@ -302,6 +302,198 @@ def polycrystal(structure, size: float = 40.0, grains: int = 8, seed: int = 0,
     return atoms, report
 
 
+# ------------------------------------------------------------------ R55: phases
+#: Orientation relationships between fcc and bcc grains: the fcc plane and direction
+#: that lie parallel to the bcc plane and direction (Kurdjumov and Sachs, Z. Phys. 64,
+#: 325 (1930); Nishiyama, Sci. Rep. Tohoku Univ. 23, 637 (1934); Wassermann, Arch.
+#: Eisenhüttenwes. 6, 347 (1933)).
+RELATIONSHIPS = {
+    "KS": (((1, 1, 1), (-1, 0, 1)), ((0, 1, 1), (-1, -1, 1))),  # {111}∥{110}, <110>∥<111>
+    "NW": (((1, 1, 1), (1, 1, -2)), ((0, 1, 1), (0, 1, -1))),  # {111}∥{110}, <112>∥<110>
+}
+RELATIONSHIP_NAMES = {"random": "Random", "KS": "Kurdjumov–Sachs", "NW": "Nishiyama–Wassermann"}
+
+
+@dataclass
+class PhaseReport:
+    """What a multi-phase polycrystal holds."""
+
+    names: list[str]
+    asked: list[float]  # volume fractions asked for
+    got: list[float]  # volume fractions of the grains given to each phase
+    grains: list[int]  # grains of each phase
+    relationship: str
+    parents: dict[int, int] = field(default_factory=dict)  # grain -> fcc neighbour
+    base: PolycrystalReport | None = None
+
+    def summary(self) -> str:
+        parts = [f"{name} {100 * g:.0f} % ({n} grains, {100 * a:.0f} % asked)"
+                 for name, a, g, n in zip(self.names, self.asked, self.got, self.grains,
+                                          strict=True)]  # fmt: skip
+        text = "Phases: " + ", ".join(parts)
+        if self.relationship != "random":
+            text += f"; {RELATIONSHIP_NAMES[self.relationship]} to an fcc neighbour"
+        if self.base is not None:
+            text += f". {self.base.summary()}"
+        return text
+
+
+def _cubic_kind(crystal) -> str | None:
+    """ "fcc" or "bcc" (space groups 225, 229 with one atom per primitive cell)."""
+    import warnings
+
+    import spglib
+
+    cell = (np.asarray(crystal.cell, float), crystal.get_scaled_positions(), crystal.numbers)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        data = spglib.get_symmetry_dataset(cell, symprec=1e-3)
+        primitive = spglib.find_primitive(cell, symprec=1e-3)
+    if data is None or primitive is None or len(primitive[1]) != 1:
+        return None
+    return {225: "fcc", 229: "bcc"}.get(int(data.number))
+
+
+def _to_cubic_axes(crystal) -> np.ndarray:
+    """The rotation taking the crystal's own Cartesian frame to its standard cubic
+    axes (spglib's, so that [1 0 0] there is a cube edge)."""
+    import warnings
+
+    import spglib
+
+    cell = (np.asarray(crystal.cell, float), crystal.get_scaled_positions(), crystal.numbers)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        data = spglib.get_symmetry_dataset(cell, symprec=1e-3)
+    return np.asarray(data.std_rotation_matrix, float)
+
+
+def _frame(plane, direction) -> np.ndarray:
+    n = np.asarray(plane, float) / np.linalg.norm(plane)
+    d = np.asarray(direction, float) / np.linalg.norm(direction)
+    return np.column_stack([n, d, np.cross(n, d)])
+
+
+def _cubic_symmetry() -> np.ndarray:
+    """The 24 proper rotations of the cube."""
+    from itertools import permutations, product
+
+    out = []
+    for order in permutations(range(3)):
+        for signs in product((1, -1), repeat=3):
+            m = np.zeros((3, 3))
+            for row, (col, sign) in enumerate(zip(order, signs, strict=True)):
+                m[row, col] = sign
+            if np.linalg.det(m) > 0:
+                out.append(m)
+    return np.asarray(out)
+
+
+def phase_polycrystal(structure, phases=(), fraction: float | None = None, size: float = 40.0,
+                      grains: int = 8, seed: int = 0, relationship: str = "random",
+                      merge: float | None = None, box=None, progress=None):  # fmt: skip
+    """A polycrystal whose grains are shared among phases by volume (R55).
+
+    ``structure`` is the first phase; ``phases`` the others, each (crystal, volume
+    fraction), the crystal an ASE Atoms or a spec (name, crystal structure, a). The
+    first phase takes what is left (or ``fraction``). Grains are given to phases,
+    largest first, by whichever phase is furthest short of its share. With
+    ``relationship`` "KS" or "NW", each bcc grain takes that orientation relationship
+    to its nearest fcc grain, as one of its variants at random; otherwise every grain
+    is turned at random. Atoms too close at the boundaries are merged as in
+    :func:`polycrystal`, and each atom's phase (0, 1, …) is kept as the array "phase".
+    Returns (atoms, PhaseReport)."""
+    from scipy.spatial import cKDTree
+
+    from lumacryst.builders.crystals import BuildError, build_bulk
+
+    first = structure.to_ase() if hasattr(structure, "to_ase") else structure
+    crystals, asked = [first], []
+    for spec, share in phases:
+        if isinstance(spec, (tuple, list)):
+            name, kind, a = spec[:3]
+            try:
+                spec = build_bulk(str(name), str(kind), a=float(a) if a else None, cubic=True)
+            except BuildError as error:
+                raise PolycrystalError(str(error)) from error
+        crystals.append(spec.to_ase() if hasattr(spec, "to_ase") else spec)
+        asked.append(float(share))
+    if not asked:
+        raise PolycrystalError("give at least one more phase, with its volume fraction")
+    rest = 1.0 - sum(asked) if fraction is None else float(fraction)
+    asked = [rest, *asked]
+    if min(asked) <= 0 or abs(sum(asked) - 1) > 1e-6:
+        raise PolycrystalError("the volume fractions must be positive and add up to one")
+    if grains < len(crystals):
+        raise PolycrystalError("give at least one grain per phase")
+    if relationship not in RELATIONSHIP_NAMES:
+        raise PolycrystalError(f"unknown orientation relationship {relationship!r}")
+    kinds = [_cubic_kind(c) for c in crystals]
+    if relationship != "random" and not ({"fcc", "bcc"} <= set(kinds)):
+        raise PolycrystalError("an orientation relationship needs an fcc phase and a bcc phase")
+    sides = np.full(3, float(size)) if box is None else np.asarray(box, float).reshape(3)
+    generator = np.random.default_rng(int(seed))
+    seeds = generator.random((int(grains), 3)) * sides
+    # each grain's volume, from points scattered through the box and given to the
+    # nearest seed among the periodic images
+    shifts = np.array([[i, j, k] for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1)])
+    images = (seeds[None, :, :] + shifts[:, None, :] * sides[None, None, :]).reshape(-1, 3)
+    probes = generator.random((60_000, 3)) * sides
+    owner = cKDTree(images).query(probes)[1] % int(grains)
+    volumes = np.bincount(owner, minlength=int(grains)) / len(probes)
+    phase_of = np.full(int(grains), -1)
+    have = np.zeros(len(crystals))
+    for p in range(len(crystals)):  # one grain each first, the largest to the largest share
+        free = [g for g in np.argsort(-volumes) if phase_of[g] < 0]
+        target = int(np.argsort(-np.asarray(asked))[p])
+        phase_of[free[0]] = target
+        have[target] += volumes[free[0]]
+    for g in np.argsort(-volumes):
+        if phase_of[g] >= 0:
+            continue
+        p = int(np.argmax(np.asarray(asked) - have))
+        phase_of[g] = p
+        have[p] += volumes[g]
+    rotations = [_random_rotation(generator) for _ in range(int(grains))]
+    parents: dict[int, int] = {}
+    if relationship != "random":
+        fcc = kinds.index("fcc")
+        bcc = kinds.index("bcc")
+        (n_f, d_f), (n_b, d_b) = RELATIONSHIPS[relationship]
+        axes_f, axes_b = _to_cubic_axes(crystals[fcc]), _to_cubic_axes(crystals[bcc])
+        # crystal-frame vectors of each phase: the standard cubic directions turned back
+        frame_f = axes_f.T @ _frame(n_f, d_f)
+        frame_b = axes_b.T @ _frame(n_b, d_b)
+        symmetry = _cubic_symmetry()
+        parent_seeds = [g for g in range(int(grains)) if phase_of[g] == fcc]
+        tree = cKDTree(np.vstack([seeds[parent_seeds] + s * sides for s in shifts]))
+        for g in range(int(grains)):
+            if phase_of[g] != bcc:
+                continue
+            parent = parent_seeds[tree.query(seeds[g])[1] % len(parent_seeds)]
+            variant = symmetry[generator.integers(len(symmetry))]
+            # lab = R_f · (axes_f^T · variant · axes_f) · frame_f · frame_b^T
+            turn = axes_f.T @ variant @ axes_f
+            rotations[g] = rotations[parent] @ turn @ frame_f @ frame_b.T
+            parents[g] = parent
+    sources = [crystals[phase_of[g]] for g in range(int(grains))]
+    atoms, base = polycrystal(first, grains=int(grains), seed=int(seed), rotations=rotations,
+                              merge=merge, box=sides, seeds=seeds, sources=sources,
+                              progress=progress)  # fmt: skip
+    grain = atoms.get_array("grain")
+    atoms.set_array("phase", phase_of[grain].astype(np.int32))
+    got = [float(volumes[phase_of == p].sum()) for p in range(len(crystals))]
+    names = [c.get_chemical_formula("metal", empirical=True) + (f" ({k})" if k else "")
+             for c, k in zip(crystals, kinds, strict=True)]  # fmt: skip
+    report = PhaseReport(names, asked, got, [int((phase_of == p).sum())
+                                             for p in range(len(crystals))],
+                         relationship, parents, base)  # fmt: skip
+    if max(abs(a - g) for a, g in zip(asked, got, strict=True)) > 0.1:
+        base.warnings.append("With this few grains the phases come out far from the "
+                             "fractions asked for: ask for more grains")  # fmt: skip
+    return atoms, report
+
+
 AXES = {"x": 0, "y": 1, "z": 2}
 
 
