@@ -1657,6 +1657,31 @@ def test_the_wire_dialog_opens_on_its_own_kind_with_the_open_crystal(window, tmp
     assert LowDimensionalDialog(window, kind="wire").wire_symbol.text() == "Si"
 
 
+def test_multiwalled_tubes_from_the_nanotube_page(window):
+    """R52: walls chosen at a spacing, or typed, from the Nanotube page."""
+    from lumacryst.gui.builder_dialogs import LowDimensionalDialog
+
+    dlg = LowDimensionalDialog(window, kind="tube")
+    assert not dlg.wall_spacing.isEnabled() and not dlg.wall_list.isEnabled()
+    dlg.n.setValue(5)
+    dlg.m.setValue(5)
+    dlg.walls.setValue(3)
+    assert dlg.wall_spacing.isEnabled() and dlg.wall_spacing.value() == pytest.approx(3.4)
+    assert "(5,5) @ (10,10) @ (15,15)" in dlg.preview.text()
+    assert dlg.params()["kind"] == "walls"
+    dlg.symbol.setText("Si")
+    assert dlg.wall_spacing.value() == pytest.approx(3.3)
+    dlg.symbol.setText("C")
+    dlg.wall_mode.setCurrentIndex(dlg.wall_mode.findData("typed"))
+    dlg.wall_list.setText("10 0, 10 10")
+    assert "strain" in dlg.preview.text() and dlg.wall_list.isEnabled()
+    dlg.wall_list.setText("10 10, 5 5")
+    assert "inside out" in dlg.preview.text()
+    dlg.wall_list.setText("6 6, 11 11")
+    assert window.build_new("lowdim", **dlg.params())
+    assert len(window.data.structure) == 2 * (24 + 44)
+
+
 def test_a_status_message_is_not_written_over_the_structure_line(window):
     """Since the relax progress box was added to the status bar, a message (an
     example's description, a note) was drawn on top of the structure's line: two
