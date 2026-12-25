@@ -124,3 +124,23 @@ def test_symmetry_and_dislocation_windows(window, tmp_path):
     window.dislocation_dialog(dialog=dlg)
     assert len(window.data.structure) > n_before
     assert "dislocation" in window.data.metadata
+    window.undo()
+
+    # a loop from the same dialog (R53)
+    from lumacryst.pipeline.steps import InsertLoop, Supercell
+
+    assert window.apply_step(Supercell((8, 8, 8)))
+    dlg = DislocationDialog(window.data.structure, window)
+    assert not dlg.loop_radius.isVisible() or not dlg.isVisible()
+    dlg.what.setCurrentIndex(dlg.what.findData("loop"))
+    assert dlg.form.labelForField(dlg.line).isHidden()
+    assert not dlg.form.labelForField(dlg.loop_radius).isHidden()
+    dlg.loop_radius.setValue(7.0)
+    assert "Frank loop" in dlg.preview.text() and "intrinsic" in dlg.preview.text()
+    dlg.loop_kind.setCurrentIndex(1)
+    assert "extrinsic" in dlg.preview.text()
+    assert isinstance(dlg.step(), InsertLoop)
+    n_before = len(window.data.structure)
+    window.dislocation_dialog(dialog=dlg)
+    assert len(window.data.structure) > n_before
+    assert "Interstitial Frank loop" in window.data.metadata["dislocation"]

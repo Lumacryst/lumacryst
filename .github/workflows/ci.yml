@@ -121,6 +121,8 @@ jobs:
         run: python validation/planar_faults.py
       - name: Stacking faults put into fcc and hcp crystals, against N02, PTM and the R33 gamma line
         run: python validation/stacking_sequence.py
+      - name: Frank and prismatic dislocation loops, by dislocation analysis and fault naming, before and after EMT relaxation
+        run: python validation/dislocation_loops.py
       - name: Hydrogen electrode, Pourbaix, volcano, G(r), EXAFS shells and infrared vs closed forms
         run: python validation/electrochem_spectra.py
       - name: Crack-tip fields vs textbook stresses, and stress vs closed forms and EMT
