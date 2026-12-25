@@ -88,6 +88,9 @@ NAMES["diamond"] = NAMES["fcc"]
 #: Nearest-neighbour distance in units of the cubic lattice constant.
 _NEAREST = {"fcc": 1.0 / np.sqrt(2.0), "bcc": np.sqrt(3.0) / 2.0, "hcp": 1.0,
             "diamond": np.sqrt(3.0) / 4.0}  # fmt: skip
+#: Second-neighbour distance over the nearest-neighbour distance.
+_SECOND = {"fcc": np.sqrt(2.0), "bcc": 2.0 / np.sqrt(3.0), "hcp": np.sqrt(2.0),
+           "diamond": np.sqrt(8.0 / 3.0)}  # fmt: skip
 
 
 class DislocationError(ValueError):
@@ -639,10 +642,25 @@ def find_dislocations(
                 "the one perfect dislocation it adds up to."
             )
         )
+    seeds = good
+    if fault_kind and partials and n_fault:
+        # A plane with faulted planes on both sides (the middle plane of an extrinsic
+        # fault, inside an interstitial Frank loop) is fcc in the twinned orientation:
+        # left as a grain of its own, the edge of the fault would read as a grain
+        # boundary and its partial would go unseen. Such atoms take the orientation of
+        # the crystal round them, as core atoms do.
+        from lumacryst.core.neighbors import neighbor_list
+
+        d_first = _nearest_distance(atoms, good, lattice)
+        i, j = neighbor_list("ij", atoms, d_first * (1 + _SECOND.get(lattice, 1.2)) / 2)
+        faulted_neighbours = np.bincount(i[faulted[j]], minlength=n)
+        sandwiched = good & (faulted_neighbours >= 6)
+        if sandwiched.any():
+            seeds = good & ~sandwiched
     hexagonal = lattice == "hcp"
     sym = grains._hexagonal_quaternions() if hexagonal else grains._cubic_quaternions()
     try:
-        seg = grains.segment(atoms, report.orientation, good, threshold=threshold,
+        seg = grains.segment(atoms, report.orientation, seeds, threshold=threshold,
                              min_size=min_grain, adopt=False, symmetry=sym)  # fmt: skip
     except grains.GrainError as e:
         raise DislocationError(str(e)) from e

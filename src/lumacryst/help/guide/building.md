@@ -62,10 +62,21 @@ molecule in 2D and builds it in 3D.
 | **Build → Point Defects** | Vacancies, substitutions and interstitials in a supercell, by symmetry-distinct site |
 | **Build → Interstitials** | Interstitials placed by hand with a live preview of every site |
 | **Build → Grain Boundary** | Coincidence-site-lattice tilt and twist boundaries, chosen by Σ. For two grains at any angle you type, see **Build → Bicrystal** below |
-| **Build → Dislocation** | An edge, screw or mixed dislocation with its elastic field |
+| **Build → Dislocation** | An edge, screw or mixed dislocation with its elastic field, or a prismatic loop (below) |
 | **Build → Polycrystal** | A box of randomly oriented grains |
 | **Build → Crack** | The displacement field of a crack tip at a stress intensity |
 | **Surface → Insert Stacking Fault** | A stacking fault put into the crystal by changing its stacking (below) |
+
+### Dislocation loops
+
+**Build → Dislocation**, with *Build* set to *Loop*, puts a prismatic loop into the open crystal. Open a perfect supercell several loop radii across, e.g. 12 × 12 × 12 cubic cells. You choose whether planes are taken out (a vacancy loop) or put in (an interstitial loop), the loop's plane, its radius and its centre.
+
+- **fcc: Frank loops**, on a {111} plane. One disc of a {111} plane is taken out or put in, so the loop is a Frank partial, b = ⅓<111>, around a stacking fault: intrinsic for a vacancy loop, extrinsic for an interstitial loop. The extra plane goes into the third site, the only one that keeps the stacking close-packed.
+- **bcc: perfect prismatic loops**, ½<111> on (1 1 1) and <100> on (1 0 0). Here b is a lattice vector, so three {111} planes or two {100} planes are taken out or put in. The crystal either side meets in register, with no fault left.
+
+The planes round the disc move by the loop's Volterra field: the solid angle the loop subtends at each atom times b / 4π. That closes the gap, or opens it, by exactly one Burgers vector inside the disc and lets it fade away outside. **Relax the loop with a potential before analysing it**: atoms at the rim start near their places, not at them.
+
+**Checking it.** Analyze → Dislocations finds a relaxed interstitial Frank loop as one closed ⅓<111> loop, and a bcc loop as one closed ½<111> or <100> loop, about 2πr long. It describes a vacancy Frank loop's rim as Frank, Shockley and stair-rod segments side by side, because a Frank vector is the sum of the other two. Analyze → Identify Structure with *fcc planar faults* shows the fault inside a Frank loop.
 
 ### Stacking faults
 

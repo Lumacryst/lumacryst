@@ -266,6 +266,23 @@ class DislocationDialog(_BuilderDialog):
             for box, value in ((self.c11, c11), (self.c12, c12), (self.c44, c44)):
                 box.setValue(value)
             self.elastic.setCurrentIndex(1)
+        self.what = QComboBox()
+        self.what.addItem("Straight dislocation", "line")
+        self.what.addItem("Loop (a disc of planes out or in)", "loop")
+        self.loop_kind = QComboBox()
+        self.loop_kind.addItem("Vacancy loop (planes taken out)", "vacancy")
+        self.loop_kind.addItem("Interstitial loop (planes put in)", "interstitial")
+        self.loop_plane = QLineEdit("1 1 1")
+        self.loop_plane.setToolTip("fcc: a {111} plane (Frank loop, b = ⅓<111>). bcc: (1 1 1) "
+                                   "for ½<111> or (1 0 0) for <100>")  # fmt: skip
+        self.loop_radius = _spin(2.0, 200.0, 10.0, 1.0, " Å", 1)
+        self.loop_centre = QLineEdit("0.5 0.5 0.5")
+        self.loop_centre.setToolTip("The loop's centre in fractions of the cell vectors")
+        self.form.addRow("Build", self.what)
+        self.form.addRow("Loop", self.loop_kind)
+        self.form.addRow("Loop plane (hkl)", self.loop_plane)
+        self.form.addRow("Loop radius", self.loop_radius)
+        self.form.addRow("Loop centre", self.loop_centre)
         self.form.addRow("Preset", self.preset)
         self.form.addRow("Line direction [uvw]", self.line)
         self.form.addRow("Glide plane (hkl)", self.plane)
@@ -280,6 +297,11 @@ class DislocationDialog(_BuilderDialog):
         self.form.addRow("C44", self.c44)
         self.preset.currentIndexChanged.connect(self._preset)
         self.elastic.currentIndexChanged.connect(self._retune)
+        self.what.currentIndexChanged.connect(self._retune)
+        self.loop_kind.currentIndexChanged.connect(self._update)
+        for w in (self.loop_plane, self.loop_centre):
+            w.textChanged.connect(self._update)
+        self.loop_radius.valueChanged.connect(self._update)
         for w in (self.line, self.plane, self.burgers):
             w.textChanged.connect(self._update)
         for w in (self.radius, self.length, self.shell, self.nu, self.c11, self.c12, self.c44):
@@ -301,8 +323,30 @@ class DislocationDialog(_BuilderDialog):
 
     def _retune(self, *_) -> None:
         cubic = self.elastic.currentData() == "cubic"
-        for widget, used in ((self.nu, not cubic), (self.c11, cubic), (self.c12, cubic),
-                             (self.c44, cubic)):  # fmt: skip
+        loop = self.what.currentData() == "loop"
+        line = not loop
+        rows = [
+            (self.nu, line and not cubic),
+            (self.c11, line and cubic),
+            (self.c12, line and cubic),
+            (self.c44, line and cubic),
+        ]
+        rows += [
+            (w, line)
+            for w in (
+                self.preset,
+                self.line,
+                self.plane,
+                self.burgers,
+                self.radius,
+                self.length,
+                self.shell,
+                self.elastic,
+            )
+        ]
+        rows += [(w, loop) for w in (self.loop_kind, self.loop_plane, self.loop_radius,
+                                     self.loop_centre)]  # fmt: skip
+        for widget, used in rows:
             widget.setVisible(used)
             label = self.form.labelForField(widget)
             if label is not None:
@@ -315,6 +359,22 @@ class DislocationDialog(_BuilderDialog):
         if len(parts) != 3:
             raise ValueError("give three numbers")
         return tuple(kind(float(p)) if kind is int else kind(p) for p in parts)
+
+    def step(self):
+        """The step this dialog builds: a straight dislocation or a loop."""
+        from lumacryst.pipeline.steps import InsertDislocation, InsertLoop
+
+        if self.what.currentData() == "loop":
+            return InsertLoop(**self.loop_params())
+        return InsertDislocation(**self.params())
+
+    def loop_params(self) -> dict:
+        return {
+            "plane": self._triple(self.loop_plane.text(), int),
+            "radius": round(self.loop_radius.value(), 4),
+            "kind": self.loop_kind.currentData(),
+            "centre": self._triple(self.loop_centre.text()),
+        }
 
     def params(self) -> dict:
         cubic = ()
@@ -335,6 +395,19 @@ class DislocationDialog(_BuilderDialog):
         from lumacryst.builders.crystals import BuildError
         from lumacryst.builders.dislocation import build_dislocation
 
+        if self.what.currentData() == "loop":
+            from lumacryst.builders.dislocation_loop import build_loop
+
+            try:
+                p = self.loop_params()
+                out, report = build_loop(self.structure.to_ase(), p["plane"], p["radius"],
+                                         p["kind"], p["centre"])  # fmt: skip
+            except (BuildError, ValueError) as error:
+                self._show(False, str(error))
+                return
+            self._show(True, "<br>".join([report.summary(), *report.notes]))
+            self.show_structure(out)
+            return
         try:
             p = self.params()
             out, report = build_dislocation(

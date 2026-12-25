@@ -664,6 +664,50 @@ class InsertDislocation(Step):
 
 @register_step
 @dataclass(frozen=True)
+class InsertLoop(Step):
+    """A prismatic dislocation loop: a disc of planes taken out or put in; Frank loops
+    in fcc, ½<111> and <100> loops in bcc (R53)."""
+
+    type_name: ClassVar[str] = "dislocation_loop"
+    plane: tuple[int, int, int] = (1, 1, 1)
+    radius: float = 10.0
+    kind: str = "vacancy"
+    centre: tuple[float, float, float] = (0.5, 0.5, 0.5)
+
+    def __post_init__(self):
+        object.__setattr__(self, "plane", tuple(int(v) for v in self.plane))
+        object.__setattr__(self, "centre", tuple(float(v) for v in self.centre))
+
+    def apply(self, data):
+        from lumacryst.builders.crystals import BuildError
+        from lumacryst.builders.dislocation_loop import build_loop
+
+        s = _structure(data)
+        if not s.has_cell:
+            raise StepError("a loop needs a periodic crystal")
+        try:
+            out, report = build_loop(s.to_ase(), self.plane, float(self.radius), self.kind,
+                                     self.centre)  # fmt: skip
+        except BuildError as error:
+            raise StepError(str(error)) from error
+        built = _rebuild(data, out, magnetism=None)
+        text = "\n".join([report.summary(), *report.notes])
+        return built.replace(metadata={**built.metadata, "dislocation": text})
+
+    def python(self):
+        return [
+            "from lumacryst.builders.dislocation_loop import build_loop",
+            f"atoms, report = build_loop(atoms, {self.plane!r}, {float(self.radius)!r}, "
+            f"{self.kind!r}, {self.centre!r})",
+        ]
+
+    def describe(self):
+        h, k, l = self.plane  # noqa: E741
+        return f"{self.kind.capitalize()} loop on ({h} {k} {l}), r = {float(self.radius):g} Å"
+
+
+@register_step
+@dataclass(frozen=True)
 class InsertStackingFault(Step):
     """Cut the crystal with its close-packed planes normal to z and change their
     stacking: an intrinsic or extrinsic fault, a twin boundary or planes of hcp

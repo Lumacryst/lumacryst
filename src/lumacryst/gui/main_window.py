@@ -6054,11 +6054,10 @@ class MainWindow(QMainWindow):
         if not self.data or self.data.structure is None:
             return
         from lumacryst.gui.deform_dialogs import DislocationDialog
-        from lumacryst.pipeline.steps import InsertDislocation
 
         dlg = dialog or DislocationDialog(self.data.structure, self)
         accepted = dialog is not None or exec_modal(dlg)
-        if accepted and self.apply_step(InsertDislocation(**dlg.params())):
+        if accepted and self.apply_step(dlg.step()):
             self.note_use("dislocation")
 
     def velocities_dialog(self) -> None:

@@ -16,8 +16,18 @@ version is 0, a minor bump may change behaviour.
   Stacking Faults does) or a slab. Checked by the fcc planar-fault classifier naming
   each fault, by counting fcc-like planes in hcp, and by the intrinsic fault's
   energy against the stable fault of the γ-line.
+- **Dislocation loops** (R53, Build → Dislocation, *Loop*). A disc of planes taken out
+  (a vacancy loop) or put in (an interstitial loop), with the loop's Volterra field
+  round it: Frank loops (b = ⅓<111>, a stacking fault inside) in fcc, and perfect
+  ½<111> and <100> prismatic loops in bcc. Relax them with a potential before
+  analysing them.
 
 ### Fixed
+
+- **Analyze → Dislocations missed interstitial Frank loops** (N08) wider than a few
+  atoms: the plane in the middle of their extrinsic fault was taken for a grain of its
+  own, so the loop read as a grain boundary. That plane now takes the orientation of
+  the crystal round it.
 
 - **A slab from Cleave Slab made rectangular** (B27, Rectangular Cell or Orient
   Crystal) had atoms on top of each other and others missing, for any surface whose
