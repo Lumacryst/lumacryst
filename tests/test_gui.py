@@ -356,6 +356,52 @@ def test_adsorption_panel_shows_and_filters_sites(window, pt111_file):
     assert _markers(window) == []
 
 
+def test_subsurface_and_bottom_face_sites(window, pt111_file):
+    """R46: the voids between the first and second layers, on either face."""
+    window.open_file(pt111_file)
+    panel = window.show_adsorption_panel()
+    try:
+        _subsurface_checks(window, panel)
+    finally:  # the panel is kept between tests: leave it as it was
+        panel.face.setCurrentIndex(0)
+        panel.depth.setCurrentIndex(0)
+        panel.adsorbate.setCurrentText("CO")
+        panel.target.setCurrentIndex(0)
+        panel.close()
+
+
+def _subsurface_checks(window, panel):
+    panel.depth.setCurrentIndex(panel.depth.findData("subsurface"))
+    from collections import Counter
+
+    kinds = Counter((s.kind, s.morphology) for s in panel.sites)
+    assert kinds == {("octahedral", "under an fcc hollow"): 9,
+                     ("tetrahedral", "under an hcp hollow"): 9,
+                     ("tetrahedral", "under a top atom"): 9}  # fmt: skip
+    assert "first subsurface layer, below the top face" in panel.info.text()
+    assert panel.kind_checks["octahedral"].isVisible() and not panel.kind_checks["fcc"].isVisible()
+    assert len(_markers(window)[0]) == 27
+    panel.adsorbate.setCurrentText("H")
+    panel.target.setCurrentIndex(panel.target.findData("octahedral"))
+    site = panel.sites[panel.current]
+    step = panel.step_for()
+    assert step.height == 0.0 and window.apply_step(step)
+    s = window.data.structure
+    h = s.positions[s.symbols.index("H")]
+    assert np.allclose(h, site.position, atol=1e-9)
+    pt = s.positions[[k for k, e in enumerate(s.symbols) if e == "Pt"]]
+    from ase.geometry import get_distances
+
+    _, d = get_distances([h], pt, cell=s.cell, pbc=s.pbc)
+    assert np.sort(d[0])[:6] == pytest.approx([2.77 / np.sqrt(2)] * 6, abs=0.02)
+    assert panel.occupied.sum() == 1 and "1 occupied" in panel.info.text()
+    window.undo()
+    panel.face.setCurrentIndex(panel.face.findData("bottom"))
+    assert len(panel.sites) == 27 and all(site.normal[2] < 0 for site in panel.sites)
+    panel.depth.setCurrentIndex(panel.depth.findData("surface"))
+    assert len(panel.sites) == 54 and "bottom surface" in panel.info.text()
+
+
 def test_click_marker_places_adsorbate_and_undo(window, pt111_file):
     from PySide6.QtWidgets import QApplication
 
