@@ -9,7 +9,7 @@ a figure a journal will accept. This is its user guide.
 **[Download LumaCryst](https://github.com/Lumacryst/lumacryst/releases/latest)** ·
 `pip install lumacryst` ·
 [Source code on GitHub](https://github.com/Lumacryst/lumacryst) ·
-[Cite it (doi:10.5281/zenodo.25225680)](citing.md)
+[Cite it (doi:10.5281/zenodo.25621069)](citing.md)
 
 ![The LumaCryst window: a copper polycrystal coloured grain by grain](images/gallery/grains.png)
 

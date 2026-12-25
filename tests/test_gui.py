@@ -3545,14 +3545,18 @@ def test_ribbon_icon_grid_is_even_and_every_tool_has_its_own_icon(window):
         assert (ICON_DIR / f"{command.icon}.svg").exists(), command.id
     used = Counter((c.tab, c.icon) for c in window.registry)
     assert [k for k, n in used.items() if n > 1] == []
-    # Every tab fits a 1200 px window without scrolling.
-    window.resize(1200, 800)
+    # Every tab fits the window as it opens without scrolling (1200 px until 25 Dec,
+    # when the owner asked for room for more tools; the window opens at 1290 px).
+    from lumacryst.gui.main_window import OPENING_SIZE
+
+    limit = OPENING_SIZE[0]
+    window.resize(limit, 800)
     for i in range(ribbon.pages.count()):
         page = ribbon.pages.widget(i).widget()
         name = ribbon.tabs.tabText(i)
         widths = {g.title: (g.sizeHint().width(), g.minimumWidth(), g._holder.sizeHint().width())
                   for g in ribbon._tab_groups[name]}  # fmt: skip
-        assert page.sizeHint().width() <= 1200 - 12, (name, widths)
+        assert page.sizeHint().width() <= limit - 12, (name, widths)
     # The older layouts are still there for anyone who wants the names.
     assert ribbon.set_labels("text", remember=False) == "text"
     some = next(b for b in ribbon.buttons() if b.property("ribbonSize") == "large")

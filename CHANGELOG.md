@@ -7,9 +7,11 @@ version is 0, a minor bump may change behaviour.
 
 ## [Unreleased]
 
+## [0.1.2] — 2026-12-30
+
 ### Added
 
-- **Insert Stacking Fault** (R54, Surface → Energetics, next to Stacking Faults). A stacking fault put into a crystal by
+- **Stacking Fault** (R54, Build → Defects). A stacking fault put into a crystal by
   changing its stacking, with no dislocation needed: an intrinsic or extrinsic fault,
   a twin boundary or planes of hcp stacking in fcc, and I1, I2 or E in hcp. In a
   periodic cell (c tilted so that the image carries on the stacking, as Surface →
@@ -481,6 +483,7 @@ far only seen files written in the documented layout rather than real output
 - The first start of an installed app is slow (several seconds) while it compiles
   its Python modules into a cache; later starts are quicker.
 
-[Unreleased]: https://github.com/Lumacryst/lumacryst/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/Lumacryst/lumacryst/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/Lumacryst/lumacryst/releases/tag/v0.1.2
 [0.1.1]: https://github.com/Lumacryst/lumacryst/releases/tag/v0.1.1
 [0.1.0]: https://github.com/Lumacryst/lumacryst/releases/tag/v0.1.0

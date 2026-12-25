@@ -19,7 +19,7 @@ site_author: Dennis Boakye
 site_url: https://lumacryst.github.io/lumacryst/
 repo_url: https://github.com/Lumacryst/lumacryst
 repo_name: Lumacryst/lumacryst
-copyright: "LumaCryst is BSD-3-Clause licensed. Cite it: doi:10.5281/zenodo.25225680"
+copyright: "LumaCryst is BSD-3-Clause licensed. Cite it: doi:10.5281/zenodo.25621069"
 docs_dir: src/lumacryst/help
 exclude_docs: |
   *.py
@@ -47,7 +47,7 @@ theme:
         icon: material/weather-sunny
         name: Light
 extra:
-  version: "0.1.1"
+  version: "0.1.2"
   # A line shown above every page (HTML). Empty it when it no longer applies.
   announce: >-
     <b>Known issue in LumaCryst 0.1.1:</b> Rectangular Cell and Orient Crystal can put
