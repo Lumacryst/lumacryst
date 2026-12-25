@@ -2,7 +2,7 @@
 
 # Every tool
 
-All 275 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
+All 276 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
 
 Tools that cannot be used on what is open are greyed out; their tooltip says what they need. **Ctrl+K** (Find Tool) searches all of them by name.
 
@@ -223,6 +223,7 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 | **Dislocation** | A straight edge, screw or mixed dislocation in a cylinder of the crystal, with the isotropic or anisotropic elastic field (B19) |  |
 | **Polycrystal** | Fill a box with randomly oriented grains, by Voronoi tessellation (B26) |  |
 | **Crack** | The displacement field of a mode I, II or III crack tip at a chosen stress intensity (B32) |  |
+| **Stacking Fault** | An intrinsic or extrinsic stacking fault, a twin boundary or planes of hcp stacking in an fcc crystal; I1, I2 or E in hcp. Changes the stacking, so no dislocation is needed (R54) |  |
 
 ### Build: Alloys
 
