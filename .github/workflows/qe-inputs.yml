@@ -43,6 +43,12 @@ jobs:
           LUMACRYST_QE_MPI: mpirun -np 2 --oversubscribe
           OMPI_ALLOW_RUN_AS_ROOT: "1"
           OMPI_ALLOW_RUN_AS_ROOT_CONFIRM: "1"
+          # Open MPI's own transport, not UCX: on runners with an Azure MANA network card
+          # UCX fails to open it ("uct_iface_open ... Address not valid") and MPI_Bcast
+          # aborts pw.x. Two ranks on one machine need nothing but shared memory.
+          OMPI_MCA_pml: ob1
+          OMPI_MCA_btl: self,sm,tcp
+          OMPI_MCA_osc: ^ucx
         # No `exit` here: in a login shell (bash -l) it runs ~/.bash_logout, whose last
         # test fails on runners without clear_console and, under -e, failed the job.
         run: |
