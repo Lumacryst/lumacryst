@@ -2138,6 +2138,7 @@
   "Start the showcase at once, for a talk or a stand; move the mouse to stop",
   "State character, localisation (IPR) and PARCHG settings (F12)",
   "Steps of 0.15-0.20 V every few ps keep VASP converging (Surendralal et al., Supplemental Material)",
+  "Stop after the folder being written or read; what is done stays on disk",
   "Stop the relaxation and keep the structure it has reached",
   "Stop the search and keep what it has found so far",
   "Stopped. Nothing was computed to the end.",

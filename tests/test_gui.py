@@ -4020,3 +4020,76 @@ def test_training_dft_dialog_shares_out_the_cores(window, tmp_path):
     assert "4 tasks on 1 node, NCORE 4: 1 structure (1 atom)" in summary  # 8 lowered to 4
     assert "32 tasks on 1 node, NCORE 8, KPAR 2" in summary
     win.close()
+
+
+def _until_idle(win, seconds=60.0):
+    import time
+
+    from PySide6.QtWidgets import QApplication
+
+    end = time.monotonic() + seconds
+    while win.job is not None and time.monotonic() < end:
+        QApplication.processEvents()
+        time.sleep(0.01)
+    QApplication.processEvents()
+    assert win.job is None, "the background work did not finish"
+
+
+def test_ml_window_writes_and_collects_in_the_background(window, tmp_path, monkeypatch):
+    """Owner, 26 Dec: writing the DFT folders to HPC storage froze the window, the
+    folder dialog still painted on it, until the last file was written. Writing and
+    collecting now run in a worker thread with a progress bar and Stop under the
+    pages, and the Training Set buttons wait meanwhile."""
+    import time
+
+    from ase.build import bulk
+
+    from lumacryst.builders import training_set as ts
+    from lumacryst.core.data import DataCollection, Structure
+    from lumacryst.gui.ml_windows import MLPotentialsWindow
+
+    win = MLPotentialsWindow(window)
+    crystal = Structure.from_ase(bulk("Cu", "fcc", a=3.61, cubic=True))
+    win.set_data(DataCollection(structure=crystal))
+    win.generate()
+    folders = len(win.training.frames)
+
+    job = win.write_in_background(tmp_path / "runs")
+    assert job is not None and not win.busy.isHidden()
+    assert not any(b.isEnabled() for b in win.set_actions)
+    assert win.write_in_background(tmp_path / "again") is None  # one at a time
+    _until_idle(win)
+    assert win.busy.isHidden() and all(b.isEnabled() for b in win.set_actions)
+    assert f"Wrote {folders} single-point folders" in win.set_summary.toPlainText()
+    assert len([p for p in (tmp_path / "runs").iterdir() if p.is_dir()]) == folders
+
+    # Stop: a slow share, stopped part-way
+    real = ts.write_dft
+
+    def slow(*args, report=None, **kwargs):
+        def slower(done, total, what=""):
+            time.sleep(0.02)
+            report(done, total, what)
+
+        return real(*args, report=slower, **kwargs)
+
+    monkeypatch.setattr(ts, "write_dft", slow)
+    win.write_in_background(tmp_path / "stopped")
+    deadline = time.monotonic() + 10
+    from PySide6.QtWidgets import QApplication
+
+    while win._job_done < 3 and time.monotonic() < deadline:
+        QApplication.processEvents()
+        time.sleep(0.01)
+    win.stop_background()
+    _until_idle(win)
+    summary = win.set_summary.toPlainText()
+    assert summary.startswith("Stopped after ") and f"of {folders} folders" in summary
+    assert not (tmp_path / "stopped" / "structures.extxyz").exists()
+    monkeypatch.setattr(ts, "write_dft", real)
+
+    # Collect Runs in the background: nothing finished yet, said in the summary
+    assert win.collect_in_background(tmp_path / "runs") is not None
+    _until_idle(win)
+    assert "no finished runs" in win.set_summary.toPlainText()
+    win.close()

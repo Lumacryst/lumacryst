@@ -66,6 +66,10 @@ class PotcarLibrary:
     """A POTCAR folder on disk. ``sets`` maps a set name ("potpaw_PBE.54") to its path."""
 
     def __init__(self, root: str | Path):
+        # a set's listing and each POTCAR's header are read once: listing a set is a
+        # few hundred file checks, and on a network share each is a round trip
+        self._listing: dict[Path, dict[str, Path]] = {}
+        self._infos: dict[tuple[str, str], PotcarInfo] = {}
         self.root = Path(root).expanduser()
         if not self.root.is_dir():
             raise PotcarError(f"POTCAR folder not found: {self.root}")
@@ -92,21 +96,32 @@ class PotcarLibrary:
         pbe = [n for n in names if "pbe" in n.lower()]
         return sorted(pbe or names, key=_set_rank)[-1]
 
+    def _symbols(self, folder: Path) -> dict[str, Path]:
+        listing = self._listing.get(folder)
+        if listing is None:
+            listing = self._listing[folder] = _symbols_in(folder)
+        return listing
+
     def variants(self, element: str, set_name: str | None = None) -> list[str]:
         folder = self.sets[set_name or self.default_set()]
         pattern = re.compile(rf"^{re.escape(element)}(_.+)?$")
-        return sorted((s for s in _symbols_in(folder) if pattern.match(s)), key=_variant_rank)
+        return sorted((s for s in self._symbols(folder) if pattern.match(s)),
+                      key=_variant_rank)  # fmt: skip
 
     def path(self, symbol: str, set_name: str | None = None) -> Path:
         folder = self.sets[set_name or self.default_set()]
-        found = _symbols_in(folder).get(symbol)
+        found = self._symbols(folder).get(symbol)
         if found is None:
             raise PotcarError(f"{symbol} is not in {folder.name}")
         return found
 
     def info(self, symbol: str, set_name: str | None = None) -> PotcarInfo:
-        p = self.path(symbol, set_name)
-        return PotcarInfo(symbol, p, **read_header(p))
+        key = (symbol, set_name or self.default_set())
+        known = self._infos.get(key)
+        if known is None:
+            p = self.path(symbol, set_name)
+            known = self._infos[key] = PotcarInfo(symbol, p, **read_header(p))
+        return known
 
 
 def _set_rank(name: str):
@@ -188,15 +203,34 @@ def element_order(symbols: list[str]) -> list[str]:
     return list(dict.fromkeys(symbols))
 
 
-def write_potcar(choices: list[str], library: PotcarLibrary, set_name: str | None,
-                 path: str | Path) -> list[PotcarInfo]:  # fmt: skip
-    """Concatenate the POTCARs for ``choices`` (symbols, in POSCAR order)."""
+def potcar_text(choices: list[str], library: PotcarLibrary,
+                set_name: str | None) -> tuple[str, list[PotcarInfo]]:  # fmt: skip
+    """The concatenated POTCAR for ``choices`` (symbols, in POSCAR order), and the
+    POTCARs it is made of."""
     infos = [library.info(sym, set_name) for sym in choices]
+    parts = []
+    for info in infos:
+        with _open(info.path) as fh:
+            text = fh.read()
+        parts.append(text if text.endswith("\n") else text + "\n")
+    return "".join(parts), infos
+
+
+def write_potcar(choices: list[str], library: PotcarLibrary, set_name: str | None,
+                 path: str | Path, cache: dict | None = None) -> list[PotcarInfo]:  # fmt: skip
+    """Concatenate the POTCARs for ``choices`` (symbols, in POSCAR order). ``cache``, a
+    dict kept between calls, reads each combination from the library once: a training
+    set writes the same POTCAR into dozens of folders, and on network storage every
+    read of the library is a round trip."""
+    key = (tuple(choices), set_name)
+    if cache is not None and key in cache:
+        text, infos = cache[key]
+    else:
+        text, infos = potcar_text(choices, library, set_name)
+        if cache is not None:
+            cache[key] = (text, infos)
     with open(path, "w", newline="\n") as out:
-        for info in infos:
-            with _open(info.path) as fh:
-                text = fh.read()
-            out.write(text if text.endswith("\n") else text + "\n")
+        out.write(text)
     return infos
 
 

@@ -49,6 +49,13 @@ version is 0, a minor bump may change behaviour.
 
 ### Fixed
 
+- **Write DFT Inputs and Collect Runs no longer freeze the ML Potentials window** (R01).
+  On network storage, such as an HPC file system mounted on your computer, writing a
+  training set's folders took long enough that the window stopped responding, with the
+  folder dialog still painted on it. Both now run in the background, with a progress
+  bar and a Stop button under the pages. Each set also does far fewer file operations:
+  the POTCAR library's folder listing and headers are read once, not for every
+  structure, and the job scripts are chosen without reading the inputs back.
 - **Training-set DFT inputs** (R01) now write `LREAL = .FALSE.` in every structure.
   Before, the supercells got `LREAL = Auto` and the isolated atom `.FALSE.`, so one
   training set mixed two settings, and real-space projection added noise to the

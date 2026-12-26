@@ -488,3 +488,88 @@ def test_each_folder_gets_its_own_job_size_and_ncore(copper, tmp_path):
     for p in (q for q in plain.iterdir() if q.is_dir()):
         assert "--ntasks-per-node=32" in (p / "job.sh").read_text()
         assert "NCORE" not in (p / "INCAR").read_text()
+
+
+def test_writing_reports_each_folder_stops_cleanly_and_touches_the_library_once(
+    tmp_path, monkeypatch
+):
+    """Owner, 26 Dec: writing to HPC storage froze the window. The writer now reports
+    each folder (the window's progress bar), stops at a report that raises, reads no
+    file back, and reads the POTCAR library once rather than once per folder."""
+    import pytest
+
+    from fake_potcars import make_library
+    from lumacryst.core.cancel import Cancelled
+    from lumacryst.io import potcar as pot
+    from lumacryst.io.jobscripts import JobSpec
+
+    nickel = bulk("Ni", "fcc", a=3.52, cubic=True)
+    t = ts.generate(nickel, ts.Recipe(families=("equilibrium", "rattle", "isolated")))
+    library = pot.PotcarLibrary(make_library(tmp_path / "potcars"))
+    calls = {"list": 0, "header": 0, "concatenate": 0}
+    for name, key in (("_symbols_in", "list"), ("read_header", "header"),
+                      ("potcar_text", "concatenate")):  # fmt: skip
+        real = getattr(pot, name)
+
+        def counted(*args, _real=real, _key=key, **kwargs):
+            calls[_key] += 1
+            return _real(*args, **kwargs)
+
+        monkeypatch.setattr(pot, name, counted)
+    seen = []
+    job = JobSpec(scheduler="slurm", walltime="01:00:00")
+    out = tmp_path / "all"
+    ts.write_dft(t, out, library=library, job=job,
+                 report=lambda done, total, what="": seen.append((done, total, what)))  # fmt: skip
+    n = len(t.frames)
+    assert [d for d, _, _ in seen] == list(range(n + 1))
+    assert {total for _, total, _ in seen} == {n + 1} and seen[-1][2] == "structures.extxyz"
+    assert calls == {"list": 1, "header": 1, "concatenate": 1}, calls  # not once a folder
+    folders = [p for p in out.iterdir() if p.is_dir()]
+    assert len(folders) == n and all((p / "POTCAR").is_file() for p in folders)
+    assert "vasp_gam" in (next(out.glob("*IsolatedAtom")) / "job.sh").read_text()
+    assert "vasp_std" in (next(out.glob("*equilibrium")) / "job.sh").read_text()
+
+    def stop_at_two(done, total, what=""):
+        if done == 2:
+            raise Cancelled
+
+    stopped = tmp_path / "stopped"
+    with pytest.raises(Cancelled):
+        ts.write_dft(t, stopped, library=library, job=job, report=stop_at_two)
+    assert len([p for p in stopped.iterdir() if p.is_dir()]) == 2
+    assert not (stopped / "submit_all.sh").exists()
+    assert not (stopped / "structures.extxyz").exists()
+
+
+def test_vasp_build_from_texts_matches_the_folder(tmp_path):
+    from lumacryst.io import jobscripts
+
+    gamma = "Automatic\n0\nGamma\n1 1 1\n"
+    mesh = "Automatic\n0\nGamma\n3 3 3\n"
+    for incar, kpoints, build in (("ENCUT = 400\n", gamma, "vasp_gam"),
+                                  ("ENCUT = 400\n", mesh, "vasp_std"),
+                                  ("LSORBIT = .TRUE.\n", gamma, "vasp_ncl")):  # fmt: skip
+        (tmp_path / "INCAR").write_text(incar)
+        (tmp_path / "KPOINTS").write_text(kpoints)
+        assert jobscripts.vasp_binary_for(incar, kpoints)[0] == build
+        assert jobscripts.vasp_binary(tmp_path)[0] == build
+
+
+def test_collect_reports_each_folder(default_set, tmp_path):
+    from lumacryst.core.cancel import Cancelled
+
+    ts.write_dft(default_set, tmp_path)
+    _fake_runs(default_set, tmp_path)
+    seen = []
+    got = ts.collect(tmp_path, report=lambda done, total, what="": seen.append(what))
+    assert len(seen) == len([p for p in tmp_path.iterdir() if p.is_dir()])
+    assert len(got.frames) == len(default_set.frames)
+
+    def stop(done, total, what=""):
+        raise Cancelled
+
+    import pytest
+
+    with pytest.raises(Cancelled):
+        ts.collect(tmp_path, report=stop)
