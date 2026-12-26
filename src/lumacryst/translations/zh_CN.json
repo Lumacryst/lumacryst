@@ -2275,7 +2275,6 @@
  "Your data trains a head of its own while replayed foundation data keeps the rest from being forgotten; MACE downloads that data the first time": "您的数据训练一个独立的输出头,回放的基础数据防止模型遗忘其余知识;MACE 首次运行时会下载这些数据",
  "ZPE, ∫C dT and TS from vibrational frequencies, adsorbates and gases": "由振动频率得到 ZPE、∫C dT 和 TS，适用于吸附物和气体",
  "a full turn — close it into a tube": "一整圈 — 闭合成管",
- "a line run first, e.g. export OMP_NUM_THREADS=1": "先运行的一行，例如 export OMP_NUM_THREADS=1",
  "atoms removed from the bulk cell, e.g. O 1": "从体相晶胞中移去的原子，例如 O 1",
  "b in fractions of the cell vectors: ½[1̄10] is -0.5 0.5 0": "b 以晶胞矢量的分数表示：½[1̄10] 写作 -0.5 0.5 0",
  "could not bind the plugin tool %s: %s": "无法绑定插件工具 %s：%s",

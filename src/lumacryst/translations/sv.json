@@ -2275,7 +2275,6 @@
  "Your data trains a head of its own while replayed foundation data keeps the rest from being forgotten; MACE downloads that data the first time": "Dina data tränar ett eget huvud medan återspelade grunddata hindrar att resten glöms; MACE laddar ned dessa data första gången",
  "ZPE, ∫C dT and TS from vibrational frequencies, adsorbates and gases": "ZPE, ∫C dT och TS från vibrationsfrekvenser, adsorbat och gaser",
  "a full turn — close it into a tube": "ett helt varv — slut det till ett rör",
- "a line run first, e.g. export OMP_NUM_THREADS=1": "en rad som körs först, t.ex. export OMP_NUM_THREADS=1",
  "atoms removed from the bulk cell, e.g. O 1": "atomer borttagna ur bulkcellen, t.ex. O 1",
  "b in fractions of the cell vectors: ½[1̄10] is -0.5 0.5 0": "b i bråkdelar av cellvektorerna: ½[1̄10] är -0.5 0.5 0",
  "could not bind the plugin tool %s: %s": "kunde inte binda insticksverktyget %s: %s",

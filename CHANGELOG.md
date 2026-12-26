@@ -11,6 +11,10 @@ version is 0, a minor bump may change behaviour.
 
 ### Added
 
+- **Set-up line on the Training Files page** (R02): commands run in `job.sh` after the
+  modules are loaded, such as `source ~/envs/mace/bin/activate` for a Python
+  environment. Both set-up fields (here and in Write DFT Inputs) take several commands
+  separated by `;`. The page's batch-job fields are now kept for the next session.
 - **Parallelisation for training-set DFT runs** (R01, Write DFT Inputs). Each job's
   size grows with its structure (about one MPI task per four atoms, a power of two, 4 to
   the job's nodes × tasks per node), so the isolated atom no longer holds a whole node.

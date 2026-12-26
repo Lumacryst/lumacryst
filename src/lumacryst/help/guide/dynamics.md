@@ -297,7 +297,12 @@ single run, its last frames do. It then writes:
   (positive when compressed), `nep.in` and `train.sh` running `nep`.
 
 With a scheduler chosen, `job.sh` is a SLURM or PBS script that runs `train.sh`
-once (see [Job Script](electronic.md)). *Write Run Files…* writes the files for an
+once (see [Job Script](electronic.md)). It loads the **Modules** and then runs the
+**Set-up line**, for example `source ~/envs/mace/bin/activate` to activate the Python
+environment MACE is installed in. Separate several set-up commands with `;`; each goes
+on its own line in the script. The batch-job fields (scheduler, partition, GPUs, wall
+time, modules and set-up line) are kept for the next session. *Write Run Files…*
+writes the files for an
 NVT run of the open structure with a trained model:
 
 - LAMMPS with `pair_style mace` (the model converted with MACE's

@@ -4093,3 +4093,43 @@ def test_ml_window_writes_and_collects_in_the_background(window, tmp_path, monke
     _until_idle(win)
     assert "no finished runs" in win.set_summary.toPlainText()
     win.close()
+
+
+def test_training_files_setup_line_and_remembered_job(window, tmp_path):
+    """Owner, 26 Dec: his cluster loads modules and then activates a Python environment
+    with `source …/bin/activate` (no conda), and the Training Files page had no line for
+    it. The batch-job fields are also kept for the next session."""
+    import numpy as np
+    from ase.build import bulk
+
+    from lumacryst.gui.ml_windows import MLPotentialsWindow
+
+    frames = []
+    for k in range(12):
+        a = bulk("Cu", "fcc", a=3.61, cubic=True).repeat(2)
+        a.rattle(0.02, seed=k)
+        a.info.update(config_type="rattle" if k else "IsolatedAtom", REF_energy=-3.0 * len(a))
+        a.info["REF_stress"] = np.zeros(6)
+        a.arrays["REF_forces"] = np.zeros((len(a), 3))
+        frames.append(a)
+    win = MLPotentialsWindow(window)
+    win.collected = frames
+    win.foundation.setCurrentIndex(win.foundation.findData(""))
+    win.scheduler.setCurrentIndex(win.scheduler.findData("slurm"))
+    win.partition.setText("gpu")
+    win.modules.setText("cuda/12.9.1 arch/avx2 gcc/14.3.0 python/3.12.13")
+    win.setup.setText("source ~/envs/gbseg_md_env/bin/activate; export MKL_NUM_THREADS=1")
+    win.remember_training_job()
+    assert win.write_training(tmp_path) is not None, win.files_summary.toPlainText()
+    script = (tmp_path / "job.sh").read_text()  # the batch script; it runs train.sh
+    order = [script.index(t) for t in ("module load cuda/12.9.1", "python/3.12.13",
+                                        "source ~/envs/gbseg_md_env/bin/activate\n",
+                                        "export MKL_NUM_THREADS=1", "train.sh")]  # fmt: skip
+    assert order == sorted(order), script
+    assert "--partition=gpu" in script and "mace_run_train" in (tmp_path / "train.sh").read_text()
+    again = MLPotentialsWindow(window)
+    assert again.scheduler.currentData() == "slurm" and again.partition.text() == "gpu"
+    assert again.modules.text().startswith("cuda/12.9.1")
+    assert again.setup.text().startswith("source ~/envs/gbseg_md_env")
+    win.close()
+    again.close()
