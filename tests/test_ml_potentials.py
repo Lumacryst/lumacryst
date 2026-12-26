@@ -444,3 +444,47 @@ def test_strained_copies_of_the_supercell_share_its_k_mesh(copper, tmp_path):
     assert bulk == {"3 3 3"}
     assert all(m.endswith(" 1") for m in meshes["surface"])
     assert meshes["IsolatedAtom"] == {"1 1 1"}
+
+
+def test_cores_grow_with_the_structure_and_ncore_follows():
+    """Owner, 26 Dec: 32 cores for a one-atom structure make no sense, and the writer
+    should set NCORE. Tasks: about one per four atoms, a power of two, 4 to the job's."""
+    assert [ts.tasks_for(n, 32) for n in (1, 8, 32, 72, 108, 200)] == [4, 4, 8, 32, 32, 32]
+    assert ts.tasks_for(200, 128) == 64 and ts.tasks_for(1, 2) == 2
+    assert [ts.ncore_for(t) for t in (1, 4, 8, 16, 32, 64, 40)] == [1, 1, 2, 4, 4, 8, 5]
+    assert ts.ncore_for(32, kpar=2) == 4  # 16 tasks a group
+    big = ts.allocate(500, 27, ts.Parallel(nodes=4, tasks_per_node=48))
+    assert (big.tasks, big.nodes, big.tasks_per_node, big.ncore) == (144, 3, 48, 12)
+    fixed = ts.allocate(108, 27, ts.Parallel(ncore=6, kpar=2))
+    assert fixed.kpar == 2 and 16 % fixed.ncore == 0 and fixed.ncore == 4
+    gamma = ts.allocate(1, 1, ts.Parallel(kpar=4))
+    assert gamma.kpar is None and gamma.ncore == 1 and gamma.tasks == 4
+    assert ts.allocate(108, 27, ts.Parallel(ncore="off")).ncore is None
+    same = ts.allocate(1, 1, ts.Parallel(scale=False, nodes=2, tasks_per_node=32))
+    assert (same.tasks, same.nodes) == (64, 2)
+
+
+def test_each_folder_gets_its_own_job_size_and_ncore(copper, tmp_path):
+    from lumacryst.io.jobscripts import JobSpec
+
+    t = ts.generate(copper, ts.Recipe(families=("equilibrium", "rattle", "isolated")))
+    job = JobSpec(scheduler="slurm", nodes=1, tasks_per_node=32, walltime="01:00:00")
+    ts.write_dft(t, tmp_path, job=job, parallel=ts.Parallel(kpar=2))
+    folders = {p.name.split("_", 1)[1]: p for p in tmp_path.iterdir() if p.is_dir()}
+
+    def tags(folder):
+        text = (folder / "INCAR").read_text()
+        return {k.strip(): v.split("!")[0].strip() for k, v in
+                (line.split("=", 1) for line in text.splitlines() if "=" in line)}  # fmt: skip
+
+    atom, cell = folders["IsolatedAtom"], folders["equilibrium"]
+    assert "--ntasks-per-node=4" in (atom / "job.sh").read_text()
+    assert "--ntasks-per-node=32" in (cell / "job.sh").read_text()
+    assert tags(atom)["NCORE"] == "1" and "KPAR" not in tags(atom)  # Γ only: no KPAR
+    assert tags(cell)["NCORE"] == "4" and tags(cell)["KPAR"] == "2"
+    assert "32 tasks on 1 node, NCORE 4, KPAR 2" in ts.plan(t, ts.Parallel(kpar=2), 0.25)
+    plain = tmp_path / "plain"
+    ts.write_dft(t, plain, job=job)  # no parallel: as before, every job the same size
+    for p in (q for q in plain.iterdir() if q.is_dir()):
+        assert "--ntasks-per-node=32" in (p / "job.sh").read_text()
+        assert "NCORE" not in (p / "INCAR").read_text()

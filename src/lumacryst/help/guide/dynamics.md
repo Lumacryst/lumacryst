@@ -229,7 +229,30 @@ as one multi-frame tab, so you can look through it.
 *Write DFT Inputs…* writes one single-point VASP folder per structure
 (`0000_equilibrium`, `0001_volume`, …), all with the same settings so the energies
 can be compared. The POTCARs come from your library, set in
-**Electronic → VASP Inputs**. The folder also gets `structures.extxyz` and `recipe.json`. When the runs
+**Electronic → VASP Inputs**. The folder also gets `structures.extxyz` and `recipe.json`.
+
+The dialog's **Parallelisation** settings only change how fast the runs go, not their
+results, so every structure still has the same settings:
+
+- **Cores per structure.** *Grow with the structure* gives each job about one MPI task
+  per four atoms, as a power of two, at least 4 and at most the job's nodes × tasks per
+  node. A 108-atom cell gets 32 tasks and the isolated atom 4, and each `job.sh` asks
+  for its own size. A job larger than one node fills whole nodes. *The same for every
+  structure* gives every job the full size.
+- **NCORE.** *Automatic* writes the largest divisor of a job's tasks that is not above
+  its square root (32 tasks: 4), and 1 for four tasks or fewer. *Fixed* writes your
+  number, lowered to a divisor of the tasks where needed. *Leave out* writes none,
+  which is VASP's default.
+- **KPAR.** Groups of k-points worked on at once. It is written only for structures
+  with more than one k-point, and only where it divides the tasks. It costs memory, so
+  keep it at most the number of irreducible k-points.
+
+The window lists how the cores were shared out, one line per job size. Each strained
+copy of the bulk supercell (volume, shear, rattle, vacancy, alloy and MD structures)
+uses the unstrained supercell's k-point mesh, so no mesh jump steps the energies.
+Slabs use their own mesh, and every structure uses `LREAL = .FALSE.`.
+
+When the runs
 have finished, *Collect Runs…* reads each folder's `vasprun.xml`, `OUTCAR` or
 extended-XYZ result into `collected.extxyz`. Each structure keeps its family as
 `config_type`, with `REF_energy`, `REF_forces` and `REF_stress`.

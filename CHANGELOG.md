@@ -11,6 +11,11 @@ version is 0, a minor bump may change behaviour.
 
 ### Added
 
+- **Parallelisation for training-set DFT runs** (R01, Write DFT Inputs). Each job's
+  size grows with its structure (about one MPI task per four atoms, a power of two, 4 to
+  the job's nodes × tasks per node), so the isolated atom no longer holds a whole node.
+  The INCAR gets a matching NCORE (automatic, fixed or left out) and KPAR where there
+  is more than one k-point. Speed only: the results are the same.
 - **Stacking Fault** (R54, Build → Defects). A stacking fault put into a crystal by
   changing its stacking, with no dislocation needed: an intrinsic or extrinsic fault,
   a twin boundary or planes of hcp stacking in fcc, and I1, I2 or E in hcp. In a

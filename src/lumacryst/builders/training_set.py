@@ -70,6 +70,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
@@ -595,6 +596,116 @@ def default_settings():
     return vi.VaspSettings(task="static", kspacing=0.25, dipole="auto", lreal=False)
 
 
+@dataclass
+class Parallel:
+    """How the DFT runs of a set share out the cores. Speed only: NCORE and KPAR do not
+    change the results, so the "same settings for every structure" rule still holds.
+
+    ``scale``: each job's MPI tasks grow with its structure (:func:`tasks_for`), so a lone
+    atom does not hold a whole node; False gives every job ``nodes`` × ``tasks_per_node``.
+    ``ncore``: "auto" (:func:`ncore_for`, from each job's own tasks), "off" (not written,
+    VASP's default) or a number. ``kpar``: k-point groups, for structures with more than
+    one k-point. ``nodes`` and ``tasks_per_node`` are the largest job; with a job script
+    they are the script's."""
+
+    scale: bool = True
+    ncore: str | int = "auto"
+    kpar: int = 1
+    nodes: int = 1
+    tasks_per_node: int = 32
+
+
+@dataclass
+class Allocation:
+    """One structure's share: its job's size and the INCAR's NCORE and KPAR (None: left
+    out)."""
+
+    tasks: int
+    nodes: int
+    tasks_per_node: int
+    ncore: int | None
+    kpar: int | None
+
+
+def tasks_for(natoms: int, largest: int) -> int:
+    """MPI tasks for a structure of ``natoms``: the power of two at or above a quarter of
+    its atoms, at least 4 and at most ``largest``. A lone atom gets 4, 32 atoms 8, a
+    108-atom supercell 32: about four atoms per task, where VASP's band and plane-wave
+    parallelisation still pays."""
+    want = 1 << max(0, math.ceil(math.log2(max(natoms, 1) / 4)))
+    return max(1, min(max(4, want), int(largest)))
+
+
+def _divisor_at_most(n: int, limit: int) -> int:
+    return max(d for d in range(1, max(1, min(n, limit)) + 1) if n % d == 0)
+
+
+def ncore_for(tasks: int, kpar: int = 1) -> int:
+    """NCORE for ``tasks`` MPI tasks in ``kpar`` k-point groups: the largest divisor of
+    the tasks in a group that is not above its square root, a common starting point
+    (32 tasks: 4; 64: 8). 1 for four tasks or fewer, where band groups do not pay."""
+    group = max(1, int(tasks) // max(1, int(kpar)))
+    if group <= 4:
+        return 1
+    return _divisor_at_most(group, math.isqrt(group))
+
+
+def allocate(natoms: int, kpoints: int, parallel: Parallel) -> Allocation:
+    """The job size, NCORE and KPAR for a structure of ``natoms`` atoms with ``kpoints``
+    points in its mesh. KPAR is used only with more than one k-point and only if it
+    divides the tasks; a fixed NCORE is lowered to a divisor of the tasks per group."""
+    largest = max(1, parallel.nodes * parallel.tasks_per_node)
+    tasks = tasks_for(natoms, largest) if parallel.scale else largest
+    per_node = max(1, int(parallel.tasks_per_node))
+    nodes = max(1, math.ceil(tasks / per_node))
+    if nodes > 1:  # more than a node: whole nodes, which the job is given anyway
+        tasks = nodes * per_node
+    else:
+        per_node = tasks
+    kpar = int(parallel.kpar or 1)
+    if kpar < 2 or kpoints < 2 or tasks % kpar:
+        kpar = 1
+    if parallel.ncore == "off":
+        ncore = None
+    elif parallel.ncore == "auto":
+        ncore = ncore_for(tasks, kpar)
+    else:
+        ncore = _divisor_at_most(tasks // kpar, int(parallel.ncore))
+    return Allocation(tasks, nodes, per_node, ncore, kpar if kpar > 1 else None)
+
+
+def plan(training: TrainingSet, parallel: Parallel, kspacing: float) -> str:
+    """How :func:`write_dft` shares out the cores, one line per job size, e.g.
+    "32 tasks on 1 node, NCORE 4: 42 structures (72-108 atoms)"."""
+    from lumacryst.core.data import Structure
+    from lumacryst.io import vasp_inputs as vi
+
+    reference = getattr(training, "reference", None)
+    mesh = None
+    if reference is not None:
+        mesh = vi.kpoint_mesh(Structure.from_ase(reference), kspacing)
+    groups: dict[tuple, list[int]] = {}
+    for atoms in training.frames:
+        kmesh = (
+            mesh
+            if mesh is not None and same_supercell(atoms, reference)
+            else vi.kpoint_mesh(Structure.from_ase(atoms), kspacing)
+        )
+        share = allocate(len(atoms), math.prod(kmesh), parallel)
+        key = (share.tasks, share.nodes, share.ncore, share.kpar)
+        groups.setdefault(key, []).append(len(atoms))
+    lines = []
+    for (tasks, nodes, ncore, kpar), sizes in sorted(groups.items()):
+        where = f"{tasks} tasks on {nodes} node{'s' if nodes > 1 else ''}"
+        tags = [f"NCORE {ncore}"] if ncore else []
+        tags += [f"KPAR {kpar}"] if kpar else []
+        span = f"{min(sizes)}" if min(sizes) == max(sizes) else f"{min(sizes)}-{max(sizes)}"
+        unit = "atom" if max(sizes) == 1 else "atoms"
+        count = f"{len(sizes)} structure{'s' if len(sizes) > 1 else ''} ({span} {unit})"
+        lines.append(f"{where}{', ' + ', '.join(tags) if tags else ''}: {count}")
+    return "\n".join(lines)
+
+
 def same_supercell(atoms, reference, tolerance: float = 0.2) -> bool:
     """Whether ``atoms`` is the ``reference`` supercell strained (volume, shear, rattle,
     vacancy, alloy decoration, MD frame), not another cell such as a slab: the matrix
@@ -606,7 +717,7 @@ def same_supercell(atoms, reference, tolerance: float = 0.2) -> bool:
 
 
 def write_dft(training: TrainingSet, folder, settings=None, library=None,
-              job=None) -> list[Path]:  # fmt: skip
+              job=None, parallel: Parallel | None = None) -> list[Path]:  # fmt: skip
     """A VASP single-point folder per structure (``0000_volume`` and so on), all with
     the same settings so their energies can be compared, ``structures.extxyz`` with
     every structure, and ``recipe.json`` if given in ``training.notes``.
@@ -619,7 +730,9 @@ def write_dft(training: TrainingSet, folder, settings=None, library=None,
     cells get their own from the spacing. ``job``: a :class:`jobscripts.JobSpec`; each folder
     then gets a ``job.sh`` (the VASP build chosen from its own INCAR and KPOINTS: a
     Γ-only isolated atom runs vasp_gam) and the top folder ``submit_all.sh``, which
-    submits every folder that has no finished run yet."""
+    submits every folder that has no finished run yet. ``parallel``: a :class:`Parallel`;
+    each folder's job then gets its own size and its INCAR the matching NCORE and KPAR
+    (see :func:`plan`). Without it every job is ``job``'s size and no NCORE is written."""
     from ase.io import write
 
     from lumacryst.core.data import Structure
@@ -638,20 +751,29 @@ def write_dft(training: TrainingSet, folder, settings=None, library=None,
         # threshold, ceil(|b|/spacing) would give the -4 % volume cell 4x4x4 and its
         # neighbours 3x3x3, and that step in k-sampling would show in the energies
         mesh = vi.kpoint_mesh(Structure.from_ase(reference), settings.kspacing)
+    if parallel is not None and job is not None:
+        parallel = replace(parallel, nodes=job.nodes, tasks_per_node=job.tasks_per_node)
     for k, atoms in enumerate(training.frames):
         name = f"{k:04d}_{atoms.info['config_type'].replace(' ', '_').replace('+', '_')}"
         chosen = settings
         if mesh is not None and same_supercell(atoms, reference):
             chosen = replace(chosen, kmesh=mesh)
+        share = None
+        if parallel is not None:
+            kmesh = chosen.kmesh or vi.kpoint_mesh(Structure.from_ase(atoms), chosen.kspacing)
+            share = allocate(len(atoms), math.prod(kmesh), parallel)
+            chosen = replace(chosen, ncore=share.ncore, kpar=share.kpar)
         if atoms.info.get("config_type") == "IsolatedAtom" and settings.spin == "auto":
             # a free atom keeps its unpaired electrons (Hund's rule), so its reference
             # energy (the E0 a model is fitted against) is a spin-polarised one
-            chosen = replace(settings, spin="on")
+            chosen = replace(chosen, spin="on")
         files = vi.prepare(Structure.from_ase(atoms), chosen, library)
         written += vi.write_inputs(files, folder / name, library)
         if job is not None:
-            spec, _notes = jobscripts.for_folder(replace(job, name=f"ts{k:04d}"),
-                                                 folder / name)  # fmt: skip
+            sized = replace(job, name=f"ts{k:04d}")
+            if share is not None:
+                sized = replace(sized, nodes=share.nodes, tasks_per_node=share.tasks_per_node)
+            spec, _notes = jobscripts.for_folder(sized, folder / name)
             written.append(jobscripts.write(spec, folder / name / "job.sh"))
         names.append(name)
     write(folder / "structures.extxyz", training.frames, format="extxyz")

@@ -75,6 +75,10 @@ class VaspSettings:
     #: A fixed k-point mesh in place of the one from ``kspacing`` (R01: the strained
     #: copies of one supercell keep its mesh, so a mesh jump does not step the energies).
     kmesh: tuple[int, int, int] | None = None
+    #: Parallelisation (speed only, the results are the same): NCORE, cores sharing each
+    #: band; KPAR, groups of k-points worked on at once. None leaves VASP's default.
+    ncore: int | None = None
+    kpar: int | None = None
 
     def symbol(self, element: str) -> str:
         return self.potcars.get(element) or default_symbol(element, self.preset)
@@ -263,6 +267,10 @@ def build_incar(structure: Structure, s: VaspSettings, potcars: list[PotcarInfo]
     inc.set("LREAL", "Auto" if big else False,
             "real-space projection" if big else f"reciprocal space ({why})")  # fmt: skip
     inc.set("LASPH", True, "non-spherical PAW terms (d/f elements, meta-GGA)")
+    if s.ncore:
+        inc.set("NCORE", int(s.ncore), "cores sharing each band (speed only)")
+    if s.kpar and s.kpar > 1:
+        inc.set("KPAR", int(s.kpar), "k-point groups (speed only; more memory)")
 
     inc.section("Exchange-correlation")
     if s.functional == "PBE":
