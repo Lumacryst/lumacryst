@@ -133,6 +133,43 @@ class TrainingDftDialog(QDialog):
         jf.addRow("Set-up line", self.setup)
         jf.addRow("VASP program", self.command)
 
+        par = saved.get("parallel", {}) if isinstance(saved.get("parallel"), dict) else {}
+        self.cores = combo([("scale", "Grow with the structure (a lone atom gets 4)"),
+                            ("same", "The same for every structure (the job's above)")],
+                           "scale" if par.get("scale", True) else "same")  # fmt: skip
+        self.cores.setToolTip(
+            "Grow: about one MPI task per four atoms, a power of two, at least 4 and at most "
+            "nodes × tasks per node above, so a 108-atom cell gets 32 and a lone atom 4. "
+            "Each job.sh asks for its own size")  # fmt: skip
+        ncore = par.get("ncore", "auto")
+        self.ncore_mode = combo([("auto", "Automatic, from each job's tasks"),
+                                 ("fixed", "Fixed"), ("off", "Leave out (VASP's default)")],
+                                ncore if ncore in ("auto", "off") else "fixed")  # fmt: skip
+        self.ncore = _ispin(1, 256, int(ncore) if str(ncore).isdigit() else 4)
+        self.ncore.setToolTip(
+            "Cores sharing each band. Lowered to a divisor of each job's tasks where it "
+            "is not one")  # fmt: skip
+        self.ncore_mode.currentIndexChanged.connect(
+            lambda _i: self.ncore.setEnabled(self.ncore_mode.currentData() == "fixed")
+        )
+        self.ncore.setEnabled(self.ncore_mode.currentData() == "fixed")
+        self.ncore_mode.setToolTip(
+            "Automatic: the largest divisor of a job's tasks not above its square root "
+            "(32 tasks: 4), and 1 for four tasks or fewer")  # fmt: skip
+        self.kpar = _ispin(1, 64, int(par.get("kpar", 1)))
+        self.kpar.setToolTip(
+            "Groups of k-points worked on at once; faster with many k-points, at the cost "
+            "of memory. Used only where a structure has more than one k-point and KPAR "
+            "divides its tasks; keep it at most the number of irreducible k-points")  # fmt: skip
+        par_box = QGroupBox("Parallelisation (speed only: the results are the same)")
+        pf = QFormLayout(par_box)
+        pf.addRow("Cores per structure", self.cores)
+        ncore_row = QHBoxLayout()
+        ncore_row.addWidget(self.ncore_mode, 1)
+        ncore_row.addWidget(self.ncore)
+        pf.addRow("NCORE", ncore_row)
+        pf.addRow("KPAR", self.kpar)
+
         note = _note(
             "Every structure is a single point with these settings, so their energies "
             "can be compared; a model learns from differences between them. POTCARs "
@@ -146,6 +183,7 @@ class TrainingDftDialog(QDialog):
         col = QVBoxLayout(self)
         col.addWidget(settings_box)
         col.addWidget(self.job_box)
+        col.addWidget(par_box)
         col.addWidget(note)
         col.addWidget(buttons)
 
@@ -172,6 +210,15 @@ class TrainingDftDialog(QDialog):
                        modules=self.modules.text().split(), setup=self.setup.text().strip(),
                        command=self.command.text().strip())  # fmt: skip
 
+    def parallel(self):
+        from lumacryst.builders.training_set import Parallel
+
+        mode = self.ncore_mode.currentData()
+        return Parallel(scale=self.cores.currentData() == "scale",
+                        ncore=int(self.ncore.value()) if mode == "fixed" else mode,
+                        kpar=int(self.kpar.value()), nodes=int(self.nodes.value()),
+                        tasks_per_node=int(self.tasks.value()))  # fmt: skip
+
     def remember(self) -> None:
         from dataclasses import asdict
 
@@ -179,10 +226,12 @@ class TrainingDftDialog(QDialog):
 
         s = self.vasp_settings()
         job = self.job()
+        par = self.parallel()
         stored.set(self.SETTING, {
             "functional": s.functional, "spin": s.spin, "hubbard_u": s.hubbard_u,
             "vdw": s.vdw, "encut": s.encut or 0.0, "kspacing": s.kspacing,
             "dipole": s.dipole != "off", "write_job": job is not None,
+            "parallel": {"scale": par.scale, "ncore": par.ncore, "kpar": par.kpar},
             "job": asdict(job) if job is not None else (stored.get(self.SETTING, {}) or {}
                                                         ).get("job", {}),
         })  # fmt: skip
@@ -390,7 +439,7 @@ class MLPotentialsWindow(QWidget):
             self.main.open_file(path)
         return path
 
-    def write_inputs(self, folder, settings=None, job=None):
+    def write_inputs(self, folder, settings=None, job=None, parallel=None):
         from lumacryst.builders import training_set as ts
         from lumacryst.io import potcar as pot
         from lumacryst.io.jobscripts import JobScriptError
@@ -400,7 +449,7 @@ class MLPotentialsWindow(QWidget):
         library = pot.configured_library()
         try:
             written = ts.write_dft(self.training, folder, settings=settings,
-                                   library=library, job=job)  # fmt: skip
+                                   library=library, job=job, parallel=parallel)  # fmt: skip
         except (JobScriptError, ValueError, OSError) as error:
             self.set_summary.setPlainText(f"Could not write the inputs: {error}")
             return None
@@ -412,9 +461,15 @@ class MLPotentialsWindow(QWidget):
         folders = len(self.training.frames)
         jobs = (" Each has a job.sh; submit_all.sh submits them all." if job is not None
                 else "")  # fmt: skip
+        shares = ""
+        if parallel is not None:
+            if job is not None:
+                parallel = replace(parallel, nodes=job.nodes, tasks_per_node=job.tasks_per_node)
+            spacing = (settings or ts.default_settings()).kspacing
+            shares = "\n\nCores:\n" + ts.plan(self.training, parallel, spacing)
         self.set_summary.setPlainText(
             f"Wrote {folders} single-point folders to {folder}, {potcars}, "
-            f"structures.extxyz and recipe.json.{jobs} Run them all, then Collect Runs."
+            f"structures.extxyz and recipe.json.{jobs} Run them all, then Collect Runs." + shares
         )
         return written
 
@@ -429,7 +484,8 @@ class MLPotentialsWindow(QWidget):
         folder = QFileDialog.getExistingDirectory(self, "Folder for the DFT runs")
         if not folder:
             return None
-        return self.write_inputs(folder, dialog.vasp_settings(), dialog.job())
+        return self.write_inputs(folder, dialog.vasp_settings(), dialog.job(),
+                                 dialog.parallel())  # fmt: skip
 
     def collect_runs(self, folder):
         from ase.io import write

@@ -3991,3 +3991,32 @@ def test_lattice_plane_preview_is_seen_and_says_when_it_is_not(window, tmp_path)
     note = dialog.through_note.text()
     assert "misses the cell" in note and "0 and 1" in note
     dialog.close()
+
+
+def test_training_dft_dialog_shares_out_the_cores(window, tmp_path):
+    """Owner, 26 Dec: set NCORE from the dialog or leave it out, and give each structure
+    a sensible number of cores (32 for a one-atom structure makes no sense)."""
+    from ase.build import bulk
+
+    from lumacryst.core.data import DataCollection, Structure
+    from lumacryst.gui.ml_windows import MLPotentialsWindow, TrainingDftDialog
+
+    dialog = TrainingDftDialog(window)
+    assert dialog.parallel().scale and dialog.parallel().ncore == "auto"
+    assert not dialog.ncore.isEnabled()
+    dialog.ncore_mode.setCurrentIndex(dialog.ncore_mode.findData("fixed"))
+    assert dialog.ncore.isEnabled()
+    dialog.ncore.setValue(8)
+    dialog.kpar.setValue(2)
+    dialog.remember()
+    again = TrainingDftDialog(window).parallel()
+    assert (again.ncore, again.kpar) == (8, 2)
+    win = MLPotentialsWindow(window)
+    crystal = Structure.from_ase(bulk("Cu", "fcc", a=3.61, cubic=True))
+    win.set_data(DataCollection(structure=crystal))
+    win.generate()
+    win.write_inputs(tmp_path, dialog.vasp_settings(), dialog.job(), dialog.parallel())
+    summary = win.set_summary.toPlainText()
+    assert "4 tasks on 1 node, NCORE 4: 1 structure (1 atom)" in summary  # 8 lowered to 4
+    assert "32 tasks on 1 node, NCORE 8, KPAR 2" in summary
+    win.close()
