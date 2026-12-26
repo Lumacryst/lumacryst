@@ -234,6 +234,8 @@ def write_mace(train, test, folder, settings: MaceSettings | None = None,
     body = [
         "# MACE training (R02): the model is written as "
         f"{s.name}.model, logs and checkpoints in ./logs and ./checkpoints",
+        "# MACE 0.3 needs PyTorch < 2.16: 2.16 removed TorchScript (torch.jit.script),",
+        '# which MACE (through e3nn) and its LAMMPS export use. pip install "torch<2.16"',
         *_finetune_comment(s),
         command,
         "",
