@@ -103,6 +103,13 @@ def test_dft_folders_collect_and_split(copper, tmp_path):
     assert all((p / "INCAR").is_file() and (p / "POSCAR").is_file() for p in written)
     assert "NSW = 0" in (written[0] / "INCAR").read_text().replace("  ", " ")
     assert len(read(tmp_path / "structures.extxyz", index=":")) == len(t.frames)
+    lreal = {
+        line.split("!")[0].replace(" ", "")
+        for p in written
+        for line in (p / "INCAR").read_text().splitlines()
+        if line.startswith("LREAL")
+    }
+    assert lreal == {"LREAL=.FALSE."}  # the 108-atom cells as well as the free atom
     _fake_runs(t, tmp_path)
     (tmp_path / "9999_unfinished").mkdir()
     got = ts.collect(tmp_path)

@@ -583,11 +583,13 @@ def _md_frames(cell, recipe: Recipe, rng, add, notes) -> None:
 # ---------------------------------------------------------------- DFT inputs and results
 def default_settings():
     """The VASP settings a training set is written with unless others are chosen:
-    single points, k-spacing 0.25 Å⁻¹, the dipole correction on the surfaces only.
-    One set of settings for every structure, so their energies can be compared."""
+    single points, k-spacing 0.25 Å⁻¹, the dipole correction on the surfaces only,
+    LREAL = .FALSE. in every structure (VASP Inputs' Auto above 20 atoms would give the
+    isolated atom a different setting from the supercells). One set of settings for
+    every structure, so their energies can be compared."""
     from lumacryst.io import vasp_inputs as vi
 
-    return vi.VaspSettings(task="static", kspacing=0.25, dipole="auto")
+    return vi.VaspSettings(task="static", kspacing=0.25, dipole="auto", lreal=False)
 
 
 def write_dft(training: TrainingSet, folder, settings=None, library=None,
