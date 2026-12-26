@@ -155,9 +155,19 @@ def vasp_binary(folder) -> tuple[str, str]:
     """
     folder = Path(folder)
     incar = folder / "INCAR"
+    kpoints = folder / "KPOINTS"
+    return vasp_binary_for(
+        incar.read_text(errors="replace") if incar.is_file() else "",
+        kpoints.read_text(errors="replace") if kpoints.is_file() else "",
+    )
+
+
+def vasp_binary_for(incar: str, kpoints: str) -> tuple[str, str]:
+    """:func:`vasp_binary` from the INCAR and KPOINTS texts, for inputs not written yet
+    or not to be read back (a slow network share)."""
     flags = {}
-    if incar.is_file():
-        for raw in incar.read_text(errors="replace").splitlines():
+    if incar:
+        for raw in incar.splitlines():
             line = raw.split("#")[0].split("!")[0]
             for part in line.split(";"):
                 if "=" in part:
@@ -165,9 +175,8 @@ def vasp_binary(folder) -> tuple[str, str]:
                     flags[key.strip().upper()] = value.strip().upper()
     if any(flags.get(k, "").startswith((".T", "T")) for k in ("LSORBIT", "LNONCOLLINEAR")):
         return "vasp_ncl", "LSORBIT or LNONCOLLINEAR is set in the INCAR"
-    kpoints = folder / "KPOINTS"
-    if kpoints.is_file():
-        lines = [ln.strip() for ln in kpoints.read_text(errors="replace").splitlines()]
+    if kpoints:
+        lines = [ln.strip() for ln in kpoints.splitlines()]
         if len(lines) >= 4 and lines[1].split()[:1] == ["0"]:
             mode = lines[2][:1].upper()
             grid = lines[3].split()[:3]

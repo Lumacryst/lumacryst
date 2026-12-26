@@ -556,9 +556,12 @@ def _potcar_notes(infos: list[PotcarInfo], structure: Structure) -> list[str]:
 
 def write_inputs(files: list[InputFiles], folder: str | Path,
                  library: PotcarLibrary | None = None, potcar_set: str | None = None,
-                 incar_override: str | None = None) -> list[Path]:  # fmt: skip
+                 incar_override: str | None = None,
+                 potcar_cache: dict | None = None) -> list[Path]:  # fmt: skip
     """Write each InputFiles into ``folder`` (or ``folder/<name>`` for several).
-    ``incar_override`` replaces the INCAR of a single-folder run (edited in the GUI)."""
+    ``incar_override`` replaces the INCAR of a single-folder run (edited in the GUI);
+    ``potcar_cache`` (a dict kept between calls) reads each POTCAR combination from the
+    library once."""
     from lumacryst.io.writers import write_structure
 
     folder = Path(folder)
@@ -571,7 +574,8 @@ def write_inputs(files: list[InputFiles], folder: str | Path,
         (target / "KPOINTS").write_text(f.kpoints, encoding="ascii")
         write_structure(DataCollection(structure=f.structure), target / "POSCAR", format="vasp")
         if library is not None and all(p.path is not None for p in f.potcars):
-            write_potcar(f.potcar_symbols, library, potcar_set, target / "POTCAR")
+            write_potcar(f.potcar_symbols, library, potcar_set, target / "POTCAR",
+                         cache=potcar_cache)  # fmt: skip
         else:
             write_spec(f.potcar_symbols, target / "POTCAR.spec")
         readme = [f"{f.name}: {f.structure.formula}, {len(f.structure)} atoms",

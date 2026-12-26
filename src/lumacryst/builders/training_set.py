@@ -717,7 +717,8 @@ def same_supercell(atoms, reference, tolerance: float = 0.2) -> bool:
 
 
 def write_dft(training: TrainingSet, folder, settings=None, library=None,
-              job=None, parallel: Parallel | None = None) -> list[Path]:  # fmt: skip
+              job=None, parallel: Parallel | None = None,
+              report=None) -> list[Path]:  # fmt: skip
     """A VASP single-point folder per structure (``0000_volume`` and so on), all with
     the same settings so their energies can be compared, ``structures.extxyz`` with
     every structure, and ``recipe.json`` if given in ``training.notes``.
@@ -732,7 +733,13 @@ def write_dft(training: TrainingSet, folder, settings=None, library=None,
     Γ-only isolated atom runs vasp_gam) and the top folder ``submit_all.sh``, which
     submits every folder that has no finished run yet. ``parallel``: a :class:`Parallel`;
     each folder's job then gets its own size and its INCAR the matching NCORE and KPAR
-    (see :func:`plan`). Without it every job is ``job``'s size and no NCORE is written."""
+    (see :func:`plan`). Without it every job is ``job``'s size and no NCORE is written.
+
+    ``report(done, total, what)`` is called before each folder; raising from it (the
+    window's Stop) ends the writing there, before ``structures.extxyz`` and
+    ``submit_all.sh``. Nothing written is read back, and each POTCAR combination is
+    read from the library once: on network storage every file operation is a round
+    trip."""
     from ase.io import write
 
     from lumacryst.core.data import Structure
@@ -753,8 +760,12 @@ def write_dft(training: TrainingSet, folder, settings=None, library=None,
         mesh = vi.kpoint_mesh(Structure.from_ase(reference), settings.kspacing)
     if parallel is not None and job is not None:
         parallel = replace(parallel, nodes=job.nodes, tasks_per_node=job.tasks_per_node)
+    potcars: dict = {}
+    total = len(training.frames) + 1
     for k, atoms in enumerate(training.frames):
         name = f"{k:04d}_{atoms.info['config_type'].replace(' ', '_').replace('+', '_')}"
+        if report is not None:
+            report(k, total, name)
         chosen = settings
         if mesh is not None and same_supercell(atoms, reference):
             chosen = replace(chosen, kmesh=mesh)
@@ -768,14 +779,19 @@ def write_dft(training: TrainingSet, folder, settings=None, library=None,
             # energy (the E0 a model is fitted against) is a spin-polarised one
             chosen = replace(chosen, spin="on")
         files = vi.prepare(Structure.from_ase(atoms), chosen, library)
-        written += vi.write_inputs(files, folder / name, library)
+        written += vi.write_inputs(files, folder / name, library, potcar_cache=potcars)
         if job is not None:
             sized = replace(job, name=f"ts{k:04d}")
             if share is not None:
                 sized = replace(sized, nodes=share.nodes, tasks_per_node=share.tasks_per_node)
-            spec, _notes = jobscripts.for_folder(sized, folder / name)
-            written.append(jobscripts.write(spec, folder / name / "job.sh"))
+            if sized.code == "vasp" and not sized.command.strip():
+                # the build from the texts just written, not read back from the share
+                binary, _why = jobscripts.vasp_binary_for(files[0].incar, files[0].kpoints)
+                sized = replace(sized, command=binary)
+            written.append(jobscripts.write(sized, folder / name / "job.sh"))
         names.append(name)
+    if report is not None:
+        report(total - 1, total, "structures.extxyz")
     write(folder / "structures.extxyz", training.frames, format="extxyz")
     if job is not None:
         written.append(_submit_all(folder, names, jobscripts.submit_command(job)))
@@ -876,6 +892,7 @@ def collect(
     stress_key: str = "REF_stress",
     every: int = 0,
     skip: int = 0,
+    report=None,
 ) -> Collected:
     """Energies, forces and stresses of the finished runs in the folders of
     ``folder`` (those :func:`write_dft` wrote, or any of your own, such as ab initio MD
@@ -884,13 +901,16 @@ def collect(
     :func:`split` can keep the frames of one run together. With ``every`` > 0 every
     ``every``-th frame of each run is taken, after the first ``skip`` (equilibration);
     with 0, the last frame only. A folder that is itself a run is read as one.
-    Folders without a finished run are named and skipped."""
+    Folders without a finished run are named and skipped. ``report(done, total, what)``
+    is called before each folder is read; raising from it stops the reading."""
     folder = Path(folder)
     frames, notes = [], []
     subs = sorted(p for p in folder.iterdir() if p.is_dir())
     if _has_run(folder):
         subs = [folder, *subs]
-    for sub in subs:
+    for k, sub in enumerate(subs):
+        if report is not None:
+            report(k, len(subs), sub.name)
         try:
             got = _results(sub, every, skip)
         except Exception as error:  # a broken output file: say which

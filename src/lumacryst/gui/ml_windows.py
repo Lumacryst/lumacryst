@@ -4,13 +4,14 @@ model's errors (R03), as three pages of one window."""
 from __future__ import annotations
 
 import tempfile
+import time
 from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -26,6 +27,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QPlainTextEdit,
+    QProgressBar,
     QPushButton,
     QTabWidget,
     QVBoxLayout,
@@ -237,6 +239,45 @@ class TrainingDftDialog(QDialog):
         })  # fmt: skip
 
 
+class _Background(QThread):
+    """Runs ``work(report)`` off the window's thread: writing the DFT folders to, or
+    reading the runs back from, a network share is a file operation a round trip, and
+    on the window's thread that froze it, the folder dialog still painted on top, until
+    the last file was written (owner, 26 Dec). ``stop()`` ends the work at its next
+    report."""
+
+    progress = Signal(int, int, str)  # done, total, what
+    done = Signal(object, object)  # result, error (Cancelled when stopped)
+
+    def __init__(self, work, parent=None):
+        super().__init__(parent)
+        self._work = work
+        self._stop = False
+        self._last = 0.0
+
+    def stop(self) -> None:
+        self._stop = True
+
+    def run(self) -> None:
+        from lumacryst.core.cancel import Cancelled
+
+        def report(done: int, total: int, what: str = "") -> None:
+            if self._stop:
+                raise Cancelled
+            now = time.monotonic()
+            if now - self._last < 0.05 and 0 < done < total:
+                return  # the bar cannot show more than the screen refreshes
+            self._last = now
+            self.progress.emit(int(done), int(total), str(what))
+
+        try:
+            out = self._work(report)
+        except Exception as error:  # Cancelled too: the window says which
+            self.done.emit(None, error)
+            return
+        self.done.emit(out, None)
+
+
 class MLPotentialsWindow(QWidget):
     title = "ML Potentials"
 
@@ -254,8 +295,81 @@ class MLPotentialsWindow(QWidget):
         self.tabs.addTab(self._set_page(), "Training Set")
         self.tabs.addTab(self._files_page(), "Training Files")
         self.tabs.addTab(self._errors_page(), "Model Errors")
+        self.job = None  # the write or collect running in the background
+        self._job_label = ""
+        self._job_done = 0
+        self._job_finish = None
+        self.busy = QWidget()
+        row = QHBoxLayout(self.busy)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.busy_label = QLabel()
+        self.busy_bar = QProgressBar()
+        self.busy_stop = QPushButton("Stop")
+        self.busy_stop.setToolTip(
+            "Stop after the folder being written or read; what is done stays on disk"
+        )
+        self.busy_stop.clicked.connect(self.stop_background)
+        row.addWidget(self.busy_label, 1)
+        row.addWidget(self.busy_bar, 1)
+        row.addWidget(self.busy_stop)
+        self.busy.hide()
         lay = QVBoxLayout(self)
         lay.addWidget(self.tabs)
+        lay.addWidget(self.busy)
+
+    # ------------------------------------------------------------- background work
+    def run_background(self, label: str, work, finish):
+        """Run ``work(report)`` in a worker thread with the progress bar under the
+        pages, then ``finish(result, error)`` back on the window's thread. The Training
+        Set page's buttons wait meanwhile. Returns the worker, or None if one runs."""
+        if self.job is not None:
+            return None
+        for button in self.set_actions:
+            button.setEnabled(False)
+        self._job_label, self._job_done, self._job_finish = label, 0, finish
+        self.busy_label.setText(label)
+        self.busy_bar.setRange(0, 0)  # busy until the first report
+        self.busy_stop.setEnabled(True)
+        self.busy.show()
+        job = _Background(work, self)
+        # bound methods of the window: queued onto its thread whatever thread emits
+        job.progress.connect(self._background_progress, Qt.ConnectionType.QueuedConnection)
+        job.done.connect(self._background_done, Qt.ConnectionType.QueuedConnection)
+        self.job = job
+        job.start()
+        return job
+
+    def _background_progress(self, done: int, total: int, what: str) -> None:
+        self._job_done = done
+        if total > 0:
+            self.busy_bar.setRange(0, total)
+            self.busy_bar.setValue(done)
+            self.busy_bar.setFormat(f"{done} of {total}")
+        self.busy_label.setText(f"{self._job_label}: {what}" if what else self._job_label)
+
+    def _background_done(self, out, error) -> None:
+        job, finish = self.job, self._job_finish
+        self.job, self._job_finish = None, None
+        if job is not None:
+            job.wait(5000)
+            job.deleteLater()
+        self.busy.hide()
+        for button in self.set_actions:
+            button.setEnabled(True)
+        if finish is not None:
+            finish(out, error)
+
+    def stop_background(self) -> None:
+        if self.job is not None:
+            self.job.stop()
+            self.busy_stop.setEnabled(False)
+            self.busy_label.setText(f"{self._job_label}: stopping…")
+
+    def closeEvent(self, event) -> None:
+        if self.job is not None:
+            self.job.stop()
+            self.job.wait(15000)
+        super().closeEvent(event)
 
     def show_page(self, page: str) -> None:
         self.tabs.setCurrentIndex(PAGES.index(page))
@@ -334,6 +448,7 @@ class MLPotentialsWindow(QWidget):
         actions = QHBoxLayout()
         for w in (generate, show, write, collect):
             actions.addWidget(w)
+        self.set_actions = (generate, write, collect)  # wait while files are written or read
         form.addRow(self.structure_note)
         form.addRow("Families", self.families)
         form.addRow("Supercell at least", self.min_length)
@@ -439,26 +554,42 @@ class MLPotentialsWindow(QWidget):
             self.main.open_file(path)
         return path
 
-    def write_inputs(self, folder, settings=None, job=None, parallel=None):
+    def _write_work(self, folder, settings, job, parallel):
+        """The writing, as ``work(report)`` for any thread: it reads no widget."""
         from lumacryst.builders import training_set as ts
         from lumacryst.io import potcar as pot
-        from lumacryst.io.jobscripts import JobScriptError
 
-        if self.training is None and self.generate() is None:
+        training, recipe = self.training, self.recipe().to_json()
+
+        def work(report):
+            library = pot.configured_library()
+            written = ts.write_dft(training, folder, settings=settings, library=library,
+                                   job=job, parallel=parallel, report=report)  # fmt: skip
+            (Path(folder) / "recipe.json").write_text(recipe + "\n", encoding="utf-8")
+            return written, library is not None
+
+        return work
+
+    def _written(self, out, error, folder, settings, job, parallel):
+        """The summary of a write: what was written, or how far it got."""
+        from lumacryst.builders import training_set as ts
+        from lumacryst.core.cancel import Cancelled
+
+        folders = len(self.training.frames)
+        if isinstance(error, Cancelled):
+            self.set_summary.setPlainText(
+                f"Stopped after {min(self._job_done, folders)} of {folders} folders in "
+                f"{folder}; structures.extxyz, recipe.json and submit_all.sh were not "
+                "written. Write again to finish: folders already there are overwritten."
+            )
             return None
-        library = pot.configured_library()
-        try:
-            written = ts.write_dft(self.training, folder, settings=settings,
-                                   library=library, job=job, parallel=parallel)  # fmt: skip
-        except (JobScriptError, ValueError, OSError) as error:
+        if error is not None:
             self.set_summary.setPlainText(f"Could not write the inputs: {error}")
             return None
-        (Path(folder) / "recipe.json").write_text(self.recipe().to_json() + "\n",
-                                                  encoding="utf-8")  # fmt: skip
+        written, have_library = out
         potcars = "with POTCARs from your library"
-        if library is None:
+        if not have_library:
             potcars = "with POTCAR.spec (set your POTCAR folder in Electronic → VASP Inputs)"
-        folders = len(self.training.frames)
         jobs = (" Each has a job.sh; submit_all.sh submits them all." if job is not None
                 else "")  # fmt: skip
         shares = ""
@@ -473,6 +604,32 @@ class MLPotentialsWindow(QWidget):
         )
         return written
 
+    def write_inputs(self, folder, settings=None, job=None, parallel=None):
+        """Write the DFT folders here and now (scripts, tests); the window's Write DFT
+        Inputs writes in the background with :meth:`write_in_background`."""
+        from lumacryst.io.jobscripts import JobScriptError
+
+        if self.training is None and self.generate() is None:
+            return None
+        work = self._write_work(folder, settings, job, parallel)
+        try:
+            out = work(None)
+        except (JobScriptError, ValueError, OSError) as error:
+            return self._written(None, error, folder, settings, job, parallel)
+        return self._written(out, None, folder, settings, job, parallel)
+
+    def write_in_background(self, folder, settings=None, job=None, parallel=None):
+        """Write the DFT folders in a worker thread, the progress bar under the pages:
+        a network share takes a round trip a file, and the window stays usable."""
+        if self.training is None and self.generate() is None:
+            return None
+        work = self._write_work(folder, settings, job, parallel)
+        return self.run_background(
+            f"Writing the DFT inputs to {folder}",
+            work,
+            lambda out, error: self._written(out, error, folder, settings, job, parallel),
+        )
+
     def write_dialog(self):
         """Write DFT Inputs: first the settings and the job script, then the folder."""
         from lumacryst.gui.dialogs import exec_modal
@@ -484,30 +641,61 @@ class MLPotentialsWindow(QWidget):
         folder = QFileDialog.getExistingDirectory(self, "Folder for the DFT runs")
         if not folder:
             return None
-        return self.write_inputs(folder, dialog.vasp_settings(), dialog.job(),
-                                 dialog.parallel())  # fmt: skip
+        return self.write_in_background(folder, dialog.vasp_settings(), dialog.job(),
+                                        dialog.parallel())  # fmt: skip
 
-    def collect_runs(self, folder):
+    def _collect_work(self, folder):
+        """Reading the runs back, as ``work(report)`` for any thread."""
         from ase.io import write
 
         from lumacryst.builders import training_set as ts
 
-        try:
-            result = ts.collect(folder, every=int(self.collect_every.value()),
-                                skip=int(self.collect_skip.value()))  # fmt: skip
-        except (ts.TrainingSetError, OSError) as error:
+        every, skip = int(self.collect_every.value()), int(self.collect_skip.value())
+
+        def work(report):
+            result = ts.collect(folder, every=every, skip=skip, report=report)
+            write(Path(folder) / "collected.extxyz", result.frames, format="extxyz",
+                  write_results=False)  # fmt: skip
+            return result
+
+        return work
+
+    def _collected(self, result, error, folder):
+        from lumacryst.core.cancel import Cancelled
+
+        if isinstance(error, Cancelled):
+            self.set_summary.setPlainText("Stopped reading the runs; nothing was collected.")
+            return None
+        if error is not None:
             self.set_summary.setPlainText(str(error))
             return None
         self.collected = result.frames
         path = Path(folder) / "collected.extxyz"
-        write(path, result.frames, format="extxyz", write_results=False)
         self.collected_label.setText(f"{len(result.frames)} structures from {path}")
         self.set_summary.setPlainText(result.summary() + f"\nSaved as {path}.")
         return result
 
+    def collect_runs(self, folder):
+        """Read the finished runs here and now (scripts, tests); Collect Runs… reads them
+        in the background with :meth:`collect_in_background`."""
+        from lumacryst.builders import training_set as ts
+
+        try:
+            result = self._collect_work(folder)(None)
+        except (ts.TrainingSetError, OSError) as error:
+            return self._collected(None, error, folder)
+        return self._collected(result, None, folder)
+
+    def collect_in_background(self, folder):
+        return self.run_background(
+            f"Reading the runs in {folder}",
+            self._collect_work(folder),
+            lambda out, error: self._collected(out, error, folder),
+        )
+
     def collect_dialog(self):
         folder = QFileDialog.getExistingDirectory(self, "Folder of the finished runs")
-        return self.collect_runs(folder) if folder else None
+        return self.collect_in_background(folder) if folder else None
 
     # ======================================================================= R02
     def _files_page(self) -> QWidget:

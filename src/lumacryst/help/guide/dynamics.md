@@ -247,7 +247,16 @@ results, so every structure still has the same settings:
   with more than one k-point, and only where it divides the tasks. It costs memory, so
   keep it at most the number of irreducible k-points.
 
-The window lists how the cores were shared out, one line per job size. Each strained
+The window lists how the cores were shared out, one line per job size.
+
+Writing the folders, and reading the runs back with **Collect Runs**, happen in the
+background, so the window stays usable. A bar under the pages shows which folder is
+being written or read, and **Stop** ends the work after that folder. Folders already
+written stay on disk. A stopped write leaves out `structures.extxyz`, `recipe.json` and
+`submit_all.sh`, so write again to finish: folders already there are overwritten. On
+network storage (an HPC file system mounted on your computer) each file is a round
+trip, so the POTCAR library is read once for the whole set rather than once per folder,
+and nothing written is read back. Each strained
 copy of the bulk supercell (volume, shear, rattle, vacancy, alloy and MD structures)
 uses the unstrained supercell's k-point mesh, so no mesh jump steps the energies.
 Slabs use their own mesh, and every structure uses `LREAL = .FALSE.`.
