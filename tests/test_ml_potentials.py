@@ -142,6 +142,12 @@ def test_mace_files(collected, tmp_path):
                  "--E0s=isolated", "--hidden_irreps='64x0e'", "--max_num_epochs=50",
                  "--start_swa=40", "mace_eval_configs --configs=test.xyz"):  # fmt: skip
         assert flag in script
+    # owner, 26 Dec: train.sh evaluated model.model, stage one's checkpoint from before
+    # stage two (copper: 279 against 98.7 meV/atom on a volume cell); now the final model
+    assert "--model=model_stagetwo.model" in script
+    assert "create_lammps_model.py model_stagetwo.model" in script
+    assert mt.mace_model_file(mt.MaceSettings(swa=False)) == "model.model"
+    assert mt.mace_model_file(mt.MaceSettings(foundation="medium")) == "model.model"
     job = (tmp_path / "job.sh").read_text()
     assert "#SBATCH --gpus-per-node=1" in job and "bash train.sh" in job
     assert "#SBATCH --ntasks-per-node=1" in job

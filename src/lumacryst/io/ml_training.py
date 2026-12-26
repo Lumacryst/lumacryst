@@ -102,6 +102,17 @@ def replay_for(s: MaceSettings) -> str | bool | None:
     return False if replay == "" else replay
 
 
+def mace_model_file(s: MaceSettings) -> str:
+    """The model to use once training ends. Training from scratch with stage two
+    (``--swa``) leaves two: ``<name>.model``, stage one's best checkpoint from before
+    stage two, and ``<name>_stagetwo.model``, the end of training with the energies
+    refined. The second is the one to use (its test errors are the ones that count);
+    fine-tuning has no stage two and leaves ``<name>.model`` only."""
+    if s.swa and not s.foundation:
+        return f"{s.name}_stagetwo.model"
+    return f"{s.name}.model"
+
+
 def mace_command(s: MaceSettings, isolated: bool) -> list[str]:
     if s.foundation:
         return _finetune_command(s, isolated)
@@ -229,11 +240,20 @@ def write_mace(train, test, folder, settings: MaceSettings | None = None,
                      "fine-tuned naively (--multiheads_finetuning=False); it may forget "
                      "what it knew outside your data")  # fmt: skip
     command = " \\\n    ".join(mace_command(s, isolated))
-    evaluate = (f"mace_eval_configs --configs=test.xyz --model={s.name}.model "
+    final = mace_model_file(s)
+    evaluate = (f"mace_eval_configs --configs=test.xyz --model={final} "
                 f"--output=test_predicted.xyz --device={s.device}")  # fmt: skip
+    stages = []
+    if final != f"{s.name}.model":
+        stages = [
+            f"# Two models are written: {s.name}.model is stage one's best checkpoint, from",
+            f"# before stage two; {final} is the end of training, its energies refined",
+            "# by stage two. The test set and LAMMPS below use the second.",
+        ]
     body = [
-        "# MACE training (R02): the model is written as "
-        f"{s.name}.model, logs and checkpoints in ./logs and ./checkpoints",
+        f"# MACE training (R02): the model is {final}, "
+        "logs and checkpoints in ./logs and ./checkpoints",
+        *stages,
         "# MACE 0.3 needs PyTorch < 2.16: 2.16 removed TorchScript (torch.jit.script),",
         '# which MACE (through e3nn) and its LAMMPS export use. pip install "torch<2.16"',
         *_finetune_comment(s),
@@ -243,7 +263,7 @@ def write_mace(train, test, folder, settings: MaceSettings | None = None,
         evaluate,
         "",
         "# for LAMMPS: python <mace>/mace/cli/create_lammps_model.py "
-        f"{s.name}.model  (writes {s.name}.model-lammps.pt)",
+        f"{final}  (writes {final}-lammps.pt)",
     ]
     files = [folder / "train.xyz", folder / "test.xyz"]
     files += _script(folder / "train.sh", body, job, "mace")

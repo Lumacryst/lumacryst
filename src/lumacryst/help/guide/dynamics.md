@@ -293,7 +293,12 @@ single run, its last frames do. It then writes:
 
 - for **MACE**: `train.xyz`, `test.xyz` and `train.sh`. The script runs
   `mace_run_train` with the reference keys, `--E0s=isolated` and the model size
-  chosen (small, medium or large), then `mace_eval_configs` on the test set.
+  chosen (small, medium or large), then `mace_eval_configs` on the test set. Trained
+  from scratch, MACE ends with an energy-weighted second stage (the last 20 % of the
+  epochs) and writes two models: `model.model`, the best checkpoint from *before* that
+  stage, and `model_stagetwo.model`, the end of training. The test set, the LAMMPS
+  export and *Write Run Files…* use `model_stagetwo.model`, whose energies are the
+  refined ones.
 - **Start from**: *Train from scratch*, or fine-tune a foundation model that already
   knows the periodic table: MACE-MP-0 (small, medium, large), MACE-MPA-0,
   MACE-OMAT-0, MACE-MATPES (PBE or r2SCAN), or a model file of your own. Fine-tuning

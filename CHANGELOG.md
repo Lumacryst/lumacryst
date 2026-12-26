@@ -62,6 +62,12 @@ version is 0, a minor bump may change behaviour.
 
 ### Fixed
 
+- **MACE training files use the final model** (R02). Trained from scratch, MACE writes
+  `model.model` (the best checkpoint from before its energy-weighted second stage) and
+  `model_stagetwo.model` (the end of training). `train.sh` evaluated the test set, and
+  pointed the LAMMPS export, at the first, so Model Errors showed energies before their
+  refinement: in a copper test, 279 meV/atom on a volume cell against 98.7 for the
+  final model. Both now use `model_stagetwo.model`, as does Write Run Files' default.
 - **Write DFT Inputs and Collect Runs no longer freeze the ML Potentials window** (R01).
   On network storage, such as an HPC file system mounted on your computer, writing a
   training set's folders took long enough that the window stopped responding, with the
