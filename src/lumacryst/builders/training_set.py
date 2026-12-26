@@ -126,6 +126,9 @@ class TrainingSet:
     frames: list  # ase.Atoms, each with info["config_type"]
     supercell: tuple[int, int, int]
     notes: list[str] = field(default_factory=list)
+    #: The unstrained bulk supercell the bulk structures were made from (ase.Atoms);
+    #: their DFT inputs share its k-point mesh.
+    reference: object | None = None
 
     def counts(self) -> dict[str, int]:
         out: dict[str, int] = {}
@@ -323,7 +326,7 @@ def generate(crystal, recipe: Recipe | None = None) -> TrainingSet:
             add(box, "IsolatedAtom")
     if not frames:
         raise TrainingSetError("the recipe made no structures")
-    return TrainingSet(frames, tuple(int(r) for r in reps), notes)
+    return TrainingSet(frames, tuple(int(r) for r in reps), notes, reference=cell.copy())
 
 
 def _sites_per_element(cell, per_element: int, rng) -> list[tuple[int, str]]:
@@ -592,6 +595,16 @@ def default_settings():
     return vi.VaspSettings(task="static", kspacing=0.25, dipole="auto", lreal=False)
 
 
+def same_supercell(atoms, reference, tolerance: float = 0.2) -> bool:
+    """Whether ``atoms`` is the ``reference`` supercell strained (volume, shear, rattle,
+    vacancy, alloy decoration, MD frame), not another cell such as a slab: the matrix
+    taking the reference cell to its cell is within ``tolerance`` of the identity."""
+    if reference is None or not np.all(atoms.pbc) or atoms.cell.rank < 3:
+        return False
+    m = np.linalg.solve(np.asarray(reference.cell, float), np.asarray(atoms.cell, float))
+    return bool(np.abs(m - np.eye(3)).max() <= tolerance)
+
+
 def write_dft(training: TrainingSet, folder, settings=None, library=None,
               job=None) -> list[Path]:  # fmt: skip
     """A VASP single-point folder per structure (``0000_volume`` and so on), all with
@@ -601,7 +614,9 @@ def write_dft(training: TrainingSet, folder, settings=None, library=None,
     ``settings``: a :class:`VaspSettings` (default :func:`default_settings`). With
     ``dipole="auto"`` the surface structures get the dipole correction along their
     normal and the others none; with ``spin="auto"`` the isolated atoms are spin
-    polarised whatever the element. ``job``: a :class:`jobscripts.JobSpec`; each folder
+    polarised whatever the element. Every strained copy of the bulk supercell gets the
+    unstrained supercell's k-point mesh (see :func:`same_supercell`); slabs and other
+    cells get their own from the spacing. ``job``: a :class:`jobscripts.JobSpec`; each folder
     then gets a ``job.sh`` (the VASP build chosen from its own INCAR and KPOINTS: a
     Γ-only isolated atom runs vasp_gam) and the top folder ``submit_all.sh``, which
     submits every folder that has no finished run yet."""
@@ -616,9 +631,18 @@ def write_dft(training: TrainingSet, folder, settings=None, library=None,
     folder.mkdir(parents=True, exist_ok=True)
     written = []
     names = []
+    reference = getattr(training, "reference", None)
+    mesh = None
+    if reference is not None and settings.kmesh is None:
+        # one mesh for every strained copy of the supercell: at a spacing near a rounding
+        # threshold, ceil(|b|/spacing) would give the -4 % volume cell 4x4x4 and its
+        # neighbours 3x3x3, and that step in k-sampling would show in the energies
+        mesh = vi.kpoint_mesh(Structure.from_ase(reference), settings.kspacing)
     for k, atoms in enumerate(training.frames):
         name = f"{k:04d}_{atoms.info['config_type'].replace(' ', '_').replace('+', '_')}"
         chosen = settings
+        if mesh is not None and same_supercell(atoms, reference):
+            chosen = replace(chosen, kmesh=mesh)
         if atoms.info.get("config_type") == "IsolatedAtom" and settings.spin == "auto":
             # a free atom keeps its unpaired electrons (Hund's rule), so its reference
             # energy (the E0 a model is fitted against) is a spin-polarised one

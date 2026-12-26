@@ -72,6 +72,9 @@ class VaspSettings:
     #: every structure in reciprocal space, as a training set needs (R01): the same
     #: setting in every structure, and forces without real-space projection noise.
     lreal: bool | None = None
+    #: A fixed k-point mesh in place of the one from ``kspacing`` (R01: the strained
+    #: copies of one supercell keep its mesh, so a mesh jump does not step the energies).
+    kmesh: tuple[int, int, int] | None = None
 
     def symbol(self, element: str) -> str:
         return self.potcars.get(element) or default_symbol(element, self.preset)
@@ -444,15 +447,17 @@ def prepare(data: DataCollection | Structure, s: VaspSettings,
     symbols, infos = _potcar_infos(elements, s, library)
     incar, notes = build_incar(structure, s, infos)
     spacing = s.kspacing * (s.dos_kspacing_factor if s.task == "dos" else 1.0)
-    mesh = kpoint_mesh(structure, spacing)
+    fixed = s.kmesh is not None and s.task != "dos"
+    mesh = tuple(int(n) for n in s.kmesh) if fixed else kpoint_mesh(structure, spacing)
     if s.task == "dos" and s.functional == "HSE06":
         notes.append("Hybrid DOS: self-consistent on the dense mesh (ICHARG = 11 is not "
                      "available for hybrids); copy the WAVECAR of a static run here.")  # fmt: skip
     elif s.task == "dos":
         notes.append("Copy CHGCAR from the static (SCF) run into this folder before running.")
     notes = _order_notes(s) + notes + _potcar_notes(infos, structure)
-    return [InputFiles(s.task, structure, incar.text(), kpoints_text(mesh, spacing), symbols,
-                       infos, notes)]  # fmt: skip
+    note = "; fixed, the unstrained supercell's mesh" if fixed else ""
+    return [InputFiles(s.task, structure, incar.text(), kpoints_text(mesh, spacing, note),
+                       symbols, infos, notes)]  # fmt: skip
 
 
 def _order_notes(s: VaspSettings) -> list[str]:

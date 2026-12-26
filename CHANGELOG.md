@@ -7,13 +7,6 @@ version is 0, a minor bump may change behaviour.
 
 ## [Unreleased]
 
-### Fixed
-
-- **Training-set DFT inputs** (R01) now write `LREAL = .FALSE.` in every structure.
-  Before, the supercells got `LREAL = Auto` and the isolated atom `.FALSE.`, so one
-  training set mixed two settings, and real-space projection added noise to the
-  forces a model learns from.
-
 ## [0.1.2] — 2026-12-30
 
 ### Added
@@ -51,6 +44,15 @@ version is 0, a minor bump may change behaviour.
 
 ### Fixed
 
+- **Training-set DFT inputs** (R01) now write `LREAL = .FALSE.` in every structure.
+  Before, the supercells got `LREAL = Auto` and the isolated atom `.FALSE.`, so one
+  training set mixed two settings, and real-space projection added noise to the
+  forces a model learns from.
+- **Training-set k-point meshes** (R01): every strained copy of the bulk supercell
+  (volume, shear, rattle, vacancy, alloy and MD structures) now gets the unstrained
+  supercell's mesh. Before, each mesh came from its own cell, so at some spacings one
+  volume cell crossed a rounding threshold (copper at 0.20 Å⁻¹: 4×4×4 at −4 %, 3×3×3
+  for the rest), a step in the energies. Slabs keep their own mesh.
 - **Training Files' GPUMD run** (R02) used `dump_exyz`, which GPUMD no longer has; it
   is now the NVT task of the GPUMD writer, with `dump_xyz`.
 - **Analyze → Dislocations missed interstitial Frank loops** (N08) wider than a few

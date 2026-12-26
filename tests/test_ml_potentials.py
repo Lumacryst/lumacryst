@@ -423,3 +423,24 @@ def test_finetuning_files_say_what_they_download(collected, tmp_path):
     written = mt.write_mace(train, test, tmp_path / "b", mt.MaceSettings(foundation="medium-mpa-0"))
     assert any("naively" in n for n in written.notes)
     assert "replay data" not in (tmp_path / "b" / "train.sh").read_text()
+
+
+def test_strained_copies_of_the_supercell_share_its_k_mesh(copper, tmp_path):
+    """Reported 26 Dec: at k-spacing 0.20 the -4 % volume cell of copper got 4x4x4 and
+    the other volume cells 3x3x3 (2*pi/(L*0.20) = 3.02 against 2.99), a step in the
+    E(V) curve. Every strained copy of the supercell now keeps its mesh; slabs keep
+    their own."""
+    from dataclasses import replace
+
+    t = ts.generate(copper, ts.Recipe(families=("equilibrium", "volume", "shear", "rattle",
+                                                "vacancy", "surface", "isolated")))  # fmt: skip
+    ts.write_dft(t, tmp_path, settings=replace(ts.default_settings(), kspacing=0.20))
+    meshes = {}
+    for sub in sorted(p for p in tmp_path.iterdir() if p.is_dir()):
+        family = sub.name.split("_", 1)[1]
+        meshes.setdefault(family, set()).add((sub / "KPOINTS").read_text().splitlines()[3])
+    bulk = set().union(*(meshes[f] for f in ("equilibrium", "volume", "shear", "rattle",
+                                             "vacancy")))  # fmt: skip
+    assert bulk == {"3 3 3"}
+    assert all(m.endswith(" 1") for m in meshes["surface"])
+    assert meshes["IsolatedAtom"] == {"1 1 1"}
