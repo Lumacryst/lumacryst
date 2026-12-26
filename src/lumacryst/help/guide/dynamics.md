@@ -266,6 +266,19 @@ have finished, *Collect Runs…* reads each folder's `vasprun.xml`, `OUTCAR` or
 extended-XYZ result into `collected.extxyz`. Each structure keeps its family as
 `config_type`, with `REF_energy`, `REF_forces` and `REF_stress`.
 
+If the runs are on a cluster file system mounted on your computer, collecting them
+over the network reads every `vasprun.xml` (several megabytes each) across it. It is
+much quicker to collect on the cluster, where the files are, and copy back the one
+small file. With LumaCryst installed in a Python environment there
+(`pip install lumacryst`), run this in the folder you wrote:
+
+```bash
+lumacryst collect .        # writes ./collected.extxyz
+```
+
+Then open `collected.extxyz` with **Training Files → Choose a Set…**.
+`lumacryst collect --every N --skip M` takes frames from MD runs, like the window.
+
 Runs of your own can be collected the same way, for example ab initio MD of a molten
 salt or of a salt against a metal slab: put each run in its own folder (its name
 becomes the `config_type`, e.g. `flinak_900K`) and set **Collect every** to take

@@ -12,6 +12,7 @@ lumacryst COMMAND --help      # the full help of one command
 |---|---|
 | [`info`](#info) | print system diagnostics |
 | [`gather`](#gather) | write many snapshots into one multi-frame file (A10) |
+| [`collect`](#collect) | collect finished DFT runs into one training file (R01) |
 | [`split`](#split) | write one file per frame of a run (A10) |
 | [`benchmark-read`](#benchmark-read) | measure how fast a file reads, and whether parallel reads help (A09) |
 | [`report-bug`](#report-bug) | open a pre-filled GitHub bug report |
@@ -56,6 +57,20 @@ Write many snapshots into one multi-frame file (A10).
 | Option | Meaning |
 |---|---|
 | `-o`, `--output` *OUTPUT* | the multi-frame file to write (.extxyz, .traj) |
+
+## collect
+
+Collect finished DFT runs into one training file (R01).
+
+| Argument | Meaning |
+|---|---|
+| `folder` | the folder written by Write DFT Inputs |
+
+| Option | Meaning |
+|---|---|
+| `-o`, `--output` *OUTPUT* | the file to write (default FOLDER/collected.extxyz) |
+| `--every` *N* | from MD runs, every Nth frame (default: the last only) |
+| `--skip` *N* | from MD runs, skip the first N frames |
 
 ## split
 

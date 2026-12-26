@@ -11,6 +11,10 @@ version is 0, a minor bump may change behaviour.
 
 ### Added
 
+- **`lumacryst collect FOLDER`** (R01): Collect Runs from the command line, writing
+  `collected.extxyz` for Training Files → Choose a Set. Run it on the cluster where the
+  runs are: reading every `vasprun.xml` over a mounted network share is slow, and
+  copying back one small file is not.
 - **Set-up line on the Training Files page** (R02): commands run in `job.sh` after the
   modules are loaded, such as `source ~/envs/mace/bin/activate` for a Python
   environment. Both set-up fields (here and in Write DFT Inputs) take several commands

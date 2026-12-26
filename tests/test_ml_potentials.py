@@ -573,3 +573,26 @@ def test_collect_reports_each_folder(default_set, tmp_path):
 
     with pytest.raises(Cancelled):
         ts.collect(tmp_path, report=stop)
+
+
+def test_collect_from_the_command_line(default_set, tmp_path, capsys):
+    """Owner, 26 Dec: Collect Runs over the network share read 13 of 43 runs in the time
+    it took to ask. `lumacryst collect` runs where the runs are, on the cluster, and
+    writes the one file the window opens with Choose a Set."""
+    from ase.io import read
+
+    from lumacryst.cli.main import main
+
+    ts.write_dft(default_set, tmp_path)
+    _fake_runs(default_set, tmp_path)
+    assert main(["collect", str(tmp_path)]) == 0
+    got = read(tmp_path / "collected.extxyz", index=":")
+    assert len(got) == len(default_set.frames)
+    assert all("REF_energy" in a.info and "REF_forces" in a.arrays for a in got)
+    out = capsys.readouterr().out
+    assert "Saved as" in out and "Choose a Set" in out
+    other = tmp_path / "elsewhere.extxyz"
+    assert main(["collect", str(tmp_path), "-o", str(other)]) == 0 and other.is_file()
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert main(["collect", str(empty)]) == 2
