@@ -53,6 +53,12 @@ def _note(text: str) -> QLabel:
     return label
 
 
+def _lines(text: str) -> str:
+    """A one-line set-up field as script lines: ';' separates them (a shell reads both
+    the same way, and the script is easier to read with one command a line)."""
+    return "\n".join(part.strip() for part in text.split(";") if part.strip())
+
+
 class TrainingDftDialog(QDialog):
     """Write DFT Inputs: the VASP settings every structure of the set is computed
     with, and a job script for each folder (owner, 21 Dec: the defaults may not be
@@ -121,7 +127,9 @@ class TrainingDftDialog(QDialog):
         self.modules = QLineEdit(" ".join(job.get("modules", [])))
         self.modules.setPlaceholderText("e.g. vasp/6.4.3 (space-separated)")
         self.setup = QLineEdit(str(job.get("setup", "")))
-        self.setup.setPlaceholderText("a line run first, e.g. export OMP_NUM_THREADS=1")
+        self.setup.setPlaceholderText(
+            "lines run first, separated by ';', e.g. export OMP_NUM_THREADS=1"
+        )
         self.command = QLineEdit(str(job.get("command", "")))
         self.command.setPlaceholderText("empty: vasp_std, or vasp_gam for a single Γ point")
         jf = QFormLayout(self.job_box)
@@ -209,7 +217,7 @@ class TrainingDftDialog(QDialog):
                        walltime=self.walltime.text().strip() or "04:00:00",
                        partition=self.partition.text().strip(),
                        account=self.account.text().strip(),
-                       modules=self.modules.text().split(), setup=self.setup.text().strip(),
+                       modules=self.modules.text().split(), setup=_lines(self.setup.text()),
                        command=self.command.text().strip())  # fmt: skip
 
     def parallel(self):
@@ -740,16 +748,26 @@ class MLPotentialsWindow(QWidget):
         self.nep_cutoff = _spin(3.0, 12.0, 6.0, 0.5, " Å", 2)
         self.nep_angular = _spin(2.0, 8.0, 4.0, 0.5, " Å", 2)
         self.generations = _ispin(1000, 10_000_000, 100000)
+        saved = self._saved_training_job()
         self.scheduler = QComboBox()
         self.scheduler.addItem("No batch script", "")
         self.scheduler.addItem("SLURM", "slurm")
         self.scheduler.addItem("PBS", "pbs")
-        self.partition = QLineEdit()
+        self.scheduler.setCurrentIndex(max(0, self.scheduler.findData(saved.get("scheduler", ""))))
+        self.partition = QLineEdit(str(saved.get("partition", "")))
         self.partition.setPlaceholderText("partition or queue")
-        self.gpus = _ispin(0, 16, 1)
-        self.walltime = QLineEdit("24:00:00")
-        self.modules = QLineEdit()
+        self.gpus = _ispin(0, 16, int(saved.get("gpus", 1)))
+        self.walltime = QLineEdit(str(saved.get("walltime", "24:00:00")))
+        self.modules = QLineEdit(str(saved.get("modules", "")))
         self.modules.setPlaceholderText("modules to load, separated by spaces")
+        self.setup = QLineEdit(str(saved.get("setup", "")))
+        self.setup.setPlaceholderText(
+            "lines run after the modules, separated by ';', "
+            "e.g. source ~/envs/mace/bin/activate")  # fmt: skip
+        self.setup.setToolTip(
+            "Run in the batch script after the modules are loaded and before training, "
+            "e.g. activating a Python environment with source …/bin/activate. "
+            "Separate several lines with ';'")  # fmt: skip
         write = QPushButton("Write Training Files…")
         write.clicked.connect(lambda: self.write_training_dialog())
         self.run_kind = QComboBox()
@@ -781,6 +799,7 @@ class MLPotentialsWindow(QWidget):
         form.addRow("NEP", nep_row)
         form.addRow("Batch job", job_row)
         form.addRow("Modules", self.modules)
+        form.addRow("Set-up line", self.setup)
         form.addRow("", write)
         form.addRow(_note("Running a trained model on the open structure (NVT):"))
         form.addRow("Run with", self.run_kind)
@@ -851,15 +870,38 @@ class MLPotentialsWindow(QWidget):
                                               "Extended XYZ (*.extxyz *.xyz);;All (*)")  # fmt: skip
         return self.choose_set(path) if path else None
 
+    TRAINING_JOB = "ml_training_job"
+
+    @classmethod
+    def _saved_training_job(cls) -> dict:
+        from lumacryst.core import settings as stored
+
+        saved = stored.get(cls.TRAINING_JOB, {}) or {}
+        return saved if isinstance(saved, dict) else {}
+
+    def remember_training_job(self) -> None:
+        """Keep the batch-job fields (scheduler, partition, GPUs, wall time, modules and
+        set-up line) for the next session: they are the cluster's, not the model's."""
+        from lumacryst.core import settings as stored
+
+        stored.set(self.TRAINING_JOB, {
+            "scheduler": self.scheduler.currentData() or "", "partition": self.partition.text(),
+            "gpus": int(self.gpus.value()), "walltime": self.walltime.text(),
+            "modules": self.modules.text(), "setup": self.setup.text(),
+        })  # fmt: skip
+
     def _job(self):
         from lumacryst.io.jobscripts import JobSpec
 
         scheduler = self.scheduler.currentData()
         if not scheduler:
             return None
+        # ';' separates lines: the field is one line, a script's set-up often two
+        setup = _lines(self.setup.text())
         return JobSpec(scheduler=scheduler, name="training", partition=self.partition.text(),
                        gpus_per_node=int(self.gpus.value()), walltime=self.walltime.text(),
-                       cpus_per_task=8, modules=self.modules.text().split())  # fmt: skip
+                       cpus_per_task=8, modules=self.modules.text().split(),
+                       setup=setup)  # fmt: skip
 
     def write_training(self, folder):
         from lumacryst.builders.training_set import split
@@ -894,7 +936,10 @@ class MLPotentialsWindow(QWidget):
 
     def write_training_dialog(self):
         folder = QFileDialog.getExistingDirectory(self, "Folder for the training files")
-        return self.write_training(folder) if folder else None
+        if not folder:
+            return None
+        self.remember_training_job()
+        return self.write_training(folder)
 
     def write_run(self, folder):
         from lumacryst.io import ml_training as mt
@@ -917,7 +962,10 @@ class MLPotentialsWindow(QWidget):
 
     def write_run_dialog(self):
         folder = QFileDialog.getExistingDirectory(self, "Folder for the run")
-        return self.write_run(folder) if folder else None
+        if not folder:
+            return None
+        self.remember_training_job()
+        return self.write_run(folder)
 
     # ======================================================================= R03
     def _errors_page(self) -> QWidget:

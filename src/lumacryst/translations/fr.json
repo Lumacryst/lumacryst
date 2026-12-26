@@ -2275,7 +2275,6 @@
  "Your data trains a head of its own while replayed foundation data keeps the rest from being forgotten; MACE downloads that data the first time": "Vos données entraînent une tête propre tandis que les données de fondation rejouées évitent d'oublier le reste ; MACE télécharge ces données la première fois",
  "ZPE, ∫C dT and TS from vibrational frequencies, adsorbates and gases": "ZPE, ∫C dT et TS à partir des fréquences de vibration, pour adsorbats et gaz",
  "a full turn — close it into a tube": "un tour complet — le refermer en tube",
- "a line run first, e.g. export OMP_NUM_THREADS=1": "une ligne exécutée d'abord, p. ex. export OMP_NUM_THREADS=1",
  "atoms removed from the bulk cell, e.g. O 1": "atomes retirés de la maille du massif, p. ex. O 1",
  "b in fractions of the cell vectors: ½[1̄10] is -0.5 0.5 0": "b en fractions des vecteurs de maille : ½[1̄10] s'écrit -0.5 0.5 0",
  "could not bind the plugin tool %s: %s": "impossible de lier l'outil du greffon %s : %s",
