@@ -68,6 +68,10 @@ class VaspSettings:
     #: Charge of the cell in units of |e| (B11): +1 is one electron removed. Written
     #: as NELECT, which needs the POTCARs' valence counts.
     charge: float = 0.0
+    #: Real-space projection: None chooses by size (Auto above 20 atoms); False keeps
+    #: every structure in reciprocal space, as a training set needs (R01): the same
+    #: setting in every structure, and forces without real-space projection noise.
+    lreal: bool | None = None
 
     def symbol(self, element: str) -> str:
         return self.potcars.get(element) or default_symbol(element, self.preset)
@@ -251,9 +255,10 @@ def build_incar(structure: Structure, s: VaspSettings, potcars: list[PotcarInfo]
     inc.set("NELM", 120, "maximum electronic steps")
     inc.set("ALGO", "Normal" if s.functional != "HSE06" else "Damped",
             "Davidson" if s.functional != "HSE06" else "damped, robust for hybrids")  # fmt: skip
-    big = natoms > 20
+    big = natoms > 20 if s.lreal is None else bool(s.lreal)
+    why = "small cell" if s.lreal is None else "the same in every structure"
     inc.set("LREAL", "Auto" if big else False,
-            "real-space projection" if big else "reciprocal space (small cell)")  # fmt: skip
+            "real-space projection" if big else f"reciprocal space ({why})")  # fmt: skip
     inc.set("LASPH", True, "non-spherical PAW terms (d/f elements, meta-GGA)")
 
     inc.section("Exchange-correlation")

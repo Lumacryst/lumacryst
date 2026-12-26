@@ -7,6 +7,13 @@ version is 0, a minor bump may change behaviour.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Training-set DFT inputs** (R01) now write `LREAL = .FALSE.` in every structure.
+  Before, the supercells got `LREAL = Auto` and the isolated atom `.FALSE.`, so one
+  training set mixed two settings, and real-space projection added noise to the
+  forces a model learns from.
+
 ## [0.1.2] — 2026-12-30
 
 ### Added
