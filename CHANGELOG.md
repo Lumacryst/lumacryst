@@ -11,6 +11,11 @@ version is 0, a minor bump may change behaviour.
 
 ### Added
 
+- **Installing MACE on a cluster** in the guide (Dynamics → Training Files): build the
+  environment on a GPU node with the job's modules, use PyTorch before 2.16 with
+  MACE 0.3 (2.16 removed the TorchScript that MACE uses), and how to spot a file
+  system that charges each small file a large minimum. `train.sh` notes the PyTorch
+  limit too.
 - **`lumacryst collect FOLDER`** (R01): Collect Runs from the command line, writing
   `collected.extxyz` for Training Files → Choose a Set. Run it on the cluster where the
   runs are: reading every `vasprun.xml` over a mounted network share is slow, and

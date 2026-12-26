@@ -318,6 +318,29 @@ time, modules and set-up line) are kept for the next session. *Write Run Filesâ€
 writes the files for an
 NVT run of the open structure with a trained model:
 
+**Installing MACE on a cluster.** Nothing is trained in the app, so MACE has to be
+installed on the cluster. Four things to get right, each of which can otherwise stop
+the job:
+
+- **Build it on a GPU node, with the modules the job loads.** Start an interactive
+  GPU session, load the same **Modules**, make a virtual environment
+  (`python3 -m venv â€¦`) and install into it. An environment made from another
+  Python, or on a node with a different processor, fails in the job with errors
+  such as `cannot open shared object file` or `Illegal instruction`.
+- **Use PyTorch before 2.16 with MACE 0.3:** `pip install "torch<2.16" mace-torch`.
+  PyTorch 2.16 removed TorchScript (`torch.jit.script`), which MACE 0.3 (through
+  e3nn) and its LAMMPS model export still use: training then stops at once with
+  `module 'torch.jit' has no attribute 'script'`.
+- **Mind the disk.** The environment is about 6 GB in some 40,000 files; install
+  with `pip install --no-cache-dir` so pip keeps no second copy. If the install
+  fills your quota far beyond that, your file system charges each small file a large
+  minimum (`du -h` on a three-byte file shows it): put the environment where small
+  files are charged normally, such as project space.
+- **Check it before training**, on the GPU node:
+  `python -c "import torch, mace.cli.run_train; print(torch.__version__, torch.cuda.is_available())"`
+  should print the version and `True`. Submit the jobs from a fresh login shell, so
+  no other environment you had active comes along into the job.
+
 - LAMMPS with `pair_style mace` (the model converted with MACE's
   `create_lammps_model.py`);
 - LAMMPS with `pair_style nep` (NEP_CPU's interface);
