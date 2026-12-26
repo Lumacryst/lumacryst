@@ -38,6 +38,38 @@ def _cmd_gather(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_collect(args: argparse.Namespace) -> int:
+    """Collect Runs without the window (R01), to run where the runs are: on a cluster,
+    reading them there and copying back one small file is far quicker than reading every
+    vasprun.xml across a network share."""
+    from ase.io import write
+
+    from lumacryst.builders import training_set as ts
+
+    folder = Path(args.folder)
+    output = Path(args.output) if args.output else folder / "collected.extxyz"
+    tty = sys.stderr.isatty()
+
+    def report(done: int, total: int, what: str = "") -> None:
+        if tty:
+            print(f"\r  reading {done + 1} of {total}: {what:<40}", end="", file=sys.stderr)
+
+    try:
+        got = ts.collect(folder, every=args.every, skip=args.skip, report=report)
+    except (ts.TrainingSetError, OSError) as error:
+        if tty:
+            print(file=sys.stderr)
+        print(f"lumacryst collect: {error}")
+        return 2
+    if tty:
+        print(file=sys.stderr)
+    write(output, got.frames, format="extxyz", write_results=False)
+    print(got.summary())
+    print(f"Saved as {output}. Open it in Dynamics → ML Potentials → Training Files → "
+          "Choose a Set…")  # fmt: skip
+    return 0
+
+
 def _cmd_split(args: argparse.Namespace) -> int:
     """One file per frame of a multi-frame file (A10)."""
     from lumacryst.io.multiframe import MultiFrameError, split
@@ -1056,6 +1088,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_gather.add_argument("-o", "--output", help="the multi-frame file to write (.extxyz, .traj)")
     p_gather.set_defaults(func=_cmd_gather)
 
+    p_col = sub.add_parser(
+        "collect", help="collect finished DFT runs into one training file (R01)",
+        description="Read the finished runs in FOLDER's subfolders (vasprun.xml, else "
+        "OUTCAR) into one extended-XYZ training set, as Collect Runs does in the window. "
+        "Run it on the cluster where the runs are, then copy the one file back.")  # fmt: skip
+    p_col.add_argument("folder", help="the folder written by Write DFT Inputs")
+    p_col.add_argument("-o", "--output",
+                       help="the file to write (default FOLDER/collected.extxyz)")  # fmt: skip
+    p_col.add_argument("--every", type=int, default=0, metavar="N",
+                       help="from MD runs, every Nth frame (default: the last only)")  # fmt: skip
+    p_col.add_argument("--skip", type=int, default=0, metavar="N",
+                       help="from MD runs, skip the first N frames")  # fmt: skip
+    p_col.set_defaults(func=_cmd_collect)
+
     p_split = sub.add_parser("split", help="write one file per frame of a run (A10)")
     p_split.add_argument("file", help="the multi-frame file to split")
     p_split.add_argument("-o", "--output", help="folder for the frames")
@@ -1514,6 +1560,7 @@ SUBCOMMANDS = (
     "info",
     "benchmark-read",
     "gather",
+    "collect",
     "split",
     "report-bug",
     "render",
