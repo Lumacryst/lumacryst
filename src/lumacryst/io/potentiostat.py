@@ -107,7 +107,7 @@ def incar_text(cell: PotentiostatCell, s: PotentiostatSettings, ncore: int | Non
         "ISMEAR = -1        # Fermi smearing",
         f"SIGMA = {s.sigma:g}",
         f"EDIFF = {s.ediff:g}",
-        "ALGO = Fast",
+        "ALGO = Normal      # Davidson: sturdier than Fast in long MD of a metal and water",
         "LREAL = Auto",
         "NELM = 120",
         f"ISPIN = {2 if s.spin else 1}",

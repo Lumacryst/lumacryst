@@ -213,6 +213,66 @@ def oszicar_steps(text: str) -> list[tuple[float, float]]:
     return out
 
 
+def _number(text: str) -> float:
+    """A number as VASP prints it, Infinity, NaN and ***** (overflow) included."""
+    try:
+        return float(text)
+    except ValueError:
+        return math.nan if "nan" in text.lower() else math.inf
+
+
+def scf_trouble(text: str, nelm: int, temperature: float) -> dict:
+    """What went wrong with the electrons or the temperature in an OSZICAR.
+
+    VASP does not stop an MD step whose electrons have not converged in NELM
+    iterations: it moves the atoms with those forces and goes on. A few such steps can
+    pass, but they can also throw the atoms (owner's first run, 27 Dec: steps 81-83 at
+    NELM, then T = 34096 K, then Infinity and a crash in nonlr.F). Returns the steps
+    that reached NELM, the first step whose temperature ran away (above three times the
+    thermostat's, or not finite) and the largest temperature."""
+    unconverged, runaway, hottest, count, step = [], None, 0.0, 0, 0
+    for line in text.splitlines():
+        head = line.split(":", 1)[0].strip()
+        if head in ("DAV", "RMM", "CG", "DIA", "SDA"):
+            count += 1
+            continue
+        m = re.search(r"^\s*(\d+)\s+T=\s*(\S+)", line)
+        if m:
+            step = int(m.group(1))
+            t = _number(m.group(2))
+            if count >= nelm:
+                unconverged.append(step)
+            if runaway is None and (not math.isfinite(t) or t > 3 * temperature):
+                runaway = step
+            hottest = max(hottest, t) if not math.isnan(t) else math.inf
+            count = 0
+    return {"unconverged": unconverged, "runaway": runaway, "hottest": hottest,
+            "steps": step}  # fmt: skip
+
+
+def trouble_message(trouble: dict, nelm: int) -> str:
+    bad = trouble["unconverged"]
+    parts = []
+    if bad:
+        shown = ", ".join(map(str, bad[:8])) + (" …" if len(bad) > 8 else "")
+        parts.append(f"the electrons did not converge in NELM = {nelm} iterations at MD "
+                     f"step{'s' if len(bad) > 1 else ''} {shown}")  # fmt: skip
+    if trouble["runaway"] is not None:
+        hot = trouble["hottest"]
+        parts.append(
+            f"the temperature ran away from step {trouble['runaway']} "
+            f"({'not finite' if not math.isfinite(hot) else f'up to {hot:.0f} K'})"
+        )
+    return "; ".join(parts)
+
+
+ADVICE = (
+    "Unconverged electrons give wrong forces. Use ALGO = Normal (Davidson, sturdier "
+    "than Fast) in INCAR.template, or a smaller POTIM, delete work/ and run this "
+    "script again: the segment is repeated from its start."
+)
+
+
 def planar_average(locpot: str) -> tuple[np.ndarray, float]:
     """(V(z) averaged over a and b, length of c in Å) from a LOCPOT."""
     lines = locpot.splitlines()
@@ -343,10 +403,24 @@ def run(folder: Path = HERE, dry_run: bool = False, runner=None) -> dict:
         outcar = (work / "OUTCAR").read_text(encoding="utf-8", errors="replace") \
             if (work / "OUTCAR").is_file() else ""  # fmt: skip
         p = dipoles(outcar)
+        oszicar = (work / "OSZICAR").read_text(encoding="utf-8", errors="replace") \
+            if (work / "OSZICAR").is_file() else ""  # fmt: skip
+        nelm = int(get_tag(template, "NELM") or 60)
+        trouble = scf_trouble(oszicar, nelm, float(get_tag(template, "TEBEG") or 300.0))
         if not finished(outcar) or len(p) < steps:
-            log(f"segment {k} did not finish ({len(p)} of {steps} steps): run this script "
-                "again to repeat it")  # fmt: skip
+            why = trouble_message(trouble, nelm)
+            log(
+                f"segment {k} did not finish ({len(p)} of {steps} steps)"
+                + (f": {why}. {ADVICE}" if why else ": run this script again to repeat it")
+            )
             break
+        if trouble["runaway"] is not None:
+            # finished, but on forces that threw the atoms: not a segment to build on
+            log(f"segment {k} is not used: {trouble_message(trouble, nelm)}. {ADVICE}")
+            break
+        if trouble["unconverged"]:
+            log(f"segment {k}: warning, {trouble_message(trouble, nelm)}; the temperature "
+                "stayed in range, so the segment is kept")  # fmt: skip
         # sign and scale of U from the LOCPOT at the segment's end
         raw = np.array(p[:steps]) * E_OVER_EPS0 / area
         u_end = None

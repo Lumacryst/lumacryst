@@ -66,6 +66,13 @@ version is 0, a minor bump may change behaviour.
 
 ### Fixed
 
+- **Potentiostat runs no longer go on after the electrons stop converging** (R44). The
+  first real run (Mg(0001) in 64 H₂O, 140 tasks) blew up in its 83rd MD step: RMM-DIIS
+  (`ALGO = Fast`) stopped converging, VASP moved the atoms on unconverged forces, and
+  the temperature went from 450 K to 34,096 K and then infinity. Run folders now use
+  `ALGO = Normal` (Davidson). After each segment the controller counts the electronic
+  steps that reached NELM and looks for a runaway temperature: it logs which steps, and
+  refuses a segment whose atoms ran away, instead of building the run on it.
 - **MACE training files use the final model** (R02). Trained from scratch, MACE writes
   `model.model` (the best checkpoint from before its energy-weighted second stage) and
   `model_stagetwo.model` (the end of training). `train.sh` evaluated the test set, and
