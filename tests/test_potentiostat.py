@@ -198,6 +198,30 @@ def test_the_run_folder(paper_cell, tmp_path):
     assert settings["vasp_command"] == "srun vasp_gam" and settings["n_counter"] == 12
     job_text = (tmp_path / "f" / "job.sh").read_text()
     assert "python3 potentiostat.py" in job_text and "--nodes=2" in job_text
+    assert "NCORE = 8 " in incar  # 128 tasks: the training sets' rule (R01)
+
+
+def test_the_run_folder_sets_ncore_and_runs_the_setup_line(paper_cell, tmp_path):
+    """Owner, 27 Dec: 140 tasks on a Genoa node, VASP modules with no Python 3.8+ and
+    NumPy for the controller. NCORE follows the job's size; the set-up line runs after
+    the modules, before potentiostat.py."""
+    from lumacryst.io.jobscripts import JobSpec
+
+    job = JobSpec(scheduler="slurm", nodes=1, tasks_per_node=140, partition="genoa",
+                  modules=["openmpi/5.0.9", "vasp/6.6.1"],
+                  setup="source ~/envs/py/bin/activate")  # fmt: skip
+    po.write_run(paper_cell, tmp_path / "f", po.PotentiostatSettings(), job=job)
+    incar = (tmp_path / "f" / "INCAR.template").read_text()
+    assert "NCORE = 10 " in incar  # largest divisor of 140 not above its square root
+    script = (tmp_path / "f" / "job.sh").read_text()
+    order = [script.index(t) for t in ("module load openmpi/5.0.9", "source ~/envs/py/bin",
+                                        "python3 potentiostat.py")]  # fmt: skip
+    assert order == sorted(order), script
+    po.write_run(paper_cell, tmp_path / "plain", po.PotentiostatSettings())
+    assert "NCORE" not in (tmp_path / "plain" / "INCAR.template").read_text()  # no job
+    by_hand = po.PotentiostatSettings(extra_incar="NCORE = 4")
+    po.write_run(paper_cell, tmp_path / "hand", by_hand, job=job)
+    assert (tmp_path / "hand" / "INCAR.template").read_text().count("NCORE") == 1
     spec = (tmp_path / "f" / "POTCAR.spec").read_text().split()
     assert spec[-1] == "Ne"
     with pytest.raises(po.PotentiostatError, match="holds a potentiostat run"):
@@ -276,8 +300,15 @@ def test_the_window(tmp_path, monkeypatch):
         w.kind.setCurrentIndex(w.kind.findData("sweep"))
         assert any("+0.860 V" in line for line in w.preview())
         w.scheduler.setCurrentIndex(1)
+        w.setup.setText("source ~/envs/py/bin/activate; export OMP_NUM_THREADS=1")
         folder = tmp_path / "run"
         assert w.write_run(folder) is not None and (folder / "job.sh").is_file()
+        assert "source ~/envs/py/bin/activate\nexport OMP_NUM_THREADS=1" in (
+            folder / "job.sh").read_text()  # fmt: skip
+        w.remember_job()
+        again = type(w)(window)
+        assert again.setup.text().startswith("source ~/envs/py") and again.scheduler.currentData()
+        again.close()
         elements = (folder / "POSCAR.initial").read_text().splitlines()[5].split()
         (folder / "POTCAR.base").write_text(fake_potcar(elements))
         settings = json.loads((folder / "potentiostat.json").read_text())

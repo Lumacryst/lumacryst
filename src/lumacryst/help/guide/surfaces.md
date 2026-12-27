@@ -257,6 +257,15 @@ metal and the dipole position are found again.
 - `potentiostat.py`, the controller;
 - `job.sh`, a batch script, if you choose a scheduler.
 
+With a scheduler chosen, `job.sh` loads the **Modules**, runs the **Set-up line** and
+then starts the controller. The controller needs Python 3.8 or later with NumPy, which
+the modules for VASP may not give (AlmaLinux 8's own `python3` is 3.6), so use the
+Set-up line to provide it, e.g. `source ~/envs/py/bin/activate`; separate several
+commands with `;`. `INCAR.template` also gets an `NCORE` that suits the job's size
+(the largest divisor of its tasks not above their square root: 140 tasks give 10). It
+changes only the speed. Set your own in the INCAR lines added by hand to override it.
+The VASP command and the batch-job fields are kept for the next session.
+
 The controller needs Python 3.8 or later and NumPy on the cluster, not LumaCryst. It
 runs VASP in segments (250 steps by default). After each segment it averages the
 voltage U and changes the Ne charge by dq = C (U_target − ⟨U⟩), the control loop

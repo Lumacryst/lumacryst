@@ -94,7 +94,8 @@ def parse_table(text: str) -> list[tuple[float, float]]:
     return sorted(out)
 
 
-def incar_text(cell: PotentiostatCell, s: PotentiostatSettings) -> str:
+def incar_text(cell: PotentiostatCell, s: PotentiostatSettings, ncore: int | None = None,
+               tasks: int | None = None) -> str:  # fmt: skip
     dipol = " ".join(f"{x:g}" for x in cell.dipol)
     lines = [
         "SYSTEM = LumaCryst potentiostat: "
@@ -111,6 +112,14 @@ def incar_text(cell: PotentiostatCell, s: PotentiostatSettings) -> str:
         "NELM = 120",
         f"ISPIN = {2 if s.spin else 1}",
         "ISYM = 0",
+        *(
+            [
+                f"NCORE = {ncore}          # cores sharing each band, for the job's {tasks} tasks "
+                "(speed only)"
+            ]
+            if ncore
+            else []
+        ),
         "# molecular dynamics: NSW is set by potentiostat.py for each segment",
         "IBRION = 0",
         f"POTIM = {s.timestep_fs:g}",
@@ -224,7 +233,15 @@ def write_run(cell: PotentiostatCell, folder, settings: PotentiostatSettings | N
             "POTCARs named in POTCAR.spec, in that order, into POTCAR.base "
             "before running"
         )
-    _text(folder / "INCAR.template", incar_text(cell, s))
+    ncore = tasks = None
+    if job is not None and "NCORE" not in s.extra_incar.upper():
+        # VASP's default (NCORE = 1) spreads every band over all the tasks, slow for a
+        # cell of a few hundred atoms on a node or more; the training sets' rule (R01)
+        from lumacryst.builders.training_set import ncore_for
+
+        tasks = max(1, int(job.nodes) * int(job.tasks_per_node))
+        ncore = ncore_for(tasks)
+    _text(folder / "INCAR.template", incar_text(cell, s, ncore, tasks))
     _text(folder / "KPOINTS", "Gamma point only (Surendralal et al. 2018)\n0\nGamma\n1 1 1\n")
     _text(folder / "potentiostat.json", json.dumps(settings_json(cell, s), indent=2) + "\n")
     driver = DRIVER.read_text(encoding="utf-8")
