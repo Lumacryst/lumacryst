@@ -11,6 +11,10 @@ version is 0, a minor bump may change behaviour.
 
 ### Added
 
+- **Potentiostat run folders** (R44): a Set-up line on the Run page, run in `job.sh`
+  after the modules (the controller needs Python 3.8+ with NumPy, which the modules for
+  VASP may not give); an `NCORE` in `INCAR.template` that suits the job's size; and the
+  VASP command and batch-job fields kept for the next session.
 - **Installing MACE on a cluster** in the guide (Dynamics → Training Files): build the
   environment on a GPU node with the job's modules, use PyTorch before 2.16 with
   MACE 0.3 (2.16 removed the TorchScript that MACE uses), and how to spot a file

@@ -241,18 +241,29 @@ class PotentiostatWindow(QWidget):
         self.gain.setSpecialValueText("learnt from the run")
         self.du_max = _spin(0.05, 2.0, 0.3, 0.05, " V", 2)
         self.du_max.setToolTip("The most voltage error corrected in one segment")
-        self.vasp = QLineEdit("srun vasp_gam")
+        saved = self._saved_job()
+        self.vasp = QLineEdit(str(saved.get("vasp", "srun vasp_gam")))
         self.scheduler = QComboBox()
         self.scheduler.addItem("No batch script", "")
         self.scheduler.addItem("SLURM", "slurm")
         self.scheduler.addItem("PBS", "pbs")
-        self.nodes = _ispin(1, 1000, 1)
-        self.tasks = _ispin(1, 512, 64)
-        self.walltime = QLineEdit("24:00:00")
-        self.partition = QLineEdit()
+        self.scheduler.setCurrentIndex(max(0, self.scheduler.findData(saved.get("scheduler", ""))))
+        self.nodes = _ispin(1, 1000, int(saved.get("nodes", 1)))
+        self.tasks = _ispin(1, 512, int(saved.get("tasks", 64)))
+        self.walltime = QLineEdit(str(saved.get("walltime", "24:00:00")))
+        self.partition = QLineEdit(str(saved.get("partition", "")))
         self.partition.setPlaceholderText("partition")
-        self.modules = QLineEdit()
+        self.modules = QLineEdit(str(saved.get("modules", "")))
         self.modules.setPlaceholderText("modules to load, separated by spaces")
+        self.setup = QLineEdit(str(saved.get("setup", "")))
+        self.setup.setPlaceholderText(
+            "lines run after the modules, separated by ';', "
+            "e.g. source ~/envs/py/bin/activate")  # fmt: skip
+        self.setup.setToolTip(
+            "Run in job.sh after the modules are loaded and before potentiostat.py: the "
+            "controller needs Python 3.8 or later with NumPy, which the modules for VASP "
+            "may not give (AlmaLinux 8's own python3 is 3.6). Separate several commands "
+            "with ';'")  # fmt: skip
         write = QPushButton("Write Run Folder…")
         write.clicked.connect(lambda: self.write_dialog())
         preview = QPushButton("List the Targets")
@@ -272,6 +283,7 @@ class PotentiostatWindow(QWidget):
         form.addRow("VASP command", self.vasp)
         form.addRow("Batch job", _row(self.scheduler, self.nodes, "×", self.tasks, self.walltime))
         form.addRow("Partition, modules", _row(self.partition, self.modules))
+        form.addRow("Set-up line", self.setup)
         form.addRow("", _row(preview, write))
         self.run_summary = _summary_box()
         lay = QHBoxLayout(page)
@@ -314,6 +326,27 @@ class PotentiostatWindow(QWidget):
             du_max=self.du_max.value(), vasp_command=self.vasp.text().strip() or "vasp_gam",
         )  # fmt: skip
 
+    JOB_KEY = "potentiostat_job"
+
+    @classmethod
+    def _saved_job(cls) -> dict:
+        from lumacryst.core import settings as stored
+
+        saved = stored.get(cls.JOB_KEY, {}) or {}
+        return saved if isinstance(saved, dict) else {}
+
+    def remember_job(self) -> None:
+        """Keep the VASP command and batch-job fields for the next session: they are the
+        cluster's, not the run's."""
+        from lumacryst.core import settings as stored
+
+        stored.set(self.JOB_KEY, {
+            "vasp": self.vasp.text(), "scheduler": self.scheduler.currentData() or "",
+            "nodes": int(self.nodes.value()), "tasks": int(self.tasks.value()),
+            "walltime": self.walltime.text(), "partition": self.partition.text(),
+            "modules": self.modules.text(), "setup": self.setup.text(),
+        })  # fmt: skip
+
     def _job(self):
         from lumacryst.io.jobscripts import JobSpec
 
@@ -321,10 +354,11 @@ class PotentiostatWindow(QWidget):
         if not scheduler:
             return None
         command = self.vasp.text().split()[-1] if self.vasp.text().split() else "vasp_gam"
+        setup = "\n".join(part.strip() for part in self.setup.text().split(";") if part.strip())
         return JobSpec(scheduler=scheduler, name="potentiostat", nodes=int(self.nodes.value()),
                        tasks_per_node=int(self.tasks.value()), walltime=self.walltime.text(),
                        partition=self.partition.text(), modules=self.modules.text().split(),
-                       command=command)  # fmt: skip
+                       command=command, setup=setup)  # fmt: skip
 
     def preview(self):
         from lumacryst.io import potentiostat_driver as drv
@@ -371,7 +405,10 @@ class PotentiostatWindow(QWidget):
 
     def write_dialog(self):
         folder = QFileDialog.getExistingDirectory(self, "An empty folder for the run")
-        return self.write_run(folder) if folder else None
+        if not folder:
+            return None
+        self.remember_job()
+        return self.write_run(folder)
 
     # ================================================================== results
     def _results_page(self) -> QWidget:
