@@ -171,6 +171,84 @@ def test_a_killed_job_carries_on_where_it_stopped(paper_cell, tmp_path):
     assert len(a.t) == len(b.t) and np.allclose(a.u, b.u) and np.allclose(a.q, b.q)
 
 
+def _blow_up(oszicar: str, at_step: int, nelm: int = 120) -> str:
+    """OSZICAR text where the electrons stop converging at ``at_step`` and the atoms are
+    thrown: the owner's first run, 27 Dec (steps 82-83 at NELM, T = 34096 K, then
+    Infinity)."""
+    out = []
+    for line in oszicar.splitlines(True):
+        if " T= " in line and int(line.split()[0]) >= at_step:
+            out += [f"RMM: {i + 1:3d}   -0.9E+03   0.1E+00   -0.1E-01  2200   0.3E-01\n"
+                    for i in range(nelm)]  # fmt: skip
+            hot = "34096." if int(line.split()[0]) == at_step else "Inf"
+            line = line.replace("T=   450.", f"T= {hot:>6s}")
+        out.append(line)
+    return "".join(out)
+
+
+def test_a_segment_whose_atoms_ran_away_is_not_used(paper_cell, tmp_path):
+    """VASP moves the atoms on after an MD step whose electrons did not converge in
+    NELM iterations. When that throws them (the temperature above three times the
+    thermostat's, or not finite), the controller does not build on the segment: it
+    stops and says why, finished or not."""
+    folder = _run_folder(paper_cell, tmp_path / "hot", kind="constant", target=1.0,
+                         total_ps=3.0, hold_ps=1.0)  # fmt: skip
+    standin = StandIn(Model())
+
+    def blows_up(work, folder):
+        standin(work, folder)
+        if standin.calls == 3:
+            text = (work / "OSZICAR").read_text()
+            (work / "OSZICAR").write_text(_blow_up(text, 200))
+
+    state = drv.run(folder, runner=blows_up)
+    assert state["segment"] == 2  # segments 0 and 1 kept, 2 refused
+    log = (folder / "potentiostat.log").read_text()
+    assert "segment 2 is not used" in log and "ran away from step 200" in log
+    assert "NELM = 120" in log and "ALGO = Normal" in log
+    assert len(po.read_run(folder).segments) == 2
+
+    cut = _run_folder(paper_cell, tmp_path / "crash", kind="constant", target=1.0,
+                      total_ps=3.0, hold_ps=1.0)  # fmt: skip
+    model = Model(stop_after=83)
+    crashing = StandIn(model)
+
+    def crashes(work, folder):
+        crashing(work, folder)
+        (work / "OSZICAR").write_text(_blow_up((work / "OSZICAR").read_text(), 82))
+
+    drv.run(cut, runner=crashes)
+    log = (cut / "potentiostat.log").read_text()
+    assert "segment 0 did not finish (83 of 250 steps)" in log
+    assert "MD steps 82, 83" in log and "not finite" in log
+
+
+def test_one_unconverged_step_is_only_a_warning(paper_cell, tmp_path):
+    folder = _run_folder(paper_cell, tmp_path / "w", kind="constant", target=1.0,
+                         total_ps=1.5, hold_ps=1.0)  # fmt: skip
+    standin = StandIn(Model())
+
+    def one_slow_step(work, folder):
+        standin(work, folder)
+        if standin.calls == 2:
+            lines = (work / "OSZICAR").read_text().splitlines(True)
+            k = next(i for i, x in enumerate(lines) if x.split()[:1] == ["10"])
+            lines[k:k] = [f"RMM: {i + 1:3d} x\n" for i in range(120)]
+            (work / "OSZICAR").write_text("".join(lines))
+
+    state = drv.run(folder, runner=one_slow_step)
+    assert state["segment"] == 6  # every segment kept
+    assert "segment 1: warning, the electrons did not converge" in (
+        folder / "potentiostat.log").read_text()  # fmt: skip
+
+
+def test_scf_trouble_reads_vasp_numbers():
+    text = "DAV: 1 a\n     1 T=   450. E= -1\nRMM: 1 a\nRMM: 2 b\n     2 T=    Inf E= x\n"
+    t = drv.scf_trouble(text, 2, 450.0)
+    assert t == {"unconverged": [2], "runaway": 2, "hottest": float("inf"), "steps": 2}
+    assert drv.scf_trouble("", 60, 300.0)["steps"] == 0
+
+
 def test_the_run_folder(paper_cell, tmp_path):
     from lumacryst.io.jobscripts import JobSpec
 
@@ -190,6 +268,7 @@ def test_the_run_folder(paper_cell, tmp_path):
         "SIGMA = 0.1",
         "TEBEG = 450",
         "POTIM = 1",
+        "ALGO = Normal",
     )
     for tag in tags:
         assert tag in incar

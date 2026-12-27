@@ -253,7 +253,8 @@ metal and the dipole position are found again.
 - `POTCAR.base` from your POTCAR library, set in Electronic → VASP Inputs;
 - `INCAR.template` with the paper's settings: PBE, 500 eV, Fermi smearing 0.1 eV,
   1 fs, 450 K, Γ point, the dipole correction (`IDIPOL = 3` with its sheet in the
-  middle of the vacuum) and `LVHAR`;
+  middle of the vacuum) and `LVHAR`, with `ALGO = Normal` (Davidson), which is
+  sturdier than `Fast` over the thousands of MD steps of a metal in water;
 - `potentiostat.py`, the controller;
 - `job.sh`, a batch script, if you choose a scheduler.
 
@@ -278,6 +279,12 @@ the authors show:
   sign raise it, errors that alternate lower it.
 - Run the script again after the wall time and it carries on from the last finished
   segment.
+- After each segment it reads OSZICAR. VASP does not stop an MD step whose electrons
+  have not converged in NELM iterations; it moves the atoms on with those forces. One
+  such step is logged as a warning. If the temperature then runs away (above three
+  times the thermostat's, or not finite), the segment is not used: the script stops and
+  says at which steps, whether or not VASP finished the segment. Use a sturdier
+  `ALGO` or a smaller `POTIM`, delete `work/` and run it again.
 
 The voltage can be:
 
