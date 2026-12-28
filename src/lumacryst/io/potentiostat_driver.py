@@ -3,26 +3,32 @@
 
 The method is Surendralal, Todorova, Finnis and Neugebauer, Phys. Rev. Lett. 120,
 246801 (2018): the cell holds the metal (working electrode), the electrolyte, and a
-layer of Ne pseudo-atoms (counter electrode) whose charge q is set through the ZVAL
-of the Ne POTCAR (each of the n Ne atoms gets ZVAL = 8 + q/n, and as many extra
-electrons, so the cell stays neutral). The voltage between the electrodes is read
-from VASP's dipole correction, and the control loop shown by the authors is run:
+layer of Ne pseudo-atoms (counter electrode). The charge q on the metal is set
+through the ZVAL of the Ne POTCAR: each of the n Ne atoms gets ZVAL = 8 - q/n, and
+VASP's electron count, taken from the POTCARs, changes by -q with it, so the cell
+stays neutral. Ne's 2p shell is full and lies far below the metal's Fermi level,
+and its next level far above it, so the Ne keeps its eight electrons whatever its
+ZVAL: the electrons added or taken are the metal's. Positive q takes electrons from
+the metal and leaves the Ne layer negative: anodic, U up. (The first real run, Mg in
+water, showed it: 0.034 electrons added through ZVAL lowered U by 0.11 V at once.)
+The voltage between the electrodes is read from VASP's dipole correction, and the
+control loop shown by the authors is run:
 
     MD for one segment -> <U> over the segment -> q <- q + dq, dq = C (U_target - <U>)
 
 C starts from a guess (four times the empty cell's parallel-plate capacitance when
 there is an electrolyte) and is tuned as the run goes: errors that keep their sign
 from segment to segment raise it, errors that alternate lower it, aiming at half of
-each error corrected per segment. Positive q puts
-electrons on Ne (the cathode) and leaves the metal positive: anodic, U > 0, with U the
-electrostatic potential of the metal side minus that of the Ne side.
+each error corrected per segment. U is the electrostatic potential of the metal side
+minus that of the Ne side.
 
 Signs and units. VASP prints the dipole moment per MD step; the sign of that number
 changed between VASP versions (electrons against elementary charges). So the script
 does not assume it: at the end of every segment VASP writes LOCPOT (LVHAR), the
 planar-averaged potential is read on both sides of the dipole sheet, and the step
 there fixes both the sign and the scale of U = s * (e/eps0) * p / A. If the voltage
-falls when charge is added the sign is wrong, and the script says so and flips it.
+still falls as charge is put on the metal, a sign is wrong, and the script says so and
+flips it: the charge's, when LOCPOT has fixed U's, else U's.
 
 Files (all in this folder): potentiostat.json (settings), POSCAR.initial,
 POTCAR.base, INCAR.template, KPOINTS. Written: work/ (VASP runs here), chunks/NNNN/
@@ -109,7 +115,8 @@ def target_at(schedule: dict, t: float, open_circuit: float | None) -> float | N
 
 # ----------------------------------------------------------------------------- VASP files
 def potcar_with_charge(base: str, element: str, zval0: float, extra: float) -> str:
-    """POTCAR text with the ZVAL of ``element``'s block raised by ``extra`` (q/n).
+    """POTCAR text with the ZVAL of ``element``'s block raised by ``extra`` (-q/n for a
+    charge q on the metal).
 
     VASP takes the valence of each species from its POTCAR, and the electron count
     (NELECT) from those, so the pseudo-atom and its extra electrons go together.
@@ -332,7 +339,25 @@ def run(folder: Path = HERE, dry_run: bool = False, runner=None) -> dict:
     state = (json.loads(state_path.read_text(encoding="utf-8")) if state_path.is_file()
              else {"segment": 0, "time_ps": 0.0, "q": 0.0, "scale": None, "flips": 0,
                    "capacitance": float(s.get("capacitance_guess", s["capacitance0"])),
-                   "history": [], "open_circuit": None})  # fmt: skip
+                   "history": [], "open_circuit": None, "q_on_metal": True})  # fmt: skip
+    if not state.get("q_on_metal"):
+        # Written by an earlier version, whose q was the charge on the Ne (ZVAL = 8 + q/n,
+        # taken to be its electrons). The same ZVAL is the opposite charge on the metal.
+        state["q"] = -float(state["q"])
+        for row in state["history"]:
+            row["q"] = -float(row["q"])
+        state["q_on_metal"] = True
+        state.setdefault("charge_sign", 1)
+        for name, column in (("potentiostat.csv", "q"), ("potentiostat_steps.csv", "q_e")):
+            _negate_column(folder / name, column)
+        state_path.write_text(json.dumps(state, indent=1), encoding="utf-8")
+        log(
+            "q is now the charge on the metal (ZVAL = 8 - q/n): the run so far had it as "
+            "the Ne's, with the opposite sign, so its signs are turned round here and in "
+            "the two .csv files (the originals are kept as *.before-sign-fix.csv). The "
+            "valences used stay the same. Earlier versions added charge the wrong way."
+        )
+    state.setdefault("charge_sign", 1)
     work = folder / "work"
     work.mkdir(exist_ok=True)
     base_potcar = (folder / "POTCAR.base").read_text(encoding="utf-8")
@@ -372,7 +397,7 @@ def run(folder: Path = HERE, dry_run: bool = False, runner=None) -> dict:
         t0 = state["time_ps"]
         target = target_at(s["schedule"], t0, state["open_circuit"])
         q = state["q"] if target is not None else 0.0
-        extra = q / n_counter
+        extra = -state["charge_sign"] * q / n_counter
         (work / "POTCAR").write_text(
             potcar_with_charge(base_potcar, s["counter_element"], float(s["zval0"]), extra),
             encoding="utf-8")  # fmt: skip
@@ -389,7 +414,8 @@ def run(folder: Path = HERE, dry_run: bool = False, runner=None) -> dict:
         for stale in ("OUTCAR", "OSZICAR", "LOCPOT", "CONTCAR", "XDATCAR"):
             (work / stale).unlink(missing_ok=True)
         log(
-            f"segment {k}: t = {t0:.3f} ps, q = {q:+.5f} e (ZVAL {s['zval0'] + extra:.6f}), "
+            f"segment {k}: t = {t0:.3f} ps, q = {q:+.5f} e on the metal "
+            f"(ZVAL {s['zval0'] + extra:.6f}), "
             + (f"target {target:+.3f} V" if target is not None else "held at q = 0")
         )
         if runner is not None:
@@ -431,6 +457,7 @@ def run(folder: Path = HERE, dry_run: bool = False, runner=None) -> dict:
             ratio = u_end / raw[-1]
             if state["scale"] is None:
                 state["scale"] = ratio
+                state["scale_from_locpot"] = True
                 log(f"U = {ratio:+.4f} × (e/ε0) p/A from LOCPOT at the end of segment {k} "
                     f"({'as' if abs(abs(ratio) - 1) < 0.25 else 'NOT as'} expected for a "
                     "dipole sheet: |factor| near 1)")  # fmt: skip
@@ -464,11 +491,23 @@ def run(folder: Path = HERE, dry_run: bool = False, runner=None) -> dict:
                 if slope < -3 * err:
                     state["negative"] = state.get("negative", 0) + 1
                     if state["negative"] >= 2 and s.get("auto_flip", True):
-                        state["scale"] = -scale
                         state["flips"] += 1
                         state["negative"] = 0
-                        log("the voltage fell as charge was added: the sign of U was "
-                            "wrong and is flipped (check the LOCPOT convention)")  # fmt: skip
+                        if state.get("scale_from_locpot"):
+                            # U's sign is the LOCPOT's, so the charge went the wrong way:
+                            # turn its direction round, keeping the charge in the cell
+                            state["charge_sign"] = -state["charge_sign"]
+                            q = -q
+                            now["q"] = q
+                            for row in history:
+                                row["q"] = -row["q"]
+                            log("the voltage fell as charge was put on the metal: the "
+                                "charge went the wrong way, and its direction is turned "
+                                "round (the charge in the cell stays as it was)")  # fmt: skip
+                        else:
+                            state["scale"] = -scale
+                            log("the voltage fell as charge was put on the metal: the sign "
+                                "of U was wrong and is flipped (no LOCPOT to fix it)")  # fmt: skip
                 elif slope > 3 * err:
                     state["negative"] = 0
             # The gain, from how the errors follow one another. For this loop driven by
@@ -585,6 +624,30 @@ def _capacitance_fit(rows: list, window: int = 16):
     resid = [du - slope * dq for dq, du in terms]
     err = math.sqrt(max(math.fsum(x * x for x in resid) / max(1, len(resid) - 1), 0.0) / den)
     return slope, err
+
+
+def _negate_column(path: Path, column: str) -> None:
+    """Turn round the sign of one column of a .csv, keeping the original beside it."""
+    if not path.is_file():
+        return
+    keep = path.with_name(path.stem + ".before-sign-fix.csv")
+    if not keep.is_file():
+        shutil.copy(path, keep)
+    lines = path.read_text(encoding="utf-8").splitlines()
+    if not lines:
+        return
+    head = lines[0].split(",")
+    if column not in head:
+        return
+    i = head.index(column)
+    out = [lines[0]]
+    for line in lines[1:]:
+        cells = line.split(",")
+        if i < len(cells) and cells[i].strip():
+            value = -float(cells[i])
+            cells[i] = f"{value + 0.0:.6f}" if column == "q_e" else f"{value + 0.0:.6g}"
+        out.append(",".join(cells))
+    path.write_text("\n".join(out) + "\n", encoding="utf-8")
 
 
 def _append_csv(path: Path, row: dict) -> None:

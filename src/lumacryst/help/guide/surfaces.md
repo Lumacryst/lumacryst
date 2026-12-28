@@ -228,9 +228,11 @@ Type surface charge against potential from runs at several charges, and
 Todorova, Finnis and Neugebauer (Phys. Rev. Lett. 120, 246801, 2018). A periodic DFT
 cell cannot hold two metal electrodes at different Fermi levels, so the counter
 electrode is a layer of Ne. Ne is an insulator with a band gap wider than water's,
-binds only by van der Waals forces and does not react. Its charge q is set through
-the valence of the Ne pseudopotential: each of the n Ne atoms gets ZVAL = 8 + q/n
-and as many extra electrons, so the cell stays neutral. The window has three pages.
+binds only by van der Waals forces and does not react. The charge q on the metal is
+set through the valence of the Ne pseudopotential: each of the n Ne atoms gets
+ZVAL = 8 − q/n, and VASP's electron count changes by −q with it, so the cell stays
+neutral. Ne's shell is full, so the electrons taken or added are the metal's: the
+metal holds q and the Ne layer −q. The window has three pages.
 
 **Cell.** Open a metal slab first. The cell is built along the slab's normal as
 vacuum / metal / electrolyte / Ne layer / vacuum, with the defaults the paper's
@@ -294,7 +296,7 @@ The voltage can be:
 - a **table** of times and voltages.
 
 Each run starts with a stretch at q = 0, which gives the open-circuit voltage. A
-positive U is anodic: electrons on the Ne, the metal positive.
+positive U is anodic: the metal positive, the Ne layer negative.
 
 **Results.** *Read Run…* plots the instantaneous and averaged voltage, the target
 and the charge against time (the paper's Fig. 3), and the current the potentiostat

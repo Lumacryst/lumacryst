@@ -291,10 +291,10 @@ class PotentiostatWindow(QWidget):
         left.addWidget(_note(
             "The run folder for VASP: the cell, POTCAR.base from your library, an INCAR with "
             "the paper's settings and the dipole correction, and potentiostat.py, which runs "
-            "VASP in segments and after each one changes the Ne charge q by C (U_target − "
-            "<U>), the control loop of the paper's authors. It needs Python and NumPy on "
-            "the cluster, not LumaCryst; run it again after the wall time and it carries "
-            "on."))  # fmt: skip
+            "VASP in segments and after each one changes the charge q on the metal by "
+            "C (U_target − <U>), the control loop of the paper's authors. It needs Python "
+            "and NumPy on the cluster, not LumaCryst; run it again after the wall time and "
+            "it carries on."))  # fmt: skip
         left.addLayout(form)
         left.addStretch(1)
         lay.addLayout(left, 1)

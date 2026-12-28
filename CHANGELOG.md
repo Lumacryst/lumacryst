@@ -7,6 +7,21 @@ version is 0, a minor bump may change behaviour.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The potentiostat put charge on the metal the wrong way** (R44). Its charge q was
+  set as the Ne layer's, ZVAL = 8 + q/n, on the belief that the extra electrons sit
+  on the Ne. They do not: Ne's shell is full, so the electrons that a higher ZVAL adds
+  go to the metal, which then turns negative and its voltage falls. The first real
+  run (Mg(0001) in 64 H₂O) showed it: the first 0.034 e lowered U by 0.11 V, so the
+  controller kept adding charge away from its target. q is now the charge on the
+  metal, with ZVAL = 8 − q/n. A run folder from an earlier version carries on with
+  the same valences: its state and .csv files have the sign of q turned round, and
+  the originals are kept. The automatic check now turns the charge's direction round
+  (rather than U's, which the LOCPOT fixes) if the voltage still answers the wrong
+  way. The test stand-in had the same mistake built in, which is why the validation
+  passed; it now has the physics right, with a check that a reversed cell is caught.
+
 ## [0.1.2] — 2026-12-30
 
 ### Added
