@@ -266,8 +266,8 @@ def standard_commands() -> list[Command]:
         C("build.molecule", "Molecule", "Build", "Molecules", "hexagon",
           "Molecule from the library or from SMILES (B06)", size="large"),
         C("build.sketch", "Sketch", "Build", "Molecules", "pen-tool",
-          "Draw a molecule in 2D and build it in 3D; hydrogens filled in, SMILES shown "
-          "(B06)", size="large"),
+          "Draw a molecule in 2D and build it in 3D; hydrogens filled in, SMILES shown; "
+          "From Canvas draws on the open molecule (B06)", size="large"),
         C("build.nanoparticle", "Nanoparticle", "Build", "Nano", "circle-dot",
           "Icosahedra, decahedra, (truncated) octahedra, Wulff shapes and spheres"),
         C("build.nanocrystal", "Nanocrystal", "Build", "Nano", "gem",

@@ -22,6 +22,14 @@ group (for example Pnma as Pbnm, or origin choice 2).
 takes a SMILES string when RDKit is installed. **Build → Sketch** lets you draw a
 molecule in 2D and builds it in 3D.
 
+To go on drawing a molecule that is already open, press **From Canvas** in the
+sketcher. A molecule you drew there, and have not changed since, comes back exactly
+as you left it. Any other molecule is redrawn from its atoms. The bonds are the ones
+shown, and bond orders are worked out from the usual valences. Hydrogens that
+**Fill in hydrogens** would put back are left out. With **Replace the open molecule**
+ticked, **Build** puts the new molecule in the same tab, and **Undo** brings back the
+old one. Only molecules can be drawn: a crystal, slab or chain is refused.
+
 ## Nanostructures
 
 | Tool | Makes |

@@ -118,6 +118,100 @@ def test_sketch_with_rdkit_and_source():
     assert np.ptp(data.structure.positions[:, 2]) > 0.5  # really 3D
 
 
+@pytest.mark.parametrize("use_rdkit", [False, True])
+def test_a_built_molecule_comes_back_as_a_sketch(use_rdkit):
+    """From Canvas (B06): bonds, bond orders and implicit hydrogens come back."""
+    from ase.build import molecule
+    from ase.collections import g2
+
+    from lumacryst.builders.sketch import sketch_from_atoms
+
+    if use_rdkit:
+        pytest.importorskip("rdkit")
+    expected = {"C6H6": "C1=CC=CC=C1", "CH3COOH": "C(=O)(O)C", "HCN": "C#N", "CO2": "C(=O)=O",
+                "CH3NO2": "CN(=O)=O", "C2H4": "C=C", "SO2": "S(=O)=O"}  # fmt: skip
+    for name, smiles in expected.items():
+        r = sketch_from_atoms(molecule(name), use_rdkit=use_rdkit)
+        assert Chem_canonical(to_smiles(r.sketch)) == Chem_canonical(smiles), name
+    wrong = []
+    for name in g2.names:
+        if name == "ClF3":  # the sketcher gives chlorine one bond, drawn or redrawn
+            continue
+        m = molecule(name)
+        r = sketch_from_atoms(m, use_rdkit=use_rdkit)
+        built = build_sketch(r.sketch.atoms, r.sketch.bonds, hydrogens=r.hydrogens,
+                             use_rdkit=False)  # fmt: skip
+        if built.get_chemical_formula() != m.get_chemical_formula():
+            wrong.append(name)
+    assert not wrong, wrong
+    methyl = sketch_from_atoms(molecule("CH3"), use_rdkit=use_rdkit)  # a radical
+    assert not methyl.hydrogens and "Fill in hydrogens is off" in methyl.note
+    benzene = sketch_from_atoms(molecule("C6H6"), use_rdkit=use_rdkit)
+    assert len(benzene.sketch.atoms) == 6 and benzene.hydrogens  # H left to the filling
+    xy = np.array([a[1:] for a in benzene.sketch.atoms])
+    sides = [np.linalg.norm(xy[i] - xy[j]) for i, j, _o in benzene.sketch.bonds]
+    assert np.allclose(sides, 48.0, rtol=0.05)  # as long as a bond dragged out by hand
+
+
+def Chem_canonical(smiles):
+    """The same molecule written the same way (RDKit where there is one)."""
+    try:
+        from rdkit import Chem
+    except ImportError:
+        return smiles
+    return Chem.MolToSmiles(Chem.MolFromSmiles(smiles))
+
+
+def test_only_molecules_are_redrawn_and_a_split_one_is_put_back_together():
+    from ase.build import molecule
+
+    from lumacryst.builders.sketch import MAX_REDRAWN, sketch_from_atoms
+
+    with pytest.raises(BuildError, match="crystal, slab or chain"):
+        sketch_from_atoms(bulk("Cu", "fcc", a=3.6))
+    m = molecule("CH3CH2OH")
+    m.center(vacuum=4.0)
+    m.pbc = True
+    m.positions += [m.cell[0, 0] / 2 + 0.3, 0, 0]  # across the wall of its box
+    m.wrap()
+    r = sketch_from_atoms(m, use_rdkit=False)
+    assert to_smiles(r.sketch) in ("CCO", "OCC", "C(C)O", "C(O)C")
+    xy = np.array([a[1:] for a in r.sketch.atoms])
+    assert np.ptp(xy, axis=0).max() < 4 * 48  # whole, not stretched across the box
+    chain = Atoms(
+        "C" * (MAX_REDRAWN + 1), positions=[(1.5 * k, 0, 0) for k in range(MAX_REDRAWN + 1)]
+    )
+    with pytest.raises(BuildError, match="too many"):
+        sketch_from_atoms(chain)
+
+
+def test_the_document_gives_its_drawing_back_and_takes_a_new_one():
+    from ase.build import molecule
+
+    from lumacryst.analysis.bonding import detect_bonds
+    from lumacryst.core.data import Structure
+    from lumacryst.pipeline.document import BuildSource, Document
+    from lumacryst.pipeline.steps import SetElement
+
+    drawn = (("C", 0.0, 0.0), ("C", 50.0, 0.0), ("O", 75.0, 40.0))
+    doc = Document.build("sketch", atoms=drawn, bonds=((0, 1, 1), (1, 2, 1)), hydrogens=True)
+    again = doc.as_sketch()
+    assert again.sketch.atoms == list(drawn) and "as you left it" in again.note
+    oxygen = doc.data.structure.symbols.index("O")
+    doc.apply(SetElement((oxygen,), "N"))  # changed since: redrawn from its atoms
+    edited = doc.as_sketch()
+    assert "Redrawn" in edited.note and "N" in to_smiles(edited.sketch)
+    assert not edited.hydrogens  # an N short of a hydrogen: all drawn, none filled in
+    assert all(type(k) is int for bond in edited.sketch.bonds for k in bond)  # saveable
+    s = Structure.from_ase(molecule("CH3COOH"))
+    other = Document.from_data(DataCollection(structure=s, bonds=detect_bonds(s)))
+    r = other.as_sketch()
+    params = {"atoms": tuple(r.sketch.atoms), "bonds": tuple(r.sketch.bonds), "hydrogens": True}
+    other.replace_source(BuildSource.make("sketch", **params), "Edit Sketch")
+    assert other.state.source.builder == "sketch" and other.data.structure.formula == s.formula
+    assert other.undo() == "Edit Sketch" and getattr(other.state.source, "builder", "") != "sketch"
+
+
 # --------------------------------------------------------------------- the window
 @pytest.fixture(scope="module")
 def window():
@@ -171,6 +265,7 @@ def test_windows(window, tmp_path):
     f.close()
 
     from lumacryst.gui.sketch_dialog import SketchDialog
+    from lumacryst.pipeline.steps import SetElement
 
     d = SketchDialog(window)
     d.canvas.add_ring(6, aromatic=True)
@@ -182,4 +277,26 @@ def test_windows(window, tmp_path):
     window.sketch_dialog(dialog=d)
     assert window.doc_tabs.count() == n_tabs + 1
     assert window.data.structure.formula.startswith("C5")
+    # From Canvas (B06): the drawing comes back as drawn, and Build replaces it
+    d = SketchDialog(window, from_canvas=window.document.as_sketch)
+    assert d.from_canvas_button.isEnabled() and not d.replaces()
+    assert d.load_from_canvas() and len(d.canvas.atoms) == 5 and d.replaces()
+    x, y = d.canvas.atoms[0][1:]
+    d.canvas.atoms.append(["O", x, y - 48.0])
+    d.canvas.bonds.append([0, 5, 1])
+    d.canvas.changed.emit()
+    doc = window.document
+    window.sketch_dialog(dialog=d)
+    assert window.doc_tabs.count() == n_tabs + 1 and window.document is doc  # the same tab
+    assert window.data.structure.formula.startswith("C5") and "O" in window.data.structure.formula
+    assert window.document.undo() == "Edit Sketch"
+    assert "O" not in window.document.data.structure.formula
+    # going back to a snapshot (O09) keeps the document too, so it can be undone
+    window.document.redo()
+    first = window.document.state
+    window.apply_step(SetElement((0,), "N"))
+    assert window.go_to_state(first, "Back to the sketch") and window.document is doc
+    assert "N" not in window.data.structure.formula
+    assert window.document.undo() == "Back to the sketch" and "N" in window.data.structure.formula
+    assert not SketchDialog(window).from_canvas_button.isEnabled()  # nothing to bring in
     _ = DataCollection
