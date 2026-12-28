@@ -1463,8 +1463,7 @@ class MainWindow(QMainWindow):
             if not quiet:
                 QMessageBox.information(self, step.describe(), self.last_step_error)
             return False
-        self._atoms_before = len(self.data.structure) if self.data.structure is not None else 0
-        self._extent_before = _extent_of(self.data.structure)
+        self._note_size()
         self.last_step_error = None
         try:
             self.document.apply(step)
@@ -1500,7 +1499,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Undo: {entry[3]}", 4000)
             return
         if self.document and self.data is not None:
-            self._atoms_before = len(self.data.structure)
+            self._note_size()  # so a supercell undone refits the view (O02)
         if self.document and (label := self.document.undo()):
             self._after_edit(f"Undo: {label}", history=True)
 
@@ -1517,7 +1516,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Redo: {entry[3]}", 4000)
             return
         if self.document and self.data is not None:
-            self._atoms_before = len(self.data.structure)
+            self._note_size()
         if self.document and (label := self.document.redo()):
             self._after_edit(f"Redo: {label}", history=True)
 
@@ -2025,7 +2024,7 @@ class MainWindow(QMainWindow):
         """Run one pipeline edit, reporting a refusal rather than raising (O02)."""
         if self.document is None:
             return False
-        self._atoms_before = len(self.data.structure) if self.data.structure is not None else 0
+        self._note_size()
         try:
             work()
         except StepError as e:
@@ -2056,6 +2055,7 @@ class MainWindow(QMainWindow):
         """Undo or redo until the history's ``to`` entry is the current one (H05)."""
         if self.document is None:
             return
+        self._note_size()
         for _ in range(len(self.document.history)):  # bounded: never loops forever
             now = next((k for k, (_, here) in enumerate(self.document.history) if here), None)
             if now is None or now == to:

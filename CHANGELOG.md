@@ -7,6 +7,8 @@ version is 0, a minor bump may change behaviour.
 
 ## [Unreleased]
 
+## [0.1.2] — 2026-12-30
+
 ### Added
 
 - **Go on drawing an open molecule** (B06): the sketcher's **From Canvas** button
@@ -16,16 +18,6 @@ version is 0, a minor bump may change behaviour.
   hydrogens that filling in would put back left out. **Replace the open molecule**
   builds into the same tab, and Undo brings the old molecule back. Crystals, slabs
   and chains are refused.
-
-### Fixed
-
-- **Going back to a snapshot** (O09) can be undone again. It used to start a new
-  document, which lost the Undo history and the record of how the structure was made.
-
-## [0.1.2] — 2026-12-30
-
-### Added
-
 - **Potentiostat run folders** (R44): a Set-up line on the Run page, run in `job.sh`
   after the modules (the controller needs Python 3.8+ with NumPy, which the modules for
   VASP may not give); an `NCORE` in `INCAR.template` that suits the job's size; and the
@@ -81,6 +73,12 @@ version is 0, a minor bump may change behaviour.
 
 ### Fixed
 
+- **Going back to a snapshot** (O09) can be undone again. It used to start a new
+  document, which lost the Undo history and the record of how the structure was made.
+- **Undo frames the structure again** when its size changes, as the edit itself does.
+  Undoing a supercell, or another change of shape, left the structure a speck in a view
+  framed for the bigger one until Reset View. Redo, the pipeline editor and the
+  History list do the same.
 - **Potentiostat runs no longer go on after the electrons stop converging** (R44). The
   first real run (Mg(0001) in 64 H₂O, 140 tasks) blew up in its 83rd MD step: RMM-DIIS
   (`ALGO = Fast`) stopped converging, VASP moved the atoms on unconverged forces, and

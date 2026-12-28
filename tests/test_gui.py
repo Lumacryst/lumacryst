@@ -292,6 +292,37 @@ def test_delete_replace_undo_redo(window, h2o_file):
     assert window.data.structure.formula == "H2S"
 
 
+def test_undoing_a_supercell_refits_the_view(window, tmp_path):
+    """Undo, Redo and the pipeline editor frame the structure again when its size
+    changes, as the edit itself does: undoing a supercell left the unit cell a speck
+    in a view framed for the supercell (owner, 28 Dec)."""
+    from ase.build import bulk
+    from ase.io import write
+
+    from lumacryst.pipeline.steps import Supercell
+
+    path = tmp_path / "cu.cif"
+    write(path, bulk("Cu", "fcc", a=3.6, cubic=True))
+    window.open_file(path)
+
+    def width():
+        return float(window.camera.get_state()["width"])
+
+    small = width()
+    window.apply_step(Supercell((4, 4, 4)))
+    big = width()
+    assert big > 2 * small
+    window.undo()
+    assert width() == pytest.approx(small, rel=0.05)
+    window.redo()
+    assert width() == pytest.approx(big, rel=0.05)
+    window.remove_step(0)  # the pipeline editor (O02)
+    assert width() == pytest.approx(small, rel=0.05)
+    window.undo()
+    window.walk_history(0)  # the History list (H05)
+    assert width() == pytest.approx(small, rel=0.05)
+
+
 def test_bad_edit_shows_warning(window, h2o_file, monkeypatch):
     from PySide6.QtWidgets import QMessageBox
 
