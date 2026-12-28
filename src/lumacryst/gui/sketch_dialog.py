@@ -4,6 +4,9 @@ Click on empty paper to place an atom of the chosen element; click an atom to
 change it to that element; drag from an atom to make a bond to a new atom or to
 another atom; click a bond, or drag along it again, to step it single → double →
 triple; right-click deletes. Hydrogens are filled in when the molecule is built.
+
+From Canvas brings the molecule that is open into the sketcher to go on drawing it,
+and Build then puts the new molecule in its place (Undo brings the old one back).
 """
 
 from __future__ import annotations
@@ -25,7 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from lumacryst.builders.crystals import BuildError
-from lumacryst.builders.sketch import Sketch, to_smiles
+from lumacryst.builders.sketch import Redrawn, Sketch, to_smiles
 from lumacryst.core import addons
 from lumacryst.gui import theme
 
@@ -306,11 +309,15 @@ def _element_color(el: str, dark: bool) -> QColor:
 class SketchDialog(QDialog):
     """The sketcher, with the element palette and the SMILES of what is drawn."""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, from_canvas=None):
+        """``from_canvas`` gives the open molecule as a sketch (a
+        :class:`~lumacryst.builders.sketch.Redrawn`), or raises BuildError saying why
+        it cannot; None when nothing is open."""
         from lumacryst.builders.molecules import smiles_available
 
         super().__init__(parent)
         self.setWindowTitle("Sketch a Molecule")
+        self._from_canvas = from_canvas
         self.canvas = SketchCanvas(self)
         palette = QHBoxLayout()
         self.element_group = QButtonGroup(self)
@@ -327,6 +334,15 @@ class SketchDialog(QDialog):
         palette.addWidget(other)
         palette.addStretch(1)
         tools = QHBoxLayout()
+        self.from_canvas_button = QPushButton("From Canvas")
+        self.from_canvas_button.setToolTip(
+            "Bring the molecule that is open into the sketcher, to go on drawing it"
+            if from_canvas
+            else "Open or build a molecule first"
+        )
+        self.from_canvas_button.setEnabled(from_canvas is not None)
+        self.from_canvas_button.clicked.connect(self.load_from_canvas)
+        tools.addWidget(self.from_canvas_button)
         for text, fn in (("Benzene", lambda: self.canvas.add_ring(6, True)),
                          ("Ring (6)", lambda: self.canvas.add_ring(6, False)),
                          ("Ring (5)", lambda: self.canvas.add_ring(5, False)),
@@ -342,6 +358,10 @@ class SketchDialog(QDialog):
         tools.addStretch(1)
         self.hydrogens = QCheckBox("Fill in hydrogens")
         self.hydrogens.setChecked(True)
+        self.replace = QCheckBox("Replace the open molecule")
+        self.replace.setToolTip("Build into the open tab instead of a new one; "
+                                "Undo brings back the molecule that was there")  # fmt: skip
+        self.replace.setVisible(False)
         self.smiles = QLineEdit()
         self.smiles.setReadOnly(True)
         self.status = QLabel("")
@@ -378,9 +398,39 @@ class SketchDialog(QDialog):
         row.addWidget(self.hydrogens)
         lay.addLayout(row)
         lay.addWidget(self.status)
+        lay.addWidget(self.replace)
         lay.addWidget(self.buttons)
         self.canvas.changed.connect(self._update)
         self._update()
+
+    def load_from_canvas(self) -> bool:
+        """Put the open molecule on the paper (what was drawn can be had back with Undo)."""
+        if self._from_canvas is None:
+            return False
+        try:
+            redrawn = self._from_canvas()
+        except BuildError as e:
+            self.status.setText(theme.span(f"Cannot draw this: {e}", "error"))
+            return False
+        self.load(redrawn)
+        return True
+
+    def load(self, redrawn: Redrawn) -> None:
+        c = self.canvas
+        c._remember()
+        c.atoms = [[e, float(x), float(y)] for e, x, y in redrawn.sketch.atoms]
+        c.bonds = [[int(i), int(j), int(o)] for i, j, o in redrawn.sketch.bonds]
+        self.hydrogens.setChecked(redrawn.hydrogens)
+        self.replace.setVisible(True)
+        self.replace.setChecked(True)
+        c.fit()
+        c.changed.emit()
+        if redrawn.note and not redrawn.sketch.problems():
+            self.status.setText(theme.span(redrawn.note))
+
+    def replaces(self) -> bool:
+        """Whether Build should put the molecule in place of the open one."""
+        return not self.replace.isHidden() and self.replace.isChecked()
 
     def set_element(self, element: str) -> None:
         self.canvas.element = element

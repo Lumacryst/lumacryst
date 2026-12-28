@@ -652,18 +652,26 @@ class MainWindow(QMainWindow):
         """Put the document at ``state``, undoably (O09: going back to a snapshot)."""
         if self.document is None:
             return False
+        self._note_size()
         try:
             self.document._change(state, label)
         except Exception as e:
             QMessageBox.warning(self, "Could not go back to that", str(e))
             return False
-        self.data = self.document.data
-        self.selection = set()
-        self.hidden = set()
-        self.refresh()
-        self.update_commands()
-        self.statusBar().showMessage(label, 6000)
+        self._after_change(label)
         return True
+
+    def _note_size(self) -> None:
+        """Remember the structure's size before a change, for :meth:`_after_edit`."""
+        s = self.data.structure if self.data is not None else None
+        self._atoms_before = len(s) if s is not None else 0
+        self._extent_before = _extent_of(s)
+
+    def _after_change(self, label: str) -> None:
+        """Show a change the document has made in place (not through ``self.data =``,
+        which starts a new document and so loses Undo and how the structure was made)."""
+        self.hidden = set()
+        self._after_edit(label)
 
     def snapshot_dialog(self) -> None:
         """Name states of this structure and compare them (O09)."""
@@ -5923,12 +5931,30 @@ class MainWindow(QMainWindow):
             self.build_new("molecule", **dlg.params())
 
     def sketch_dialog(self, dialog=None) -> None:
-        """Draw a molecule and build it (B06)."""
+        """Draw a molecule and build it (B06). From Canvas brings in the molecule that
+        is open, and Build then puts the new one in its place."""
         from lumacryst.gui.sketch_dialog import SketchDialog
 
-        dlg = dialog or SketchDialog(self)
+        open_ = self.document.as_sketch if self.document is not None and self.data else None
+        dlg = dialog or SketchDialog(self, from_canvas=open_)
         if dialog is not None or exec_modal(dlg):
-            self.build_new("sketch", **dlg.params())
+            if dlg.replaces() and self.document is not None:
+                self.replace_with_sketch(dlg.params())
+            else:
+                self.build_new("sketch", **dlg.params())
+
+    def replace_with_sketch(self, params: dict) -> bool:
+        """Put a sketch in place of the open molecule, undoably (B06)."""
+        from lumacryst.pipeline.document import BuildSource
+
+        self._note_size()
+        try:
+            self.document.replace_source(BuildSource.make("sketch", **params), "Edit Sketch")
+        except BuildError as e:
+            QMessageBox.warning(self, "Cannot build", str(e))
+            return False
+        self._after_change("Edit Sketch (Undo brings back the molecule that was there)")
+        return True
 
     def spacegroup_dialog(self) -> None:
         from lumacryst.gui.builder_dialogs import SpaceGroupDialog

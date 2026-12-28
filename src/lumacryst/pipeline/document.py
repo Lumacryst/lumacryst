@@ -396,6 +396,36 @@ class Document:
     def from_data(cls, data: DataCollection, key: str = "untitled") -> Document:
         return cls(MemorySource(key, data))
 
+    # ------------------------------------------------------------------ the sketcher
+    def as_sketch(self):
+        """The molecule as a sketch, to go on drawing it (B06).
+
+        A molecule drawn in the sketcher and not changed since comes back exactly as
+        it was drawn; anything else is redrawn from its atoms and the bonds shown.
+        Raises BuildError for what is not a molecule.
+        """
+        from lumacryst.builders.sketch import Redrawn, Sketch, sketch_from_atoms
+
+        source = self.state.source
+        if isinstance(source, BuildSource) and source.builder == "sketch" and not self.state.active:
+            p = dict(source.params)
+            return Redrawn(Sketch.from_params(p.get("atoms", ()), p.get("bonds", ())),
+                           hydrogens=bool(p.get("hydrogens", True)),
+                           note="Your drawing, as you left it.")  # fmt: skip
+        structure = self.data.structure
+        bonds = self.data.bonds
+        pairs = offsets = None
+        if bonds is not None and len(bonds):
+            covalent = bonds.kind == 0
+            pairs, offsets = bonds.pairs[covalent], bonds.offsets[covalent]
+        return sketch_from_atoms(structure.to_ase(), pairs, offsets)
+
+    def replace_source(self, source: Source, label: str) -> DataCollection:
+        """Start the document again from another source, undoably (B06: a sketch
+        drawn on from this molecule). Its steps go, since they were made for the old
+        atoms; Undo brings them back with the old source."""
+        return self._change(PipelineState(source), label)
+
     # ------------------------------------------------------------------ editing
     def apply(self, step: Step) -> DataCollection:
         """Add a step. Raises StepError (and changes nothing) if it cannot be applied."""

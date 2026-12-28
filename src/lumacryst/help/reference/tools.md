@@ -185,7 +185,7 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 | Tool | What it does | Shortcut |
 |---|---|---|
 | **Molecule** | Molecule from the library or from SMILES (B06) |  |
-| **Sketch** | Draw a molecule in 2D and build it in 3D; hydrogens filled in, SMILES shown (B06) |  |
+| **Sketch** | Draw a molecule in 2D and build it in 3D; hydrogens filled in, SMILES shown; From Canvas draws on the open molecule (B06) |  |
 
 ### Build: Nano
 

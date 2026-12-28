@@ -7,6 +7,21 @@ version is 0, a minor bump may change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- **Go on drawing an open molecule** (B06): the sketcher's **From Canvas** button
+  brings in the molecule that is open. A sketch that has not been changed since comes
+  back exactly as drawn. Any other molecule is redrawn from its atoms and bonds, with
+  bond orders from the usual valences (RDKit's where it is installed), and with the
+  hydrogens that filling in would put back left out. **Replace the open molecule**
+  builds into the same tab, and Undo brings the old molecule back. Crystals, slabs
+  and chains are refused.
+
+### Fixed
+
+- **Going back to a snapshot** (O09) can be undone again. It used to start a new
+  document, which lost the Undo history and the record of how the structure was made.
+
 ## [0.1.2] — 2026-12-30
 
 ### Added
