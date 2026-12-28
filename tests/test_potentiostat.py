@@ -93,6 +93,47 @@ def test_potcar_charge_goes_into_both_valences():
         drv.potcar_with_charge(fake_potcar(["Mg"]), "Ne", 8.0, 0.1)
 
 
+def test_a_charge_on_the_metal_takes_electrons_through_the_ne_valence(paper_cell, tmp_path):
+    """q is the metal's charge: Ne ZVAL = 8 - q/n, the electrons going with it being
+    the metal's (Ne's shell is full). The first real run showed the opposite sign was
+    wrong: 0.034 electrons added through ZVAL lowered U by 0.11 V (owner, 28 Dec)."""
+    folder = _run_folder(paper_cell, tmp_path / "run", kind="constant", target=1.0,
+                         ramp_step=0.0, total_ps=4.0, hold_ps=1.0)  # fmt: skip
+    state = drv.run(folder, runner=StandIn(Model()))
+    assert state["q_on_metal"] and state["charge_sign"] == 1 and state["flips"] == 0
+    assert state["q"] > 0  # U_oc is below 1 V, so the metal is made positive
+    potcar = (folder / "work" / "POTCAR").read_text()
+    last = state["history"][-1]["q"]
+    assert drv.zvals(potcar)["Ne"] == pytest.approx(8.0 - last / 12, abs=1e-9)
+
+
+def test_a_run_folder_from_before_the_sign_fix_carries_on_with_the_same_valences(
+    paper_cell, tmp_path
+):
+    folder = _run_folder(paper_cell, tmp_path / "run", kind="constant", target=1.0,
+                         ramp_step=0.0, total_ps=3.0, hold_ps=1.0)  # fmt: skip
+    drv.run(folder, runner=StandIn(Model()))
+    state = json.loads((folder / "state.json").read_text())
+    zval = drv.zvals((folder / "work" / "POTCAR").read_text())["Ne"]
+    # as an earlier version would have left it: q the Ne's, of the opposite sign
+    old = {**state, "q": -state["q"], "history": [{**r, "q": -r["q"]} for r in state["history"]]}
+    del old["q_on_metal"], old["charge_sign"]
+    (folder / "state.json").write_text(json.dumps(old))
+    csv = (folder / "potentiostat.csv").read_text()
+    steps = (folder / "potentiostat_steps.csv").read_text()
+    after = drv.run(folder, runner=StandIn(Model()))  # nothing left to run: only the fix
+    assert after["q"] == pytest.approx(state["q"]) and after["q_on_metal"]
+    assert [r["q"] for r in after["history"]] == pytest.approx([r["q"] for r in state["history"]])
+    assert (folder / "potentiostat.before-sign-fix.csv").read_text() == csv
+    assert (folder / "potentiostat_steps.before-sign-fix.csv").read_text() == steps
+    run = po.read_run(folder)
+    q_csv = [r["q"] for r in run.segments]
+    assert q_csv == pytest.approx([-r["q"] for r in state["history"]], abs=1e-5)
+    assert np.allclose(run.q[-1], -state["history"][-1]["q"], atol=1e-6)
+    assert any("q is now the charge on the metal" in line for line in run.log)
+    assert zval == pytest.approx(8.0 - state["history"][-1]["q"] / 12, abs=1e-9)
+
+
 def test_schedules():
     sweep = {"kind": "sweep", "start": 0.86, "step": 0.17, "every_ps": 5.0, "hold_ps": 1.0}
     assert drv.target_at(sweep, 0.5, None) is None

@@ -4,7 +4,8 @@ It reads what the controller wrote (POSCAR, POTCAR with the Ne valence, INCAR) a
 answers with a model electrochemical cell, in VASP's file formats:
 
 * the voltage is that of a capacitor, U = U_oc + (q - s - p)/C, where q is the
-  charge read back from the Ne ZVAL (q = n (ZVAL - 8)), s the charge with which the
+  charge on the metal read back from the Ne ZVAL (q = -n (ZVAL - 8): the electrons
+  that a higher ZVAL adds go to the metal, Ne's shell being full), s the charge with which the
   electrolyte screens the field (it relaxes towards ``screen`` x q with time constant
   ``tau_ps``: water dipoles turning, ions moving), and p the charge of protons that
   have crossed to the counter electrode and stay there (``event_charge`` at
@@ -46,6 +47,7 @@ class Model:
     noise: float = 0.6  # V
     corr_fs: float = 20.0
     sign: int = 1  # +1: dipole printed as U A/(e/eps0); -1: the other convention
+    electrons_to: int = 1  # +1: ZVAL's electrons go to the metal (as they do); -1: to Ne
     write_locpot: bool = True
     stop_after: int | None = None  # steps: imitate a job killed at the wall time
     seed: int = 7
@@ -76,7 +78,7 @@ class StandIn:
         zval = float(re.search(r"ZVAL\s*=\s*([-+0-9.Ee]+)", ne_block).group(1))
         second = [ln for ln in ne_block.strip().splitlines() if ln.strip()][1]
         assert abs(float(second) - zval) < 1e-9, "the two valences of the Ne POTCAR differ"
-        q = n_ne * (zval - 8.0)
+        q = -m.electrons_to * n_ne * (zval - 8.0)
         rng = np.random.default_rng(m.seed + state["step"])
         dt = potim / 1000.0
         a = math.exp(-potim / m.corr_fs)

@@ -5,9 +5,10 @@ a periodic DFT cell cannot hold two metal electrodes at different Fermi levels, 
 the counter electrode is an insulator whose charge is set by hand. Neon is used: its
 PBE band gap (11.5 eV) straddles water's band edges, its atoms bond only by van der
 Waals forces (so a Ne layer can be strained to any metal's cell), and it does not
-react. The charge q is put on the Ne layer as pseudo-atoms with a fractional proton
-number, Z = 10 + q/n for n atoms, each with as many extra valence electrons, so the
-whole cell stays neutral and needs no compensating background.
+react. The Ne atoms are pseudo-atoms with a fractional proton number, Z = 10 - q/n
+for n atoms, and the cell's electron count changes by -q with them, so the whole cell
+stays neutral and needs no compensating background. Ne's shell is full, so the
+electrons taken (or added) are the metal's: the metal holds q and the Ne layer -q.
 
 This module builds that cell from an open metal slab::
 

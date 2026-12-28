@@ -15,12 +15,13 @@ The cell
    180.951 V Å (CODATA 2018), and the empty cell's capacitance is eps0 A / d.
 
 The charge
-3. **Neutral pseudo-atoms.** q on n Ne raises each Ne valence (both places a POTCAR
-   holds it) by exactly q/n, so VASP's electron count rises by exactly q.
+3. **Neutral pseudo-atoms.** A charge q on the metal lowers each of the n Ne valences
+   (both places a POTCAR holds it) by exactly q/n, so VASP's electron count falls by
+   exactly q: the Ne's shell is full, so the electrons taken are the metal's.
 
-The controller, against the model cell U = U_oc + (q - s - p)/C (screening s relaxing
-to 0.4 q in 1.5 ps, a proton p = 0.08 e reaching the Ne at 13 ps, noise 0.6 V), on the
-paper's sweep (0.86 V, +0.17 V every 5 ps, 1 ps at open circuit first)
+The controller, against the model cell U = U_oc + (q - s - p)/C with q on the metal
+(screening s relaxing to 0.4 q in 1.5 ps, a proton p = 0.08 e reaching the Ne at 13 ps,
+noise 0.6 V), on the paper's sweep (0.86 V, +0.17 V every 5 ps, 1 ps at open circuit first)
 4. **Holds the voltage** of each level, after the first and away from the proton,
    to within 0.2 V over its last 2 ps, for cells whose capacitance spans twelvefold
    (0.04, 0.12, 0.5 e/V), with no gain given. A 2 ps average of this noise is itself
@@ -30,7 +31,9 @@ paper's sweep (0.86 V, +0.17 V every 5 ps, 1 ps at open circuit first)
 6. **Answers the proton** as in the paper's Fig. 3: at the level after it, q exceeds
    the run without a proton by p / (1 - 0.4) = 0.133 e, within 0.03 e.
 7. **Signs.** Either VASP convention for the printed dipole gives the same run (the
-   LOCPOT sets the sign); without LOCPOT, a wrong sign is found and flipped.
+   LOCPOT sets the sign); without LOCPOT, a wrong sign is found and flipped. A cell
+   that took ZVAL's electrons on the Ne instead (the opposite of Ne's full shell) is
+   found from the voltage's answer and the charge's direction turned round.
 8. **Resumes exactly** after a job killed in mid-segment.
 
 Not checked here: a real VASP run (the dipole printout and the LOCPOT convention are
@@ -91,12 +94,12 @@ def the_cell() -> tuple[bool, object]:
     ok &= check("empty cell, 0.1 e", "q d/(eps0 A)", f"{plate:.3f} V",
                 abs(plate * c.capacitance_estimate - 0.1) < 1e-12)  # fmt: skip
     base = fake_potcar(["Mg", "O", "H", "Ne"])
-    out = drv.potcar_with_charge(base, "Ne", 8.0, 0.0375 / 12)
+    out = drv.potcar_with_charge(base, "Ne", 8.0, -0.0375 / 12)
     z0, z1 = drv.zvals(base), drv.zvals(out)
     counts = {"Mg": 48, "O": 64, "H": 128, "Ne": 12}
     extra = sum((z1[k] - z0[k]) * n for k, n in counts.items())
-    ok &= check("electrons added for q = 0.0375 e", "0.0375", f"{extra:.10f}",
-                abs(extra - 0.0375) < 1e-9)  # fmt: skip
+    ok &= check("electrons taken for q = +0.0375 e on the metal", "-0.0375",
+                f"{extra:.10f}", abs(extra + 0.0375) < 1e-9)  # fmt: skip
     return ok, c
 
 
@@ -158,6 +161,14 @@ def the_controller(cell, tmp: Path) -> bool:
     ok &= check("no LOCPOT, wrong sign", "found, flipped, held",
                 f"{st['flips']} flip, <U> {late:.2f} V for 1.00",
                 st["flips"] == 1 and abs(late - 1.0) < 0.15)  # fmt: skip
+    st, turned, _ = _run(cell, tmp / "turned", Model(electrons_to=-1),
+                         kind="constant", target=1.0, ramp_step=0.0, total_ps=15.0,
+                         hold_ps=1.0)  # fmt: skip
+    late = np.mean([r["u_mean"] for r in turned.segments if r["t_start"] > 10])
+    ok &= check("charge the wrong way, LOCPOT", "found, turned round, held",
+                f"{st['flips']} flip, charge sign {st['charge_sign']:+d}, <U> {late:.2f} V",
+                st["flips"] == 1 and st["charge_sign"] == -1
+                and abs(late - 1.0) < 0.15)  # fmt: skip
     # resuming
     _s, whole, _ = _run(cell, tmp / "whole", Model(), **short)
     folder = tmp / "cut"

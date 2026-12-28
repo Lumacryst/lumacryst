@@ -300,7 +300,7 @@ class Run:
     t: np.ndarray  # ps, every MD step
     u: np.ndarray  # V
     target: np.ndarray  # V, NaN where held at q = 0
-    q: np.ndarray  # e on the Ne electrode
+    q: np.ndarray  # e on the metal (the Ne layer holds -q)
     temperature: np.ndarray
     energy: np.ndarray
     segments: list[dict]
