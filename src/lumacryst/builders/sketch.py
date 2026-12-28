@@ -365,7 +365,9 @@ def _fills_back(full: Sketch, keep: list[int], bonds) -> bool:
 
 def _bonds_of(atoms: Atoms, pairs, offsets) -> tuple[np.ndarray, np.ndarray]:
     if pairs is None:
-        from ase.neighborlist import natural_cutoffs, neighbor_list
+        from ase.neighborlist import natural_cutoffs
+
+        from lumacryst.core.neighbors import neighbor_list
 
         i, j, s = neighbor_list("ijS", atoms, natural_cutoffs(atoms, mult=1.2))
         once = (i < j) | ((i == j) & (np.sign(s @ [9, 3, 1]) > 0))
