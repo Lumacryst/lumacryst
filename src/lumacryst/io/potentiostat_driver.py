@@ -58,6 +58,7 @@ import numpy as np
 E_OVER_EPS0 = 180.9512  # V·Å: a dipole sheet p (e·Å) over A (Å²) steps the potential by this
 HERE = Path(__file__).resolve().parent
 GAIN_RATE = 0.2  # how fast the gain follows the errors: about 20 % a segment at most
+L_MAX = 1.0  # the largest share of an error corrected per segment (unstable at 2)
 
 
 # ----------------------------------------------------------------------------- settings
@@ -467,10 +468,13 @@ def run(folder: Path = HERE, dry_run: bool = False, runner=None) -> dict:
                 log(f"U = {ratio:+.4f} × (e/ε0) p/A from LOCPOT at the end of segment {k} "
                     f"({'as' if abs(abs(ratio) - 1) < 0.25 else 'NOT as'} expected for a "
                     "dipole sheet: |factor| near 1)")  # fmt: skip
-            elif abs(ratio - state["scale"]) > 0.3 * abs(state["scale"]):
+            elif abs(u_end - state["scale"] * raw[-1]) > 0.25:
+                # compared as voltages: as a ratio, a last step near 0 V reads as a
+                # wild factor (owner's run, segments 26 and 29) for a small difference
                 log(
-                    f"segment {k}: LOCPOT gives {ratio:+.3f} for the factor, not "
-                    f"{state['scale']:+.3f}: check that the dipole sheet is in the vacuum"
+                    f"segment {k}: the LOCPOT at the last step gives U = {signed(u_end, 3)} V, "
+                    f"the dipole {signed(state['scale'] * raw[-1], 3)} V: check that the "
+                    "dipole sheet is in the vacuum and nothing has crossed the Ne layer"
                 )
         scale = state["scale"] if state["scale"] is not None else 1.0
         if state["scale"] is None and not state.get("warned"):
@@ -491,7 +495,7 @@ def run(folder: Path = HERE, dry_run: bool = False, runner=None) -> dict:
             state["open_circuit"] = float(np.mean(held))
         else:
             now = {"target": target, "q": q, "u_mean": mean, "u_sem": sem, "t_start": t0}
-            fit = _capacitance_fit([*history, now])
+            fit = _capacitance_fit([*history, now])  # (dU/dq, its error) or None
             if fit is not None:
                 slope, err = fit
                 if slope < -3 * err:
@@ -521,22 +525,19 @@ def run(folder: Path = HERE, dry_run: bool = False, runner=None) -> dict:
             # correlation of the errors is exactly -L/2; slow following (a step not yet
             # reached, a proton arriving) makes it positive. The gain is steered to
             # L = 0.5: half of an error corrected per segment, far from the instability
-            # at L = 2.
-            # Only errors at this target count: a new target is a step to follow, not a
-            # sign of a slow loop. The gain moves by at most about 20 % a segment, so a
-            # lag in the electrolyte's answer cannot drive it into overshooting.
-            same = []
-            for r in reversed(history[-11:]):
-                if r["target"] is None or abs(r["target"] - target) > 1e-9:
-                    break
-                same.append(r["target"] - r["u_mean"])
-            errors = [*reversed(same), target - mean]
+            # at L = 2. The gain moves by at most about 20 % a segment.
+            errors = gain_errors(history, target, mean)
             if len(errors) >= 6 and not s.get("gain"):
                 e = np.array(errors)
                 r1 = float(e[:-1] @ e[1:]) / float(e @ e) if float(e @ e) > 0 else 0.0
                 state["capacitance"] *= math.exp(GAIN_RATE * (r1 + 0.25))
                 state["capacitance"] = min(max(state["capacitance"],
                                                float(s["capacitance_min"])), 50 * c0)  # fmt: skip
+            # and never more than a whole error corrected at once by the measured dU/dq
+            # (L <= 1, half-way to the instability), whatever the errors suggested
+            if fit is not None and fit[0] > 3 * fit[1] and not s.get("gain"):
+                state["capacitance"] = min(state["capacitance"],
+                                           L_MAX / (float(s["damping"]) * fit[0]))  # fmt: skip
         dq, gain = 0.0, None
         if target is not None:
             gain = float(s["gain"]) if s.get("gain") else s["damping"] * state["capacitance"]
@@ -577,6 +578,36 @@ def run(folder: Path = HERE, dry_run: bool = False, runner=None) -> dict:
         state["time_ps"] = t0 + steps * dt
         state_path.write_text(json.dumps(state, indent=1), encoding="utf-8")
     return state
+
+
+def gain_errors(history: list, target: float, mean: float) -> list:
+    """The errors (target - <U>) that tell the gain whether the loop is slow: those at
+    this target, the newest last, at most twelve.
+
+    Errors at another target do not count. Nor do those before <U> first crossed this
+    target: while the voltage is still climbing to it, every error has one sign, and
+    that says the gain is too low only until the target is reached. Counted after,
+    the climb kept the gain rising for segments while the voltage swung round the
+    target (owner's run 8342008, 29 Dec: from 0.42 to 1.12 e/V in six segments)."""
+    same = []
+    for r in reversed(history[-11:]):
+        if r["target"] is None or abs(r["target"] - target) > 1e-9:
+            break
+        same.append(r["target"] - r["u_mean"])
+    errors = [*reversed(same), target - mean]
+    # the whole climb at this target, for where it ended
+    climb = []
+    for r in reversed(history):
+        if r["target"] is None or abs(r["target"] - target) > 1e-9:
+            break
+        climb.append(r["target"] - r["u_mean"])
+    climb = [*reversed(climb), target - mean]
+    first = climb[0]
+    crossed = next((i for i, x in enumerate(climb) if x * first < 0), None)
+    if crossed is None:
+        return errors  # still on the way: slow following is what the gain should answer
+    since = len(climb) - crossed
+    return errors[-since:]
 
 
 def mean_error(x) -> float:

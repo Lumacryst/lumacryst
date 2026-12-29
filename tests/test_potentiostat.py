@@ -454,3 +454,48 @@ def test_the_log_never_shows_minus_zero():
     assert signed(-3e-7, 5) == "+0.00000"
     assert signed(-0.15479, 5) == "-0.15479"
     assert signed(1.318, 3) == "+1.318"
+
+
+def test_the_climb_to_a_target_does_not_keep_raising_the_gain():
+    """Owner's run 8342008 (29 Dec): after <U> first crossed +0.86 V at segment 25 the
+    errors swung round the target, yet the gain rose 20 % a segment, because the climb
+    from open circuit (segments 16-24, all errors positive) was still in its window."""
+    u = [
+        -1.454,
+        -1.444,
+        -1.266,
+        -0.597,
+        -0.593,
+        -0.277,
+        -0.051,
+        0.144,
+        0.028,
+        1.318,
+        0.424,
+        0.725,
+        0.952,
+        0.445,
+    ]  # segments 16-29
+    history = [{"target": None, "u_mean": -1.2}] + [{"target": 0.86, "u_mean": x} for x in u]
+    errors = drv.gain_errors(history, 0.86, 1.703)  # segment 30
+    assert errors == pytest.approx([0.86 - x for x in (1.318, 0.424, 0.725, 0.952, 0.445,
+                                                      1.703)])  # fmt: skip
+    # while still climbing, the whole climb counts (a slow loop should speed up)
+    assert len(drv.gain_errors(history[:8], 0.86, -0.2)) == 8
+
+
+def test_a_step_from_open_circuit_settles_without_overshooting(paper_cell, tmp_path):
+    """The owner's case in the stand-in: open circuit -1.29 V, dU/dq 1.72 V/e in the
+    steady state, a target 2.15 V away and a first gain that corrects a fifth of an
+    error a segment. The gain must grow on the climb and stop growing once there."""
+    folder = _run_folder(paper_cell, tmp_path / "run", kind="constant", target=0.86,
+                         ramp_step=0.0, total_ps=14.0, hold_ps=1.0)  # fmt: skip
+    model = Model(u_oc=-1.29, capacitance=0.6 / 1.72, screen=0.4, noise=0.5, seed=11)
+    drv.run(folder, runner=StandIn(model))
+    run = po.read_run(folder)
+    charged = [r for r in run.segments if r["target"] is not None]
+    share = [0.8 * r["capacitance"] * 1.72 for r in charged]  # of an error per segment
+    assert share[0] < 0.3 and max(share) < 1.25  # unstable at 2; the old rule reached 2.4
+    assert max(x for x, r in zip(share, charged, strict=True) if r["t_start"] >= 6.0) <= 1.0
+    late = [r["u_mean"] for r in charged if r["t_start"] >= 10.0]
+    assert np.mean(late) == pytest.approx(0.86, abs=0.2)
