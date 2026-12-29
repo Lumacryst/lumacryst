@@ -63,11 +63,24 @@ class MemorySource:
         raise TypeError("in-memory sources cannot be saved yet (needs project files, A07)")
 
 
+class _FrozenDict(dict):
+    """A dict parameter (e.g. a tube wall's saved sheet) made hashable for the cache."""
+
+    __slots__ = ()
+
+    def __hash__(self):  # type: ignore[override]
+        return hash(frozenset(self.items()))
+
+
 def _freeze(v):
+    if isinstance(v, dict):
+        return _FrozenDict((k, _freeze(x)) for k, x in v.items())
     return tuple(_freeze(x) for x in v) if isinstance(v, list | tuple) else v
 
 
 def _thaw(v):
+    if isinstance(v, dict):
+        return {k: _thaw(x) for k, x in v.items()}
     return [_thaw(x) for x in v] if isinstance(v, tuple) else v
 
 

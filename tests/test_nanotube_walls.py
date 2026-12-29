@@ -122,3 +122,26 @@ def test_walls_of_one_element_keep_their_atoms_in_order():
     new = build_from_params(kind="walls", walls=[[5, 5], [10, 10]], length=2, symbol="C",
                             vacuum=10.0, passivate=False)  # fmt: skip
     assert np.allclose(old.positions, new.positions)
+
+
+def test_a_wall_of_the_open_sheet_builds_through_the_pipeline_and_reopens():
+    """The window passes the open sheet as a dict: the pipeline must cache and save it."""
+    import json
+
+    from ase.build import mx2
+
+    from lumacryst.builders.lowdim import sheet_from_atoms
+    from lumacryst.pipeline.document import Document, PipelineState
+
+    sheet = sheet_from_atoms(mx2("WS2", a=3.155, thickness=3.14, vacuum=5.0), name="sheet")
+    doc = Document.build(
+        "lowdim", kind="walls", walls=(("C", 6, 6), ("sheet", 12, 12)), length=1,
+        symbol="C", vacuum=10.0, passivate=False, max_length=30.0,
+        sheets={"sheet": sheet.to_dict()},
+    )  # fmt: skip
+    saved = json.loads(json.dumps(doc.state.to_dict()))
+    again = Document.from_state(PipelineState.from_dict(saved))
+    a, b = doc.data.structure, again.data.structure
+    assert set(a.symbols) == {"C", "W", "S"}
+    assert list(a.symbols) == list(b.symbols)
+    assert abs(a.positions - b.positions).max() < 1e-9
