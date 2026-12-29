@@ -92,6 +92,16 @@ version is 0, a minor bump may change behaviour.
 
 ### Fixed
 
+- **The potentiostat's gain no longer climbs past the point where the voltage swings**
+  (R44). The gain follows how one error follows the last, and it still counted the
+  climb from open circuit to the target, when every error has one sign, after the
+  voltage had reached the target: in a real Mg/water run it rose 20 % a segment
+  while the voltage swung round +0.86 V, to 1.55 of each error corrected per segment
+  (unstable at 2). Errors before the voltage first crosses a target no longer count
+  once it has, and the gain is capped at one whole error per segment by the measured
+  dU/dq. The LOCPOT check compares voltages, not their ratio, which read near 0 V as a
+  wild factor. To stop a run that is swinging: `"gain"` in potentiostat.json fixes the
+  gain (about 0.5 / dU/dq).
 - **The potentiostat put charge on the metal the wrong way** (R44). Its charge q was
   set as the Ne layer's, ZVAL = 8 + q/n, on the belief that the extra electrons sit
   on the Ne. They do not: Ne's shell is full, so the electrons that a higher ZVAL adds
