@@ -197,6 +197,307 @@ def multiwall_nanotube(walls, length: int = 1, symbol: str = "C", bond: float | 
     return made, report
 
 
+# --------------------------------------------------------------------- mixed walls (R52)
+#: h-BN's in-plane lattice constant (Å), from bulk hexagonal boron nitride.
+BN_A = 2.504
+#: MoS2 as ASE's ``mx2`` builds it: a = 3.18 Å, 3.19 Å from sulfur to sulfur.
+MOS2_A, MOS2_THICKNESS = 3.18, 3.19
+#: The sheets a wall can be made of besides the honeycomb elements of TUBE_BONDS.
+SHEET_NAMES = ("BN", "MoS2")
+
+
+@dataclass(frozen=True)
+class Sheet:
+    """A flat hexagonal sheet to roll into a wall.
+
+    ``a`` is the lattice constant; the basis is given in the 60° cell (a1, a2 at 60°),
+    the one (n, m) is written in, as fractions (u, v) and heights ``z`` (Å) above the
+    sheet's middle plane: zero for graphene, ± half the thickness for the sulfur layers
+    of MoS2.
+    """
+
+    name: str
+    a: float
+    symbols: tuple[str, ...]
+    uv: tuple[tuple[float, float], ...]
+    z: tuple[float, ...]
+
+    @property
+    def outer(self) -> float:
+        """How far the sheet reaches above its middle plane (Å)."""
+        return float(max(self.z))
+
+    @property
+    def inner(self) -> float:
+        """How far it reaches below (Å)."""
+        return float(-min(self.z))
+
+    def to_dict(self) -> dict:
+        return {"name": self.name, "a": self.a, "symbols": list(self.symbols),
+                "uv": [list(p) for p in self.uv], "z": list(self.z)}  # fmt: skip
+
+    @staticmethod
+    def from_dict(d: dict) -> Sheet:
+        return Sheet(str(d["name"]), float(d["a"]), tuple(d["symbols"]),
+                     tuple(tuple(float(x) for x in p) for p in d["uv"]),
+                     tuple(float(x) for x in d["z"]))  # fmt: skip
+
+
+def honeycomb_sheet(first: str, second: str | None = None, a: float | None = None) -> Sheet:
+    """A one-atom-thick honeycomb: an element (C, Si, Ge) or two alternating (BN)."""
+    second = second or first
+    if a is None:
+        bond = TUBE_BONDS.get(first, 1.42)
+        a = float(np.sqrt(3.0) * bond)
+    name = first if second == first else first + second
+    return Sheet(name, float(a), (first, second), ((1 / 3, 1 / 3), (2 / 3, 2 / 3)), (0.0, 0.0))
+
+
+def sheet_from_atoms(atoms: Atoms, name: str | None = None) -> Sheet:
+    """A sheet from a 2D cell: a = b and 120° (or 60°) between them in the plane, the
+    third cell vector across it. Anything else cannot be rolled by (n, m) here."""
+    cell = np.asarray(atoms.cell[:], float)
+    a1, a2, a3 = cell
+    la, lb = np.linalg.norm(a1), np.linalg.norm(a2)
+    if la < 1e-6 or abs(la - lb) > 1e-3 * la:
+        raise BuildError("a wall's sheet needs a hexagonal cell: its first two cell "
+                         "vectors must be the same length")  # fmt: skip
+    cos = float(a1 @ a2 / (la * lb))
+    normal = np.cross(a1, a2)
+    normal /= np.linalg.norm(normal)
+    if abs(abs(a3 @ normal) - np.linalg.norm(a3)) > 1e-3 * max(np.linalg.norm(a3), 1.0):
+        raise BuildError("a wall's sheet needs its third cell vector across the sheet")
+    frac = atoms.get_scaled_positions(wrap=True)
+    if abs(cos + 0.5) < 1e-3:  # 120°: in the 60° cell (a1, a1 + a2), (u, v) -> (u - v, v)
+        uv = np.column_stack([frac[:, 0] - frac[:, 1], frac[:, 1]])
+    elif abs(cos - 0.5) < 1e-3:
+        uv = frac[:, :2]
+    else:
+        raise BuildError("a wall's sheet needs 60° or 120° between its first two cell "
+                         "vectors (a hexagonal sheet)")  # fmt: skip
+    uv = np.mod(uv, 1.0)
+    height = atoms.positions @ normal
+    middle = 0.5 * (height.max() + height.min())
+    symbols = tuple(atoms.get_chemical_symbols())
+    return Sheet(name or atoms.get_chemical_formula(), float(la), symbols,
+                 tuple(tuple(float(x) for x in p) for p in uv),
+                 tuple(float(x) for x in height - middle))  # fmt: skip
+
+
+def wall_sheet(material, sheets: dict | None = None, bond: float | None = None) -> Sheet:
+    """The sheet a wall is rolled from: a honeycomb element (C, Si, Ge, ...), "BN",
+    "MoS2", a name in ``sheets`` (saved sheets, e.g. the structure that was open), a
+    :class:`Sheet`, its dict, or a 2D cell as ``ase.Atoms``."""
+    if isinstance(material, Sheet):
+        return material
+    if isinstance(material, Atoms):
+        return sheet_from_atoms(material)
+    if isinstance(material, dict):
+        return Sheet.from_dict(material)
+    name = str(material).strip()
+    if sheets and name in sheets:
+        found = sheets[name]
+        return found if isinstance(found, Sheet) else Sheet.from_dict(found)
+    if name == "BN":
+        return honeycomb_sheet("B", "N", BN_A)
+    if name == "MoS2":
+        from ase.build import mx2
+
+        return sheet_from_atoms(mx2("MoS2", "2H", a=MOS2_A, thickness=MOS2_THICKNESS,
+                                    vacuum=5.0), "MoS2")  # fmt: skip
+    if name in TUBE_BONDS:
+        return honeycomb_sheet(name, a=np.sqrt(3.0) * bond if bond else None)
+    raise BuildError(f"no sheet called {name!r}: use C, Si, Ge, B, N, BN, MoS2 or a "
+                     "hexagonal sheet that is open")  # fmt: skip
+
+
+def chiral_vectors(n: int, m: int) -> tuple[tuple[int, int], tuple[int, int], int]:
+    """C = (n, m) and the shortest lattice vector T along the tube, in the 60° cell,
+    and the number of sheet cells in the tube's unit cell."""
+    from math import gcd
+
+    d_r = gcd(2 * m + n, 2 * n + m)
+    t = ((2 * m + n) // d_r, -(2 * n + m) // d_r)
+    cells = 2 * (n * n + n * m + m * m) // d_r
+    return (n, m), t, cells
+
+
+def roll_sheet(sheet: Sheet, n: int, m: int) -> tuple[np.ndarray, list[str], float, float]:
+    """One unit cell of the (n, m) tube of ``sheet`` about the z axis.
+
+    Each atom keeps its angle round the tube and its height above the middle plane, so
+    a thick sheet is rolled with each layer at its own radius (the outer one stretched,
+    the inner one squeezed, as when a real sheet bends). Returns positions (centred on
+    the axis), symbols, the middle plane's radius and the period along the axis (Å).
+    """
+    if n < 1 or m < 0:
+        raise BuildError("every wall needs n ≥ 1 and m ≥ 0")
+    (cn, cm), (t1, t2), cells = chiral_vectors(n, m)
+    a1 = sheet.a * np.array([1.0, 0.0])
+    a2 = sheet.a * np.array([0.5, np.sqrt(3.0) / 2])
+    c_vec = cn * a1 + cm * a2
+    t_vec = t1 * a1 + t2 * a2
+    to_ct = np.linalg.inv(np.column_stack([c_vec, t_vec]))
+    corners = np.array([[0, 0], [cn, cm], [t1, t2], [cn + t1, cm + t2]])
+    lo, hi = corners.min(axis=0) - 1, corners.max(axis=0) + 2
+    ii, jj = np.meshgrid(np.arange(lo[0], hi[0]), np.arange(lo[1], hi[1]), indexing="ij")
+    lattice = np.column_stack([ii.ravel(), jj.ravel()]).astype(float)
+    symbols: list[str] = []
+    st: list[np.ndarray] = []
+    heights: list[np.ndarray] = []
+    for symbol, (u, v), z in zip(sheet.symbols, sheet.uv, sheet.z, strict=True):
+        points = (lattice[:, :1] + u) * a1 + (lattice[:, 1:] + v) * a2
+        coords = points @ to_ct.T
+        coords = np.round(coords, 10)
+        inside = np.all((coords >= 0.0) & (coords < 1.0), axis=1)
+        st.append(coords[inside])
+        heights.append(np.full(int(inside.sum()), z))
+        symbols += [symbol] * int(inside.sum())
+    st_all = np.vstack(st)
+    z_all = np.concatenate(heights)
+    if len(st_all) != cells * len(sheet.symbols):
+        raise BuildError(f"rolling ({n},{m}) gave {len(st_all)} atoms where "
+                         f"{cells * len(sheet.symbols)} were expected")  # fmt: skip
+    radius = float(np.linalg.norm(c_vec) / (2 * np.pi))
+    period = float(np.linalg.norm(t_vec))
+    angle = 2 * np.pi * st_all[:, 0]
+    r = radius + z_all
+    positions = np.column_stack([r * np.cos(angle), r * np.sin(angle), st_all[:, 1] * period])
+    return positions, symbols, radius, period
+
+
+@dataclass(frozen=True)
+class MixedWallsReport(WallsReport):
+    """A multi-walled tube whose walls may be of different sheets."""
+
+    materials: tuple[str, ...] = ()
+    gaps: tuple[float, ...] = ()  # Å, from the outer atoms of a wall to the inner ones of the next
+
+    def text(self) -> str:
+        names = " @ ".join(f"{name} ({n},{m})" for name, (n, m)
+                           in zip(self.materials, self.walls, strict=True))  # fmt: skip
+        gaps = f", gaps {min(self.gaps):.2f}–{max(self.gaps):.2f} Å" if self.gaps else ""
+        strains = ", ".join(f"{name} {100 * e:+.2f} %" for name, e
+                            in zip(self.materials, self.strains, strict=True))  # fmt: skip
+        return f"{names}: {self.length:.2f} Å repeat{gaps}; axial strain {strains}"
+
+
+def _as_wall(wall, default):
+    wall = list(wall)
+    if len(wall) == 2:
+        return default, int(wall[0]), int(wall[1])
+    if len(wall) == 3:
+        return wall[0], int(wall[1]), int(wall[2])
+    raise BuildError("give each wall as (n, m) or (material, n, m)")
+
+
+def mixed_walls(walls, length: int = 1, symbol: str = "C", bond: float | None = None,
+                vacuum: float = 10.0, max_strain: float = 0.03, max_length: float = 60.0,
+                sheets: dict | None = None, min_gap: float = 1.0):  # fmt: skip
+    """Concentric walls, each (material, n, m), inside out: e.g. carbon in boron
+    nitride in MoS2. Each wall is rolled from its sheet (:func:`roll_sheet`); walls
+    whose periods along the axis differ are stretched or squeezed to the common
+    repeat, no longer than ``max_length``, that needs the least strain (at most
+    ``max_strain``). Neighbouring walls must leave ``min_gap`` (Å) between the outer
+    atoms of one and the inner atoms of the next. Returns (atoms, report)."""
+    walls = [_as_wall(w, symbol) for w in walls]
+    if not walls:
+        raise BuildError("give at least one wall")
+    if length < 1:
+        raise BuildError("a tube needs at least one unit along its length")
+    sheet_of = [wall_sheet(mat, sheets, bond if mat == symbol else None) for mat, _, _ in walls]
+    rolled = [roll_sheet(sh, n, m) for sh, (_, n, m) in zip(sheet_of, walls, strict=True)]
+    radii = [r[2] for r in rolled]
+    gaps = [(radii[i + 1] - sheet_of[i + 1].inner) - (radii[i] + sheet_of[i].outer)
+            for i in range(len(walls) - 1)]  # fmt: skip
+    for i, gap in enumerate(gaps):
+        if gap < min_gap:
+            raise BuildError(f"wall {i + 2} does not clear wall {i + 1} (gap {gap:.2f} Å): "
+                             "list the walls inside out, each wider than the last")  # fmt: skip
+    periods = [r[3] for r in rolled]
+    worst, counts, repeat, strains = _common_repeat(periods, max_length)
+    if worst > max_strain:
+        raise BuildError(f"these walls do not share a repeat along the axis within "
+                         f"{100 * max_strain:.0f} % strain in {max_length:g} Å (the best is "
+                         f"{100 * worst:.1f} %): allow a longer repeat or more strain, or "
+                         "choose other (n, m)")  # fmt: skip
+    parts, names = [], []
+    for (positions, symbols, _r, period), cells in zip(rolled, counts, strict=True):
+        shifts = np.arange(cells)[:, None] * np.array([0.0, 0.0, period])
+        block = (positions[None, :, :] + shifts[:, None, :]).reshape(-1, 3)
+        block[:, 2] *= repeat / (cells * period)
+        parts.append(block)
+        names += symbols * cells
+    positions = np.vstack(parts)
+    reach = radii[-1] + sheet_of[-1].outer
+    side = 2 * reach + 2 * float(vacuum or 0.0) + 3.0
+    positions[:, :2] += side / 2
+    made = Atoms(symbols=names, positions=positions, cell=[side, side, repeat],
+                 pbc=(False, False, True))  # fmt: skip
+    if length > 1:
+        made = made.repeat((1, 1, int(length)))
+    report = MixedWallsReport(tuple((n, m) for _, n, m in walls), tuple(radii),
+                              repeat * int(length), tuple(counts), tuple(strains),
+                              tuple(sh.name for sh in sheet_of), tuple(gaps))  # fmt: skip
+    return made, report
+
+
+def choose_mixed_walls(n: int, m: int, materials, spacing: float, sheets: dict | None = None,
+                       bond: float | None = None) -> list[tuple[str, int, int]]:  # fmt: skip
+    """Walls of the given materials, inside out: the first is (n, m); each next one is
+    of the inner tube's family (armchair or zigzag) with the whole n whose gap to the
+    wall inside, outer atoms to inner atoms, comes closest to ``spacing``."""
+    materials = [str(x).strip() for x in materials if str(x).strip()]
+    if not materials:
+        raise BuildError("name at least one material")
+    if len(materials) > 1 and m not in (0, n):
+        raise BuildError("walls chosen for you keep the inner tube's family, so it must be "
+                         "armchair (n = m) or zigzag (m = 0); for a chiral tube, type the "
+                         "walls")  # fmt: skip
+    if spacing <= 0:
+        raise BuildError("the spacing between walls must be positive")
+    sheet_of = [wall_sheet(x, sheets, bond) for x in materials]
+    walls = [(materials[0], n, m)]
+    outside = roll_radius(sheet_of[0], n, m) + sheet_of[0].outer
+    for name, sheet in zip(materials[1:], sheet_of[1:], strict=True):
+        best = None
+        for k in range(1, 400):
+            kn, km = (k, k) if m else (k, 0)
+            r = roll_radius(sheet, kn, km)
+            gap = r - sheet.inner - outside
+            if gap <= 0:
+                continue
+            if best is None or abs(gap - spacing) < abs(best[0] - spacing):
+                best = (gap, kn, km, r)
+            if gap > spacing + 5.0:
+                break
+        _gap, kn, km, r = best
+        walls.append((name, kn, km))
+        outside = r + sheet.outer
+    return walls
+
+
+def roll_radius(sheet: Sheet, n: int, m: int) -> float:
+    """The middle plane's radius (Å) of the (n, m) tube of ``sheet``."""
+    return float(sheet.a * np.sqrt(n * n + n * m + m * m) / (2 * np.pi))
+
+
+def is_mixed(walls, symbol: str = "C", sheets=None, max_length=None) -> bool:
+    """Whether these walls need :func:`mixed_walls`: a material named for a wall, a
+    saved sheet or a longest repeat. Walls of one element keep the original builder,
+    so projects saved before keep their atoms in the same order."""
+    return bool(sheets) or max_length is not None or any(len(list(w)) == 3 for w in walls)
+
+
+def walls_tube(walls, sheets=None, max_length=None, **params):
+    """The pipeline's entry for multi-walled tubes: the original builder for walls of
+    one element, :func:`mixed_walls` for walls of several materials."""
+    if is_mixed(walls, params.get("symbol", "C"), sheets, max_length):
+        extra = {"max_length": float(max_length)} if max_length is not None else {}
+        return mixed_walls(walls, sheets=sheets, **extra, **params)
+    return multiwall_nanotube(walls, **params)
+
+
 def tube_diameter(atoms: Atoms, axis: int = 2) -> float:
     """The diameter of a tube, across the two directions it is not periodic in."""
     others = [k for k in range(3) if k != axis]
@@ -543,7 +844,7 @@ def build_from_params(kind: str = "tube", **params) -> Atoms:
     if kind == "tube":
         made = nanotube(**params)
     elif kind == "walls":
-        made, _report = multiwall_nanotube(**params)
+        made, _report = walls_tube(**params)
     elif kind == "ribbon":
         made = nanoribbon(**params)
     elif kind == "wire":

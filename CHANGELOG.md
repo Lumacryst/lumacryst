@@ -19,6 +19,13 @@ version is 0, a minor bump may change behaviour.
   of the pipeline. VASP inputs of a spiral are non-collinear (`LNONCOLLINEAR`, three
   numbers per atom in `MAGMOM`, `vasp_ncl`). The example **CeSiI spin cycloid** is the
   cycloid refined from neutron data by Okuma et al. (2021).
+- **Multi-walled nanotubes of several materials** (R52, Build → Nanotube, *Wall
+  materials*): a carbon tube inside a boron nitride tube inside an MoS₂ tube, or any
+  hexagonal sheet that is open (WS₂, a relaxed sheet). Thick sheets are rolled with each
+  layer at its own radius; gaps are measured between the atoms of neighbouring walls;
+  **Longest repeat** sets how long the common repeat along the axis may be (short for
+  DFT, long for MD), and the axial strain of every wall is shown. Example: **Carbon in
+  boron nitride in MoS₂**. Tubes of one element are built as before, atom for atom.
 - **CeSiI** (O10), the van der Waals heavy-fermion metal, among the examples
   (Home → Examples, Crystals) and the **From Space Group** examples: P-3m1, with the
   positions refined from neutron powder data at 19.4 K by Okuma et al.,

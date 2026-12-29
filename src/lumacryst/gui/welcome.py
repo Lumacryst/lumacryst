@@ -79,7 +79,8 @@ WHATS_NEW: tuple[News, ...] = (
         "Stacking Fault",
     ),
     News(
-        "Multi-walled nanotubes and two-phase polycrystals",
+        "Multi-walled nanotubes, now of mixed materials (carbon in BN in MoS2), and "
+        "two-phase polycrystals",
         "build.nanotube",
         "Nanotube",
     ),

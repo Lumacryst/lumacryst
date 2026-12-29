@@ -49,6 +49,38 @@ On the Nanotube page, set **Walls** above 1 for concentric walls round one axis.
 
 The walls are the same as the single-walled tubes of the same (n, m), atom for atom.
 
+#### Walls of several materials
+
+Each wall can be of its own material: a carbon tube inside a boron nitride tube inside
+an MoS₂ tube, for example. In **Wall materials** name one material per wall, inside out:
+
+| Material | The sheet rolled |
+|---|---|
+| `C`, `Si`, `Ge` | a honeycomb of the element |
+| `BN` | hexagonal boron nitride, a = 2.504 Å, B and N alternating |
+| `MoS2` | a three-layer MoS₂ sheet as ASE builds it, a = 3.18 Å, 3.19 Å from sulfur to sulfur |
+| `sheet` | the hexagonal sheet open in the window: WS₂, a sheet you relaxed, anything with a = b and 120° in the plane |
+
+With the walls *chosen for you*, the first is the (n, m) above and each next one is the
+armchair or zigzag tube whose gap to the wall inside is nearest the **Wall spacing**.
+The gap is measured between atoms, from the outermost atoms of one wall to the innermost
+of the next, so for MoS₂ it is carbon to sulfur. *Typed*, put the material before each
+wall's n m: `C 5 5, BN 10 10, MoS2 13 13`.
+
+A thick sheet is rolled with each of its layers at its own radius, keeping each atom's
+angle round the tube: the outer sulfur layer is stretched and the inner one squeezed, as
+a real sheet is when it bends. Relax the tube before you rely on its bonds.
+
+Different sheets repeat at different lengths along the tube (2.46 Å for armchair carbon,
+2.50 Å for BN, 3.18 Å for MoS₂). Each wall is stretched or squeezed along the axis to a
+common repeat, and **Longest repeat** says how long that repeat may be. Keep it short for
+DFT, where atoms are costly, and accept a percent or two of strain; make it long for
+molecular dynamics, where the strain can be made small. The dialog shows the strain of
+every wall. For C (5,5) @ BN (10,10) @ MoS₂ (13,13): at most 15 Å, 612 atoms and up to
+1.75 % strain; at most 30 Å, 1,086 atoms and up to 1.0 %.
+
+In **Home → Examples**, **Carbon in boron nitride in MoS₂** opens that tube.
+
 ## Layers and interfaces
 
 - **Build → Moiré Bilayer** lists the twist angles at which two layers fit exactly,
