@@ -2,7 +2,7 @@
 
 # Every tool
 
-All 276 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
+All 277 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
 
 Tools that cannot be used on what is open are greyed out; their tooltip says what they need. **Ctrl+K** (Find Tool) searches all of them by name.
 
@@ -415,6 +415,7 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 | **QE Inputs** | Quantum ESPRESSO inputs as VASP Inputs writes VASP's: pw.x by task, with the bands, DOS and PDOS steps, pseudopotentials from your folder (SSSP, PseudoDojo) and a run script (R50) |  |
 | **k-Points** | k-point meshes and paths |  |
 | **MAGMOM / +U** | Magnetic moments and DFT+U |  |
+| **Spin Spiral** | A spin cycloid or helix from a propagation vector: the supercell that carries it, the moments drawn as arrows, and non-collinear VASP inputs (L05) |  |
 | **Interpolate a Path** | NEB images between two structures, linear or IDPP, with a preview (B16) |  |
 | **Other Codes** | Quantum ESPRESSO, LAMMPS, CASTEP, ABINIT, FHI-aims and more, with the preparation each needs (I05) |  |
 | **Job Script** | A SLURM or PBS script for running the inputs on a cluster; the VASP build is chosen from the INCAR and KPOINTS (I07) |  |

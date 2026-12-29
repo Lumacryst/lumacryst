@@ -1915,6 +1915,8 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Examples", f"Could not build that example: {error}")
             return False
         self.activate(Document.from_data(data, key=example.name), example.name)
+        if example.step is not None:  # a step of the pipeline, so it can still be changed
+            self.add_spiral(example.step)
         self.statusBar().showMessage(f"{example.name} — {example.description}", 10000)
         return True
 
@@ -2677,6 +2679,47 @@ class MainWindow(QMainWindow):
         if exec_modal(dlg):
             self.apply_step(dlg.step())
         return dlg
+
+    def spin_spiral_dialog(self, preset=None):
+        """Electronic → Spin Spiral (L05): build the spiral, then show its moments."""
+        from lumacryst.gui.structure_dialogs import SpinSpiralDialog
+
+        if self.data is None:
+            return None
+        dlg = SpinSpiralDialog(self)
+        if preset is not None:
+            dlg.load(preset)
+        if exec_modal(dlg):
+            self.add_spiral(dlg.step(), dlg.only_magnetic.isChecked())
+        return dlg
+
+    def add_spiral(self, step, only_magnetic: bool = True) -> bool:
+        """Apply a spin spiral and show it (L05): the moments as arrows long enough to
+        read, seen face-on to the plane they turn in, the other atoms hidden if asked
+        (Show All brings them back)."""
+        from lumacryst.builders.spin_spiral import arrow_length
+        from lumacryst.pipeline.steps import StepError
+
+        try:
+            result = step.build(self.data)
+        except StepError as e:
+            QMessageBox.warning(self, "Spin Spiral", str(e))
+            return False
+        if not self.apply_step(step):
+            return False
+        self.note_use("L05")
+        s = self.data.structure
+        largest = float(np.linalg.norm(s.get_property("initial_magmoms"), axis=1).max())
+        scale = arrow_length(s, result.magnetic) / largest if largest > 0 else None
+        self.set_style(show_moments=True, vector_source="moments", vector_scale=scale)
+        if only_magnetic:
+            before = set(self.hidden)
+            self.hidden = set(range(len(s))) - set(result.magnetic)
+            self._hide_changed(before, "Hide the atoms without a moment")
+            self.refresh()
+        self.look_towards(np.cross(result.e1, result.e2), up=result.e1)
+        self.statusBar().showMessage(result.describe(), 10000)
+        return True
 
     def cut_dialog(self):
         """Slice (E12): hide what is on one side of a plane; display only."""
@@ -6659,6 +6702,7 @@ class MainWindow(QMainWindow):
         r.bind("view.repeat", self.repeat_dialog)
         r.bind("view.range", self.range_dialog)
         r.bind("view.vectors", self.vectors_dialog)
+        r.bind("elec.spin_spiral", self.spin_spiral_dialog)
         r.bind("dyn.displacement", self.displacement_dialog)
         r.bind("surface.polarity", self.polarity_dialog)
         r.bind("help.guide", lambda: self.show_guide())

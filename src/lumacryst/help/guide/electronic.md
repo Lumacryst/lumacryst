@@ -21,6 +21,7 @@ relaxation with a built-in or machine-learned potential.
 |---|---|
 | **Electronic → k-Points** | Meshes and band paths |
 | **Electronic → MAGMOM / +U** | Moments and DFT+U settings |
+| **Electronic → Spin Spiral** | A spin cycloid or helix in the supercell that carries it, with non-collinear moments (see [Spin spirals](#spin-spirals)) |
 | **Electronic → Other Codes** | Quantum ESPRESSO, LAMMPS, CASTEP, ABINIT, FHI-aims and more, saying what each file does *not* contain |
 | **Electronic → Job Script** | A SLURM or PBS script |
 | **Electronic → Interpolate a Path** | NEB images between two structures, linear or IDPP, optionally through a middle point such as a known saddle point |
@@ -88,6 +89,49 @@ should:
 Reading Quantum ESPRESSO's results into the band and DOS windows is planned for
 1.0.0; until then plot `bands.dat.gnu` and `dos.dat`, or open `scf.out` as a
 structure.
+
+## Spin spirals
+
+**Electronic → Spin Spiral** builds a non-collinear magnetic order from its
+propagation vector, the way a neutron refinement describes it. The moment of an atom at
+position **r** (in fractions of the open cell) is
+
+  **m** = A₁ **e**₁ cos(2π **k**·**r** + φ) + A₂ **e**₂ sin(2π **k**·**r** + φ),
+
+so it turns once every 1/k cells. The plane of **e**₁ and **e**₂ is set by the kind of
+spiral:
+
+| Plane of the moments | The moments turn in |
+|---|---|
+| Cycloid | the plane of **k** and the axis [u v w]; **e**₁ is the axis, **e**₂ the part of **k** across it |
+| Helix | the plane perpendicular to **k** |
+| Plane perpendicular to the axis | the plane perpendicular to [u v w], whatever **k** is |
+
+Give **Moment along the axis** and **Moment across it** different sizes for an elliptical
+spiral. **Magnetic elements** says which atoms carry a moment (the usual 3d, 4f and 5f
+elements by default).
+
+A measured **k** is usually incommensurate: no cell repeats it. Each component is
+replaced by the nearest fraction p/q with q up to **Largest repeat of the cell**, and the
+cell is repeated q times along that axis, so the spiral is exactly periodic in the
+supercell. The dialog shows the fractions used, the size of the supercell and how far
+the **k** used is from the one you typed.
+
+After **OK** the moments are drawn as arrows long enough to read, the view turns to face
+the plane they turn in, and, with **Show only the atoms with a moment** ticked, the
+other atoms are hidden (**Home → Show All** brings them back). The spiral is a step of
+the pipeline: change **k** or the moments there, and Undo removes it.
+
+**Electronic → VASP Inputs** then writes a non-collinear run: `LNONCOLLINEAR`, three
+numbers per atom in `MAGMOM`, `SAXIS = 0 0 1` so they are Cartesian, and a job script
+for `vasp_ncl`. For 4f and 5f elements `LSORBIT` is offered as a comment: without
+spin–orbit coupling the energy does not depend on how the spiral's plane is oriented,
+only on the angles between moments.
+
+**Home → Examples → CeSiI spin cycloid** opens the co-rotating cycloid of the van der
+Waals heavy-fermion metal CeSiI refined from neutron diffraction (Okuma et al., *Phys.
+Rev. Materials* **5**, L121401, 2021): 1.02 μB along c and 0.71 μB along a*, turning in
+the a*c plane, with **k** = (0.278, 0, 0.194) drawn as (2/7, 0, 1/5) in a 7×1×5 cell.
 
 ## Relaxing and vibrating in the app
 

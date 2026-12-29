@@ -4164,3 +4164,23 @@ def test_training_files_setup_line_and_remembered_job(window, tmp_path):
     assert again.setup.text().startswith("source ~/envs/gbseg_md_env")
     win.close()
     again.close()
+
+
+def test_the_cesii_cycloid_opens_face_on_with_only_the_moments(window):
+    """Examples → CeSiI spin cycloid (L05): CeSiI plus a Spin Spiral step that can be
+    changed, the moments drawn, the atoms without a moment hidden, the view facing the
+    a*c plane the moments turn in; Undo brings the plain crystal back."""
+    from lumacryst.pipeline.steps import SpinSpiral
+
+    assert window.open_example("cesii_cycloid")
+    s = window.data.structure
+    assert len(s) == 210
+    assert isinstance(window.document.state.steps[-1], SpinSpiral)
+    assert window.style_.vector_source == "moments" and window.style_.vector_scale > 0
+    ce = {i for i, el in enumerate(s.symbols) if el == "Ce"}
+    assert window.hidden == set(range(len(s))) - ce
+    towards = window.view_direction()  # from the structure towards the viewer
+    assert abs(abs(float(towards @ np.array([-0.5, np.sqrt(3) / 2, 0.0]))) - 1) < 1e-3  # along b
+    window.undo()  # first the hidden atoms come back, then the spiral goes
+    window.undo()
+    assert len(window.data.structure) == 6
