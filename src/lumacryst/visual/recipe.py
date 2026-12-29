@@ -43,6 +43,13 @@ PRESETS: dict[str, dict[str, Any]] = {
         "background": (1.0, 1.0, 1.0, 1.0), "mode": "space-filling",
         "label_size": 1.2, "show_axes": False,
     },
+    # touching matte atoms with dark gaps: grain boundaries, alloys, segregation
+    "Matte solid": {
+        "render_mode": "shaded", "background_mode": "white",
+        "background": (1.0, 1.0, 1.0, 1.0), "mode": "space-filling",
+        "show_axes": False, "show_cell": False, "materials": (),
+        "ambient_occlusion": 0.6, "ao_radius": 2.0,
+    },
 }  # fmt: skip
 
 

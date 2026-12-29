@@ -33,6 +33,7 @@ class ImpostorMaterial(gfx.Material):
         edge_darkening="f4",
         bands="f4",
         outline="f4",
+        frontal="f4",
         outline_color="3xf4",
     )
 
@@ -47,19 +48,22 @@ class ImpostorMaterial(gfx.Material):
         bands: int = 0,
         outline: float = 0.0,
         outline_color: tuple[float, float, float] = (0.1, 0.1, 0.12),
+        frontal: float = 0.0,
         **kwargs,
     ):
         kwargs.setdefault("alpha_mode", "solid")
         super().__init__(**kwargs)
         self.set_shading(ambient, diffuse, specular, shininess, edge_darkening, bands,
-                         outline, outline_color)  # fmt: skip
+                         outline, outline_color, frontal)  # fmt: skip
 
     def set_shading(self, ambient, diffuse, specular, shininess, edge_darkening,
-                    bands=0, outline=0.0, outline_color=(0.1, 0.1, 0.12)):  # fmt: skip
+                    bands=0, outline=0.0, outline_color=(0.1, 0.1, 0.12),
+                    frontal=0.0):  # fmt: skip
         d = self.uniform_buffer.data
         d["ambient"], d["diffuse"], d["specular"] = ambient, diffuse, specular
         d["shininess"], d["edge_darkening"] = shininess, edge_darkening
         d["bands"], d["outline"] = float(bands), float(outline)
+        d["frontal"] = float(frontal)
         d["outline_color"] = tuple(float(c) for c in outline_color)
         self.uniform_buffer.update_full()
 
@@ -67,7 +71,8 @@ class ImpostorMaterial(gfx.Material):
         """Take every setting from a :class:`~lumacryst.visual.scene.Shading`."""
         self.set_shading(shading.ambient, shading.diffuse, shading.specular,
                          shading.shininess, shading.edge_darkening, shading.bands,
-                         shading.outline, shading.outline_color)  # fmt: skip
+                         shading.outline, shading.outline_color,
+                         shading.frontal)  # fmt: skip
 
     def _wgpu_get_pick_info(self, pick_value):
         values = unpack_bitfield(pick_value, wobject_id=20, index=32)
@@ -149,7 +154,9 @@ fn hit_depth(hit: vec3<f32>) -> f32 {
 fn shade(base_srgb: vec3<f32>, world_normal: vec3<f32>) -> vec3<f32> {
     let n = normalize((u_stdinfo.cam_transform * vec4<f32>(world_normal, 0.0)).xyz);
     let v = vec3<f32>(0.0, 0.0, 1.0);
-    let key = normalize(vec3<f32>(-0.45, 0.6, 0.66));
+    // the key light swings round towards the camera as ``frontal`` goes to 1
+    let key = normalize(mix(vec3<f32>(-0.45, 0.6, 0.66), vec3<f32>(-0.22, 0.2, 1.0),
+                            u_material.frontal));
     let fill = normalize(vec3<f32>(0.55, -0.25, 0.8));
     let base = srgb2physical(base_srgb);
     let diff = u_material.diffuse * (max(dot(n, key), 0.0) + 0.3 * max(dot(n, fill), 0.0));
