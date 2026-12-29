@@ -41,6 +41,7 @@ from lumacryst.pipeline.steps import (
     SetElement,
     SetOccupancy,
     SortAtoms,
+    SpinSpiral,
     Step,
     StepError,
     Strain,
@@ -1210,6 +1211,75 @@ class RattleDialog(_StepDialog):
         if self.only_selected.isChecked() and self.main.selection:
             indices = tuple(sorted(self.main.selection))
         return Rattle(round(self.amplitude.value(), 5), self.seed.value(), indices)
+
+
+class SpinSpiralDialog(_StepDialog):
+    """A spin cycloid or helix from a propagation vector (L05)."""
+
+    KINDS = (("Cycloid: k and the axis span the plane", "cycloid"),
+             ("Helix: the moments turn about k", "helix"),
+             ("Plane perpendicular to the axis", "plane"))  # fmt: skip
+
+    def __init__(self, main):
+        from lumacryst.analysis.magnetic_order import MAGNETIC
+
+        super().__init__(main, "Spin Spiral")
+        self.k = [_spin(-1.0, 1.0, v, 0.01, decimals=5) for v in (0.25, 0.0, 0.0)]
+        self.kind = QComboBox()
+        for label, key in self.KINDS:
+            self.kind.addItem(label, key)
+        self.axis = [_int_spin(v, -9, 9) for v in (0, 0, 1)]
+        self.major = _spin(0.0, 15.0, 1.0, 0.1, " μB")
+        self.minor = _spin(0.0, 15.0, 1.0, 0.1, " μB")
+        self.phase = _spin(-360.0, 360.0, 0.0, 15.0, "°", decimals=1)
+        present = list(dict.fromkeys(self.structure.symbols)) if self.structure else []
+        self.elements = QLineEdit(" ".join(el for el in present if el in MAGNETIC))
+        self.elements.setPlaceholderText("e.g. Fe Mn")
+        self.max_repeat = _int_spin(8, 1, 24)
+        self.only_magnetic = QCheckBox("Show only the atoms with a moment")
+        self.only_magnetic.setChecked(True)
+        self.form.addRow("Propagation vector k (r.l.u.)", _row(*self.k))
+        self.form.addRow("Plane of the moments", self.kind)
+        self.form.addRow("Axis [u v w]", _row(*self.axis))
+        self.form.addRow("Moment along the axis", self.major)
+        self.form.addRow("Moment across it", self.minor)
+        self.form.addRow("Phase", self.phase)
+        self.form.addRow("Magnetic elements", self.elements)
+        self.form.addRow("Largest repeat of the cell", self.max_repeat)
+        self.form.addRow("", self.only_magnetic)
+        for w in (*self.k, self.major, self.minor, self.phase):
+            w.valueChanged.connect(self._update)
+        for w in (*self.axis, self.max_repeat):
+            w.valueChanged.connect(self._update)
+        self.kind.currentIndexChanged.connect(self._update)
+        self.elements.textChanged.connect(self._update)
+        self._update()
+
+    def load(self, step: SpinSpiral) -> None:
+        """Fill the fields from a step (an example, or a step being edited)."""
+        for w, v in zip(self.k, step.k, strict=True):
+            w.setValue(float(v))
+        self.kind.setCurrentIndex(max(0, self.kind.findData(step.kind)))
+        for w, v in zip(self.axis, step.axis, strict=True):
+            w.setValue(int(v))
+        self.major.setValue(step.major)
+        self.minor.setValue(step.major if step.minor is None else step.minor)
+        self.phase.setValue(step.phase)
+        if step.elements:
+            self.elements.setText(" ".join(step.elements))
+        self.max_repeat.setValue(step.max_repeat)
+
+    def step(self) -> Step:
+        major = round(self.major.value(), 4)
+        minor = round(self.minor.value(), 4)
+        return SpinSpiral(tuple(round(w.value(), 5) for w in self.k), self.kind.currentData(),
+                          tuple(w.value() for w in self.axis), major,
+                          None if minor == major else minor, round(self.phase.value(), 2),
+                          tuple(self.elements.text().replace(",", " ").split()),
+                          self.max_repeat.value())  # fmt: skip
+
+    def preview(self, step: Step) -> str:
+        return step.build(self.main.data).describe()
 
 
 class FillDialog(_StepDialog):

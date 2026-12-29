@@ -30,14 +30,10 @@ def display_moments(data) -> tuple[np.ndarray, bool] | None:
     m = getattr(data, "magnetism", None)
     if m is not None and len(m) == len(data.structure):
         return m.moments, m.collinear
-    from lumacryst.analysis.magnetic_order import moments
+    from lumacryst.builders.spin_spiral import moment_vectors
 
-    start = moments(data.structure) if data.structure is not None else None
-    if start is None:
-        return None
-    vec = np.zeros((len(start), 3))
-    vec[:, 2] = start
-    return vec, True
+    # initial moments: one number per atom (collinear, along z) or three (a spiral, L05)
+    return moment_vectors(data.structure) if data.structure is not None else None
 
 
 def auto_scale(moments: np.ndarray, radii: np.ndarray, threshold: float) -> float:

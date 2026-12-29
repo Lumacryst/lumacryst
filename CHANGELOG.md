@@ -9,6 +9,14 @@ version is 0, a minor bump may change behaviour.
 
 ### Added
 
+- **Spin spirals** (L05): **Electronic → Spin Spiral** builds a cycloid, a helix or a
+  spiral in any plane from its propagation vector, circular or elliptical. An
+  incommensurate k is replaced by the nearest fractions, in the supercell that repeats
+  them, and the dialog says how far they are from the k asked for. The moments are
+  drawn as arrows, seen face-on, with the other atoms hidden; the spiral stays a step
+  of the pipeline. VASP inputs of a spiral are non-collinear (`LNONCOLLINEAR`, three
+  numbers per atom in `MAGMOM`, `vasp_ncl`). The example **CeSiI spin cycloid** is the
+  cycloid refined from neutron data by Okuma et al. (2021).
 - **CeSiI** (O10), the van der Waals heavy-fermion metal, among the examples
   (Home → Examples, Crystals) and the **From Space Group** examples: P-3m1, with the
   positions refined from neutron powder data at 19.4 K by Okuma et al.,

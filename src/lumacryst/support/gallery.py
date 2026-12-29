@@ -30,6 +30,8 @@ class Example:
     teaches: tuple[str, ...] = ()
     #: Builds it: returns ``ase.Atoms``, a ``Structure`` or a ``DataCollection``.
     make: Callable[[], object] | None = None
+    #: A pipeline step the window applies after opening it, so it stays editable.
+    step: object | None = None
 
     def build(self):
         """The example's data, as a :class:`~lumacryst.core.data.DataCollection`."""
@@ -135,6 +137,18 @@ def _cesii():
         spacegroup=164,
         cellpar=[4.1697, 4.1697, 11.6581, 90, 90, 120],
     )
+
+
+def _cesii_cycloid_step():
+    """The co-rotating cycloid of CeSiI refined from neutron data (L05).
+
+    Okuma et al. (2021), Supplementary Table 5: k = (0.27806, 0, 0.1936); 1.024 μB
+    along c and 0.71 μB along a*, a quarter turn apart, in the a*c plane, the same for
+    both Ce of a bilayer. In a cell of at most 8 repeats k becomes (2/7, 0, 1/5).
+    """
+    from lumacryst.pipeline.steps import SpinSpiral
+
+    return SpinSpiral((0.27806, 0.0, 0.1936), "cycloid", (0, 0, 1), 1.024, 0.71)
 
 
 def _platinum_slab():
@@ -358,6 +372,17 @@ EXAMPLES: tuple[Example, ...] = (
         "A short made-up run: the atoms jitter about their sites.",
         ("Timeline playback", "RDF", "Mean squared displacement", "Movies"),
         _wobbling_run,
+    ),
+    Example(
+        "cesii_cycloid",
+        "CeSiI spin cycloid",
+        "Magnetism",
+        "The cycloid refined from neutron data (Okuma et al., 2021): Ce moments of "
+        "1.02 μB along c and 0.71 μB in the plane, turning in the a*c plane. The measured "
+        "k = (0.278, 0, 0.194) is drawn as (2/7, 0, 1/5) in a 7×1×5 cell.",
+        ("Spin spirals", "Moments as arrows", "Non-collinear VASP inputs"),
+        _cesii,
+        _cesii_cycloid_step(),
     ),
 )
 

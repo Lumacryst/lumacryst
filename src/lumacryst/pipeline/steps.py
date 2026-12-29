@@ -2481,6 +2481,41 @@ class Reconstruct(Step):
 
 @register_step
 @dataclass(frozen=True)
+class SpinSpiral(Step):
+    """A spin cycloid or helix: the supercell that carries it, with a moment on each
+    magnetic atom (L05). See :mod:`lumacryst.builders.spin_spiral`."""
+
+    type_name: ClassVar[str] = "spin_spiral"
+    k: tuple[float, float, float] = (0.25, 0.0, 0.0)  # reciprocal-lattice units
+    kind: str = "cycloid"  # "cycloid", "helix" or "plane"
+    axis: tuple[int, int, int] = (0, 0, 1)  # [u v w]
+    major: float = 1.0  # μB along e1
+    minor: float | None = None  # μB along e2; None: the same (a circular spiral)
+    phase: float = 0.0  # degrees
+    elements: tuple[str, ...] = ()  # empty: the usual magnetic elements
+    max_repeat: int = 8
+
+    def build(self, data):
+        from lumacryst.builders.spin_spiral import SpiralError, build_spiral
+
+        try:
+            return build_spiral(_structure(data), self.k, self.kind, self.axis, self.major,
+                                self.minor, self.phase, self.elements or None,
+                                self.max_repeat)  # fmt: skip
+        except SpiralError as e:
+            raise StepError(str(e)) from e
+
+    def apply(self, data):
+        result = self.build(data)
+        return _rebuild(data, result.structure.to_ase(), magnetism=None)
+
+    def describe(self):
+        k = ", ".join(f"{x:g}" for x in self.k)
+        return f"Spin {self.kind} k = ({k})"
+
+
+@register_step
+@dataclass(frozen=True)
 class Rattle(Step):
     """Displace atoms at random (B31), e.g. to break a symmetry before a relaxation."""
 

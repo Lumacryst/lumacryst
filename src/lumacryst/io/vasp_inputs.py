@@ -17,6 +17,7 @@ import numpy as np
 
 from lumacryst.analysis.dimensionality import classify, vacuum_gaps
 from lumacryst.analysis.magnetic_order import MAGNETIC, MagneticOrder, moments
+from lumacryst.builders.spin_spiral import moment_vectors
 from lumacryst.core.data import DataCollection, Structure
 from lumacryst.io.potcar import (
     PotcarError,
@@ -186,6 +187,11 @@ def _mp_incar() -> dict:
     return MPRelaxSet.CONFIG["INCAR"]
 
 
+#: Elements whose moments are 4f or 5f electrons, for which spin-orbit coupling matters.
+_F = "La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Th Pa U Np Pu Am Cm"
+F_ELEMENTS = frozenset(_F.split())
+
+
 def spin_polarised(structure: Structure, s: VaspSettings) -> bool:
     if s.spin in ("on", "off"):
         return s.spin == "on"
@@ -315,7 +321,23 @@ def build_incar(structure: Structure, s: VaspSettings, potcars: list[PotcarInfo]
                      "is used in a formation energy (Electronic → Defect Energies), and a "
                      "charged slab or molecule needs more care than that.")  # fmt: skip
 
-    if spin_polarised(structure, s):
+    vectors = moment_vectors(structure)
+    if s.spin != "off" and vectors is not None and not vectors[1]:
+        # three numbers per atom (a spin spiral, L05): a non-collinear run
+        inc.section("Magnetism")
+        inc.set("LNONCOLLINEAR", True, "non-collinear moments: run vasp_ncl")
+        inc.set("MAGMOM", " ".join(f"{x:.4g}" for x in np.round(vectors[0], 4).ravel() + 0.0),
+                "initial moments (muB): x y z of each atom")  # fmt: skip
+        inc.set("SAXIS", "0 0 1", "spin axes = Cartesian axes, so MAGMOM is in x y z")
+        if any(el in F_ELEMENTS for el in symbols):
+            inc.set("# LSORBIT", True, "spin-orbit coupling: add it for 4f/5f anisotropy")
+            notes.append("4f or 5f elements: without spin-orbit coupling the energy does not "
+                         "depend on the direction of the spiral's plane, only on the angles "
+                         "between moments. Uncomment LSORBIT for anisotropy (it costs about "
+                         "twice as much again).")  # fmt: skip
+        notes.append("Non-collinear moments from the structure (a spin spiral): MAGMOM has "
+                     "three numbers per atom, and the run needs vasp_ncl.")  # fmt: skip
+    elif spin_polarised(structure, s):
         inc.section("Magnetism")
         inc.set("ISPIN", 2, "spin polarised")
         given = moments(structure)
