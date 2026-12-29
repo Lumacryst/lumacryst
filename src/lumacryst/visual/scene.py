@@ -189,7 +189,8 @@ class Shading:
 
     ``bands`` greater than zero steps the shading into that many flat levels and
     ``outline`` draws a dark rim at each silhouette, which together give the line-art
-    look that prints well in one colour.
+    look that prints well in one colour. ``frontal`` swings the key light from the
+    upper left (0) to nearly beside the camera (1): an even face on every atom.
     """
 
     ambient: float = 0.28
@@ -200,6 +201,7 @@ class Shading:
     bands: int = 0
     outline: float = 0.0  # 0 = none; otherwise how wide the rim is (0-1)
     outline_color: tuple[float, float, float] = (0.1, 0.1, 0.12)
+    frontal: float = 0.0
 
 
 @dataclass

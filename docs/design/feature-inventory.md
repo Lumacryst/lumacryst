@@ -211,7 +211,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | G04 | Transparent PNG; SVG/PDF for 2D plots and views ✅ | VESTA | Matplotlib for plots | **Write** | P2 | M |
 | G05 | Movies (MP4/GIF) of trajectories and rotations ✅ | OVITO | `dep: imageio-ffmpeg` | **Write** | P3 | M |
 | G06 | Cover-art mode: depth of field, ground plane with reflections, gradient/HDRI backgrounds ✅ | — | Mitsuba 3 | **Write** presets | P4 | M |
-| G07 | Journal-ready style presets; saved themes ✅ | — | — | **Write** | P2 | H |
+| G07 | Journal-ready style presets; saved themes ✅ (29 Dec: *Matte solid*, touching matte atoms with ambient occlusion; solids are drawn matte and lit from beside the camera by default) | — | — | **Write** | P2 | H |
 | G08 | Orthographic/perspective; view along [uvw] or normal to (hkl) ✅ | VESTA | — | **Write** | P1 | H |
 | G09 | Multi-viewport layouts ✅ | OVITO | — | Qt docking | P3 | M |
 | G10 | AI denoising so path-traced images converge in seconds ✅ | — | `dep: oidn` (Intel Open Image Denoise, Apache-2.0) | Integration | P3 | H |

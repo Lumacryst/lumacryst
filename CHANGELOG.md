@@ -37,6 +37,11 @@ version is 0, a minor bump may change behaviour.
   hydrogens that filling in would put back left out. **Replace the open molecule**
   builds into the same tab, and Undo brings the old molecule back. Crystals, slabs
   and chains are refused.
+- **Crisper solids** (G13): crystals, grain boundaries and polycrystals drawn as
+  touching spheres are matte and lit from beside the camera, so every atom is one even
+  colour with a clean rim instead of carrying its own bright spot. No slower to draw.
+  The new preset **Matte solid** (Render → Presets and Recipes, G07) gives the same look
+  to a small cell in one click and adds ambient occlusion in the gaps.
 - **Potentiostat run folders** (R44): a Set-up line on the Run page, run in `job.sh`
   after the modules (the controller needs Python 3.8+ with NumPy, which the modules for
   VASP may not give); an `NCORE` in `INCAR.template` that suits the job's size; and the

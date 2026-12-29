@@ -394,11 +394,12 @@ def shading_for(style: Style) -> Shading:
 
 def solid_shading(base: Shading) -> Shading:
     """The lighting of a solid drawn as touching spheres (a polycrystal, a bicrystal,
-    any space-filling crystal): more even light, a faint wide highlight and darker
-    rims. The glossy default, made for a few balls and sticks, put a hard bright spot
-    on each of ten thousand atoms and the whole looked like rubber."""
-    return replace(base, ambient=0.42, diffuse=0.62, specular=0.18, shininess=24.0,
-                   edge_darkening=0.5)  # fmt: skip
+    any space-filling crystal): matte, lit from almost beside the camera, dark only at
+    the rim. Each atom is then one even disc of its colour with a crisp edge, and what
+    is read is the arrangement and the elements (owner, 29 Dec). A highlight, even a
+    faint one, is repeated on every atom and competes with both."""
+    return replace(base, ambient=0.16, diffuse=0.74, specular=0.0, shininess=24.0,
+                   edge_darkening=0.62, frontal=1.0)  # fmt: skip
 
 
 def _occupancy_meshes(data, style, disp, radii, colors):

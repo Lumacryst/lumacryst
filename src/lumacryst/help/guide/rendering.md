@@ -43,7 +43,9 @@ scale in every panel, PNG, PDF, SVG, TIFF or EPS out.
 ## Making every figure the same way
 
 **Render → Presets and Recipes**: a *preset* sets a look in one click (screen,
-journal figure, greyscale print, dark slide, poster). A *recipe* saves the whole
+journal figure, greyscale print, dark slide, poster, matte solid). *Matte solid* is
+for grain boundaries and alloys: touching atoms without highlights, crisp rims and
+dark gaps between them. A *recipe* saves the whole
 look, and the camera if you wish, as a small file to apply to any other structure.
 **Render → Batch Render** draws many files in the current style.
 

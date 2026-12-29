@@ -422,3 +422,21 @@ def test_a_structure_without_bonds_survives_the_new_styles() -> None:
     for mode in ("wireframe", "polyhedral"):
         scene = build_scene(data, Style(mode=mode))
         assert scene.spheres, mode
+
+
+def test_a_solid_is_matte_and_lit_from_the_camera():
+    """Owner, 29 Dec: grain boundaries with even, crisp atoms. No highlight on a solid
+    drawn as touching spheres; balls and sticks keep theirs."""
+    from ase.build import bulk
+
+    from lumacryst.core.data import DataCollection, Structure
+    from lumacryst.visual.build import Style, build_scene
+    from lumacryst.visual.recipe import apply_preset, matches
+
+    data = DataCollection(structure=Structure.from_ase(bulk("Fe", cubic=True)))
+    preset = apply_preset(Style(), "Matte solid")
+    assert matches(preset, "Matte solid") and preset.ambient_occlusion > 0
+    solid = build_scene(data, preset).shading
+    assert solid.specular == 0.0 and solid.frontal == 1.0
+    balls = build_scene(data, Style()).shading
+    assert balls.specular > 0 and balls.frontal == 0.0
