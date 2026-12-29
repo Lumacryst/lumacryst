@@ -121,6 +121,22 @@ def _rutile():
     )
 
 
+def _cesii():
+    """CeSiI, P-3m1, from neutron powder diffraction at 19.4 K.
+
+    R. Okuma, C. Ritter, G. J. Nilsen and Y. Okada, Phys. Rev. Materials 5, L121401
+    (2021), Supplementary Table 1: Ce on 2c, I and Si on 2d.
+    """
+    from ase.spacegroup import crystal
+
+    return crystal(
+        ["Ce", "I", "Si"],
+        basis=[(0.0, 0.0, 0.1751), (1 / 3, 2 / 3, 0.3548), (1 / 3, 2 / 3, 0.9924)],
+        spacegroup=164,
+        cellpar=[4.1697, 4.1697, 11.6581, 90, 90, 120],
+    )
+
+
 def _platinum_slab():
     from ase.build import fcc111
 
@@ -260,6 +276,16 @@ EXAMPLES: tuple[Example, ...] = (
         "Tetragonal rutile, with its edge-sharing octahedral chains.",
         ("Polyhedra", "Polyhedron metrics", "Bond angles"),
         _rutile,
+    ),
+    Example(
+        "cesii",
+        "CeSiI (van der Waals heavy fermion)",
+        "Crystals",
+        "Ce bilayers on both sides of a flat Si honeycomb, between iodine layers held "
+        "together by van der Waals forces. Neutron structure at 19 K (Okuma et al., "
+        "Phys. Rev. Materials 5, L121401, 2021).",
+        ("Layered crystals", "Cleaving a single layer", "Symmetry and Wyckoff positions"),
+        _cesii,
     ),
     Example(
         "vacancy",

@@ -7,6 +7,13 @@ version is 0, a minor bump may change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- **CeSiI** (O10), the van der Waals heavy-fermion metal, among the examples
+  (Home → Examples, Crystals) and the **From Space Group** examples: P-3m1, with the
+  positions refined from neutron powder data at 19.4 K by Okuma et al.,
+  Phys. Rev. Materials 5, L121401 (2021).
+
 ## [0.1.2] — 2026-12-30
 
 ### Added

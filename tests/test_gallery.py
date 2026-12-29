@@ -328,3 +328,32 @@ def test_the_update_dialog_asks_nothing_until_told(window) -> None:
     dialog.show_result(updates.Release(version="v99.0", url="https://x.invalid"))
     assert "99" in dialog.message.text()
     assert "Update the way you installed it" in dialog.message.text()
+
+
+def test_cesii_is_the_published_structure() -> None:
+    """Okuma et al. (2021): P-3m1, Ce bilayers 4.08 Å apart round a flat Si honeycomb."""
+    import numpy as np
+    import spglib
+
+    from lumacryst.builders.spacegroup import build_from_spacegroup, example
+    from lumacryst.core.neighbors import neighbor_list
+
+    atoms = gallery.by_key("cesii").build().structure.to_ase()
+    assert atoms.get_chemical_formula() == "Ce2I2Si2"
+    cell = (atoms.cell[:], atoms.get_scaled_positions(), atoms.numbers)
+    assert spglib.get_symmetry_dataset(cell, symprec=1e-3).number == 164
+
+    i, j, d = neighbor_list("ijd", atoms, 4.3)
+    symbols = np.array(atoms.get_chemical_symbols())
+
+    def shortest(a: str, b: str) -> float:
+        return float(d[(symbols[i] == a) & (symbols[j] == b)].min())
+
+    assert abs(shortest("Si", "Si") - 2.414) < 0.005  # the honeycomb
+    assert abs(shortest("Ce", "Ce") - 4.083) < 0.005  # across the Si layer
+
+    # the From Space Group example is the same crystal
+    made = build_from_spacegroup(**example("CeSiI (van der Waals)"))
+    made = made.to_ase() if hasattr(made, "to_ase") else made
+    assert sorted(made.get_chemical_symbols()) == sorted(atoms.get_chemical_symbols())
+    assert np.allclose(made.cell.cellpar(), atoms.cell.cellpar())
