@@ -7,6 +7,8 @@ version is 0, a minor bump may change behaviour.
 
 ## [Unreleased]
 
+## [0.1.2] — 2026-12-30
+
 ### Added
 
 - **Spin spirals** (L05): **Electronic → Spin Spiral** builds a cycloid, a helix or a
@@ -21,11 +23,6 @@ version is 0, a minor bump may change behaviour.
   (Home → Examples, Crystals) and the **From Space Group** examples: P-3m1, with the
   positions refined from neutron powder data at 19.4 K by Okuma et al.,
   Phys. Rev. Materials 5, L121401 (2021).
-
-## [0.1.2] — 2026-12-30
-
-### Added
-
 - **Go on drawing an open molecule** (B06): the sketcher's **From Canvas** button
   brings in the molecule that is open. A sketch that has not been changed since comes
   back exactly as drawn. Any other molecule is redrawn from its atoms and bonds, with

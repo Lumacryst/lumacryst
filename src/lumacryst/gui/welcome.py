@@ -61,48 +61,44 @@ class News:
 
 WHATS_NEW: tuple[News, ...] = (
     News(
-        "Colour rules: colour atoms by an expression, as in OVITO, kept with the project "
-        "and named in the legend",
-        "view.color_property",
-        "Colour",
+        "Spin spirals: cycloids and helices from a propagation vector, seen face-on, "
+        "with non-collinear VASP inputs",
+        "elec.spin_spiral",
+        "Spin Spiral",
     ),
     News(
-        "Identify fcc planar faults: twin boundaries, intrinsic and extrinsic stacking "
-        "faults, with their areas",
-        "analyze.structure_id",
+        "Examples: CeSiI, the van der Waals heavy-fermion metal, and its spin cycloid "
+        "from neutron data",
+        "help.tutorials",
+        "Examples",
+    ),
+    News("Go on drawing an open molecule: the sketcher's From Canvas", "build.sketch", "Sketch"),
+    News(
+        "Stacking faults and dislocation loops put into a crystal",
+        "build.stacking_fault",
+        "Stacking Fault",
     ),
     News(
-        "Grain boundaries: every Σ and plane of a cubic crystal, Σ9 (221) and Σ11 (113) "
-        "included, and a new choice in a fifth of a second",
-        "build.grain_boundary",
+        "Multi-walled nanotubes and two-phase polycrystals",
+        "build.nanotube",
+        "Nanotube",
     ),
     News(
-        "Polycrystals and nanocrystals build about seven times faster, in the "
-        "background, with progress",
-        "build.polycrystal",
+        "Adsorption sites below the surface and on the bottom face",
+        "surface.sites",
+        "Adsorption Sites",
     ),
-    News("Interpolate a path through a middle point, such as a guessed saddle point", "elec.neb"),
+    News("GPUMD runs, besides LAMMPS", "dyn.lammps_inputs", "LAMMPS Inputs"),
     News(
-        "Machine-learned potentials: training sets, MACE and NEP training, fine-tuning "
-        "and parity plots",
-        "dyn.ml_set",
-        "Training Set",
-    ),
-    News(
-        "Quantum ESPRESSO inputs, constant-potential electrochemistry and radiation damage",
-        "elec.qe_inputs",
-        "QE Inputs",
+        "Fixed: Rectangular Cell and Orient Crystal no longer put atoms on top of each other",
+        "surface.rectangular",
+        "Rectangular Cell",
     ),
     News(
-        "Showcase: left alone, the structure turns and its features are named",
-        "render.showcase_now",
-        "Showcase now",
-    ),
-    News(
-        "Copy Picture (Ctrl+Shift+C), smooth camera moves, atom details on hover and a "
-        "note when a long job ends",
-        "file.copy_image",
-        "Copy Picture",
+        "Fixed: the potentiostat charges the metal the right way, and stops when the "
+        "electrons stop converging",
+        "surface.potentiostat",
+        "Potentiostat",
     ),
 )
 
