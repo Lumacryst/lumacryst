@@ -139,3 +139,20 @@ def test_the_cesii_example_is_the_refined_cycloid():
     assert (example.step.major, example.step.minor) == (1.024, 0.71)
     data = example.step.apply(example.build())
     assert len(data.structure) == 210
+
+
+def test_pymatgen_takes_a_spiral_and_gives_it_back():
+    """pymatgen's symmetry tools hash the moments: arrays failed (the Elastic window
+    refits on every edit), its own Magmom type works, and the way back keeps x y z."""
+    from pymatgen.symmetry.analyzer import SpacegroupAnalyzer
+
+    example = gallery.by_key("cesii_cycloid")
+    s = example.step.apply(example.build()).structure
+    pmg = s.to_pymatgen()
+    assert SpacegroupAnalyzer(pmg).get_space_group_number() == 164
+    back = Structure.from_pymatgen(pmg)
+    assert np.allclose(back.get_property("initial_magmoms"), s.get_property("initial_magmoms"))
+    atoms = bulk("Fe", "bcc", a=2.87, cubic=True)
+    atoms.set_initial_magnetic_moments([2.0, -2.0])  # collinear moments are left as they were
+    again = Structure.from_pymatgen(Structure.from_ase(atoms).to_pymatgen())
+    assert np.allclose(again.get_property("initial_magmoms"), [2.0, -2.0])

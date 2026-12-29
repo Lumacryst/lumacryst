@@ -588,7 +588,7 @@ def standard_commands() -> list[Command]:
           "k-point meshes and paths", "I02", CELL),
         P("elec.magmom", "MAGMOM / +U", "Electronic", "Setup", "magnet",
           "Magnetic moments and DFT+U", "I04", S),
-        C("elec.spin_spiral", "Spin Spiral", "Electronic", "Setup", "orbit",
+        C("elec.spin_spiral", "Spin Spiral", "Electronic", "Setup", "tornado",
           "A spin cycloid or helix from a propagation vector: the supercell that carries "
           "it, the moments drawn as arrows, and non-collinear VASP inputs (L05)", CELL,
           size="small"),
