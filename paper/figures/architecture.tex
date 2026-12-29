@@ -1,0 +1,45 @@
+% Fig. 2: LumaCryst's layers and the pipeline document. Compiled on its own to
+% architecture.pdf, which the paper includes.
+\documentclass[border=4pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,fit}
+\begin{document}
+\sffamily\small\hyphenpenalty=10000\exhyphenpenalty=10000
+\begin{tikzpicture}[
+  layer/.style={draw=black!60, fill=#1, rounded corners=2pt, text width=8.4cm,
+                minimum height=0.8cm, align=center, inner sep=2pt},
+  part/.style={draw=black!60, fill=#1, rounded corners=2pt, text width=2.7cm,
+               minimum height=0.8cm, align=center, inner sep=2pt},
+  pstep/.style={draw=black!70, fill=white, rounded corners=2pt, text width=2.3cm,
+                minimum height=0.6cm, align=center, inner sep=2pt, font=\footnotesize\sffamily},
+  arr/.style={-{Stealth[length=2mm]}, thick, black!70}]
+  % layers, top (window) to bottom (core); rows 1 cm apart
+  \node[layer=blue!12] (gui) at (0,0) {\textbf{Window}\enspace Qt (PySide6): ribbon, docks, dialogs};
+  \node[layer=blue!6] (cmd) at (0,-1) {\textbf{Commands}\enspace one registry for ribbon, menus, Find Tool, CLI};
+  \node[layer=orange!14] (pipe) at (0,-2) {\textbf{Pipeline document}\enspace source $\to$ step $\to\cdots\to$ data};
+  \node[part=green!10] (build) at (-2.95,-3) {\textbf{Builders}\\[-1pt]\footnotesize ASE, pymatgen, ACAT};
+  \node[part=green!10] (ana) at (0,-3) {\textbf{Analysis}\\[-1pt]\footnotesize pymatgen, spglib, phonopy};
+  \node[part=green!10] (io) at (2.95,-3) {\textbf{Input and output}\\[-1pt]\footnotesize readers, 14 codes};
+  \node[layer=purple!10] (vis) at (0,-4) {\textbf{Visual layer}\enspace data $\to$ one scene description};
+  \node[part=purple!5] (rt) at (-2.95,-5) {\textbf{Live view}\\[-1pt]\footnotesize pygfx on wgpu};
+  \node[part=purple!5] (pt) at (0,-5) {\textbf{Path tracer}\\[-1pt]\footnotesize Mitsuba 3, OIDN};
+  \node[part=purple!5] (ex) at (2.95,-5) {\textbf{Export}\\[-1pt]\footnotesize glTF, OBJ, HTML};
+  \node[layer=black!6] (core) at (0,-6) {\textbf{Core}\enspace data model (wraps \texttt{ase.Atoms}), units, plugins};
+  % below this line, nothing imports Qt
+  \draw[dashed, black!50] (-4.6,-1.5) -- (4.6,-1.5);
+  \node[font=\scriptsize\sffamily, black!60, anchor=east, align=right] at (-4.65,-1.5) {no Qt\\below};
+  % the pipeline document in detail
+  \node[pstep] (src) at (7.3,-0.6) {Source\\[-1pt]\scriptsize a file or a builder};
+  \node[pstep] (s1) at (7.3,-1.6) {Step 1\\[-1pt]\scriptsize e.g.\ supercell};
+  \node[pstep] (s2) at (7.3,-2.6) {Step 2\\[-1pt]\scriptsize e.g.\ delete an atom};
+  \node[pstep] (dat) at (7.3,-3.6) {Data\\[-1pt]\scriptsize atoms, bonds, grids};
+  \draw[arr] (src) -- (s1); \draw[arr] (s1) -- (s2); \draw[arr] (s2) -- (dat);
+  \node[draw=orange!70!black, dashed, rounded corners=3pt, inner sep=4pt, fit=(src)(dat)] (box) {};
+  \draw[arr, orange!70!black] (pipe.east) -- (box.west |- pipe.east);
+  \node[font=\scriptsize\sffamily, align=left, text width=3.3cm, anchor=north] at (7.3,-4.35)
+    {saved in the project file;\\ Undo returns to earlier states;\\ exported as a Python script;\\
+     the same steps on the command line};
+\end{tikzpicture}
+\end{document}

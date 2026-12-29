@@ -1,0 +1,516 @@
+% LumaCryst: manuscript for arXiv (physics.comp-ph) and J. Appl. Cryst. (Computer Programs).
+% Draft written for the owner to edit. Text in red, made with \owner{...}, is for him to
+% fill in or decide; nothing in red may go to arXiv.
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{subcaption}
+\usepackage{xcolor}
+\usepackage{setspace}
+\usepackage[round,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\usepackage{url}
+
+\newcommand{\owner}[1]{\textcolor{red}{[#1]}}
+\newcommand{\lc}{LumaCryst}
+\newcommand{\menu}[1]{\textsf{#1}}
+
+\title{\lc: one desktop program from crystal structure to calculation input,
+analysis and publication figure}
+\author{Dennis Boakye\thanks{ORCID 0009-0000-5394-058X.
+\owner{Affiliation, postal address and e-mail.}}
+\owner{Further authors, if any}}
+\date{\owner{Date of submission}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\lc{} is a desktop program for Windows, macOS and Linux that brings the everyday steps of
+computational materials work into one window: building a crystal, surface, interface or
+defect structure; writing the input files for an electronic-structure or molecular-dynamics
+code; reading the results back; analysing structures and trajectories; and making a figure for
+publication. Every structure in \lc{} is the output of a recorded chain of steps (a source and a
+list of operations) rather than a list of atomic positions, so a project file can be reopened
+and changed at any step, undone step by step, and exported as a Python script that rebuilds the
+same structure without the window. The program wraps established libraries (ASE, pymatgen,
+spglib, phonopy, icet and ACAT) instead of reimplementing them, draws with a GPU renderer that
+also runs on computers without a working graphics driver, and makes path-traced figures with
+Mitsuba~3. It has 232 tools in eight ribbon tabs, a command-line interface and a Python console.
+Its physics is checked by 62 validation scripts against closed-form results, independent codes,
+experiment and published first-principles data, and 60 of them run on every change to the
+code. \lc{} is written in Python, is distributed under the BSD 3-Clause licence, and can be
+installed from PyPI or from installers for the three operating systems.
+\end{abstract}
+
+\noindent\owner{This preprint has been submitted to \emph{Journal of Applied Crystallography}
+(Computer Programs). Required by the IUCr preprint policy; replace with a link to and citation of
+the published version once it appears.}
+
+\onehalfspacing
+
+% ---------------------------------------------------------------------------------------------
+\section{Introduction}
+
+\owner{Motivation, in your own words (one paragraph): what your own research needed, which
+programs you were switching between, and what went wrong when you did. Reviewers and readers
+trust a program more when they can see the problem it was written for.}
+
+A typical first-principles study of a surface or a defect passes through several programs. A
+structure is found in a database or built from a space group, cut into a slab, given vacuum,
+adsorbates or a defect, and checked by eye in a viewer such as VESTA \citep{momma2011}. The
+input files for the simulation code are written by hand or by a script that calls a library such
+as ASE \citep{larsen2017} or pymatgen \citep{ong2013}; for VASP \citep{kresse1996} the
+command-line program VASPKIT \citep{wang2021} automates much of this, and Atomsk
+\citep{hirel2015} builds and converts atomistic models from the command line. Trajectories from
+molecular dynamics are analysed in OVITO \citep{stukowski2010}, and the final figure is drawn in
+yet another program. Each step is done well by some tool, but the structure is passed between
+them as a file of atomic positions that keeps no record of how it was made. When a referee asks
+for a thicker slab, a different termination or a larger supercell, the chain has to be redone by
+hand, and the figures with it.
+
+General-purpose viewers and editors such as XCrySDen \citep{kokalj2003}, VESTA and Avogadro
+\citep{hanwell2012} each cover part of this ground, and the libraries cover nearly all of it for
+users who write code. \lc{} is meant for the space between: researchers who want the reach of
+those libraries without writing a script for every structure, and who want what they did in the
+window to be kept, changed and repeated. Four choices set it apart.
+
+\begin{enumerate}
+\item \textbf{A structure is a recipe.} What the user sees is the result of a source (a file or
+a builder) followed by a list of steps. The steps are saved in the project file, can be edited
+or reordered at any point, and are exported as a Python script on request
+(Section~\ref{sec:pipeline}).
+\item \textbf{One program for the whole chain.} Building, calculation set-up, reading results,
+analysis and figures share one data model and one window, so the output of one stage is the
+input of the next without a file conversion.
+\item \textbf{Wrap, do not reimplement.} Symmetry comes from spglib \citep{togo2024}, phonons
+from phonopy \citep{togo2023}, alloy enumeration and special quasirandom structures from icet
+\citep{angqvist2019}, adsorbate placement from ACAT \citep{han2023}, and most file formats from
+ASE and pymatgen. Where \lc{} has its own implementation, it is checked against these or other
+references (Section~\ref{sec:validation}).
+\item \textbf{Figures are part of the program.} The same scene that is shown on screen can be
+path traced, exported as a 3D model or written as an interactive web page
+(Section~\ref{sec:figures}).
+\end{enumerate}
+
+This paper describes the design of \lc{} (Section~\ref{sec:design}), what it does at each stage
+of the work (Sections~\ref{sec:build}--\ref{sec:figures}), how its results are validated
+(Section~\ref{sec:validation}), and how it can be scripted and extended
+(Section~\ref{sec:repro}). Section~\ref{sec:summary} gives the program summary required for this
+section of the journal.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/pipeline.png}
+\caption{The main window of \lc{}. The ribbon (top) holds the tools in eight tabs; here the
+\menu{Build} tab is open. The \menu{Pipeline} panel (left) lists the steps that made the
+structure in the open tab, a rock-salt crystal made into a $2\times2\times2$ supercell from
+which one atom was deleted, and the \menu{History} below it returns to any earlier state.
+\owner{Draft screenshot at screen resolution; replace with a 600 dpi export before
+submission.}}
+\label{fig:window}
+\end{figure}
+
+% ---------------------------------------------------------------------------------------------
+\section{Design}\label{sec:design}
+
+\subsection{Layers}
+
+\lc{} is written in Python (version 3.12 or later) in about 117\,000 lines, organised in layers
+(Fig.~\ref{fig:architecture}). The \emph{core} holds the data model, which wraps an ASE
+\texttt{Atoms} object with bonds, labels, volumetric grids and trajectories, together with units
+and the plugin registry. Above it, \emph{builders}, \emph{analysis} and \emph{input/output}
+modules do the scientific work; they call ASE, pymatgen and the other libraries and return
+plain data. The \emph{visual} layer turns data into a description of a scene (spheres, cylinders,
+polyhedra, isosurfaces, labels) that knows nothing about how it will be drawn, and three
+back-ends draw it: the live view, the path tracer and the exporters. The \emph{commands} layer
+registers every tool once, with its name, icon, tooltip and action, and the ribbon, the menus,
+the command palette (\menu{Find Tool}, Ctrl+K) and the keyboard shortcuts are all built from
+that registry. Only the window layer imports the Qt toolkit (through PySide6), and only the
+rendering back-ends import the graphics libraries; everything below the dashed line in
+Fig.~\ref{fig:architecture} runs without a display, which is what lets the same code serve the
+window, the command line, the Python console and the test suite. A test enforces these import
+rules.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/architecture.pdf}
+\caption{The layers of \lc{} (left) and the pipeline document (right). Nothing below the
+dashed line imports the window toolkit, so it runs on a server or in a script. The visual layer
+describes a scene once; the live view, the path tracer and the exporters each draw that same
+description.}
+\label{fig:architecture}
+\end{figure}
+
+\subsection{The pipeline document}\label{sec:pipeline}
+
+Each open structure is a \emph{pipeline document}: a source followed by an ordered list of
+steps (Fig.~\ref{fig:architecture}, right). A source is a file reader or a builder (a crystal
+from a space group, a slab, a nanoparticle, a grain boundary); a step is an operation on the
+structure (a supercell, a vacuum layer, an adsorbate, a deleted atom, a strain). Steps are pure
+functions of their input and their parameters, and both the parameters and the result of each
+step can be written to disk. A project file (\texttt{.lumacryst}) is a zip archive that holds
+the documents as JSON, with arrays stored as NumPy files, so a project opens on another computer
+and every step stays editable.
+
+Three features follow from this design. First, undo is a walk back through the states of the
+document, and the \menu{History} panel can jump to any of them (Fig.~\ref{fig:window}). Second,
+a step can be changed after the fact: editing the supercell of Fig.~\ref{fig:window} from
+$2\times2\times2$ to $3\times3\times3$ re-runs the steps from that one on, while the
+results of earlier steps are reused from a cache. Third, the document can be
+written out as a Python script that rebuilds the same structure with the library alone, which
+turns an interactive session into something that can be read, reviewed and run on a cluster.
+The command line offers the same steps without a window: for instance
+\begin{verbatim}
+lumacryst in.cif --duplicate 2 2 1 --vacuum c 15 -o slab.vasp
+\end{verbatim}
+builds a slab from a CIF file, and the option \texttt{--python} prints the equivalent script
+instead of running it.
+
+\subsection{Rendering}\label{sec:rendering}
+
+The live view uses pygfx on the wgpu graphics interface\footnote{\url{https://github.com/pygfx/pygfx}
+and \url{https://github.com/pygfx/wgpu-py}}, which runs on Vulkan, Metal or Direct3D~12. Atoms
+and bonds are drawn as ray-cast impostors (a sphere or a cylinder computed exactly in the
+fragment shader on a flat quad), which keeps the cost of each atom small and lets the view
+hold very large structures; screen-space ambient occlusion and outlines add depth cues
+without the cost of a full shadow pass. On computers without a working graphics driver, such as
+virtual machines and remote desktops, \lc{} starts in a \emph{safe mode} that runs the same
+renderer on a software adapter with reduced effects, so the program stays usable everywhere.
+
+% ---------------------------------------------------------------------------------------------
+\section{Building structures}\label{sec:build}
+
+The \menu{Build} and \menu{Surface} tabs hold the builders. Crystals come from a library of
+prototypes, from a space group and Wyckoff positions, or from any of 77 file formats that the
+program reads (through ASE and pymatgen, with readers of its own for formats they lack).
+Surfaces are cut by Miller index with a choice among their distinct terminations, and stepped,
+kinked and reconstructed surfaces are built from the same slab. Low-dimensional structures
+include nanoparticles of chosen shape and size, nanowires, single- and multi-walled nanotubes,
+ribbons, and twisted bilayers at commensurate angles. Interfaces between two crystals and stacks
+of two-dimensional layers are matched with a reported strain.
+
+Defects cover vacancies, substitutions and interstitials; bicrystals and coincidence-site-lattice
+grain boundaries, enumerated by $\Sigma$ for a chosen rotation axis \citep{ranganathan1966};
+polycrystals made by Voronoi tessellation (Fig.~\ref{fig:build}a); dislocations with the
+displacement field of anisotropic elasticity \citep{stroh1958}; and cracks. Alloys are built as
+special quasirandom structures \citep{zunger1990} or by enumerating the distinct orderings in a
+supercell, both through icet. Adsorbates are placed on the sites of a surface found by ACAT
+\citep{han2023}, with a live preview of each site before it is chosen (Fig.~\ref{fig:build}b).
+Molecules can be drawn in a two-dimensional sketcher and turned into three-dimensional
+structures, and a molecule already in the view can be brought back into the sketcher for
+editing. Each of these builders is a pipeline source or step, so its parameters stay editable.
+
+\begin{figure}[t]
+\centering
+\begin{subfigure}[t]{0.49\textwidth}
+\includegraphics[width=\textwidth]{figures/grains.png}
+\caption{}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.49\textwidth}
+\includegraphics[width=\textwidth]{figures/adsorption.png}
+\caption{}
+\end{subfigure}
+\caption{Building structures. (a) A copper polycrystal of 17\,265 atoms, coloured by grain
+from the \menu{Analyze} tab's structure identification. (b) Adsorption sites on a Pt(111) slab:
+the panel on the right lists the 54 sites on the top surface by type (on-top, bridge, fcc and
+hcp hollow), and the pale CO molecule is a preview of the next placement. \owner{Draft
+screenshots; replace with 600 dpi exports.}}
+\label{fig:build}
+\end{figure}
+
+% ---------------------------------------------------------------------------------------------
+\section{Setting up calculations}\label{sec:inputs}
+
+\lc{} writes complete, commented calculation set-ups for VASP, Quantum ESPRESSO
+\citep{giannozzi2009}, LAMMPS \citep{thompson2022} and GPUMD \citep{fan2022}. For VASP, the
+\texttt{INCAR} file is annotated line by line with the reason for each tag, the $k$-point mesh is
+chosen from a spacing in reciprocal space, with one point along vacuum, and \texttt{POTCAR} files are assembled from the user's own
+licensed set, which the program never ships. Geometry files are written for fourteen programs in
+all (also GULP, CASTEP, ABINIT, FHI-aims, DFTB+, Elk, NWChem, Gaussian, ONETEP, CRYSTAL and
+WIEN2k, with core--shell models for LAMMPS), and each writer reports what the user still has to
+supply, such as basis sets, pseudopotentials or Slater--Koster files, rather than writing a file
+that looks complete but is not. Job scripts for the SLURM and PBS schedulers are written from
+the same dialogs. Ready-made input sets cover equations of state, elastic constants, phonons by
+finite displacements, nudged-elastic-band paths \citep{henkelman2000} and stacking-fault energy
+surfaces, and the matching readers collect the results when the runs come back.
+
+For a first look before any of this, \lc{} computes energies, forces and short molecular-dynamics
+runs inside the program with fast calculators: the effective-medium theory of ASE for a few fcc
+metals, and machine-learned interatomic potentials such as MACE \citep{batatia2022} and CHGNet
+\citep{deng2023} when the user has installed them. Fig.~\ref{fig:analysis}(b,c) shows two such
+estimates. The program says in the result which calculator was used and that the numbers are a
+first look, not a substitute for the real calculation.
+
+\lc{} also drives one kind of calculation itself: a potentiostat for VASP after
+\citet{surendralal2018}, in which a neon counter electrode across the vacuum takes up a
+fractional charge so that the electrode is held at a chosen potential, and the charge is
+adjusted between short runs from the potential measured through the dipole correction.
+\owner{Keep or drop this paragraph. If kept, add a sentence on the test run now under way once
+it has held the target potential; the validation so far is against a model stand-in only
+(Table~\ref{tab:validation}).}
+
+% ---------------------------------------------------------------------------------------------
+\section{Reading results and analysis}\label{sec:analysis}
+
+The \menu{Electronic} tab reads the output of VASP and other codes: band structures with
+effective masses, densities of states, band unfolding of supercell calculations, and Fermi
+surfaces. Volumetric files (charge densities, potentials, the electron localisation function)
+are shown as isosurfaces, slices and volume clouds, with planar averages, work functions,
+density differences and Bader charges \citep{henkelman2006}. Elastic constants are fitted from
+strain--stress data, tested for mechanical stability with the conditions of
+\citet{mouhat2014}, and turned into polycrystalline moduli by the Voigt--Reuss--Hill average
+\citep{hill1952}; equations of state are fitted with the Birch--Murnaghan \citep{birch1947},
+Vinet \citep{vinet1987} and Murnaghan forms. Phonon band structures and densities of states,
+with their thermal properties, come from phonopy (Fig.~\ref{fig:analysis}a), and free-energy
+corrections for adsorbates and gases from the harmonic and ideal-gas models.
+
+For molecular dynamics, the \menu{Dynamics} tab streams trajectories of any length from disk and
+computes radial distribution functions, mean-square displacements, vibrational densities of
+states and the structure factor. Structure identification by polyhedral template matching
+\citep{larsen2016} and common neighbour analysis labels each atom's local crystal structure and
+orientation, from which grains (Fig.~\ref{fig:build}a), dislocation lines, stacking faults and
+twin boundaries are found. For surfaces and catalysis, \lc{} computes surface and grain-boundary
+energies and surface phase diagrams from ab initio thermodynamics, and limiting potentials with
+the computational hydrogen electrode \citep{norskov2004}, with Pourbaix and volcano plots.
+
+\begin{figure}[!tbp]
+\centering
+\begin{subfigure}[t]{0.8\textwidth}
+\includegraphics[width=\textwidth]{figures/phonons.png}
+\caption{}
+\end{subfigure}\\[4pt]
+\begin{subfigure}[t]{0.49\textwidth}
+\includegraphics[width=\textwidth]{figures/stacking_faults.png}
+\caption{}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.49\textwidth}
+\includegraphics[width=\textwidth]{figures/step_paths.png}
+\caption{}
+\end{subfigure}
+\caption{Analysis tools. (a) Phonon dispersion and density of states of an fcc metal from finite
+displacements in a $4\times4\times4$ supercell, computed in the program with phonopy and an
+effective-medium-theory calculator; the text on the left reports the highest frequency, the
+absence of imaginary modes and the thermal properties at 300\,K. (b) The generalised
+stacking-fault energy along the $a+b$ direction of a (111) plane, with the unstable and stable
+fault energies marked. (c) Three nudged-elastic-band paths for an adatom at a step: a hop on
+the terrace, a descent over the step edge by a hop, and a descent by exchange with an edge atom;
+the difference between the lower descent barrier and the terrace barrier is the
+Ehrlich--Schwoebel barrier. Panels (b) and (c) are quick estimates with effective-medium
+theory, as the program states in each result. \owner{Draft screenshots; replace with 600 dpi
+exports, ideally with DFT data from your own work.}}
+\label{fig:analysis}
+\end{figure}
+
+% ---------------------------------------------------------------------------------------------
+\section{Publication figures}\label{sec:figures}
+
+Any view can be saved as a raster image at a multiple of the screen resolution or as a vector
+PDF, in a layout with several panels. For figures where lighting matters, the \menu{Render}
+tab sends the same scene to a path tracer built on Mitsuba~3\footnote{\url{https://www.mitsuba-renderer.org}}
+with Intel Open Image Denoise\footnote{\url{https://www.openimagedenoise.org}}. Atoms and bonds
+are passed as instanced spheres and cylinders, so a structure of many thousands of atoms costs
+little memory, and the render runs in a separate process so that the window stays responsive.
+Three presets (16, 64 and 256 samples per pixel) trade time against noise, and lighting
+presets such as a studio set-up give soft shadows and reflections without any settings
+(Fig.~\ref{fig:figures}). Polyhedra, isosurfaces and labels are carried over from the live view.
+The same scene can also be exported as a glTF, OBJ or STL model for other renderers or for 3D
+printing, as a POV-Ray or Blender scene, or as a self-contained web page in which a reader can
+turn the structure.
+
+\begin{figure}[!tbp]
+\centering
+\begin{subfigure}[b]{0.36\textwidth}
+\includegraphics[width=\textwidth]{figures/polyhedra.png}
+\caption{}
+\end{subfigure}\hfill
+\begin{subfigure}[b]{0.30\textwidth}
+\includegraphics[width=\textwidth]{figures/srtio3_pathtraced.jpg}
+\caption{}
+\end{subfigure}\hfill
+\begin{subfigure}[b]{0.28\textwidth}
+\includegraphics[width=\textwidth]{figures/nanoparticle_pathtraced.jpg}
+\caption{}
+\end{subfigure}
+\caption{Figures. (a) The TiO$_6$ octahedra of cubic SrTiO$_3$ in the live view. (b) The same
+structure path traced with Mitsuba~3 and denoised. (c) A path-traced gold nanoparticle.
+\owner{Panel (a) is cropped from a screenshot; replace all three with 600 dpi renders, and
+confirm the element in (c).}}
+\label{fig:figures}
+\end{figure}
+
+% ---------------------------------------------------------------------------------------------
+\section{Validation}\label{sec:validation}
+
+A program that writes inputs and reads results for other codes is only as trustworthy as its
+checks. Every physics feature of \lc{} is counted as finished only when a validation script
+compares its output with a reference that does not depend on the code under test. There are 62
+such scripts; 60 of them run in continuous integration on every change, alongside a unit-test
+suite of 127 files that runs on Linux and Windows. The references fall into four kinds
+(Table~\ref{tab:validation}).
+
+\emph{Closed forms.} Where the answer can be written down, the code is compared with the formula:
+diffraction peak positions with Bragg's law, coincidence-site-lattice angles and $\Sigma$ values
+with the formula of \citet{ranganathan1966}, commensurate twist angles of bilayers with
+\citet{lopes2007}, and equation-of-state fits with energies generated from the textbook forms.
+
+\emph{Independent codes.} Where \lc{} computes something that another code also computes, the two
+are compared on the same input: phonons through phonopy against ASE's own finite-difference phonon
+code, elastic constants from stresses against second derivatives of the energy, space groups
+against crystals built from ASE's own space-group tables, and enumerated alloy orderings against
+pymatgen's structure matcher and a brute-force enumeration.
+
+\emph{Experiment and published data.} The free-energy model reproduces the standard entropies of
+seven gases from NIST-JANAF tables within 1\,J\,mol$^{-1}$\,K$^{-1}$, and elastic constants fitted
+to published first-principles strain--stress data for copper agree within 1\% with the fit of
+pymatgen.
+
+\emph{Physical laws.} The dislocation builder is checked against elasticity rather than against
+itself: a Burgers circuit around the line fails to close by exactly $\mathbf{b}$, the anisotropic
+field reduces to the isotropic one for a nearly isotropic crystal, and its stress has zero
+divergence away from the core. Structure identification by polyhedral template matching is
+checked against common neighbour analysis on the same thermally disordered crystals.
+
+\begin{table}[!tbp]
+\centering
+\caption{Examples of validation cases, grouped by the kind of reference. The full set of 62
+scripts is in the \texttt{validation/} folder of the repository.}
+\label{tab:validation}
+\small
+\begin{tabularx}{\textwidth}{@{}l X X@{}}
+\toprule
+Feature & Reference & Agreement \\
+\midrule
+\multicolumn{3}{@{}l}{\emph{Closed form}}\\
+X-ray diffraction & Bragg's law for NaCl, Cu, Si, Al; structure-factor absences & peak positions to 0.001$^\circ$ \\
+CSL grain boundaries & \citet{ranganathan1966}, [001], [110], [111] axes & exact, up to $\Sigma 30$ \\
+Twisted bilayers & \citet{lopes2007} & exact angles and cell sizes \\
+Equations of state & data from the Birch--Murnaghan, Vinet, Murnaghan forms & parameters to $10^{-6}$ \\
+\addlinespace
+\multicolumn{3}{@{}l}{\emph{Independent code}}\\
+Phonons & ASE finite-difference phonons, same crystal; Dulong--Petit limit & frequencies within 1\%; $C_V$ within 1\% \\
+Elastic constants & second derivatives of the EMT energy & within 1\% \\
+Space groups, Wyckoff sites & nine crystals from ASE's tables & exact \\
+Alloy enumeration & pymatgen StructureMatcher; brute force & all distinct; complete \\
+\addlinespace
+\multicolumn{3}{@{}l}{\emph{Experiment or published data}}\\
+Gas-phase thermochemistry & NIST-JANAF entropies, seven gases & within 1\,J\,mol$^{-1}$\,K$^{-1}$ \\
+Elastic constants & published DFT strain--stress data for Cu & within 1\% \\
+\addlinespace
+\multicolumn{3}{@{}l}{\emph{Physical law}}\\
+Dislocations & Burgers circuit; isotropic limit; equilibrium & closure to $10^{-8}$\,\AA; fields to 0.2\% \\
+Charge densities & electron count of known Gaussian densities & relative error below $2\times10^{-4}$ \\
+\addlinespace
+\multicolumn{3}{@{}l}{\emph{Model only}}\\
+Potentiostat & a stand-in model of the cell's response & sign and convergence of the controller \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ---------------------------------------------------------------------------------------------
+\section{Reproducibility and extension}\label{sec:repro}
+
+Besides the project file and the script export of Section~\ref{sec:pipeline}, \lc{} has a
+Python console tied to the view, in which the open structure is a variable and changes are
+shown at once, and a command-line interface with subcommands for rendering, format conversion,
+equations of state, elastic constants, thermochemistry, input sets, job scripts and batch
+figures. A \menu{Cite What I Used} command lists the papers behind the methods used in the open
+project, so that the libraries on which a result rests are credited.
+
+New file formats, builders, analyses and tools can be added as plugins, which are found through
+the standard Python entry-point mechanism and use a versioned programming interface. This also
+keeps the licence of the core program clean: \lc{} is distributed under the BSD 3-Clause
+licence, and tools under the GNU General Public License, such as image simulation with abTEM or
+transport with BoltzTraP2, are offered only as separately installed plugins. The window is
+translated into seven languages besides English.
+
+% ---------------------------------------------------------------------------------------------
+\section{Program summary}\label{sec:summary}
+
+\begin{center}
+\captionof{table}{Program summary.}
+\label{tab:summary}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.6cm} X@{}}
+\toprule
+Name & \lc{} \\
+Version described & 0.1.2 \owner{or the version current at submission} \\
+Purpose & Building, visualising and analysing crystal structures; writing inputs for and
+reading results from simulation codes; making publication figures \\
+Language & Python $\geq$ 3.12 \\
+Size & about 117\,000 lines; 232 tools \\
+Operating systems & Windows; macOS 12 or later on Apple silicon; Ubuntu 24.04 and 26.04
+(installers); any system with Python 3.12 (PyPI) \\
+Hardware & a GPU with Vulkan, Metal or Direct3D~12 support for the full view; runs without one
+in safe mode \\
+Main dependencies & NumPy, ASE, pymatgen, spglib; PySide6 and pygfx for the window; Mitsuba~3
+and Open Image Denoise for path tracing; optional phonopy, icet, ACAT \\
+Input & structure files in 77 formats; output of VASP, Quantum ESPRESSO, LAMMPS and others;
+trajectories; volumetric data \\
+Output & structures; input files for 14 codes plus complete set-ups for four; job scripts;
+images, PDF figures, 3D models and web pages; Python scripts \\
+Licence & BSD 3-Clause \\
+Source & \url{https://github.com/Lumacryst/lumacryst} \\
+Documentation & \url{https://lumacryst.github.io/lumacryst/} \\
+Archive & \href{https://doi.org/10.5281/zenodo.25621069}{doi:10.5281/zenodo.25621069} \citep{boakye2026} \\
+Installation & \texttt{pip install "lumacryst[gui,pathtrace]"}, or the installers on the
+releases page \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+% ---------------------------------------------------------------------------------------------
+\section{Limitations and outlook}
+
+\lc{} prepares and reads calculations; it does not replace the codes that run them, and the
+fast calculators it offers inside the program are for first looks only. The installers are not
+yet code-signed, so the operating system warns on first use, and there is no installer for
+Intel Macs, where the program is installed from PyPI instead. \owner{Further limitations you
+know from use.} Planned work includes \owner{the items for 0.1.3 that you want to name, e.g.
+machine-learned potentials with DeePMD, hydrogen diffusion, segregation site scans}.
+
+\section{Conclusions}
+
+\lc{} joins the building, calculation set-up, analysis and figure stages of computational
+materials work in one desktop program, keeps a record of how each structure was made, and
+leans on the established libraries of the field rather than replacing them. Its results are
+checked against references independent of the program, and its pipeline documents can be
+reopened, changed and exported as scripts. \owner{One sentence on who has used it so far, if you
+can say it, e.g. download numbers or groups using it.}
+
+% ---------------------------------------------------------------------------------------------
+\section*{Use of artificial intelligence}
+
+\owner{Draft; please check every word, since you sign it.} Most of the source code, tests,
+validation scripts and user guide of \lc{} were written by Claude, an AI model made by
+Anthropic, working under the direction of the author, who set the requirements, chose the
+methods, tested the program on his own research problems and reported the faults that were
+then fixed. Changes were merged only after the automated tests and the validation scripts
+passed. This manuscript was also drafted with Claude and then revised by the author. The author
+takes full responsibility for the program and for the content of this paper.
+
+\section*{Acknowledgements}
+
+\owner{Funding, computing resources, and anyone who tested the program.} The figures in this
+paper were made with \lc{} itself.
+
+\section*{Data and code availability}
+
+The source code, the validation scripts and the scripts that make the figures of this paper are
+available at \url{https://github.com/Lumacryst/lumacryst}, and the version described here is
+archived at \href{https://doi.org/10.5281/zenodo.25621069}{doi:10.5281/zenodo.25621069}.
+
+\clearpage
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+\end{document}

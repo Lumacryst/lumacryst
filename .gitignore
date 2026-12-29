@@ -20,3 +20,15 @@ Thumbs.db
 tests/_output/
 site/
 examples/output/
+paper/main.pdf
+paper/figures/*.png
+paper/figures/*.jpg
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.fdb_latexmk
+paper/*.fls
+paper/*.log
+paper/*.out
+paper/figures/*.aux
+paper/figures/*.log
