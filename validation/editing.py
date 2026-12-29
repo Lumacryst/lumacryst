@@ -221,8 +221,9 @@ def defects() -> bool:
             wide = all(n * wi >= L - 1e-9 for n, wi in zip(reps, w, strict=True))
             minimal = all(n == 1 or (n - 1) * wi < L for n, wi in zip(reps, w, strict=True))
             worst += not (wide and minimal)
-    ok &= check("supercells for 9 crystals at L = 10 and 15 Å", "≥ L wide, smallest",
-                f"{18 - worst}/18 right", worst == 0)  # fmt: skip
+    n = 2 * len(EXAMPLES)
+    ok &= check(f"supercells for {len(EXAMPLES)} crystals at L = 10 and 15 Å", "≥ L wide, smallest",
+                f"{n - worst}/{n} right", worst == 0)  # fmt: skip
 
     for kind, idx, d in (("octahedral", 0, 1.8), ("tetrahedral", 1, 3.6 * 3**0.5 / 4)):
         data = DataCollection(structure=S(bulk("Cu", "fcc", a=3.6, cubic=True)))
@@ -257,8 +258,8 @@ def comparison() -> bool:
         prim.translate(rng.normal(size=3))
         prim = prim[rng.permutation(len(prim))]
         n_ok += compare(conv, S(prim)).same
-    ok &= check("9 crystals vs. their primitive cell, rotated, shuffled", "9 same",
-                f"{n_ok} same", n_ok == 9)  # fmt: skip
+    ok &= check(f"{len(EXAMPLES)} crystals vs. their primitive cell, rotated, shuffled",
+                f"{len(EXAMPLES)} same", f"{n_ok} same", n_ok == len(EXAMPLES))  # fmt: skip
 
     anatase = build_from_spacegroup(141, [("Ti", 0, 0, 0), ("O", 0, 0, 0.2081)], 3.785,
                                     c=9.514, setting=1)  # fmt: skip
