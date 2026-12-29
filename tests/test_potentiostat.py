@@ -444,3 +444,13 @@ def test_the_window(tmp_path, monkeypatch):
     finally:
         window.close()
         app.processEvents()
+
+
+def test_the_log_never_shows_minus_zero():
+    """A charge that was zero, turned round by the sign fix, was logged q = -0.00000."""
+    from lumacryst.io.potentiostat_driver import signed
+
+    assert signed(-0.0, 5) == "+0.00000"
+    assert signed(-3e-7, 5) == "+0.00000"
+    assert signed(-0.15479, 5) == "-0.15479"
+    assert signed(1.318, 3) == "+1.318"

@@ -61,6 +61,12 @@ GAIN_RATE = 0.2  # how fast the gain follows the errors: about 20 % a segment at
 
 
 # ----------------------------------------------------------------------------- settings
+def signed(x: float, digits: int) -> str:
+    """``x`` with its sign, as ``+0.00000`` and never ``-0.00000``: a rounded zero (or a
+    zero whose sign was turned round) has no sign worth showing."""
+    return f"{round(float(x), digits) + 0.0:+.{digits}f}"
+
+
 def load_settings(folder: Path = HERE) -> dict:
     with open(folder / "potentiostat.json", encoding="utf-8") as f:
         s = json.load(f)
@@ -414,9 +420,9 @@ def run(folder: Path = HERE, dry_run: bool = False, runner=None) -> dict:
         for stale in ("OUTCAR", "OSZICAR", "LOCPOT", "CONTCAR", "XDATCAR"):
             (work / stale).unlink(missing_ok=True)
         log(
-            f"segment {k}: t = {t0:.3f} ps, q = {q:+.5f} e on the metal "
+            f"segment {k}: t = {t0:.3f} ps, q = {signed(q, 5)} e on the metal "
             f"(ZVAL {s['zval0'] + extra:.6f}), "
-            + (f"target {target:+.3f} V" if target is not None else "held at q = 0")
+            + (f"target {signed(target, 3)} V" if target is not None else "held at q = 0")
         )
         if runner is not None:
             runner(work, folder)
@@ -562,8 +568,9 @@ def run(folder: Path = HERE, dry_run: bool = False, runner=None) -> dict:
             for name in ("OUTCAR", "LOCPOT", "vasprun.xml"):
                 if (work / name).is_file():
                     shutil.copy(work / name, keep / name)
-        log(f"segment {k}: <U> = {mean:+.3f} ± {sem:.3f} V"
-            + (f", target {target:+.3f} V, dq = {dq:+.5f} e, gain {state['capacitance']:.4f} e/V"
+        log(f"segment {k}: <U> = {signed(mean, 3)} ± {sem:.3f} V"
+            + (f", target {signed(target, 3)} V, dq = {signed(dq, 5)} e, "
+               f"gain {state['capacitance']:.4f} e/V"
                if target is not None else " (open circuit)"))  # fmt: skip
         state["q"] = q + dq
         state["segment"] = k + 1
