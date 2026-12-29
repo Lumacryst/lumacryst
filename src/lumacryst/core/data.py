@@ -52,6 +52,14 @@ class Structure:
     def from_pymatgen(cls, structure: PmgStructure) -> Structure:
         from pymatgen.io.ase import AseAtomsAdaptor
 
+        magmoms = structure.site_properties.get("magmom")
+        if magmoms is not None and any(hasattr(m, "global_moment") for m in magmoms):
+            # Magmom (non-collinear, see to_pymatgen): back to x y z, which the
+            # adaptor would otherwise reduce to one number per atom
+            vectors = [np.asarray(m.global_moment, float) if hasattr(m, "global_moment")
+                       else np.array([0.0, 0.0, float(m)]) for m in magmoms]  # fmt: skip
+            structure = structure.copy()
+            structure.add_site_property("magmom", vectors)
         return cls(AseAtomsAdaptor.get_atoms(structure))
 
     def to_ase(self) -> Atoms:
@@ -62,8 +70,17 @@ class Structure:
         from pymatgen.io.ase import AseAtomsAdaptor
 
         if any(self.pbc):
-            return AseAtomsAdaptor.get_structure(self._atoms)
-        return AseAtomsAdaptor.get_molecule(self._atoms)
+            out = AseAtomsAdaptor.get_structure(self._atoms)
+        else:
+            out = AseAtomsAdaptor.get_molecule(self._atoms)
+        magmoms = out.site_properties.get("magmom")
+        if magmoms is not None and np.ndim(magmoms) == 2:
+            # non-collinear moments (a spin spiral, L05) arrive as arrays, which
+            # pymatgen's symmetry finder cannot hash; its own Magmom type it can
+            from pymatgen.electronic_structure.core import Magmom
+
+            out.add_site_property("magmom", [Magmom(m) for m in np.asarray(magmoms, float)])
+        return out
 
     # --- read-only views -------------------------------------------------------------
     def __len__(self) -> int:

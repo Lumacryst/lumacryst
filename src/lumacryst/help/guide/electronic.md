@@ -128,7 +128,7 @@ for `vasp_ncl`. For 4f and 5f elements `LSORBIT` is offered as a comment: withou
 spin–orbit coupling the energy does not depend on how the spiral's plane is oriented,
 only on the angles between moments.
 
-**Home → Examples → CeSiI spin cycloid** opens the co-rotating cycloid of the van der
+In **Home → Examples**, **CeSiI spin cycloid** opens the co-rotating cycloid of the van der
 Waals heavy-fermion metal CeSiI refined from neutron diffraction (Okuma et al., *Phys.
 Rev. Materials* **5**, L121401, 2021): 1.02 μB along c and 0.71 μB along a*, turning in
 the a*c plane, with **k** = (0.278, 0, 0.194) drawn as (2/7, 0, 1/5) in a 7×1×5 cell.
