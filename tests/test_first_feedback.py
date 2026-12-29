@@ -1682,6 +1682,45 @@ def test_multiwalled_tubes_from_the_nanotube_page(window):
     assert len(window.data.structure) == 2 * (24 + 44)
 
 
+def test_walls_of_several_materials_from_the_nanotube_page(window, tmp_path):
+    """R52 for 0.1.2: carbon in BN in MoS2 by name, typed with materials, and a wall of
+    the sheet that is open, saved with the tube so the project rebuilds it."""
+    from ase.build import mx2
+    from ase.io import write
+
+    from lumacryst.gui.builder_dialogs import LowDimensionalDialog
+
+    dlg = LowDimensionalDialog(window, kind="tube")
+    dlg.n.setValue(5)
+    dlg.m.setValue(5)
+    dlg.wall_spacing.setValue(3.3)
+    dlg.wall_materials.setText("C BN MoS2")
+    assert not dlg.walls.isEnabled() and dlg.max_length.isEnabled()
+    assert "C (5,5) @ BN (10,10) @ MoS2 (13,13)" in dlg.preview.text()
+    assert "axial strain" in dlg.preview.text()
+    dlg.max_length.setValue(15.0)
+    dlg.length.setValue(1)
+    assert window.build_new("lowdim", **dlg.params())
+    assert window.data.structure.symbols.count("Mo") == 104
+    # typed, with the material before n m
+    dlg.wall_materials.setText("")
+    dlg.wall_mode.setCurrentIndex(dlg.wall_mode.findData("typed"))
+    dlg.wall_list.setText("C 6 6, BN 11 11")
+    assert dlg.params()["walls"] == (("C", 6, 6), ("BN", 11, 11))
+    # a wall of the sheet that is open
+    path = tmp_path / "ws2.xyz"
+    write(path, mx2("WS2", a=3.155, thickness=3.14, vacuum=5.0), format="extxyz")
+    window.open_file(path)
+    dlg = LowDimensionalDialog(window, kind="tube")
+    dlg.n.setValue(6)
+    dlg.m.setValue(6)
+    dlg.wall_materials.setText("C sheet")
+    params = dlg.params()
+    assert "sheet" in params["sheets"] and params["walls"][1][0] == "sheet"
+    assert window.build_new("lowdim", **params)
+    assert set(window.data.structure.symbols) == {"C", "W", "S"}
+
+
 def test_a_status_message_is_not_written_over_the_structure_line(window):
     """Since the relax progress box was added to the status bar, a message (an
     example's description, a note) was drawn on top of the structure's line: two

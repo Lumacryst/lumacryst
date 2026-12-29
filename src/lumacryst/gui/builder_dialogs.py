@@ -801,6 +801,19 @@ class LowDimensionalDialog(_BuilderDialog):
         self.wall_spacing = _spin(2.0, 10.0, 3.4, 0.05, " Å")
         self.wall_spacing.setToolTip("Between neighbouring walls: 3.4 Å for carbon (graphite's "
                                      "layer spacing), about 3.3 Å for boron nitride")  # fmt: skip
+        self.wall_materials = QLineEdit("")
+        self.wall_materials.setPlaceholderText("all of the element above, or e.g. C BN MoS2")
+        self.wall_materials.setToolTip(
+            "One material per wall, inside out: C, Si, Ge, BN, MoS2, or sheet for the "
+            "hexagonal sheet that is open. Empty: every wall of the element above. When "
+            "typing the walls, put the material before n m, as BN 10 10"
+        )
+        self.max_length = _spin(5.0, 200.0, 60.0, 5.0, " Å", 1)
+        self.max_length.setToolTip(
+            "Walls of different materials repeat at different lengths along the tube: each "
+            "is stretched or squeezed to a common repeat no longer than this. Short for DFT "
+            "(more strain), long for MD (less); the strain of each wall is shown"
+        )
         self.wall_list = QLineEdit("5 5, 10 10, 15 15")
         self.wall_list.setToolTip("Each wall as n m, inside out, separated by commas. Walls "
                                   "of one family (all armchair or all zigzag) share a period; "
@@ -886,7 +899,9 @@ class LowDimensionalDialog(_BuilderDialog):
                 ("Walls", self.walls),
                 ("Choose walls", self.wall_mode),
                 ("Wall spacing", self.wall_spacing),
+                ("Wall materials", self.wall_materials),
                 ("Walls (n m, inside out)", self.wall_list),
+                ("Longest repeat", self.max_length),
             ),
             (
                 ("From", self.ribbon_source),
@@ -923,6 +938,8 @@ class LowDimensionalDialog(_BuilderDialog):
             widget.valueChanged.connect(self._update)
         self.wall_mode.currentIndexChanged.connect(self._update)
         self.wall_list.textChanged.connect(self._update)
+        self.wall_materials.textChanged.connect(self._update)
+        self.max_length.valueChanged.connect(self._update)
         self.symbol.textChanged.connect(self._spacing_for_element)
         for widget in (self.n, self.m, self.length, self.width, self.ribbon_length,
                        self.a, self.diameter, self.wire_length, self.vacuum,
@@ -1012,27 +1029,53 @@ class LowDimensionalDialog(_BuilderDialog):
 
         self.wall_spacing.setValue(WALL_SPACING.get(symbol.strip(), DEFAULT_WALL_SPACING))
 
-    def wall_pairs(self) -> list[tuple[int, int]]:
-        """The walls, inside out: chosen for the inner (n, m), or as typed."""
-        from lumacryst.builders.lowdim import TUBE_BONDS, choose_walls
+    def wall_pairs(self) -> list[tuple]:
+        """The walls, inside out: chosen for the inner (n, m), or as typed. A wall is
+        (n, m), of the element above, or (material, n, m) when materials are named."""
+        from lumacryst.builders.lowdim import TUBE_BONDS, choose_mixed_walls, choose_walls
 
+        materials = self.wall_materials.text().replace(",", " ").split()
         if self.wall_mode.currentData() == "typed":
             walls = []
             for part in self.wall_list.text().split(","):
-                numbers = part.replace("(", " ").replace(")", " ").split()
-                if not numbers:
+                words = part.replace("(", " ").replace(")", " ").split()
+                if not words:
                     continue
-                if len(numbers) != 2:
-                    raise ValueError("type each wall as two numbers, n m, separated by commas")
-                walls.append((int(numbers[0]), int(numbers[1])))
+                if len(words) == 3 and not words[0].lstrip("-").isdigit():
+                    walls.append((words[0], int(words[1]), int(words[2])))
+                    continue
+                if len(words) != 2:
+                    raise ValueError("type each wall as n m, or as material n m (BN 10 10), "
+                                     "separated by commas")  # fmt: skip
+                walls.append((int(words[0]), int(words[1])))
+            if any(len(w) == 3 for w in walls):
+                symbol = self.symbol.text().strip() or "C"
+                walls = [w if len(w) == 3 else (symbol, *w) for w in walls]
             return walls
+        if materials:
+            return choose_mixed_walls(self.n.value(), self.m.value(), materials,
+                                      self.wall_spacing.value(), self.sheets())  # fmt: skip
         symbol = self.symbol.text().strip() or "C"
         return choose_walls(self.n.value(), self.m.value(), self.walls.value(),
                             self.wall_spacing.value(), TUBE_BONDS.get(symbol, 1.42))  # fmt: skip
 
+    def sheets(self) -> dict | None:
+        """The open structure as a sheet, when a wall is to be made of it ("sheet")."""
+        from lumacryst.builders.lowdim import sheet_from_atoms
+
+        words = (self.wall_materials.text() + " " + self.wall_list.text()).replace(",", " ")
+        if "sheet" not in words.split():
+            return None
+        data = getattr(self.main, "data", None)
+        if data is None or data.structure is None:
+            raise ValueError("a wall of the open sheet needs a sheet open (a 2D hexagonal cell)")
+        return {"sheet": sheet_from_atoms(data.structure.to_ase()).to_dict()}
+
     def multiwalled(self) -> bool:
         return self.kind.currentData() == "tube" and (
-            self.walls.value() > 1 or self.wall_mode.currentData() == "typed"
+            self.walls.value() > 1
+            or self.wall_mode.currentData() == "typed"
+            or bool(self.wall_materials.text().split())
         )
 
     def params(self) -> dict:
@@ -1040,9 +1083,15 @@ class LowDimensionalDialog(_BuilderDialog):
         common = {"kind": kind, "vacuum": round(self.vacuum.value(), 3),
                   "passivate": self.cap.isChecked()}  # fmt: skip
         if kind == "tube" and self.multiwalled():
-            return {**common, "kind": "walls", "walls": tuple(self.wall_pairs()),
-                    "length": self.length.value(),
+            walls = tuple(tuple(w) for w in self.wall_pairs())
+            made = {**common, "kind": "walls", "walls": walls, "length": self.length.value(),
                     "symbol": self.symbol.text().strip() or "C"}  # fmt: skip
+            if any(len(w) == 3 for w in walls):  # walls of several materials (R52)
+                made["max_length"] = round(self.max_length.value(), 2)
+                sheets = self.sheets()
+                if sheets:
+                    made["sheets"] = sheets
+            return made
         if kind == "tube":
             return {**common, "n": self.n.value(), "m": self.m.value(),
                     "length": self.length.value(),
@@ -1095,10 +1144,21 @@ class LowDimensionalDialog(_BuilderDialog):
         self.pages.setCurrentIndex(self.kind.currentIndex())
         self._sync_sources()
         typed = self.wall_mode.currentData() == "typed"
-        self.wall_mode.setEnabled(self.walls.value() > 1 or typed)
-        self.walls.setEnabled(not typed)
-        self.wall_spacing.setEnabled(self.walls.value() > 1 and not typed)
+        named = bool(self.wall_materials.text().split())
+        self.walls.setEnabled(not typed and not named)
+        self.wall_spacing.setEnabled((self.walls.value() > 1 or named) and not typed)
+        self.wall_mode.setEnabled(self.walls.value() > 1 or typed or named)
         self.wall_list.setEnabled(typed)
+        self.max_length.setEnabled(
+            named
+            or (
+                typed
+                and any(
+                    w and not w[0].lstrip("-").isdigit()
+                    for w in (p.split() for p in self.wall_list.text().split(","))
+                )
+            )
+        )
         for box in (self.n, self.m):
             box.setEnabled(not typed)
         report = None
@@ -1108,10 +1168,10 @@ class LowDimensionalDialog(_BuilderDialog):
             if step is not None:
                 atoms = step.apply(self.main.data).structure.to_ase()
             elif params["kind"] == "walls":
-                from lumacryst.builders.lowdim import multiwall_nanotube, passivate
+                from lumacryst.builders.lowdim import passivate, walls_tube
 
                 wall_params = {k: v for k, v in params.items() if k not in ("kind", "passivate")}
-                atoms, report = multiwall_nanotube(**wall_params)
+                atoms, report = walls_tube(**wall_params)
                 if params["passivate"]:
                     atoms = passivate(atoms)
             else:

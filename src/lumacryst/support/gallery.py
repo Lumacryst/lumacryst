@@ -194,6 +194,16 @@ def _nanotube():
     return tube
 
 
+def _coaxial_tube():
+    """Carbon in boron nitride in MoS2 (R52): walls of three materials, chosen 3.3 Å
+    apart, on a repeat of at most 15 Å along the axis."""
+    from lumacryst.builders.lowdim import choose_mixed_walls, mixed_walls
+
+    walls = choose_mixed_walls(5, 5, ["C", "BN", "MoS2"], 3.3)
+    atoms, _report = mixed_walls(walls, max_length=15.0, vacuum=8.0)
+    return atoms
+
+
 def _nanoparticle():
     from ase.cluster import Icosahedron
 
@@ -348,6 +358,15 @@ EXAMPLES: tuple[Example, ...] = (
         "A zigzag tube, four cells long.",
         ("Nanotube builder", "Views along an axis"),
         _nanotube,
+    ),
+    Example(
+        "coaxial_tube",
+        "Carbon in boron nitride in MoS₂",
+        "Nanostructures",
+        "A tube of three walls of three materials: a (5,5) carbon tube, a (10,10) BN tube "
+        "and a (13,13) MoS₂ tube, unrelaxed.",
+        ("Walls of several materials", "Views along an axis", "Selection by element"),
+        _coaxial_tube,
     ),
     Example(
         "cluster",
