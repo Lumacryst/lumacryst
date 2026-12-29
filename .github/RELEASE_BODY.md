@@ -1,4 +1,4 @@
-LumaCryst 0.1.2: a free program for building, viewing and analysing crystal structures, with publication rendering built in. **This version fixes a bug in 0.1.1**: making a slab from Cleave Slab rectangular, or orienting a crystal with Orient Crystal, could put atoms on top of each other and leave others out. New in this version: stacking faults put straight into a crystal (fcc and hcp), Frank and prismatic dislocation loops, multi-walled nanotubes, two-phase polycrystals with Kurdjumov–Sachs and Nishiyama–Wassermann orientations, subsurface and bottom-face adsorption sites, and GPUMD runs from the LAMMPS Inputs window. Everything is in the [changelog](https://github.com/Lumacryst/lumacryst/blob/v0.1.2/CHANGELOG.md); how to use it is in the user guide, inside the app under **Home → User Guide** (F1).
+LumaCryst 0.1.2: a free program for building, viewing and analysing crystal structures, with publication rendering built in. **This version fixes a bug in 0.1.1**: making a slab from Cleave Slab rectangular, or orienting a crystal with Orient Crystal, could put atoms on top of each other and leave others out. It also fixes the computational potentiostat, which put charge on the metal the wrong way. New in this version: spin spirals (cycloids and helices from a propagation vector, drawn as arrows, with non-collinear VASP inputs), with the spin cycloid of the van der Waals heavy-fermion metal CeSiI among the examples; stacking faults put straight into a crystal (fcc and hcp), Frank and prismatic dislocation loops, multi-walled nanotubes, two-phase polycrystals with Kurdjumov–Sachs and Nishiyama–Wassermann orientations, subsurface and bottom-face adsorption sites, GPUMD runs from the LAMMPS Inputs window, and the sketcher's From Canvas, which brings an open molecule back into the sketcher. Everything is in the [changelog](https://github.com/Lumacryst/lumacryst/blob/v0.1.2/CHANGELOG.md); how to use it is in the user guide, inside the app under **Home → User Guide** (F1).
 
 ## Installing
 
@@ -11,7 +11,7 @@ LumaCryst 0.1.2: a free program for building, viewing and analysing crystal stru
 | Other Linux, or an older Ubuntu | the `.whl`, as in the last row | `lumacryst` |
 | Any, with Python ≥ 3.12 | the `.whl` below: `pip install "lumacryst-0.1.2-py3-none-any.whl[gui,pathtrace]"` | `lumacryst` |
 
-LumaCryst is not on PyPI yet; the wheel attached to this release installs with pip.
+LumaCryst is also on PyPI: `pip install "lumacryst[gui,pathtrace]"`.
 
 **Intel Macs:** there is no `.dmg` for them. Mitsuba and Open Image Denoise publish no Intel-Mac wheels, so the path tracer cannot run there; installing the wheel with `[gui]` gives everything except path tracing.
 
@@ -45,4 +45,4 @@ If it starts that way, the problem is the graphics driver rather than your struc
 
 ## Please read before relying on a number
 
-This is a first release with very few users so far. Results are checked against reference codes and closed forms in the repository's `validation/` folder, but a few readers have only seen files written in the documented layout, not real output, and the translations have not been checked by native speakers. The changelog lists these under *Known limitations*.
+This is an early release. Results are checked against reference codes and closed forms in the repository's `validation/` folder, but a few readers have only seen files written in the documented layout, not real output, and the translations have not been checked by native speakers. The changelog lists these under *Known limitations*.
