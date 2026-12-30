@@ -36,6 +36,10 @@ jobs:
             nvidia-cuda-runtime-cu12
           echo "LUMACRYST_DEEPMD_PYTHON=$RUNNER_TEMP/dp/bin/python" >> "$GITHUB_ENV"
       - name: Train, test, calculate and run
+        env:
+          # LAMMPS brings MPICH with UCX, which fails on the network card of some runners
+          # ("uct_iface_open(ud_verbs/mana_0:1) failed"); one machine needs no network
+          UCX_TLS: self,sm,tcp
         run: |
           set -o pipefail
           python validation/deepmd.py | tee "$RUNNER_TEMP/dp.txt"
