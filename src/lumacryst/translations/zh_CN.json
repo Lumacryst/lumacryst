@@ -1158,6 +1158,7 @@
  "Relax each candidate briefly (much slower)": "对每个候选结构做短暂弛豫（慢得多）",
  "Relax the cell too": "同时弛豫晶胞",
  "Relax the cell too (fix box/relax)": "同时弛豫晶胞 (fix box/relax)",
+ "Relaxing: loading the potential...": "正在弛豫：加载势函数中...",
  "Relaxing: starting...": "正在弛豫：启动中...",
  "Remember this key on this computer": "在此计算机上记住该密钥",
  "Remove": "移除",

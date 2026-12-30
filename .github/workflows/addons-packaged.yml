@@ -12,6 +12,7 @@ on:
       - "src/lumacryst/core/addon_install.py"
       - "src/lumacryst/core/addons.py"
       - "src/lumacryst/core/child.py"
+      - "src/lumacryst/analysis/calculator_process.py"
       - "src/lumacryst/__main__.py"
       - ".github/workflows/addons-packaged.yml"
   workflow_dispatch:
@@ -100,7 +101,17 @@ jobs:
               from lumacryst.analysis.calculators import make
               atoms = bulk('Cu', cubic=True)
               atoms.calc = make('mace')
-              out.write(f'energy {atoms.get_potential_energy():.4f} eV\n')
+              here = atoms.get_potential_energy()
+              out.write(f'energy {here:.4f} eV\n')
+              # the same from the window's helper process, started by the installed app
+              from lumacryst.analysis import calculator_process, calculators
+              calculators.IN_A_PROCESS = True
+              atoms = bulk('Cu', cubic=True)
+              atoms.calc = make('mace')
+              there = atoms.get_potential_energy()
+              pid = calculator_process.helper().pid
+              out.write(f'helper {pid}: {there:.4f} eV, same {abs(here - there) < 1e-6}\n')
+              calculator_process.shutdown()
           except BaseException:
               out.write(traceback.format_exc())
           out.close()
@@ -109,3 +120,4 @@ jobs:
           Start-Process -FilePath $exe.FullName -ArgumentList "`"$script`"" -Wait -NoNewWindow
           Get-Content "$env:RUNNER_TEMP\mace_check.txt"
           if (-not (Select-String -Path "$env:RUNNER_TEMP\mace_check.txt" -Pattern "^energy")) { exit 1 }
+          if (-not (Select-String -Path "$env:RUNNER_TEMP\mace_check.txt" -Pattern "^helper .*same True")) { exit 1 }

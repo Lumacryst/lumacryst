@@ -136,6 +136,11 @@ def run(files=(), safe_mode: bool = False) -> int:
     """
     from PySide6.QtWidgets import QApplication
 
+    from lumacryst.analysis import calculators
+
+    # loading PyTorch would hold up the window, whatever thread it is done on
+    calculators.IN_A_PROCESS = True
+
     # The QApplication has to exist before the keyboard can be asked anything,
     # and the answer has to be in hand before create_window configures the GPU.
     # create_window reuses this instance rather than making a second one.
@@ -168,7 +173,11 @@ def run(files=(), safe_mode: bool = False) -> int:
     from PySide6.QtCore import QTimer
 
     QTimer.singleShot(0, window.offer_recovery)  # tabs a crash left unsaved (R31)
-    return int(app.exec())
+    code = int(app.exec())
+    from lumacryst.analysis import calculator_process
+
+    calculator_process.shutdown()
+    return code
 
 
 def _splash(app):

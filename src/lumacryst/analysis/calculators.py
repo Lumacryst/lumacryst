@@ -205,9 +205,16 @@ def describe() -> str:
     return "\n".join(lines)
 
 
+#: Whether potentials that need PyTorch run in a process of their own. The window
+#: turns it on (``gui.app.run``); scripts and the command line compute where they are.
+IN_A_PROCESS = False
+
+
 def make(key: str, structure=None):
     """An ASE calculator, or a :class:`CalculatorError` saying why not."""
     if is_model(key):
+        if IN_A_PROCESS and model_path(key).is_file() and installed(key):
+            return _remote(key, structure)
         return _own_model(key, structure)
     key = str(key).lower()
     if key not in CALCULATORS:
@@ -227,6 +234,8 @@ def make(key: str, structure=None):
         from ase.calculators.emt import EMT
 
         return EMT()
+    if IN_A_PROCESS:
+        return _remote(key, structure)
     if key in ILMLIP_MODELS:
         return _ilmlip(ILMLIP_MODELS[key])
     if key == "mace":
@@ -252,6 +261,23 @@ def make(key: str, structure=None):
         return CHGNetCalculator()
 
 
+def _remote(key: str, structure=None):
+    from lumacryst.analysis.calculator_process import RemoteCalculator
+
+    return RemoteCalculator(key, structure)
+
+
+def check_elements(key: str, covered: set[str], symbols) -> None:
+    """Refuse elements a trained model has never seen (``covered`` empty: unknown)."""
+    missing = sorted(set(symbols) - covered) if covered else []
+    if missing:
+        raise CalculatorError(
+            f"{model_path(key).name} was trained without {', '.join(missing)}; it covers "
+            f"{', '.join(sorted(covered))}. It cannot give energies for elements it "
+            "has never seen."
+        )
+
+
 def _own_model(key: str, structure=None):
     """A MACE calculator for a model file of the user's, loaded once per session."""
     path = model_path(key)
@@ -272,14 +298,7 @@ def _own_model(key: str, structure=None):
             raise CalculatorError(f"{path.name} could not be loaded as a MACE model ({e})") from e
         _loaded[(str(path), device)] = calc
     if structure is not None:
-        covered = model_elements(calc)
-        missing = sorted(set(structure.symbols) - covered) if covered else []
-        if missing:
-            raise CalculatorError(
-                f"{path.name} was trained without {', '.join(missing)}; it covers "
-                f"{', '.join(sorted(covered))}. It cannot give energies for elements it "
-                "has never seen."
-            )
+        check_elements(key, model_elements(calc), structure.symbols)
     return calc
 
 
@@ -380,6 +399,10 @@ def device_note(key: str) -> str:
     to say (EMT, or a machine with no graphics card PyTorch can see)."""
     if str(key).lower() in ("emt", ""):
         return ""
+    if IN_A_PROCESS:
+        from lumacryst.analysis.calculator_process import helper
+
+        return helper().note(str(key) if is_model(key) else str(key).lower())
     return torch_device()[1]
 
 
