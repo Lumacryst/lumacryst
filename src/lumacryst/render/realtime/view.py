@@ -36,6 +36,10 @@ class SceneGraph:
         self.render_scene: RenderScene | None = None
         #: id(object) -> (role, ids, centres): what a click on an instance hit, and where
         self._pick_map: dict[int, tuple[str, np.ndarray, np.ndarray]] = {}
+        #: The same for the frame still on screen, until the new scene is drawn: a click
+        #: is looked up in the drawn frame, whose objects a refresh has replaced by then.
+        self._drawn_map: dict[int, tuple[str, np.ndarray, np.ndarray]] = {}
+        self._drawn_objects: list[gfx.WorldObject] = []
         #: Text objects that turn to face the camera (atom labels, triad letters).
         self._billboards: list[gfx.WorldObject] = []
         #: Axis triad (E10), drawn in a corner by :meth:`render_triad`.
@@ -127,8 +131,9 @@ class SceneGraph:
     def set_scene(self, rs: RenderScene) -> None:
         self.render_scene = rs
         self.material.apply(rs.shading)
+        self._keep_drawn(rs)
         self.content.clear()
-        self._pick_map.clear()
+        self._pick_map = {}
         self._billboards = []
         veils = []
         for b in rs.spheres:
@@ -347,11 +352,38 @@ class SceneGraph:
             camera.add(self.headlight)
             self.headlight.local.position = (0, 0, 0)
 
+    def _keep_drawn(self, rs: RenderScene) -> None:
+        """Before the scene is replaced: keep what a click on the frame on screen needs, for
+        the kinds of sphere that stay the same (a selection changes only their look). An
+        index into atoms that have since moved or gone would mean another atom."""
+        if not self._drawn_map:
+            self._drawn_map = dict(self._pick_map)
+            self._drawn_objects = [o for o in self.content.children if id(o) in self._pick_map]
+        new = [(b.role, b.ids, b.centers) for b in rs.spheres if len(b) and not b.faded]
+        for role in {entry[0] for entry in self._drawn_map.values()}:
+            old = [entry for entry in self._drawn_map.values() if entry[0] == role]
+            now = [entry for entry in new if entry[0] == role]
+            same = len(old) == len(now) and all(
+                np.array_equal(a[1], b[1]) and np.array_equal(a[2], b[2])
+                for a, b in zip(old, now, strict=True)
+            )
+            if not same:
+                self._drawn_map = {k: e for k, e in self._drawn_map.items() if e[0] != role}
+
+    def drawn(self) -> None:
+        """The scene has been drawn: clicks are looked up in it from now on."""
+        self._drawn_map, self._drawn_objects = {}, []
+
+    def _picked_entry(self, info: dict):
+        obj = info.get("world_object")
+        if obj is None or "instance_index" not in info:
+            return None
+        return self._pick_map.get(id(obj)) or self._drawn_map.get(id(obj))
+
     def pick(self, info: dict) -> tuple[str, int] | None:
         """(role, index) from ``renderer.get_pick_info`` output, e.g. ("atom", 12)."""
-        obj = info.get("world_object")
-        entry = self._pick_map.get(id(obj)) if obj is not None else None
-        if entry is None or "instance_index" not in info:
+        entry = self._picked_entry(info)
+        if entry is None:
             return None
         role, ids, _centers = entry
         k = int(info["instance_index"])
@@ -359,9 +391,8 @@ class SceneGraph:
 
     def pick_position(self, info: dict) -> np.ndarray | None:
         """Centre of the clicked instance (the periodic image that was clicked)."""
-        obj = info.get("world_object")
-        entry = self._pick_map.get(id(obj)) if obj is not None else None
-        if entry is None or "instance_index" not in info:
+        entry = self._picked_entry(info)
+        if entry is None:
             return None
         k = int(info["instance_index"])
         centers = entry[2]

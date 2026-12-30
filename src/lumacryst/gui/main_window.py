@@ -1572,6 +1572,7 @@ class MainWindow(QMainWindow):
         self._apply_shadows()
         if self.layout_name != "single":
             self._draw_panes()
+            self.graph.drawn()
             return
         self.graph.face(self.camera)
         region = self.graph.region_points is not None
@@ -1586,6 +1587,7 @@ class MainWindow(QMainWindow):
             self.graph.render_caption(self.renderer)
         if region:  # a box or lasso being dragged goes over everything
             self.graph.render_region(self.renderer)
+        self.graph.drawn()
 
     def _draw_panes(self) -> None:
         """The same scene from several directions, into sub-rectangles (G09).

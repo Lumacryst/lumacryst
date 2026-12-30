@@ -4021,6 +4021,38 @@ def test_double_clicking_an_atom_centres_the_view(window, tmp_path):
     assert len(centred) == 1
 
 
+def test_a_double_click_before_the_next_frame_centres_too(window):
+    """Both clicks can arrive before the view is drawn again (a slow computer). The first
+    replaces the selected atom's object, so the second was looked up in objects that had
+    gone: nothing was centred and the atom was deselected (30 Dec)."""
+    import time
+
+    from ase.build import bulk
+    from PySide6.QtWidgets import QApplication
+
+    window.show_atoms(bulk("NaCl", "rocksalt", a=5.64, cubic=True), "nacl")
+    for _ in range(30):
+        QApplication.processEvents()
+        time.sleep(0.02)
+    canvas = window.canvas
+    x, y = next(
+        (x, y)
+        for y in range(60, canvas.height() - 60, 15)
+        for x in range(60, canvas.width() - 60, 15)
+        if window.pick_atom(x, y) is not None
+    )
+    atom = window.pick_atom(x, y)
+    centred = []
+    window.centre_on = lambda point: centred.append(point) or True
+    window.click(x, y)  # nothing is drawn from here on
+    assert window.selection == {atom} and window.pick_atom(x, y) == atom
+    window._on_double({"x": x, "y": y, "button": 1})
+    assert len(centred) == 1
+    # an edit moves or renumbers atoms: the old picture says nothing about the new ones
+    window.show_atoms(bulk("Cu", cubic=True), "cu")
+    assert window.pick_atom(x, y) is None
+
+
 def test_lattice_plane_preview_is_seen_and_says_when_it_is_not(window, tmp_path):
     """24 Dec report: Preview and Add drew nothing until Through Selected Atoms. The
     default (1 1 1) at 1 d was seen edge-on from the default view, and (1 0 0) at 1 d
