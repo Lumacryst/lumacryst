@@ -3868,6 +3868,40 @@ def test_restore_defaults_forgets_the_look_or_everything_and_keeps_a_backup(wind
     assert not window.actions["help.restore_defaults"].toolTip().count("future version")
 
 
+def test_fading_from_the_colour_dialog_and_by_expression(window, tmp_path):
+    """E19: choose the host or type an expression; a mistake is said; Cancel undoes it."""
+    from ase.build import bulk
+
+    from lumacryst.gui.color_dialog import ColorDialog
+    from lumacryst.gui.edit_dialogs import SelectExpressionDialog
+
+    atoms = bulk("Fe", "bcc", a=2.87, cubic=True) * (2, 2, 2)
+    atoms.symbols[[0, 3]] = "Mn"
+    path = tmp_path / "fe_mn.xyz"
+    atoms.write(path)
+    assert window.open_file(path)
+
+    dlg = SelectExpressionDialog(window)
+    dlg.expression.setText("element == 'Mn'")
+    assert dlg.fade_matches() and window.style_.fade == "element == 'Mn'"
+
+    dlg = ColorDialog(window)
+    assert dlg.fade.which.currentText() == "Element Mn"
+    dlg.fade.which.setCurrentIndex(dlg.fade.which.findText("Element Fe"))
+    dlg.fade.left.setValue(20)
+    dlg.fade.apply()
+    assert window.style_.fade == "element == 'Fe'" and window.style_.fade_opacity == 0.2
+    assert "14 atoms" in dlg.fade.note.text()
+    dlg.fade.which.setEditText("elephant == 3")
+    dlg.fade.apply()
+    assert "elephant" in dlg.fade.note.text()
+    dlg.fade.which.setCurrentIndex(0)
+    dlg.fade.apply()
+    assert window.style_.fade == "" and dlg.fade.note.text() == ""
+    dlg.reject()
+    assert window.style_.fade == "element == 'Mn'"
+
+
 def test_colour_these_adds_a_rule_and_the_colour_dialog_edits_it(window, tmp_path):
     """E09/E11: By Expression → Colour These…, then View → Colour lists, reorders and
     removes the rule, and Cancel puts the rules back as they were."""

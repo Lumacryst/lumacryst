@@ -7,7 +7,7 @@ Colours are sRGB in [0, 1].
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -31,6 +31,8 @@ class SphereBatch:
     colors: np.ndarray  # (N, 4) sRGBA
     ids: np.ndarray  # (N,) index reported when picked (atom index, site index, ...)
     role: str = "atom"  # what the spheres represent: "atom" or "site"
+    #: Drawn as a veil over what is behind them, with the opacity in ``colors`` (E19).
+    faded: bool = False
 
     def __post_init__(self):
         self.centers = _f32(self.centers, (3,))
@@ -54,6 +56,7 @@ class CylinderBatch:
     radii: np.ndarray  # (M,)
     colors0: np.ndarray  # (M, 4)
     colors1: np.ndarray  # (M, 4)
+    faded: bool = False  # see SphereBatch.faded
 
     def __post_init__(self):
         self.p0 = _f32(self.p0, (3,))
@@ -304,3 +307,30 @@ class RenderScene:
         """The bounds, or a small box at the origin when nothing is drawn (every
         atom hidden with the cell and bonds off): a view still needs a camera."""
         return self.bounds() or (np.full(3, -1.0), np.full(3, 1.0))
+
+
+def unveil(scene: RenderScene) -> tuple[float, RenderScene, RenderScene] | None:
+    """(opacity, the scene without its faded atoms, the scene with them solid), or None
+    when nothing is faded (E19).
+
+    ``opacity`` × the last picture + (1 − ``opacity``) × the one before it is the veil
+    the window draws: one layer, whatever is behind it. That is how a renderer without a
+    depth pass (the path tracer, SVG) gets the same picture."""
+    left = [float(b.colors[:, 3].min()) for b in scene.spheres if b.faded and len(b)]
+    left += [float(b.colors0[:, 3].min()) for b in scene.cylinders if b.faded and len(b)]
+    if not left:
+        return None
+
+    def solid(colors):
+        return np.column_stack([colors[:, :3], np.ones(len(colors))])
+
+    bare = replace(scene, spheres=[b for b in scene.spheres if not b.faded],
+                   cylinders=[b for b in scene.cylinders if not b.faded])  # fmt: skip
+    whole = replace(
+        scene,
+        spheres=[replace(b, colors=solid(b.colors), faded=False) if b.faded else b
+                 for b in scene.spheres],
+        cylinders=[replace(b, colors0=solid(b.colors0), colors1=solid(b.colors1), faded=False)
+                   if b.faded else b for b in scene.cylinders],
+    )  # fmt: skip
+    return min(left), bare, whole

@@ -7,6 +7,13 @@ version is 0, a minor bump may change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- **Fade the host, see the solutes** (E19). View → Colour → **Fade** draws an element, or
+  the atoms an expression names, as a veil: impurities, clusters and boundary atoms show
+  through however thick the crystal is. Also **Fade These** in Select by Expression.
+  Clicks go through faded atoms. Works in saved pictures and in path tracing.
+
 ### Changed
 
 - **Machine-learned potentials run in a process of their own** (I08). Loading PyTorch

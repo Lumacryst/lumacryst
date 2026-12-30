@@ -46,6 +46,21 @@ property through a colour map with a colour bar. At the bottom, the colour-blind
 greyscale check says whether the colours stay distinct for colour-blind readers and
 in greyscale, names the pairs that clash, and offers a safe palette.
 
+### Fade the host to see what is inside
+
+**View → Colour → Fade** draws an element as a veil, so the other atoms show through it:
+the solutes in an alloy, a segregated grain boundary, a cluster inside a crystal. Choose
+the element from the list, or type a selection expression such as `structure == 'bcc'`
+or `element in ('Fe', 'Cr')`. The percentage says how much of the faded atoms is left.
+**Home → By Expression → Fade These** does the same with the expression you have there.
+
+Only the nearest faded layer is drawn, so an impurity shows equally well behind three
+atoms or thirty, and large structures turn as quickly as before. Clicks go through faded
+atoms to the solid ones, and a selected atom is always solid. The setting stays when you
+open another structure; choose *Nothing* to end it. Saved pictures, path tracing
+and SVG files show the same veil; PDF and EPS draw the faded atoms pale, behind the
+others. 3D models and web pages have solid atoms only.
+
 ### Colour rules
 
 A colour rule draws the atoms that match a selection expression in one colour, over

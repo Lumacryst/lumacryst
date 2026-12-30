@@ -33,10 +33,12 @@ figure composer will place it.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
+
+from lumacryst.visual.scene import unveil
 
 log = logging.getLogger(__name__)
 
@@ -69,6 +71,11 @@ class Page:
     polygons: list = field(default_factory=list)  # (points, rgba, depth)
     polylines: list = field(default_factory=list)  # (points, rgba, width, dashed, depth)
     warnings: list[str] = field(default_factory=list)
+    #: With faded atoms (E19): how much of them is left, the page with them solid, and
+    #: the page of them alone. This page then holds everything else.
+    left: float = 1.0
+    whole: Page | None = None
+    faded: Page | None = None
 
     def ordered(self) -> list[tuple]:
         """Everything as ("kind", payload), sorted far to near."""
@@ -170,6 +177,17 @@ def build_page(scene, size: tuple[int, int] = (1200, 900), transparent: bool = F
     """Project a :class:`~lumacryst.visual.scene.RenderScene` onto a page."""
     if scene.camera is None:
         raise VectorExportError("the scene has no camera")
+    parts = unveil(scene)
+    if parts is not None:
+        left, bare, whole = parts
+        page = build_page(bare, size, transparent, max_triangles)
+        page.left = left
+        page.whole = build_page(whole, size, transparent, max_triangles)
+        veil = replace(scene, spheres=[replace(b, faded=False) for b in scene.spheres if b.faded],
+                       cylinders=[replace(b, faded=False) for b in scene.cylinders if b.faded],
+                       lines=[], meshes=[])  # fmt: skip
+        page.faded = build_page(veil, size, transparent)
+        return page
     view = projector(scene.camera, size)
     page = Page(float(size[0]), float(size[1]), scene.background, transparent)
 
@@ -291,7 +309,7 @@ def write_svg(page: Page, path) -> Path:
     # three elements needs three definitions
     gradients: dict[str, str] = {}
     defs: list[str] = []
-    for circle in page.circles:
+    for circle in [*page.circles, *(page.whole.circles if page.whole else ())]:
         key = _hex(circle[3])
         if key in gradients:
             continue
@@ -307,8 +325,17 @@ def write_svg(page: Page, path) -> Path:
     out = header + (["<defs>", *defs, "</defs>"] if defs else [])
     if not page.transparent:
         out.append(f'<rect width="100%" height="100%" fill="{_hex(page.background)}"/>')
-    for kind, payload in page.ordered():
-        if kind == "circle":
+    items = page.ordered()
+    if page.whole is not None:
+        # the same picture with the faded atoms solid, laid over as one see-through
+        # layer: where the two agree nothing changes, elsewhere the atoms are a veil
+        items += [("open", page.left), *page.whole.ordered(), ("close", None)]
+    for kind, payload in items:
+        if kind == "open":
+            out.append(f'<g opacity="{payload:.3f}">')
+        elif kind == "close":
+            out.append("</g>")
+        elif kind == "circle":
             x, y, r, rgba, _d = payload
             fill = f"url(#{gradients[_hex(rgba)]})"
             alpha = f' fill-opacity="{float(rgba[3]):.3f}"' if float(rgba[3]) < 1 else ""
@@ -361,7 +388,17 @@ def write_matplotlib(page: Page, path) -> Path:
         figure.patch.set_facecolor(tuple(float(c) for c in page.background[:3]))
         axes.patch.set_facecolor(tuple(float(c) for c in page.background[:3]))
 
-    for order, (kind, payload) in enumerate(page.ordered()):
+    items = page.ordered()
+    if page.faded is not None:
+        # EPS has no transparency, and in PDF every layer would count: the faded atoms
+        # are drawn first, in the pale colour they have over the background
+        paper = np.array([1.0, 1.0, 1.0] if page.transparent else page.background[:3], float)
+
+        def pale(rgba):
+            return (*(page.left * np.asarray(rgba[:3], float) + (1 - page.left) * paper), 1.0)
+
+        items = [(kind, (*p[:-2], pale(p[-2]), p[-1])) for kind, p in page.faded.ordered()] + items
+    for order, (kind, payload) in enumerate(items):
         if kind == "circle":
             x, y, r, rgba, _d = payload
             patch = Circle(
@@ -415,6 +452,9 @@ def crop_page(page: Page, box) -> Page:
                     for pts, rgba, d in page.polygons]  # fmt: skip
     out.polylines = [([(x - dx, y - dy) for x, y in pts], rgba, w, dashed, d)
                      for pts, rgba, w, dashed, d in page.polylines]  # fmt: skip
+    out.left = page.left
+    out.whole = page.whole and crop_page(page.whole, box)
+    out.faded = page.faded and crop_page(page.faded, box)
     return out
 
 
