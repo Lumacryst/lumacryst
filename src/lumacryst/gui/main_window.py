@@ -4777,6 +4777,18 @@ class MainWindow(QMainWindow):
         """Work of separation and toughness of a cut (R24)."""
         return self._surface_tool_window("cleavage_window", "CleavageWindow")
 
+    def show_thermal(self):
+        """Properties against temperature, quasi-harmonic (R51)."""
+        from lumacryst.gui.thermal_window import ThermalWindow
+
+        if getattr(self, "thermal_window", None) is None:
+            self.thermal_window = ThermalWindow(self)
+        window = self.thermal_window
+        window.set_data(self.data)
+        window.show()
+        window.raise_()
+        return window
+
     def show_boundary_search(self):
         """The lowest-energy structure of the open grain boundary (R49)."""
         from lumacryst.gui.boundary_search_window import BoundarySearchWindow
@@ -6724,6 +6736,7 @@ class MainWindow(QMainWindow):
         r.bind("surface.near_surface", self.near_surface_dialog)
         r.bind("surface.cleavage", self.show_cleavage)
         r.bind("surface.boundary_search", self.show_boundary_search)
+        r.bind("elec.thermal", self.show_thermal)
         r.bind("surface.segregation", self.show_segregation)
         r.bind("surface.stacking_fault", self.show_stacking_faults)
         r.bind("surface.step_paths", self.show_step_paths)

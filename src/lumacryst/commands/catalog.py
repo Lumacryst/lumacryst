@@ -700,6 +700,10 @@ def standard_commands() -> list[Command]:
           "Phonon bands, DOS, thermal properties and animated modes by finite "
           "displacements with phonopy, from a potential in the app or your DFT runs "
           "(K05, E17)", CELL),
+        C("elec.thermal", "Thermal Expansion", "Electronic", "Properties", "thermometer",
+          "Volume, thermal expansion, bulk modulus and heat capacity against temperature, from "
+          "phonons at several volumes: a potential in the app or your DFT runs (R51)", CELL,
+          size="small"),
         C("elec.soft_modes", "Soft Modes", "Electronic", "Properties", "trending-down",
           "Follow an imaginary phonon into the structure it leads to: the double-well "
           "energy curve, the distorted structure and its space group (R19)", CELL,

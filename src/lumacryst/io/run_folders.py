@@ -13,10 +13,12 @@ from dataclasses import replace
 from pathlib import Path
 
 
-def write_runs(runs, folder, settings=None, library=None, job=None, parallel=None) -> list[Path]:
+def write_runs(runs, folder, settings=None, library=None, job=None, parallel=None,
+               meshes=None) -> list[Path]:  # fmt: skip
     """``runs``: (name, ase.Atoms) pairs. ``job``: a :class:`jobscripts.JobSpec` or None;
-    ``parallel``: a :class:`training_set.Parallel` that sizes each job. Returns the run
-    folders."""
+    ``parallel``: a :class:`training_set.Parallel` that sizes each job;
+    ``meshes``: a k-point mesh by run name, where runs that differ a little must share one.
+    Returns the run folders."""
     from lumacryst.builders.training_set import _submit_all, allocate
     from lumacryst.core.cancel import tracked
     from lumacryst.core.data import Structure
@@ -32,6 +34,8 @@ def write_runs(runs, folder, settings=None, library=None, job=None, parallel=Non
     written = []
     for name, atoms in tracked(runs, lambda run: run[0]):
         structure, chosen, share = Structure.from_ase(atoms), settings, None
+        if meshes and name in meshes:
+            chosen = replace(chosen, kmesh=tuple(meshes[name]))
         if parallel is not None:
             mesh = chosen.kmesh or vi.kpoint_mesh(structure, chosen.kspacing)
             share = allocate(len(atoms), math.prod(mesh), parallel)

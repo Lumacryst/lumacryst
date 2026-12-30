@@ -23,6 +23,11 @@ version is 0, a minor bump may change behaviour.
   the background. The energies are absolute, from a cell with two copies of the same boundary
   and no surface. With Mishin's copper potential it gives the published 0.905 J/m² for
   Σ5 (310) and 0.022 J/m² for the coherent twin.
+- **Thermal Expansion** (R51), in **Electronic → Thermal Expansion**: volume, linear
+  expansion, bulk modulus and heat capacity against temperature from phonons at several
+  volumes (quasi-harmonic approximation, phonopy). From a potential in the app in the
+  background, or from DFT runs written with one k-point mesh and a tight convergence and read
+  back. It says how much the answer depends on the outermost volumes.
 - **EAM potentials** in every calculator list (I08): *A model file…* takes `.eam.alloy`,
   `.eam.fs` and `.eam` files as LAMMPS reads them, for relaxations, phonons, MD and the
   searches.

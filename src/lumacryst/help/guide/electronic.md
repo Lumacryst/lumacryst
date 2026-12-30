@@ -192,6 +192,7 @@ Open a CHGCAR, LOCPOT, ELFCAR, PARCHG or cube file.
 | **Electronic → Elastic Constants** | Strained runs | Cᵢⱼ, moduli, Born stability; also writes the strained inputs |
 | **Electronic → Elastic Anisotropy** | Cᵢⱼ | Young's modulus and others in every direction, as 3D surfaces |
 | **Electronic → Phonons** | Forces from the app or DFT (needs the `phonons` extra) | Bands, DOS, thermal properties, animated modes, modes exported to a folder |
+| **Electronic → Thermal Expansion** | A crystal's unit cell: a potential in the app, or your DFT runs | From version 0.1.3. Volume, thermal expansion, bulk modulus and heat capacity against temperature |
 | **Electronic → Soft Modes** | The phonons computed in Electronic → Phonons | From version 0.1.1. The structure an imaginary mode leads to, with its energy curve and space group |
 | **Electronic → Superconducting Tc** | λ, μ* and ω_log, or an α²F(ω) table | From version 0.1.1. McMillan and Allen–Dynes estimates of Tc |
 | **Electronic → Optical** | A run with the dielectric function | Absorption, refractive index, reflectivity |
@@ -214,6 +215,39 @@ calculation. *Export Modes…* writes every mode at Γ into a folder: `modes.csv
 `mode-NNN.extxyz` animation per mode. When no standard band path exists for a cell,
 the bands are drawn along the cell's own reciprocal axes (Γ–X–M–Γ–Z–R–Γ–Y) rather
 than the calculation stopping.
+
+## Properties against temperature
+
+*From version 0.1.3.* **Electronic → Thermal Expansion** gives the volume, the linear
+expansion coefficient, the bulk modulus and the heat capacity at constant pressure of a
+crystal from 0 K upwards. It computes the phonons at several volumes, adds their free energy
+to the static energy, and finds the volume of lowest free energy at each temperature: the
+quasi-harmonic approximation, fitted by phonopy (**Help → Add-ons** where it is missing).
+
+Open the relaxed unit cell. The supercell should be about 10 Å a side, as for **Phonons**.
+*From, to* is the range of volumes over the open crystal's; it reaches further up than down,
+because heat expands. Then either
+
+- *Compute in the App*, with a built-in calculator, an EAM file or a machine-learned
+  potential: it runs in the background, and in a crystal whose shape or atoms are free to
+  move they are relaxed at each volume; or
+- *Write Inputs…*, for VASP: at each volume the unit cell and its displaced supercells, all
+  static, with EDIFF = 1E-8 and one k-point mesh throughout. *Read Runs…* takes the folder
+  back; a volume with a run missing is left out and named. Here the volumes are scaled
+  evenly, so in a crystal with free atoms or a free shape relax carefully first.
+
+How far to trust it:
+
+- It is good to about half the melting point. The change of each vibration with temperature
+  is left out. With one and the same copper potential, molecular dynamics gives the same
+  volumes to 0.3 % up to 700 K and an expansion about a seventh larger.
+- A crystal with imaginary modes at the volumes it needs is left out there and the window
+  says so: a phase held up by its own motion (bcc titanium, cubic zirconia) needs molecular
+  dynamics.
+- *Without the outermost two volumes…* in the summary says how much the expansion depends on
+  the range. If that is more than a few per cent, use more volumes. The part of the plots
+  past the largest volume computed is shaded: it is an extrapolation.
+- Electrons, magnetism and vacancies are not included.
 
 ## Soft modes
 

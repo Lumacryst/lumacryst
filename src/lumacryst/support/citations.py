@@ -622,6 +622,22 @@ REFERENCES: dict[str, Reference] = {
         "surfaces and voids were constructed as alpha shapes",
         doi="10.1145/174462.156635",
     ),
+    "togo_qha": _ref(
+        "togo2010",
+        "First-principles phonon calculations of thermal expansion",
+        """
+@article{togo2010,
+  title = {First-principles phonon calculations of thermal expansion in {Ti3SiC2},
+           {Ti3AlC2}, and {Ti3GeC2}},
+  author = {Togo, Atsushi and Chaput, Laurent and Tanaka, Isao and Hug, Gilles},
+  journal = {Physical Review B},
+  volume = {81}, pages = {174301}, year = {2010},
+  doi = {10.1103/PhysRevB.81.174301}
+}""",
+        "thermal expansion, bulk modulus and heat capacity follow from phonons at several "
+        "volumes in the quasi-harmonic approximation",
+        doi="10.1103/PhysRevB.81.174301",
+    ),
     "frolov2013": _ref(
         "frolov2013",
         "Structural phase transformations in metallic grain boundaries",
@@ -800,6 +816,7 @@ BY_FEATURE: dict[str, tuple[str, ...]] = {
     "atomic_strain": ("falk_langer", "shimizu"),
     "phonons": ("phonopy",),
     "boundary_search": ("frolov2013", "ase"),
+    "quasi_harmonic": ("phonopy", "togo_qha"),
     "segregation": ("rice_wang", "white_coghlan"),
     "vdos": ("dickey_paskin",),
     "rings": ("king_rings",),

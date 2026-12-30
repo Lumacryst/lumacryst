@@ -15,6 +15,8 @@ on:
       - "src/lumacryst/analysis/boundary_search.py"
       - "src/lumacryst/analysis/eam_calculator.py"
       - "validation/boundary_search.py"
+      - "src/lumacryst/analysis/quasi_harmonic.py"
+      - "validation/quasi_harmonic.py"
       - ".github/workflows/lammps-inputs.yml"
   workflow_dispatch:
 
@@ -45,3 +47,5 @@ jobs:
         run: |
           python validation/boundary_search.py | tee "$RUNNER_TEMP/gb.txt"
           ! grep -q "^Skipped" "$RUNNER_TEMP/gb.txt"
+          python validation/quasi_harmonic.py | tee "$RUNNER_TEMP/qh.txt"
+          ! grep -q "^Skipped" "$RUNNER_TEMP/qh.txt"

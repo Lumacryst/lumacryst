@@ -80,6 +80,8 @@ class VaspSettings:
     #: band; KPAR, groups of k-points worked on at once. None leaves VASP's default.
     ncore: int | None = None
     kpar: int | None = None
+    #: Electronic convergence (eV); None takes the task's own. Phonon forces need 1e-8.
+    ediff: float | None = None
 
     def symbol(self, element: str) -> str:
         return self.potcars.get(element) or default_symbol(element, self.preset)
@@ -264,7 +266,7 @@ def build_incar(structure: Structure, s: VaspSettings, potcars: list[PotcarInfo]
         )
     inc.set("PREC", "Accurate", "accurate forces and stresses")
     static_like = task in ("static", "scf", "bands", "dos", "parchg")
-    inc.set("EDIFF", 1e-6 if static_like else 1e-5, "electronic convergence (eV)")
+    inc.set("EDIFF", s.ediff or (1e-6 if static_like else 1e-5), "electronic convergence (eV)")
     inc.set("NELM", 120, "maximum electronic steps")
     inc.set("ALGO", "Normal" if s.functional != "HSE06" else "Damped",
             "Davidson" if s.functional != "HSE06" else "damped, robust for hybrids")  # fmt: skip

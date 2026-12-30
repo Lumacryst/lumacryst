@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import time
 from pathlib import Path
 
-from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -19,56 +17,13 @@ from PySide6.QtWidgets import (
 )
 
 from lumacryst.analysis import boundary_search as bs
-from lumacryst.core.cancel import Cancelled
 from lumacryst.gui.builder_dialogs import _spin
 from lumacryst.gui.dft_post_windows import _FigureWindow
 from lumacryst.gui.surface_tools_windows import _calculators
 from lumacryst.gui.toasts import forward, tell
+from lumacryst.gui.work_job import WorkJob
 
 COLUMNS = ("Energy (J/m²)", "Density [n]", "Atoms", "Candidates")
-
-
-class SearchJob(QThread):
-    """The search in the background: every signal carries the job (as ``PhononJob``)."""
-
-    label = "Boundary Search"
-    seconds = None
-
-    progressed = Signal(object, int, int, str)
-    done = Signal(object, object)
-    failed = Signal(object, str)
-    stopped = Signal(object)
-
-    def __init__(self, plan, calculator: str, keep: int, parent=None):
-        super().__init__(parent)
-        self.plan, self.calculator, self.keep = plan, calculator, keep
-        self.started_at = time.monotonic()
-        self._stop = False
-        self._said = 0.0
-        self.text, self.done_count, self.total = "starting...", 0, plan.shifts
-
-    def stop(self) -> None:
-        self._stop = True
-
-    def _progress(self, done: int, total: int, text: str) -> None:
-        if self._stop:
-            raise Cancelled()
-        now = time.monotonic()
-        if now - self._said < 0.2:  # called at every step of every relaxation
-            return
-        self._said = now
-        self.done_count, self.total, self.text = done, total, text
-        self.progressed.emit(self, done, total, text)
-
-    def run(self) -> None:
-        try:
-            result = bs.search(self.plan, self.calculator, self.keep, progress=self._progress)
-        except Cancelled:
-            self.stopped.emit(self)
-        except Exception as error:  # reported in the window, not raised on a thread
-            self.failed.emit(self, str(error))
-        else:
-            self.done.emit(self, result)
 
 
 class BoundarySearchWindow(_FigureWindow):
@@ -160,7 +115,9 @@ class BoundarySearchWindow(_FigureWindow):
         self.table.setRowCount(0)
         self.figure.clear()
         self.canvas.draw_idle()
-        job = SearchJob(plan, self.calculator.currentData(), int(self.keep.value()), self)
+        key, keep = self.calculator.currentData(), int(self.keep.value())
+        job = WorkJob(self.title, lambda progress: bs.search(plan, key, keep, progress=progress),
+                      self)  # fmt: skip
         job.progressed.connect(self._progressed)
         job.done.connect(self._done)
         job.failed.connect(self._failed)
@@ -191,10 +148,7 @@ class BoundarySearchWindow(_FigureWindow):
             return
         self.progress.setRange(0, max(1, total))
         self.progress.setValue(done)
-        if done >= 3:
-            left = (time.monotonic() - job.started_at) / done * (total - done)
-            text += f", about {left / 60:.0f} min left" if left > 90 else ""
-        self.progress.setFormat(text)
+        self.progress.setFormat(text + job.time_left(done, total))
 
     def _over(self, job) -> bool:
         if job is not self.job:

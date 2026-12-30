@@ -2,7 +2,7 @@
 
 # Every tool
 
-All 281 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
+All 282 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
 
 Tools that cannot be used on what is open are greyed out; their tooltip says what they need. **Ctrl+K** (Find Tool) searches all of them by name.
 
@@ -469,6 +469,7 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 | **Equation of State** | E(V) fits (Birch–Murnaghan, Vinet, ...) and the strained inputs for them |  |
 | **Optical** | Absorption, refractive index, reflectivity and loss from the dielectric function (L01) |  |
 | **Phonons** | Phonon bands, DOS, thermal properties and animated modes by finite displacements with phonopy, from a potential in the app or your DFT runs (K05, E17) |  |
+| **Thermal Expansion** | Volume, thermal expansion, bulk modulus and heat capacity against temperature, from phonons at several volumes: a potential in the app or your DFT runs (R51) |  |
 | **Soft Modes** | Follow an imaginary phonon into the structure it leads to: the double-well energy curve, the distorted structure and its space group (R19) |  |
 | **Superconducting Tc** | Tc from the electron-phonon coupling: McMillan and Allen-Dynes, with μ*, from typed numbers or an α²F table (R09) |  |
 | **Piezoelectric** | e and d tensors from a LEPSILON run, with the ionic and electronic parts apart (K08) |  |
