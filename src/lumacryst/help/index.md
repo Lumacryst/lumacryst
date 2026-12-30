@@ -17,12 +17,16 @@ a figure a journal will accept. This is its user guide.
 
 | | |
 |---|---|
+| ![Nanotube of carbon in BN in MoS2](images/gallery/nanotube_pathtraced.jpg) | ![Ferrite and austenite grains](images/gallery/phases_pathtraced.jpg) |
+| Nanotubes with walls of different materials ([Building](guide/building.md)) | Two-phase polycrystals ([Building](guide/building.md)) |
+| ![Spin cycloid of CeSiI](images/gallery/cycloid_pathtraced.jpg) | ![Path-traced SrTiO3](images/gallery/srtio3_pathtraced.jpg) |
+| Spin cycloids and helices ([Electronic structure](guide/electronic.md)) | Path-traced figures ([Publication rendering](guide/rendering.md)) |
 | ![Phonon bands and DOS](images/gallery/phonons.png) | ![Stacking-fault energy](images/gallery/stacking_faults.png) |
 | Phonon bands, DOS and thermal properties ([Electronic structure](guide/electronic.md)) | Generalised stacking-fault energies ([Surfaces](guide/surfaces.md)) |
 | ![Adatom paths over a step edge](images/gallery/step_paths.png) | ![Adsorption sites on Pt(111)](images/adsorption.png) |
 | Adatom diffusion over a step edge ([Surfaces](guide/surfaces.md)) | Adsorption sites with a live preview ([Surfaces](guide/surfaces.md)) |
-| ![Path-traced SrTiO3](images/gallery/srtio3_pathtraced.jpg) | ![Find Tool](images/gallery/find_tool.png) |
-| Path-traced figures ([Publication rendering](guide/rendering.md)) | Every tool by name with Ctrl+K ([The window](guide/window.md)) |
+| ![Find Tool](images/gallery/find_tool.png) | ![The steps behind a structure](images/pipeline.png) |
+| Every tool by name with Ctrl+K ([The window](guide/window.md)) | Every edit is a step you can change or undo ([Building](guide/building.md)) |
 
 ## Where to start
 
