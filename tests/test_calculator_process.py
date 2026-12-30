@@ -68,6 +68,13 @@ def alive(pid):
     return psutil.pid_exists(pid) and psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
 
 
+def gone(pid, within=15):
+    until = time.monotonic() + within
+    while alive(pid) and time.monotonic() < until:
+        time.sleep(0.1)  # Windows lists a killed process a moment longer
+    return not alive(pid)
+
+
 def test_the_numbers_are_the_potentials_own(remote):
     atoms = copper()
     calc = calculators.make("mace", Structure.from_ase(atoms))
@@ -160,7 +167,7 @@ def test_closing_lets_go_of_a_calculation_that_is_waiting(remote):
     cp.shutdown()
     thread.join(timeout=15)
     assert not thread.is_alive() and said == ["The calculation was ended."]
-    assert not alive(pid)
+    assert gone(pid)
 
 
 def test_the_helper_goes_when_the_program_does(remote):
@@ -172,10 +179,7 @@ def test_the_helper_goes_when_the_program_does(remote):
     )
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
     pid = int(done.stdout.split()[-1])
-    until = time.monotonic() + 15
-    while alive(pid) and time.monotonic() < until:
-        time.sleep(0.1)
-    assert not alive(pid)
+    assert gone(pid)
 
 
 def test_through_the_packaged_launcher(remote, monkeypatch):
