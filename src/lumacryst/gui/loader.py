@@ -123,7 +123,12 @@ def open_in_background(parent, path, opener, title: str = "Opening") -> tuple[ob
 
 
 def is_small(path) -> bool:
-    """True when a file is small enough to read without a progress dialog."""
+    """True when a file is small enough to read without a progress dialog. Never on a
+    network drive, where a few MB can take seconds."""
+    from lumacryst.core.storage import is_remote
+
+    if is_remote(path):
+        return False
     try:
         return Path(path).stat().st_size <= SMALL_FILE
     except OSError:

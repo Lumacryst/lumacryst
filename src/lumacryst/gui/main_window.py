@@ -3026,13 +3026,29 @@ class MainWindow(QMainWindow):
         dlg.deleteLater()
         return result
 
+    def _dump_types(self, path):
+        """The unnamed atom types of a dump; found on a worker on a network drive, since
+        it takes reading the first frame."""
+        from lumacryst.core.storage import is_remote
+        from lumacryst.gui import loader
+        from lumacryst.io import trajectory as tr
+
+        if not is_remote(path):
+            return tr.dump_types(path)
+        types, error = loader.run_in_background(
+            self, lambda _report: tr.dump_types(path), "Opening", f"Reading {Path(path).name}…"
+        )
+        if error is not None:
+            log.warning("could not look for atom types in %s: %s", Path(path).name, error)
+        return types
+
     def ask_dump_species(self, path) -> bool:
         """Elements for the atom types of a LAMMPS dump that names none.
 
         Asked once per file; the answer is remembered. False if the user cancels."""
         from lumacryst.io import trajectory as tr
 
-        types = tr.dump_types(path)
+        types = self._dump_types(path)
         if not types:
             return True
         known = tr.remembered_species(path) or {}
@@ -3126,12 +3142,12 @@ class MainWindow(QMainWindow):
         self.refresh()
 
     def _dislocation_batch(self):
-        from lumacryst.gui.md_extra_windows import family_colour
-        from lumacryst.visual.scene import CylinderBatch
-
         d = self._dislocations
         if d is None or self.data is None or self.document is None:
             return None
+        from lumacryst.gui.md_extra_windows import family_colour
+        from lumacryst.visual.scene import CylinderBatch
+
         if (d["document"] is not self.document or d["frame"] != self.document.frame
                 or d["atoms"] != len(self.data.structure)):  # fmt: skip
             self._dislocations = None  # another structure now: these are not its lines

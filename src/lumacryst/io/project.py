@@ -207,6 +207,11 @@ def is_project(path: str | Path) -> bool:
     if path.suffix.lower() == EXTENSION:
         return True
     try:
+        # its first bytes, before ZipFile goes looking at the far end of the file: on a
+        # network drive that is a wait for every structure opened
+        with open(path, "rb") as f:
+            if f.read(2) != b"PK":
+                return False
         with zipfile.ZipFile(path) as z:
             return "project.json" in z.namelist()
     except (OSError, zipfile.BadZipFile):

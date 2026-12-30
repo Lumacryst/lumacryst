@@ -19,6 +19,11 @@ def _f32(a, shape_tail: tuple[int, ...]) -> np.ndarray:
     return arr
 
 
+#: Most atom labels drawn at once: each is a text object of its own, turned to face
+#: the camera on every frame. 33,696 of them held the window up for minutes.
+LABEL_LIMIT = 1000
+
+
 @dataclass
 class SphereBatch:
     centers: np.ndarray  # (N, 3)

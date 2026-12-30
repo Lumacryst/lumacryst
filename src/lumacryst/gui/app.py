@@ -192,6 +192,7 @@ def _splash(app):
         splash.showMessage(
             f"LumaCryst {lumacryst.__version__}",
             int(Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter),
+            Qt.GlobalColor.white,  # the picture is dark; the default is black
         )
         splash.show()
         _let_it_show(app, splash)
@@ -261,6 +262,7 @@ def _splash_note(splash, app, text: str) -> None:
         splash.showMessage(
             f"LumaCryst {lumacryst.__version__}\n{tr(text)}",
             int(Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter),
+            Qt.GlobalColor.white,  # the picture is dark; the default is black
         )
         app.processEvents()
     except Exception:

@@ -127,12 +127,16 @@ class Autosave:
         """Write one tab; ``token`` (anything comparable, e.g. the pipeline state and
         style) skips the write when the tab has not changed since its last save.
         Returns whether a file was written."""
+        from lumacryst.core.storage import is_remote
         from lumacryst.io import project
 
         if token is not None and self._saved.get(key) == token:
             return False
         folder = self._open()
-        embed = project.embedded_size(state) <= EMBED_LIMIT
+        # A file on a network drive is linked, not copied: reading it again here would
+        # hold up the window a few seconds after every edit.
+        far = any(is_remote(ref) for ref in project.referenced_files(state))
+        embed = not far and project.embedded_size(state) <= EMBED_LIMIT
         file = f"tab-{key}{project.EXTENSION}"
         partial = folder / f"tab-{key}.part{project.EXTENSION}"
         project.save(partial, state, view, embed=embed)
