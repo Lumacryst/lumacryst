@@ -104,11 +104,40 @@ opening, `gap_0.000` and so on; *Read Runs* reads the final energy of each from
 built-in calculator (*Compute Now*, with the atoms held where they are). *Open in the
 View* applies the opening to the structure as an undoable step.
 
+## Finding the best grain boundary
+
+*From version 0.1.3.* Joining two crystals at a plane does not give *the* boundary, only one
+of many. **Surface → Boundary Search** looks for the structure of lowest energy. Open a
+boundary of one element (**Build → Grain Boundary**; fcc, bcc or simple cubic, grains at
+least 10 Å thick), choose a calculator and press *Search*.
+
+It shifts one grain over the other on a grid (*Step of the shifts*), and for each shift
+merges the atoms that come too close at several distances, which leaves different numbers of
+atoms in the boundary. All candidates are relaxed for a few steps, and the best, with the
+best of each atomic density, to the end. The search runs in the background with *Stop*,
+which keeps what was found so far.
+
+The list has each distinct structure with its energy, its **atomic density [n]** (the atoms
+beyond whole lattice planes, as a fraction of a plane) and how many candidates ended there;
+the plot compares them with the boundary joined without a shift. *Open Structure* puts one in
+a new tab, ready for **Surface → Segregation** or VASP inputs; *Write All…* saves them all.
+
+- The structures have two copies of the *same* boundary in a periodic cell, with no surface,
+  so the energy is absolute.
+- The ranking is as good as the calculator. EMT is a rough guide for a few fcc metals; an
+  **EAM potential** (*A model file…*: `.eam.alloy`, `.eam.fs` or `.eam`, as LAMMPS reads
+  them) or a machine-learned one is better. Relax the first few with DFT.
+- With Mishin's copper potential the search gives 0.905 J/m² for Σ5 (310) and 0.951 J/m² for
+  the plain Σ5 (210), as published (Frolov et al., Nat. Commun. 4, 1899, 2013), and 0.022
+  J/m² for the coherent twin.
+- Structures that repeat only over several boundary cells, such as the split kites of that
+  paper, are not found: every try has the cell that is open.
+
 ## Segregation to a grain boundary
 
 *From version 0.1.3.* **Surface → Segregation** asks where a solute goes at a grain
 boundary and what it does there. Open a grain-boundary cell (**Build → Grain Boundary**,
-or a file), relax it first, and type the solute: `Te`, or `Te Cr` to put pairs on
+or a file), find its best structure with **Surface → Boundary Search** or relax it first, and type the solute: `Te`, or `Te Cr` to put pairs on
 neighbouring sites too. *Find the Sites* locates the boundary, lists the sites near it
 that symmetry does not make equal and selects them in the view. *Between the atoms* puts
 the solute in the gaps instead, for hydrogen, boron or carbon.

@@ -4777,6 +4777,18 @@ class MainWindow(QMainWindow):
         """Work of separation and toughness of a cut (R24)."""
         return self._surface_tool_window("cleavage_window", "CleavageWindow")
 
+    def show_boundary_search(self):
+        """The lowest-energy structure of the open grain boundary (R49)."""
+        from lumacryst.gui.boundary_search_window import BoundarySearchWindow
+
+        if getattr(self, "boundary_search_window", None) is None:
+            self.boundary_search_window = BoundarySearchWindow(self)
+        window = self.boundary_search_window
+        window.set_data(self.data)
+        window.show()
+        window.raise_()
+        return window
+
     def show_segregation(self):
         """Solutes at a grain boundary and on the surface it opens into (R61)."""
         from lumacryst.gui.segregation_window import SegregationWindow
@@ -6711,6 +6723,7 @@ class MainWindow(QMainWindow):
         r.bind("surface.boundary_energy", self.show_boundary_energy)
         r.bind("surface.near_surface", self.near_surface_dialog)
         r.bind("surface.cleavage", self.show_cleavage)
+        r.bind("surface.boundary_search", self.show_boundary_search)
         r.bind("surface.segregation", self.show_segregation)
         r.bind("surface.stacking_fault", self.show_stacking_faults)
         r.bind("surface.step_paths", self.show_step_paths)

@@ -1,4 +1,4 @@
-"""Your own MACE and DeePMD models in every calculator list (R03, R58).
+"""Your own MACE and DeePMD models, and EAM files, in every calculator list (R03, R58, I08).
 
 A model trained with Dynamics → ML Potentials can relax, vibrate, run MD and the
 rest like the built-in potentials. Each calculator list gets the model files used
@@ -12,16 +12,18 @@ from PySide6.QtWidgets import QComboBox, QFileDialog, QMessageBox
 from lumacryst.analysis import calculators
 
 CHOOSE = "__choose_model__"
+KINDS = "Models (*.model *.pt *.pth *.pb *.eam *.alloy *.fs);;All files (*)"
 
 
 def offer_models(box: QComboBox) -> QComboBox:
     """Add the remembered model files and "A model file…" to ``box``."""
     for key in calculators.recent_models():
         _add(box, key)
-    box.addItem("A model file (MACE, DeePMD)…", CHOOSE)
+    box.addItem("A model file (MACE, DeePMD, EAM)…", CHOOSE)
     item = box.model().item(box.count() - 1)
     item.setToolTip("A model you trained (Dynamics → ML Potentials): MACE's .model file, or "
-                    "DeePMD-kit's frozen .pth or .pb")  # fmt: skip
+                    "DeePMD-kit's frozen .pth or .pb; or an EAM potential as LAMMPS "
+                    "reads it (.eam.alloy, .eam.fs, .eam)")  # fmt: skip
     box._model_previous = max(0, box.currentIndex())  # type: ignore[attr-defined]
     box.activated.connect(lambda index: _chosen(box, index))
     return box
@@ -31,7 +33,15 @@ def ready(window, path) -> bool:
     """Whether the model file at ``path`` can be used, asking for what is missing: the
     Python of the environment that has DeePMD-kit. Says why not."""
     from lumacryst.analysis import deepmd_calculator as dp
+    from lumacryst.analysis.eam_calculator import is_eam
 
+    if is_eam(path):
+        try:
+            calculators.make(calculators.model_key(path))
+        except calculators.CalculatorError as error:
+            QMessageBox.warning(window, "EAM Potential", str(error))
+            return False
+        return True
     if not dp.is_deepmd(path):
         if calculators.installed(calculators.model_key(path)):
             return True
@@ -72,7 +82,7 @@ def _chosen(box: QComboBox, index: int) -> None:
         return
     path, _ = QFileDialog.getOpenFileName(
         box.window(), "A model file", "",
-        "Models (*.model *.pt *.pth *.pb);;All files (*)",
+        KINDS,
     )  # fmt: skip
     if not path or not ready(box.window(), path):
         box.setCurrentIndex(getattr(box, "_model_previous", 0))

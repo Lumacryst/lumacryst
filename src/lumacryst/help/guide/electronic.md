@@ -137,7 +137,8 @@ the a*c plane, with **k** = (0.278, 0, 0.194) drawn as (2/7, 0, 1/5) in a 7×1×
 
 **Electronic → Quick Relax** pushes a structure downhill with EMT or, if you have
 installed one, a machine-learned potential, including a MACE model you trained
-yourself (*A model file (MACE, DeePMD)…* in the list; see Dynamics → Model Errors). It is for settling a hand-built
+yourself (*A model file (MACE, DeePMD, EAM)…* in the list; see Dynamics → Model Errors),
+or an EAM potential file as LAMMPS reads it. It is for settling a hand-built
 structure before writing inputs, not for energies you would quote.
 Past 500 atoms it uses LBFGS in place of BFGS, which keeps a matrix that grows with
 the square of the atoms and slows to minutes a step.
