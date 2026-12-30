@@ -96,7 +96,7 @@ Source = "https://github.com/Lumacryst/lumacryst"
 Download = "https://github.com/Lumacryst/lumacryst/releases/latest"
 Issues = "https://github.com/Lumacryst/lumacryst/issues"
 Changelog = "https://github.com/Lumacryst/lumacryst/blob/main/CHANGELOG.md"
-Citation = "https://doi.org/10.5281/zenodo.25621069"
+Citation = "https://doi.org/10.5281/zenodo.25779112"
 
 [tool.hatch.version]
 path = "src/lumacryst/__init__.py"
