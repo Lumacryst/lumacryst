@@ -7,6 +7,14 @@ version is 0, a minor bump may change behaviour.
 
 ## [Unreleased]
 
+### Changed
+
+- **Machine-learned potentials run in a process of their own** (I08). Loading PyTorch
+  and MACE held up the window for the first seconds of a relaxation; now the view turns
+  smoothly throughout. The same goes for MD, phonons, vibrations and the searches. The
+  model stays loaded for the next run and gives its memory back after 15 minutes
+  without work, and if it crashes or runs out of memory the window stays open and says so.
+
 ## [0.1.2] — 2026-12-30
 
 ### Added

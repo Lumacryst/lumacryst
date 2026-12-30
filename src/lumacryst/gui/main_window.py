@@ -1063,7 +1063,11 @@ class MainWindow(QMainWindow):
         if record.job._stop:
             self.job_label.setText("Stopping after this step...")
         elif record.force is None:
-            self.job_label.setText("Relaxing: starting...")
+            name = str(getattr(record.job, "settings", {}).get("calculator", "emt"))
+            if name == "emt":
+                self.job_label.setText("Relaxing: starting...")
+            else:
+                self.job_label.setText("Relaxing: loading the potential...")
         else:
             self.job_label.setText(
                 f"Relaxing: step {record.step} of at most {record.total}, "
@@ -3632,6 +3636,11 @@ class MainWindow(QMainWindow):
                     child.close()
         if self._live_render is not None:
             self._live_render.shutdown()
+        if not any(isinstance(w, MainWindow) and w is not self and w.isVisible()
+                   for w in QApplication.topLevelWidgets()):  # fmt: skip
+            from lumacryst.analysis import calculator_process
+
+            calculator_process.shutdown()  # a job that waits for it then ends at once
         for session in list(self._jobs):
             self._drop_job(session)
         for job in self._old_jobs:

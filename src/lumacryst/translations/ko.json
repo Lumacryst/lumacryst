@@ -1158,6 +1158,7 @@
  "Relax each candidate briefly (much slower)": "각 후보를 짧게 이완 (훨씬 느림)",
  "Relax the cell too": "셀도 이완",
  "Relax the cell too (fix box/relax)": "셀도 완화 (fix box/relax)",
+ "Relaxing: loading the potential...": "완화 중: 퍼텐셜을 불러오는 중...",
  "Relaxing: starting...": "완화 중: 시작하는 중...",
  "Remember this key on this computer": "이 컴퓨터에 이 키 기억",
  "Remove": "제거",

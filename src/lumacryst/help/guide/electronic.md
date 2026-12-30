@@ -147,6 +147,9 @@ the structure it has reached. The result is applied as one step that
 **Edit → Undo** takes back; until then that tab cannot be edited, but other tabs
 can. On a computer whose graphics card PyTorch cannot use, a machine-learned
 potential runs on the CPU and the report says so.
+The first run of a session loads the potential, which can take from a few seconds to a
+minute; the window stays smooth meanwhile, because the potential runs in a process of
+its own. It stays loaded for the next run, and is let go after 15 minutes without one.
 **Electronic → Vibrations** computes frequencies by finite differences and the
 thermochemistry from them. From version 0.1.1 it runs in the background: the window shows the progress and a Stop button, the status bar shows it too, and you can go on working.
 

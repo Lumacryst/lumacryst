@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from lumacryst.analysis import calculator_process
 from lumacryst.core import addons
 from lumacryst.gui import theme
 
@@ -197,6 +198,8 @@ class AddonsDialog(QDialog):
 
     def start(self, addon: addons.Addon) -> None:
         """Start the install without asking (the question is ``install_selected``)."""
+        # a loaded library cannot be replaced on Windows: let go of an idle helper's
+        calculator_process.shutdown(only_resting=True)
         self._log = Path(tempfile.mkdtemp(prefix="lumacryst-addon-")) / "pip.log"
         self._shown = 0
         self.output.clear()
@@ -230,6 +233,7 @@ class AddonsDialog(QDialog):
         self._worker = None
         self.stop_button.setEnabled(False)
         addons.activate()
+        calculator_process.shutdown(only_resting=True)  # the next one sees what is new
         self.fill()
         if code == 0 and addons.installed(addon):
             self.status.setText(theme.span(
@@ -260,6 +264,7 @@ class AddonsDialog(QDialog):
             )
             if question.exec() != QMessageBox.StandardButton.Ok:
                 return
+        calculator_process.shutdown(only_resting=True)
         removed, kept = addons.remove(addon)
         text = f"{addon.title} is removed ({len(removed)} packages)."
         if kept:

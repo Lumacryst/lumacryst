@@ -1158,6 +1158,7 @@
  "Relax each candidate briefly (much slower)": "Кратко релаксировать каждого кандидата (гораздо медленнее)",
  "Relax the cell too": "Релаксировать и ячейку",
  "Relax the cell too (fix box/relax)": "Релаксировать и ячейку (fix box/relax)",
+ "Relaxing: loading the potential...": "Релаксация: загрузка потенциала...",
  "Relaxing: starting...": "Релаксация: запуск...",
  "Remember this key on this computer": "Запомнить этот ключ на этом компьютере",
  "Remove": "Убрать",
