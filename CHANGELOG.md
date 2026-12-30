@@ -48,6 +48,12 @@ version is 0, a minor bump may change behaviour.
   model stays loaded for the next run and gives its memory back after 15 minutes
   without work, and if it crashes or runs out of memory the window stays open and says so.
 
+### Fixed
+
+- **A quick double-click on an atom centres the view on a slow computer too** (G01). When
+  both clicks came before the view was drawn again, nothing moved and the atom was
+  deselected.
+
 ## [0.1.2] — 2026-12-30
 
 ### Added
