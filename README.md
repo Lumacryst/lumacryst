@@ -51,6 +51,29 @@ Structures already made this way in 0.1.1 should be built again. A project saved
 
 ## See what it does
 
+<table>
+  <tr>
+    <td width="50%"><img alt="A polycrystal of ferrite and austenite, turning" src="https://raw.githubusercontent.com/Lumacryst/lumacryst/main/docs/gallery/turning.gif"></td>
+    <td width="50%"><img alt="Nanotube: carbon in boron nitride in MoS2" src="https://raw.githubusercontent.com/Lumacryst/lumacryst/main/src/lumacryst/help/images/gallery/nanotube_pathtraced.jpg"></td>
+  </tr>
+  <tr>
+    <td>A <b>two-phase polycrystal</b>: ferrite (blue) and austenite (gold) grains by volume fraction, with the Kurdjumov–Sachs orientation between them. <i>Build → Polycrystal</i></td>
+    <td>A <b>nanotube of three materials</b>: carbon in boron nitride in MoS<sub>2</sub>, each wall chosen to fit the next. <i>Build → Nanotube</i></td>
+  </tr>
+  <tr>
+    <td><img alt="The spin cycloid of CeSiI" src="https://raw.githubusercontent.com/Lumacryst/lumacryst/main/src/lumacryst/help/images/gallery/cycloid_pathtraced.jpg"></td>
+    <td><img alt="Path-traced CO and O on Pt(111)" src="https://raw.githubusercontent.com/Lumacryst/lumacryst/main/docs/gallery/pt111_co.png"></td>
+  </tr>
+  <tr>
+    <td>The <b>spin cycloid</b> of CeSiI on its cerium atoms, from the measured propagation vector, ready as a non-collinear VASP input. <i>Electronic → Spin Spiral</i></td>
+    <td><b>CO and O on Pt(111)</b>, placed on the sites LumaCryst found and path traced. <i>Surface → Adsorption Sites</i></td>
+  </tr>
+</table>
+
+Every picture here was built and drawn by LumaCryst itself.
+
+### In the window
+
 | Grains of a polycrystal | Phonon bands and DOS | Generalised stacking-fault energy |
 | --- | --- | --- |
 | ![Grains](https://raw.githubusercontent.com/Lumacryst/lumacryst/main/src/lumacryst/help/images/gallery/grains.png) | ![Phonons](https://raw.githubusercontent.com/Lumacryst/lumacryst/main/src/lumacryst/help/images/gallery/phonons.png) | ![Stacking faults](https://raw.githubusercontent.com/Lumacryst/lumacryst/main/src/lumacryst/help/images/gallery/stacking_faults.png) |
@@ -66,9 +89,9 @@ Structures already made this way in 0.1.1 should be built again. A project saved
 
 **Render → Path Trace** re-renders the view with [Mitsuba 3](https://www.mitsuba-renderer.org) and a denoiser: soft shadows, glossy, metallic or glass materials, studio or environment lighting, depth of field and transparent backgrounds.
 
-| SrTiO<sub>3</sub>, polyhedra | CO and O on Pt(111) | A gold nanoparticle | C<sub>60</sub> |
-| --- | --- | --- | --- |
-| ![Path-traced SrTiO3](https://raw.githubusercontent.com/Lumacryst/lumacryst/main/src/lumacryst/help/images/gallery/srtio3_pathtraced.jpg) | ![Path-traced Pt(111) with CO and O](https://raw.githubusercontent.com/Lumacryst/lumacryst/main/docs/gallery/pt111_co.png) | ![Path-traced gold nanoparticle](https://raw.githubusercontent.com/Lumacryst/lumacryst/main/src/lumacryst/help/images/gallery/nanoparticle_pathtraced.jpg) | ![Path-traced C60](https://raw.githubusercontent.com/Lumacryst/lumacryst/main/docs/gallery/c60.png) |
+| SrTiO<sub>3</sub>, polyhedra | A gold nanoparticle | C<sub>60</sub> |
+| --- | --- | --- |
+| ![Path-traced SrTiO3](https://raw.githubusercontent.com/Lumacryst/lumacryst/main/src/lumacryst/help/images/gallery/srtio3_pathtraced.jpg) | ![Path-traced gold nanoparticle](https://raw.githubusercontent.com/Lumacryst/lumacryst/main/src/lumacryst/help/images/gallery/nanoparticle_pathtraced.jpg) | ![Path-traced C60](https://raw.githubusercontent.com/Lumacryst/lumacryst/main/docs/gallery/c60.png) |
 
 ## What's inside
 
