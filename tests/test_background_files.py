@@ -23,10 +23,27 @@ def test_a_tracked_loop_reports_each_item_and_only_the_outer_one_counts():
             list(tracked(range(3)))
     # the inner loop repeats where the outer one is, so it can be stopped too
     assert sorted(set(seen)) == [(0, 2, "run a"), (1, 2, "run b"), (2, 2, "")]
-    assert len(seen) == 3 + 2 * 4
+    assert len(seen) == 3 + 2 * 3
     seen.clear()
     list(tracked([1]))
     assert seen == []  # closed again
+
+
+def test_a_stop_as_a_folder_is_finished_counts_that_folder():
+    done, last, stop = [], [], []
+
+    def report(at, *_):
+        last.append(at)
+        if stop:
+            raise Cancelled
+
+    with reporting(report), pytest.raises(Cancelled):
+        for folder in tracked(range(7)):
+            for _file in tracked([0]):
+                done.append(folder)
+                if folder == 2:
+                    stop.append(True)  # pressed while the third is being written
+    assert len(done) == 3 and last[-1] == 3
 
 
 def test_a_stop_inside_an_inner_loop_ends_both():

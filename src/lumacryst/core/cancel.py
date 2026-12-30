@@ -45,10 +45,16 @@ def tracked(items, name=None):
     for k, item in enumerate(items):
         what = name(item) if name is not None else ""
         report(k, len(items), what)
-        _reporter.set(lambda *_ignored, k=k, what=what: report(k, len(items), what))
+
+        def inner(*_ignored, k=k, what=what):
+            report(k, len(items), what)
+
+        inner.nested = True
+        _reporter.set(inner)
         try:
             yield item
         finally:
             _reporter.set(report)
-    if items:
+    # a nested loop leaves this to the outer one, which then counts the item as done
+    if items and not getattr(report, "nested", False):
         report(len(items), len(items), "")
