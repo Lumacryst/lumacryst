@@ -150,6 +150,10 @@ def _drop_thumbnail(path: Path) -> None:
 
 
 def _resolve(path: str | Path) -> Path:
+    from lumacryst.core.storage import is_remote
+
+    if is_remote(path):  # looking at every folder on the way is a wait for each
+        return Path(path).expanduser().absolute()
     try:
         return Path(path).expanduser().resolve()
     except OSError:  # a path on a share that is not answering
@@ -157,6 +161,10 @@ def _resolve(path: str | Path) -> Path:
 
 
 def _exists(path: Path) -> bool:
+    from lumacryst.core.storage import is_remote
+
+    if is_remote(path):  # found out when it is opened, not while the menu is drawn
+        return True
     try:
         return path.exists()
     except OSError:  # a dead mount raises rather than answering False

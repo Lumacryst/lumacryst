@@ -13,6 +13,7 @@ from __future__ import annotations
 from lumacryst.commands.registry import (
     Command,
     CommandRegistry,
+    at_most_atoms,
     needs_cell,
     needs_disorder,
     needs_electronic,
@@ -23,6 +24,7 @@ from lumacryst.commands.registry import (
     needs_trajectory,
     needs_volumetric,
 )
+from lumacryst.visual.scene import LABEL_LIMIT
 
 S = (needs_structure,)
 CELL = (needs_cell,)
@@ -171,7 +173,8 @@ def standard_commands() -> list[Command]:
         C("view.polyhedra", "Polyhedra", "View", "Show", "pentagon",
           "Coordination polyhedra around the cations (Display Options to choose)", S,
           checkable=True, size="small"),
-        C("view.labels", "Labels", "View", "Show", "tag", "Element and number labels", S,
+        C("view.labels", "Labels", "View", "Show", "tag", "Element and number labels",
+          (*S, at_most_atoms(LABEL_LIMIT, "Labels")),
           checkable=True, size="small"),
         C("view.axes", "Axes", "View", "Show", "move-3d", "Axis triad in the corner", S,
           checkable=True, size="small"),

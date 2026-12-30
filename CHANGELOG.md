@@ -37,6 +37,12 @@ version is 0, a minor bump may change behaviour.
   hydrogens that filling in would put back left out. **Replace the open molecule**
   builds into the same tab, and Undo brings the old molecule back. Crystals, slabs
   and chains are refused.
+- **Structures on a network drive open without holding up the window** (A05, A09). A
+  trajectory is read once, on a worker, and a copy is kept on this computer as it goes
+  by: frames then come from the copy, and opening the same file again reads next to
+  nothing over the network. Copies go after 14 days unused, or past 10 GB together.
+  The list of recent files, the crash-recovery copy and the look for unnamed atom types
+  no longer make the window wait for the drive either.
 - **Crisper solids** (G13): crystals, grain boundaries and polycrystals drawn as
   touching spheres are matte and lit from beside the camera, so every atom is one even
   colour with a clean rim instead of carrying its own bright spot. No slower to draw.
@@ -97,6 +103,9 @@ version is 0, a minor bump may change behaviour.
 
 ### Fixed
 
+- **Labels no longer freeze the window on a large structure** (E10): they are for up to
+  1,000 atoms, and the button says so.
+- The text on the start-up picture is white, so it can be read.
 - **The potentiostat's gain no longer climbs past the point where the voltage swings**
   (R44). The gain follows how one error follows the last, and it still counted the
   climb from open circuit to the target, when every error has one sign, after the

@@ -72,9 +72,12 @@ class Prefetcher:
     """
 
     def __init__(self, path, chunk: int, workers: int = WORKERS, queue: int = QUEUE,
-                 reader=None, adaptive: bool = True) -> None:  # fmt: skip
+                 reader=None, adaptive: bool = True, first: int | None = None) -> None:  # fmt: skip
         self.path = os.fspath(path)
         self.chunk = int(chunk)
+        #: Size of the blocks within the first ``chunk`` bytes, when smaller blocks are
+        #: wanted there: what waits for the start of the file then waits less.
+        self.first = min(int(first), self.chunk) if first else self.chunk
         self.workers = max(1, int(workers))
         #: Start with one read at a time and only spread out if the first block comes
         #: back slowly. The first block is wanted anyway, so the measurement is free.
@@ -158,6 +161,10 @@ class Prefetcher:
         self._local = threading.local()
 
     # ------------------------------------------------------------------ reading
+    def _size_at(self, offset: int) -> int:
+        """How long the block beginning at ``offset`` is."""
+        return self.first if offset < self.chunk else self.chunk
+
     def _read(self, offset: int) -> bytes:
         """One whole block, read now, on whichever thread asks.
 
@@ -166,8 +173,9 @@ class Prefetcher:
         a block would silently shrink and the indexer would mistake it for the end.
         """
         out = bytearray()
-        while len(out) < self.chunk:
-            want = self.chunk - len(out)
+        chunk = self._size_at(offset)
+        while len(out) < chunk:
+            want = chunk - len(out)
             at = offset + len(out)
             if at >= self.size:
                 break
@@ -226,7 +234,7 @@ class Prefetcher:
             while len(wanted) < room and at < self.size:
                 if at not in self._pending:
                     wanted.append(at)
-                at += self.chunk
+                at += self._size_at(at)
             for at in wanted:
                 self._pending[at] = self._pool.submit(self._read, at)
 

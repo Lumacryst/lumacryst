@@ -17,6 +17,7 @@ from lumacryst.visual.elements import DEFAULT_SCHEME, covalent_radius, element_c
 from lumacryst.visual.isosurface import IsoSettings, IsosurfaceUnavailable, cached_isosurfaces
 from lumacryst.visual.periodic import periodic_display
 from lumacryst.visual.scene import (
+    LABEL_LIMIT,
     CameraSpec,
     CylinderBatch,
     Legend,
@@ -1061,7 +1062,10 @@ def _decorations(scene: RenderScene, data: DataCollection, style: Style, disp, c
             scene.warnings.append(why)
     if style.show_labels:
         idx, texts = atom_labels(s, disp.atom, disp.kind, style.label_mode)
-        if len(idx):
+        if len(idx) > LABEL_LIMIT:
+            scene.warnings.append(f"Labels are drawn for up to {LABEL_LIMIT:,} atoms at a time; "
+                                  f"{len(idx):,} are shown here.")  # fmt: skip
+        elif len(idx):
             scene.labels.append(LabelBatch(disp.positions[idx], texts,
                                            color=foreground_for(style.background),
                                            size=style.label_size))  # fmt: skip

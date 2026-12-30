@@ -39,6 +39,8 @@ TEXT_FORMATS = ("extxyz", "vasp-xdatcar", "lammps-dump-text")
 
 #: How much of a file the indexers read at a time (bytes).
 INDEX_CHUNK = 8 << 20
+#: ... and at the start of a file on a network drive, where the first frame waits for it.
+FIRST_CHUNK = 1 << 20
 #: Setting: how many reads to keep in flight when indexing a large file (A05, A09).
 #: 1 reads one block at a time, which is right for local storage and ruinous on a
 #: far-away mount; see :mod:`lumacryst.io.prefetch`.
@@ -952,9 +954,14 @@ class TrajectoryReader:
         self._unpacked: Path | None = None  # our decompressed copy, to delete after
         #: The file the offsets are into: the trajectory itself, or a copy of it.
         self.source = self.path
+        #: On a network drive: the copy being written as the index pass goes by.
+        self._spool = None
+        self._remote = False
         if self.format in TEXT_FORMATS:
             if self.path.suffix.lower() in COMPRESSION:
                 self.source = self._decompress()
+            else:
+                self._use_local_copy()
             if background:
                 self._index_in_background()
             else:
@@ -970,6 +977,22 @@ class TrajectoryReader:
             self._frames = read(self.path, index=":", format=self.format)
         if len(self) == 0 and self._done.is_set():
             raise TrajectoryError(f"{self.path.name} contains no frames")
+
+    def _use_local_copy(self) -> None:
+        """A file on a network drive is read once: from the copy an earlier opening
+        left, or from the drive with a copy made on the way."""
+        from lumacryst.core import storage
+        from lumacryst.io import local_copy
+
+        self._remote = storage.is_remote(self.path)
+        if not self._remote:
+            return
+        copy = local_copy.find(self.path)
+        if copy is not None:
+            log.info("%s: opened from its copy on this computer", self.path.name)
+            self.source, self._remote = copy, False
+        else:
+            self._spool = local_copy.Spool.start(self.path)
 
     # -------------------------------------------------------------- decompressing
     def _decompress(self) -> Path:
@@ -1046,6 +1069,9 @@ class TrajectoryReader:
             self._grew.notify_all()
         with self._lock:  # the bytes held from the index pass go with the reader
             self._kept, self._kept_end, self._keeping = [], 0, False
+            spool, self._spool = self._spool, None
+        if spool is not None:
+            spool.drop()
         if self._unpacked is not None:
             with contextlib.suppress(OSError):
                 self._unpacked.unlink()
@@ -1133,6 +1159,10 @@ class TrajectoryReader:
         """Every block of the index pass comes through here, in order."""
         if self.rate is None:
             self.rate = (len(block) / 1e6 / seconds) if seconds > 0 else float("inf")
+        spool = self._spool
+        if spool is not None and not spool.write(offset, block):
+            self._spool = None
+            spool.drop()
         if not self._keeping:
             return
         with self._lock:
@@ -1140,7 +1170,8 @@ class TrajectoryReader:
                 self._keeping = False
                 return
             size = self._size_hint
-            limit = max(KEEP_SMALL if size <= KEEP_SMALL else 0, keep_budget() if self.slow else 0)
+            limit = max(KEEP_SMALL if size <= KEEP_SMALL else 0,
+                        keep_budget() if self.slow and self._spool is None else 0)  # fmt: skip
             if self._kept_end + len(block) > limit:
                 self._keeping = False
                 return
@@ -1150,9 +1181,11 @@ class TrajectoryReader:
     def _kept_bytes(self, start: int, end: int) -> bytes | None:
         """Bytes [start, end) of the file from memory, or None when not all held."""
         with self._lock:
-            if end > self._kept_end or start < 0:
-                return None
+            held = start >= 0 and end <= self._kept_end
             blocks = self._kept
+        if not held:
+            spool = self._spool
+            return spool.read(start, end) if spool is not None else None
         import bisect
 
         first = bisect.bisect_right(blocks, start, key=lambda item: item[0]) - 1
@@ -1174,12 +1207,23 @@ class TrajectoryReader:
                 return True
             if not 0 <= k < len(self._offsets):
                 return False
-            return self._ends[k] <= self._kept_end
+            spool = self._spool
+            return self._ends[k] <= max(self._kept_end, spool.end if spool is not None else 0)
 
     def quick(self, k: int) -> bool:
         """Whether reading frame ``k`` now would be quick: it is in memory, or the
         storage is fast. False means: fetch it off the thread that draws."""
         return self.in_memory(k) or not self.slow
+
+    def _open_source(self):
+        """The file the offsets are into; the original if its copy was cleared away."""
+        try:
+            return open(self.source, "rb")
+        except FileNotFoundError:
+            if self.source == self.path or self._unpacked is not None:
+                raise
+            self.source, self.rate = self.path, None
+            return open(self.source, "rb")
 
     def _publish(self, start: int, end: int) -> None:
         """Make one more frame readable, and wake whoever is waiting for it."""
@@ -1197,6 +1241,7 @@ class TrajectoryReader:
 
         started = time.perf_counter()
         self._scan()
+        self._keep_copy()
         size = self.source.stat().st_size
         spent = time.perf_counter() - started
         log.info(
@@ -1205,6 +1250,18 @@ class TrajectoryReader:
             size / 1e6 / spent if spent else 0.0,
         )  # fmt: skip
 
+    def _keep_copy(self) -> None:
+        """The whole file has been past: from here on it is read from its copy."""
+        spool = self._spool
+        if spool is None:
+            return
+        copy = spool.finish()
+        if copy is not None:
+            self.source, self.rate, self._remote = copy, float("inf"), False
+        self._spool = None
+        if copy is None:
+            spool.drop()
+
     def _scan(self) -> None:
         from lumacryst.io import prefetch
 
@@ -1212,7 +1269,11 @@ class TrajectoryReader:
         size = self.source.stat().st_size
         self._size_hint = size
         use = prefetch.worth_prefetching(size, workers)
-        reader = prefetch.Prefetcher(self.source, INDEX_CHUNK, workers) if use else None
+        if self._remote:  # small blocks at first, so the first frame is not kept waiting
+            use = size > FIRST_CHUNK
+        reader = prefetch.Prefetcher(self.source, INDEX_CHUNK, workers,
+                                     first=FIRST_CHUNK if self._remote else None,
+                                     ) if use else None  # fmt: skip
         try:
             if reader is not None:
                 reader.open()
@@ -1366,7 +1427,7 @@ class TrajectoryReader:
         body = self._kept_bytes(start, end)
         head = self._kept_bytes(*header) if header is not None else b""
         if body is None or head is None:  # not held: back to the storage for it
-            with open(self.source, "rb") as f:
+            with self._open_source() as f:
                 if header is not None and head is None:
                     h0, h1 = header
                     f.seek(h0)

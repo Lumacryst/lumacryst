@@ -157,6 +157,17 @@ def needs_magnetism(ctx: Context) -> str | None:
     )
 
 
+def at_most_atoms(limit: int, what: str) -> Requirement:
+    """For what takes one object an atom and would hold up the window past ``limit``."""
+
+    def req(ctx: Context) -> str | None:
+        if ctx.n_atoms <= limit:
+            return None
+        return f"{what}: up to {limit:,} atoms."
+
+    return req
+
+
 def needs_selection(n: int = 1) -> Requirement:
     def req(ctx: Context) -> str | None:
         if ctx.n_selected >= n:
