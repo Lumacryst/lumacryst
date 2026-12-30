@@ -184,17 +184,16 @@ def write_deformed_inputs(structure: Structure, folder, settings, library=None,
                           route: str = "stress") -> list[Path]:  # fmt: skip
     """VASP inputs: ``reference/`` (the undeformed cell, for its residual stress) and one
     folder per deformation, plus ``deformations.json`` listing the strains."""
+    from lumacryst.core.cancel import tracked
     from lumacryst.io.vasp_inputs import prepare, write_inputs
 
     folder = Path(folder)
     items = deformed_structures(structure, norm_strains, shear_strains, route)
-    written = list(write_inputs(prepare(structure, settings, library), folder / "reference",
-                                library, settings.potcar_set))  # fmt: skip
-    manifest = {"reference": None}
-    for name, strain, s in items:
+    written, manifest, potcars = [], {}, {}
+    for name, strain, s in tracked([("reference", None, structure), *items], lambda item: item[0]):
         written.extend(write_inputs(prepare(s, settings, library), folder / name, library,
-                                    settings.potcar_set))  # fmt: skip
-        manifest[name] = np.round(strain, 10).tolist()
+                                    settings.potcar_set, potcar_cache=potcars))  # fmt: skip
+        manifest[name] = None if strain is None else np.round(strain, 10).tolist()
     folder.mkdir(parents=True, exist_ok=True)
     (folder / MANIFEST).write_text(json.dumps({"strains": manifest, "note": "Green-Lagrange "
                                    "strains relative to reference/; LumaCryst infers them from "

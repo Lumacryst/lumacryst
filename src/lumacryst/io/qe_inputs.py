@@ -22,6 +22,7 @@ import numpy as np
 
 from lumacryst.analysis.dimensionality import classify, vacuum_gaps
 from lumacryst.analysis.magnetic_order import MagneticOrder, moments
+from lumacryst.core.cancel import tracked
 from lumacryst.core.data import DataCollection, Structure
 from lumacryst.io.pseudopotentials import Pseudo, PseudoError, PseudoLibrary, cutoffs
 from lumacryst.io.vasp_inputs import (
@@ -564,7 +565,7 @@ def write_inputs(run: QeRun, folder: str | Path, overrides: dict[str, str] | Non
         (folder / name).write_text(text, encoding="ascii", newline="\n")
     pseudo = folder / "pseudo"
     pseudo.mkdir(exist_ok=True)
-    for p in run.pseudos.values():
+    for p in tracked(run.pseudos.values()):
         if p is not None and copy_pseudos:
             shutil.copy2(p.path, pseudo / p.name)
     script = folder / "run.sh"

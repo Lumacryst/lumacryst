@@ -20,6 +20,8 @@ import warnings
 from dataclasses import dataclass
 from pathlib import Path
 
+from lumacryst.core.cancel import tracked
+
 VASP_FILES = ("vasprun.xml", "vasprun.xml.gz", "OUTCAR", "OUTCAR.gz")
 
 
@@ -113,7 +115,7 @@ def read_folders(parent, names=None) -> tuple[dict[str, RunEnergy], list[str]]:
     ]  # fmt: skip
     found: dict[str, RunEnergy] = {}
     notes: list[str] = []
-    for entry in entries:
+    for entry in tracked(entries, lambda p: p.name):
         try:
             run = final_energy(entry)
         except RunEnergyError as error:

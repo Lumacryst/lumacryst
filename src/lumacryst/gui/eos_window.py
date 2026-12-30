@@ -26,7 +26,9 @@ from PySide6.QtWidgets import (
 )
 
 from lumacryst.analysis.eos import FORMS, EosFit, EosPoint, fit
+from lumacryst.core.cancel import tracked
 from lumacryst.core.data import DataCollection
+from lumacryst.gui.background import run_files
 from lumacryst.gui.plot_toolbar import PlotToolbar
 from lumacryst.io.eos import EosReadError, read_path, write_strained_inputs
 from lumacryst.visual import eos as plots
@@ -143,22 +145,30 @@ class EosWindow(QWidget):
 
     def add_folder(self, folder) -> None:
         """One run, or a folder whose subfolders are runs."""
-        folder = Path(folder)
-        subs = sorted(p for p in folder.iterdir() if p.is_dir())
-        targets = [folder] if not subs or _has_run(folder) else [p for p in subs if _has_run(p)]
-        self.add_paths(targets)
+        self.add_paths([folder], inside=True)
 
     def add_files_dialog(self) -> None:
         paths, _ = QFileDialog.getOpenFileNames(self, "Runs, frames or a table", "", POINT_FILTER)
         self.add_paths(paths)
 
-    def add_paths(self, paths) -> None:
-        errors = []
-        for p in paths:
-            try:
-                self.points.extend(read_path(p))
-            except EosReadError as e:
-                errors.append(str(e))
+    def add_paths(self, paths, inside: bool = False) -> None:
+        """Read the points; with ``inside``, a folder may also hold a folder per run."""
+
+        def read():
+            points, errors = [], []
+            found = [q for p in paths for q in _runs_in(Path(p))] if inside else list(paths)
+            for p in tracked(found, lambda p: Path(p).name):
+                try:
+                    points.extend(read_path(p))
+                except EosReadError as e:
+                    errors.append(str(e))
+            return points, errors
+
+        try:
+            points, errors = run_files(self, "Reading the runs", read)
+        except (ValueError, OSError) as e:
+            points, errors = [], [str(e)]
+        self.points.extend(points)
         self._fill()
         self.refit()
         if errors:
@@ -227,12 +237,13 @@ class EosWindow(QWidget):
         if self.data is None or self.data.structure is None:
             self.summary.setText("Open or build the crystal first.")
             return []
+        structure = self.data.structure
+        settings = VaspSettings(task=self.task.currentData())
+        points, span = self.n_points.value(), self.span.value() / 100
         try:
-            written = write_strained_inputs(self.data.structure, folder,
-                                            VaspSettings(task=self.task.currentData()),
-                                            pot.configured_library(), self.n_points.value(),
-                                            self.span.value() / 100)  # fmt: skip
-        except ValueError as e:
+            written = run_files(self, "Writing the inputs", lambda: write_strained_inputs(
+                structure, folder, settings, pot.configured_library(), points, span))  # fmt: skip
+        except (ValueError, OSError) as e:
             self.summary.setText(str(e))
             return []
         self.summary.setText(f"Wrote {len(written)} folders in {Path(folder).name}. Run them, "
@@ -256,6 +267,11 @@ class EosWindow(QWidget):
 
     def export_csv(self, path) -> Path | None:
         return None if self.result is None else plots.export_csv(self.result, path)
+
+
+def _runs_in(folder: Path) -> list[Path]:
+    subs = sorted(p for p in folder.iterdir() if p.is_dir())
+    return [folder] if not subs or _has_run(folder) else [p for p in subs if _has_run(p)]
 
 
 def _has_run(folder: Path) -> bool:

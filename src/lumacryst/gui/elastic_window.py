@@ -26,7 +26,9 @@ from PySide6.QtWidgets import (
 )
 
 from lumacryst.analysis.elastic import ElasticResult, fit
+from lumacryst.core.cancel import tracked
 from lumacryst.core.data import DataCollection
+from lumacryst.gui.background import run_files
 from lumacryst.gui.plot_toolbar import PlotToolbar
 from lumacryst.io.elastic import (
     ElasticReadError,
@@ -156,21 +158,32 @@ class ElasticWindow(QWidget):
             self.add_folder(folder)
 
     def add_folder(self, folder) -> None:
-        folder = Path(folder)
-        subs = run_folders(folder) if folder.is_dir() else []
-        self.add_paths(subs if subs else [folder])
+        self.add_paths([folder], inside=True)
 
     def add_files_dialog(self) -> None:
         paths, _ = QFileDialog.getOpenFileNames(self, "Runs or frames", "", RUN_FILTER)
         self.add_paths(paths)
 
-    def add_paths(self, paths) -> None:
-        errors = []
-        for p in paths:
-            try:
-                self.runs.extend(read_run(p))
-            except ElasticReadError as e:
-                errors.append(str(e))
+    def add_paths(self, paths, inside: bool = False) -> None:
+        """Read the runs; with ``inside``, a folder may also hold a folder per run."""
+
+        def read():
+            runs, errors, found = [], [], list(paths)
+            if inside:
+                found = [q for p in map(Path, paths)
+                         for q in ((run_folders(p) if p.is_dir() else []) or [p])]  # fmt: skip
+            for p in tracked(found, lambda p: Path(p).name):
+                try:
+                    runs.extend(read_run(p))
+                except ElasticReadError as e:
+                    errors.append(str(e))
+            return runs, errors
+
+        try:
+            runs, errors = run_files(self, "Reading the runs", read)
+        except (ValueError, OSError) as e:
+            runs, errors = [], [str(e)]
+        self.runs.extend(runs)
         self._fill()
         self.refit()
         if errors:
@@ -262,12 +275,13 @@ class ElasticWindow(QWidget):
             return []
         e = self.strain.value() / 100
         strains = (-e, -e / 2, e / 2, e)
+        reference, route = self.reference, self.route.currentData()
+        settings = VaspSettings(task=self.task.currentData())
         try:
-            written = write_deformed_inputs(self.reference, folder,
-                                            VaspSettings(task=self.task.currentData()),
-                                            pot.configured_library(), strains, strains,
-                                            route=self.route.currentData())  # fmt: skip
-        except ValueError as err:
+            written = run_files(self, "Writing the inputs", lambda: write_deformed_inputs(
+                reference, folder, settings, pot.configured_library(), strains, strains,
+                route=route))  # fmt: skip
+        except (ValueError, OSError) as err:
             self.summary.setPlainText(str(err))
             return []
         self.summary.setPlainText(

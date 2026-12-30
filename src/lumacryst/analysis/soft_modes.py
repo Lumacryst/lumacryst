@@ -30,6 +30,8 @@ from pathlib import Path
 
 import numpy as np
 
+from lumacryst.core.cancel import tracked
+
 # 1/2 * m[amu] * (2 pi f[THz])^2 * u[Å]^2 in eV, per amu THz^2 Å^2
 EV_PER_AMU_THZ2_A2 = 1.66053906660e-27 * (2 * np.pi * 1e12) ** 2 * 1e-20 / 1.602176634e-19
 IMAGINARY = -0.05  # THz: softer than this counts as imaginary
@@ -329,7 +331,7 @@ def write_inputs(shape: Pattern, folder, amplitudes=None) -> list[Path]:
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     rows, written = ["folder,Q_angstrom"], []
-    for x in q:
+    for x in tracked(q, lambda x: f"Q{x:+.3f}"):
         name = f"Q{x:+.3f}"
         (folder / name).mkdir(exist_ok=True)
         write(folder / name / "POSCAR", shape.at(x), format="vasp", direct=True)

@@ -92,6 +92,12 @@ Mount the remote folder as you normally do and open files from it. If reading is
 slow, `lumacryst benchmark-read FILE` measures your storage and says which settings
 read fastest, or whether the link itself is the limit.
 
+Windows that write or read a folder per run (equations of state, elastic constants,
+phonons, gamma surfaces, VASP inputs for several structures and the like) do it in the
+background. If it takes more than a moment, a box says which folder it is at, and
+**Stop** ends the work after that folder; the folders already written are kept. The other
+windows stay usable meanwhile. The POTCAR library is read once for the whole set.
+
 A trajectory (extended XYZ, LAMMPS dump, XDATCAR) opened from a network drive is copied
 to this computer while it is being read. Turning the view and stepping through frames
 then no longer depend on the drive, and the same file opens quickly the next time,

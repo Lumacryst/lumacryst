@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from lumacryst.gui import theme
+from lumacryst.gui.background import run_files
 
 RUN_FILES = ("OUTCAR", "OUTCAR.gz", "vasprun.xml", "vasprun.xml.gz")
 
@@ -109,9 +110,9 @@ class ExchangeWindow(QWidget):
             self.summary.setPlainText("Add the runs: at least two magnetic arrangements.")
             return None
         try:
-            self.result = exchange.fit(exchange.read_runs(paths), self.shells.value(),
-                                       self.spin.value())  # fmt: skip
-        except exchange.ExchangeError as e:
+            runs = run_files(self, "Reading the runs", lambda: exchange.read_runs(paths))
+            self.result = exchange.fit(runs, self.shells.value(), self.spin.value())
+        except (ValueError, OSError) as e:
             self.summary.setPlainText(str(e))
             return None
         self.summary.setPlainText(self.result.summary())

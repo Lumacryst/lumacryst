@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 from lumacryst.analysis import calculators
 from lumacryst.analysis import phonons as ph
 from lumacryst.gui import theme
+from lumacryst.gui.background import run_files
 from lumacryst.gui.toasts import forward, tell
 
 
@@ -297,7 +298,13 @@ class PhononWindow(QWidget):
         folder = folder or QFileDialog.getExistingDirectory(self, "Folder for the Displaced Cells")
         if not folder:
             return None
-        paths = ph.write_displacements(self.setup, folder)
+        setup = self.setup
+        try:
+            paths = run_files(self, "Writing the displaced cells",
+                              lambda: ph.write_displacements(setup, folder))  # fmt: skip
+        except (ValueError, OSError) as e:
+            self._fail(e)
+            return None
         self.summary.setText(f"{len(paths)} displaced supercells written to disp-001 … in "
                              f"{Path(folder).name}, with phonopy_disp.yaml. Run each with the "
                              "same settings (a static run, tight EDIFF), then Read Forces "
@@ -309,10 +316,10 @@ class PhononWindow(QWidget):
         if not folder:
             return None
         try:
-            self.setup = self.setup or self._setup()
-            forces = ph.forces_from_folder(self.setup, folder)
-            self.result = ph.compute(self.setup, forces)
-        except ph.PhononError as e:
+            self.setup = setup = self.setup or self._setup()
+            self.result = run_files(self, "Reading the runs", lambda: ph.compute(
+                setup, ph.forces_from_folder(setup, folder)))  # fmt: skip
+        except (ValueError, OSError) as e:
             self._fail(e)
             return None
         self._show("forces from the runs in " + Path(folder).name)
@@ -377,8 +384,10 @@ class PhononWindow(QWidget):
         if not folder:
             return None
         try:
-            paths = ph.write_modes(self.result, folder, amplitude=self.mode_amplitude.value())
-        except (ph.PhononError, OSError) as e:
+            result, amplitude = self.result, self.mode_amplitude.value()
+            paths = run_files(self, "Writing the modes", lambda: ph.write_modes(
+                result, folder, amplitude=amplitude))  # fmt: skip
+        except (ValueError, OSError) as e:
             self._fail(e)
             return None
         self.summary.setText(

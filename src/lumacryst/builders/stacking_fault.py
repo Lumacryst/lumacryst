@@ -27,6 +27,7 @@ from pathlib import Path
 import numpy as np
 
 from lumacryst.builders.cleave import EV_A2_TO_J_M2
+from lumacryst.core.cancel import tracked
 
 
 class FaultError(ValueError):
@@ -215,7 +216,7 @@ def write_inputs(atoms, displacements, folder, fmt: str = "vasp") -> FaultInputs
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     names, rows = [], ["name,u,v"]
-    for u, v in displacements:
+    for u, v in tracked(displacements, lambda uv: name(*uv)):
         label = name(u, v)
         structure = faulted(atoms, u, v)
         if fmt == "vasp":
@@ -325,7 +326,7 @@ def from_runs(folder) -> tuple[GammaSurface, list[str]]:
     uv, names = read_inputs(folder)
     keep, energies, notes = [], [], []
     area = None
-    for (u, v), label in zip(uv, names, strict=True):
+    for (u, v), label in tracked(list(zip(uv, names, strict=True)), lambda item: item[1]):
         candidates = [Path(folder) / label, *sorted(Path(folder).glob(f"{label}.*"))]
         problem = f"{label}: not run yet"
         for path in candidates:

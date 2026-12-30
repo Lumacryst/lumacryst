@@ -30,6 +30,7 @@ from lumacryst.analysis.magnetic_order import MagneticOrder, enumerate_orders
 from lumacryst.core import settings as user_settings
 from lumacryst.core.data import DataCollection
 from lumacryst.gui import theme
+from lumacryst.gui.background import run_files
 from lumacryst.io import potcar as pot
 from lumacryst.io.vasp_inputs import (
     FUNCTIONALS,
@@ -425,10 +426,11 @@ class VaspInputsWindow(QWidget):
         if not self.files:
             return []
         override = self.incar_view.toPlainText() if self._incar_edited else None
+        files, library, potcar_set = self.files, self.library, self.settings().potcar_set
         try:
-            written = write_inputs(self.files, folder, self.library,
-                                   self.settings().potcar_set, override)  # fmt: skip
-        except (OSError, pot.PotcarError) as e:
+            written = run_files(self, "Writing the inputs", lambda: write_inputs(
+                files, folder, library, potcar_set, override))  # fmt: skip
+        except (OSError, ValueError, pot.PotcarError) as e:
             QMessageBox.warning(self, "Could not write", str(e))
             return []
         self.status.setText("Written to " + ", ".join(str(p) for p in written))

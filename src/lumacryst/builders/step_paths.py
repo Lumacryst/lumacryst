@@ -30,6 +30,8 @@ from pathlib import Path
 
 import numpy as np
 
+from lumacryst.core.cancel import tracked
+
 PATHS = ("terrace_hop", "descent_hop", "descent_exchange")
 LABELS = {
     "terrace_hop": "hop on the terrace",
@@ -266,10 +268,10 @@ def write_paths(paths: StepPaths, folder, fixed_below: float | None = None) -> l
 
     folder = Path(folder)
     written = []
-    for name, chain in paths.images.items():
+    for name, chain in tracked(paths.images.items(), lambda item: LABELS[item[0]]):
         where = folder / name
         where.mkdir(parents=True, exist_ok=True)
-        for k, image in enumerate(chain):
+        for k, image in tracked(enumerate(chain)):
             image = image.copy()
             if fixed_below is not None:
                 normal = np.cross(image.cell[0], image.cell[1])
@@ -326,12 +328,13 @@ def read_runs(folder) -> Barriers:
 
     profiles: dict[str, list[float]] = {}
     notes = []
-    for name in PATHS:
+    for name in tracked(PATHS, LABELS.get):
         where = Path(folder) / name
         if not where.is_dir():
             continue
         energies = []
-        for image in sorted(p for p in where.iterdir() if p.is_dir() and p.name.isdigit()):
+        images = sorted(p for p in where.iterdir() if p.is_dir() and p.name.isdigit())
+        for image in tracked(images):
             try:
                 energies.append(final_energy(image).energy)
             except RunEnergyError as error:
