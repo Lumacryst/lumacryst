@@ -30,8 +30,22 @@ isolated atom       each element alone in a 15 Å box (config_type ``IsolatedAto
 
 Optional families, off by default: **substitution** (swap a share of one element for
 another, at the shares given), **random alloy** (see below), **grain boundary** (the
-Σ5 (310) tilt boundary of a cubic crystal, which is large), and **md** (snapshots of
-a short run with a built-in calculator at the temperatures given).
+Σ5 (310) tilt boundary of a cubic crystal, which is large), **stacking fault** (see
+below), and **md** (snapshots of a short run with a built-in calculator at the
+temperatures given).
+
+**Stacking faults** (R60, for potentials meant for dislocations). How far a dislocation
+splits, how it cross-slips and whether the crystal twins are set by the energy of one
+close-packed plane shifted over the next, which none of the other families contains.
+For fcc: the intrinsic and extrinsic faults and a pair of twin boundaries (for hcp I1,
+I2 and E), each as made and rattled twice, and seven frames along the slide of one half
+of the crystal over the other from the perfect crystal to the intrinsic fault, the
+generalised stacking-fault path with the unstable fault at its top, each as made and
+rattled once. The frames as made are one atom to a plane (12 planes); the rattled ones
+are repeated 2 × 2 in the plane so their atoms move independently (3 % of the
+nearest-neighbour distance). With random alloys on, the same faults are also made at
+``alloy_surface_cells`` compositions, taken in turn (``alloy stacking fault``), because
+in a concentrated alloy the fault energy varies from place to place.
 
 **Random alloys** (for high-entropy and other concentrated alloys). A potential for a
 composition range is not trained on every composition in it: it learns local
@@ -78,7 +92,7 @@ import numpy as np
 
 FAMILIES = ("equilibrium", "volume", "shear", "rattle", "strain+rattle", "vacancy",
             "surface", "isolated", "substitution", "random alloy", "grain boundary",
-            "md")  # fmt: skip
+            "stacking fault", "md")  # fmt: skip
 DEFAULT_FAMILIES = ("equilibrium", "volume", "shear", "rattle", "strain+rattle", "vacancy",
                     "surface", "isolated")  # fmt: skip
 
@@ -313,6 +327,8 @@ def generate(crystal, recipe: Recipe | None = None) -> TrainingSet:
                     composition=_label(symbols))  # fmt: skip
     if "grain boundary" in fams:
         _grain_boundary(crystal, add, notes)
+    if "stacking fault" in fams:
+        _stacking_faults(crystal, recipe, alloys, rng, add, notes)
     if "md" in fams:
         _md_frames(cell, recipe, rng, add, notes)
     if "isolated" in fams:
@@ -557,6 +573,42 @@ def _grain_boundary(crystal, add, notes) -> None:
     atoms = built[0] if isinstance(built, tuple) else built
     atoms = atoms.to_ase() if hasattr(atoms, "to_ase") else atoms
     add(atoms, "grain boundary", sigma="5")
+
+
+#: How far along the slide each frame of the stacking-fault path is, in Shockley partials.
+SLIDES = tuple(k / 8 for k in range(1, 8))
+FAULT_PLANES = 12
+
+
+def _stacking_faults(crystal, recipe: Recipe, alloys, rng, add, notes) -> None:
+    from lumacryst.builders.planar_fault import FCC_KINDS, HCP_KINDS, insert_fault, slide_path
+    from lumacryst.builders.stacking_fault import FaultError
+
+    try:
+        path, end = slide_path(crystal, SLIDES, FAULT_PLANES)
+        kinds = [k for k in FCC_KINDS if k != "hcp"] if end == "intrinsic" else HCP_KINDS
+        faults = [(kind, insert_fault(crystal, kind, layers=FAULT_PLANES)[0]) for kind in kinds]
+    except FaultError as error:
+        notes.append(f"stacking fault: left out; {error}")
+        return
+    slides = [(f"slide {fraction:.3f}", atoms)
+              for fraction, atoms in zip(SLIDES, path, strict=True)]  # fmt: skip
+    sigma = 0.03 * _nn(crystal.repeat(2))
+    for items, copies in ((faults, 2), (slides, 1)):
+        for label, atoms in items:
+            add(atoms, "stacking fault", fault=label)
+            for _ in range(copies):
+                add(_rattled(atoms.repeat((2, 2, 1)), sigma, rng), "stacking fault", fault=label)
+    shapes = [*faults, slides[len(slides) // 2]]
+    for k, composition in enumerate(_spread(alloys, recipe.alloy_surface_cells)):
+        label, atoms = shapes[k % len(shapes)]
+        atoms = atoms.repeat((2, 2, 1))
+        shares = _fractions(composition[0])
+        fractions = np.array([shares.get(e, 0.0) for e, _lo, _hi in recipe.alloy])
+        symbols = _draw(atoms, recipe, fractions, rng)
+        made = _decorated(atoms, symbols)
+        add(_rattled(made, 0.03 * _nn(made), rng), "alloy stacking fault", fault=label,
+            composition=_label(symbols))  # fmt: skip
 
 
 def _md_frames(cell, recipe: Recipe, rng, add, notes) -> None:

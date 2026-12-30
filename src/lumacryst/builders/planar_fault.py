@@ -245,3 +245,36 @@ def insert_fault(crystal, kind: str = "intrinsic", layers: int = 12, hcp_layers:
         notes.append(f"{n - keep} plane(s) left out so that the cell is periodic")
     report = StackingReport(kind, lattice, stacking, keep, faults, area, slab, notes)
     return atoms, report
+
+
+def slide_path(crystal, fractions, layers: int = 12) -> tuple[list, str]:
+    """Frames of one half of the crystal sliding over the other to a stacking fault (R60).
+
+    The slide is the Shockley partial, the shortest in-plane vector that takes a
+    close-packed plane from its site to the third one: 0 of it is the perfect crystal
+    and 1 the fault a dislocation leaves behind, the intrinsic one in fcc and I2 in hcp.
+    Between them lies the generalised stacking-fault path, whose top is the unstable
+    fault. The cell's c vector goes along, so each frame holds that one shifted plane and
+    nothing at its edge. Returns (frames, the kind of fault at 1)."""
+    lattice, plane = _lattice_of(crystal)
+    perfect = fault_cell(crystal, plane, max(int(layers), 6))
+    cell = perfect.cell.array
+    groups = _layers(perfect, cell[2, 2] / len(perfect))
+    at = len(groups) // 2 - 1
+    first, second = (perfect.positions[groups[k][0], :2] for k in (at, at + 1))
+    # the plane above the cut goes on in the same direction it already stepped: A to B,
+    # then B to C, never back over A
+    images = [second - first + i * cell[0, :2] + j * cell[1, :2]
+              for i in range(-2, 3) for j in range(-2, 3)]  # fmt: skip
+    partial = np.append(min(images, key=np.linalg.norm), 0.0)
+    above = np.concatenate(groups[at + 1 :])
+    frames = []
+    for fraction in fractions:
+        atoms = perfect.copy()
+        atoms.positions[above] += float(fraction) * partial
+        tilted = cell.copy()
+        tilted[2] += float(fraction) * partial
+        atoms.set_cell(tilted, scale_atoms=False)
+        atoms.wrap()
+        frames.append(atoms)
+    return frames, "intrinsic" if lattice == "fcc" else "I2"

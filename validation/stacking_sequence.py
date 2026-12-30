@@ -15,7 +15,12 @@ Checked against things known without the builder:
 * **no atom moves closer** than the bulk nearest-neighbour distance;
 * **the hcp fault energies** in EMT come out 1 : 2 : 3 for I1 : I2 : E (to 1e-5), as they must
   when the energy counts fcc-like planes (EMT's cutoff reaches the third shell only,
-  the first one that tells fcc from hcp).
+  the first one that tells fcc from hcp);
+* **the slide of R60's training frames**: in every frame, each plane follows the one
+  below by the crystal's own step except one, which is off by that fraction of a/√6 <112>;
+  the energy along it equals the R33 gamma line's to 1e-9 J/m² (another construction);
+  its ends are the perfect crystal and the inserted intrinsic fault (I2 in hcp); and the
+  classifier finds no fault but that one.
 
 Run: python validation/stacking_sequence.py   (exit status 1 on failure)
 """
@@ -126,7 +131,82 @@ def hcp() -> None:
     print()
 
 
+def steps_between(atoms) -> np.ndarray:
+    """The sideways step from each plane to the next, the last one to the periodic image
+    of the first, each the shortest there is (Å); one atom to a plane."""
+    order = np.argsort(np.round(atoms.positions[:, 2], 4), kind="stable")
+    r = atoms.positions[order]
+    r = np.vstack([r, r[0] + atoms.cell[2]])
+    d = np.diff(r, axis=0)[:, :2]
+    a, b = atoms.cell[0][:2], atoms.cell[1][:2]
+    images = np.array([i * a + j * b for i in range(-3, 4) for j in range(-3, 4)])
+    every = d[:, None, :] + images[None]
+    best = np.argmin(np.linalg.norm(every, axis=2), axis=1)
+    return every[np.arange(len(d)), best]
+
+
+def slide() -> None:
+    print("The slide of the training set's stacking-fault frames (R60)")
+    print("-" * 100)
+    from lumacryst.builders.planar_fault import slide_path
+
+    fractions = np.linspace(0, 1, 9)
+    crystal = bulk("Cu", "fcc", a=3.61)
+    frames, kind = slide_path(crystal, fractions)
+    partial = 3.61 / np.sqrt(6)
+    off, odd = [], []
+    for fraction, atoms in zip(fractions, frames, strict=True):
+        d = steps_between(atoms)
+        own = d[0]  # far from the cut: the crystal's own step
+        a, b = atoms.cell[0][:2], atoms.cell[1][:2]
+        images = np.array([i * a + j * b for i in range(-2, 3) for j in range(-2, 3)])
+        miss = np.linalg.norm((d - own)[:, None, :] + images[None], axis=2).min(axis=1)
+        odd.append(int((miss > 1e-6).sum()))
+        off.append(abs(miss.max() - fraction * partial))
+    check("planes out of step in each frame", str(odd), "0, then 1 in each",
+          odd == [0] + [1] * 8)  # fmt: skip
+    check("the step it is out by, against the fraction", f"{max(off):.1e} Å", "< 1e-9 Å",
+          max(off) < 1e-9)  # fmt: skip
+    cell = sf.fault_cell(crystal, (1, 1, 1), 12)
+    points = sf.line(cell.cell[0] + cell.cell[1], cell.cell, 25)  # a√6/2 long: 3 partials
+    area = float(np.linalg.norm(np.cross(cell.cell[0], cell.cell[1])))
+    line = sf.gamma_surface(points, [energy(sf.faulted(cell, u, v)) for u, v in points], area)
+    gamma = np.array([energy(f) - energy(frames[0]) for f in frames]) / area * EV_A2_TO_J_M2
+    # the partial leads to the fault from one end of the gamma line or the other
+    ways = [np.abs(gamma - g[:9]).max() for g in (line.gamma, line.gamma[::-1])]
+    check("energy along the slide vs the gamma line", f"{min(ways):.1e} J/m²", "< 1e-9",
+          min(ways) < 1e-9)  # fmt: skip
+    top = int(np.argmax(gamma))
+    check("the unstable fault, the highest frame", f"{gamma[top]:.4f} J/m² at {fractions[top]}",
+          "between the ends", 0 < top < 8)  # fmt: skip
+    for name, lattice, end in (("fcc", crystal, "intrinsic"),
+                               ("hcp", bulk("Cu", "hcp", a=2.553, c=2.553 * np.sqrt(8 / 3)),
+                                "I2")):  # fmt: skip
+        frames, kind = slide_path(lattice, (0.0, 1.0))
+        fault, _ = insert_fault(lattice, end, layers=12)
+        e0 = energy(lattice) / len(lattice)
+        start = energy(frames[0]) - len(frames[0]) * e0
+        there = energy(frames[1]) - len(frames[1]) * e0
+        asked = energy(fault) - len(fault) * e0
+        check(
+            f"{name}: the start is the perfect crystal", f"{start:.1e} eV", "0", abs(start) < 1e-9
+        )
+        check(f"{name}: the end is the {end} fault", f"{there - asked:.1e} eV", "0",
+              kind == end and abs(there - asked) < 1e-9)  # fmt: skip
+        big = frames[1].repeat((3, 3, 1))
+        if name == "fcc":
+            counts = identify(big, "fcc_faults").counts
+            found = {k: counts.get(k, 0) // 9 for k in (pf.ISF, pf.ESF, pf.TWIN, pf.MULTI)}
+            check("fcc: the classifier's faults at the end", str(found[pf.ISF]) + " ISF planes",
+                  "2, no other", list(found.values()) == [2, 0, 0, 0])  # fmt: skip
+        else:
+            planes = identify(big, "ptm").counts.get("fcc", 0) / 9
+            check("hcp: fcc-like planes at the end", f"{planes:g}", "2", planes == 2)
+    print()
+
+
 if __name__ == "__main__":
+    slide()
     fcc()
     gamma_line()
     hcp()

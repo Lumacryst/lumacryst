@@ -219,6 +219,14 @@ Four more families can be ticked:
   environments the range holds. 60 to 100 compositions are enough for four
   elements; more cost DFT time without adding new environments;
 - *grain boundary*: the Σ5 (310) boundary, cubic crystals only;
+- *stacking fault*: for a potential meant for dislocations or twinning, in an fcc or hcp
+  crystal of one element. The energy of one close-packed plane shifted over the next sets
+  how far a dislocation splits and whether it cross-slips, and no other family contains
+  it. The set gets the intrinsic and extrinsic faults and a twin (I1, I2 and E in hcp),
+  and seven frames of one half of the crystal sliding over the other, with the unstable
+  fault near the middle; each as made (12 atoms) and rattled (48 atoms), 23 structures in
+  all. With *random alloy* ticked, the faults are also made at some of the compositions
+  (`alloy stacking fault`), as many as set for alloy surfaces;
 - *md*: snapshots of a short run at the temperatures you type, with a built-in
   calculator.
 

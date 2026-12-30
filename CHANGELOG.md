@@ -13,6 +13,10 @@ version is 0, a minor bump may change behaviour.
   the atoms an expression names, as a veil: impurities, clusters and boundary atoms show
   through however thick the crystal is. Also **Fade These** in Select by Expression.
   Clicks go through faded atoms. Works in saved pictures and in path tracing.
+- **Stacking faults in training sets** (R60). A family for potentials meant for
+  dislocations and twinning: the intrinsic and extrinsic faults, a twin, and seven frames
+  of one {111} half sliding over the other, as made and rattled; I1, I2 and E for hcp;
+  also at random-alloy compositions. Unticked by default.
 
 ### Changed
 
@@ -22,9 +26,6 @@ version is 0, a minor bump may change behaviour.
   grids, constant-potential series and the potentiostat work in the background, say which
   folder they are at and have a **Stop** button. The POTCAR library is read once per set
   instead of once per folder, which is most of the wait on a network drive.
-
-### Changed
-
 - **Machine-learned potentials run in a process of their own** (I08). Loading PyTorch
   and MACE held up the window for the first seconds of a relaxation; now the view turns
   smoothly throughout. The same goes for MD, phonons, vibrations and the searches. The

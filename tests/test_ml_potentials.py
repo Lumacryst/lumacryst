@@ -602,3 +602,55 @@ def test_collect_from_the_command_line(default_set, tmp_path, capsys):
     empty = tmp_path / "empty"
     empty.mkdir()
     assert main(["collect", str(empty)]) == 2
+
+
+def test_the_stacking_fault_family_for_dislocations():
+    """R60: faults, a twin and the slide between them, as made and rattled."""
+    from lumacryst.analysis import planar_faults as pf
+    from lumacryst.analysis.structure_id import identify
+
+    nickel = bulk("Ni", "fcc", a=3.52, cubic=True)
+    assert "stacking fault" not in ts.DEFAULT_FAMILIES
+    t = ts.generate(nickel, ts.Recipe(families=("stacking fault",)))
+    assert t.counts() == {"stacking fault": 23} and not t.notes
+    named: dict[str, list] = {}
+    for f in t.frames:
+        named.setdefault(f.info["fault"], []).append(f)
+    assert len(named) == 3 + 7
+    assert [len(named[k]) for k in ("intrinsic", "extrinsic", "twin", "slide 0.500")] == [3] * 3 + [
+        2
+    ]
+    # the frames as made hold the fault they are named after
+    for kind, fault, planes in (("intrinsic", pf.ISF, 2), ("extrinsic", pf.ESF, 2),
+                                ("twin", pf.TWIN, 2)):  # fmt: skip
+        found = identify(named[kind][0].repeat((3, 3, 1)), "fcc_faults").counts
+        assert found.get(fault, 0) == 9 * planes, (kind, found)
+    # nothing is pushed together on the way, and the volume per atom stays
+    for f in t.frames:
+        d = f.repeat((3, 3, 1)).get_all_distances(mic=True)
+        np.fill_diagonal(d, 9.0)
+        assert d.min() > 0.85 * 3.52 / np.sqrt(2)
+        assert f.get_volume() / len(f) == pytest.approx(3.52**3 / 4)
+
+
+def test_stacking_faults_in_alloys_hcp_and_where_there_are_none():
+    nickel = bulk("Ni", "fcc", a=3.52, cubic=True)
+    ranges = ts.parse_alloy("Ni 30-60 Co 20-40 Cr 20-40")
+    recipe = ts.Recipe(families=("random alloy", "stacking fault"), alloy=ranges, alloy_cells=6,
+                       alloy_surface_cells=5, unaries=False)  # fmt: skip
+    t = ts.generate(nickel, recipe)
+    alloy = [f for f in t.frames if f.info["config_type"] == "alloy stacking fault"]
+    assert [f.info["fault"] for f in alloy] == ["intrinsic", "extrinsic", "twin", "slide 0.500",
+                                                "intrinsic"]  # fmt: skip
+    assert all(set(f.get_chemical_symbols()) == {"Ni", "Co", "Cr"} for f in alloy)
+    titanium = ts.generate(bulk("Ti"), ts.Recipe(families=("stacking fault",)))
+    assert {f.info["fault"] for f in titanium.frames} >= {"I1", "I2", "E", "slide 0.125"}
+    iron = ts.generate(
+        bulk("Fe", cubic=True), ts.Recipe(families=("equilibrium", "stacking fault"))
+    )
+    assert len(iron.frames) == 1 and "fcc crystal" in iron.notes[0]
+
+
+def test_stacking_fault_folders_are_collected_under_their_own_name(tmp_path):
+    assert ts._family("0012_stacking_fault") == "stacking fault"
+    assert ts._family("0040_alloy_stacking_fault") == "alloy stacking fault"
