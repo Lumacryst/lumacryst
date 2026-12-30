@@ -48,11 +48,12 @@ in greyscale, names the pairs that clash, and offers a safe palette.
 
 ### Fade the host to see what is inside
 
-**View → Colour → Fade** draws an element as a veil, so the other atoms show through it:
+The *Fade* row of **View → Colour** draws an element as a veil, so the other atoms show through it:
 the solutes in an alloy, a segregated grain boundary, a cluster inside a crystal. Choose
 the element from the list, or type a selection expression such as `structure == 'bcc'`
 or `element in ('Fe', 'Cr')`. The percentage says how much of the faded atoms is left.
-**Home → By Expression → Fade These** does the same with the expression you have there.
+The *Fade These* button of **Home → By Expression** does the same with the expression
+you have there.
 
 Only the nearest faded layer is drawn, so an impurity shows equally well behind three
 atoms or thirty, and large structures turn as quickly as before. Clicks go through faded
