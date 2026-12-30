@@ -26,6 +26,7 @@ import logging
 import os
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -62,6 +63,7 @@ class Helper:
         self._line = None
         self._folder: Path | None = None
         self._closed = False
+        self._real_pid: int | None = None
         self._loaded = {}  # key -> what the helper said about it
         self._asked = 0.0
 
@@ -76,7 +78,7 @@ class Helper:
 
     @property
     def pid(self) -> int | None:
-        return self._process.pid if self._process is not None else None
+        return self._real_pid
 
     def _start(self) -> None:
         from multiprocessing.connection import Client
@@ -107,7 +109,9 @@ class Helper:
             if time.monotonic() - started > START_WITHIN:
                 raise HelperError(self._last_words("did not start in time"))
             time.sleep(0.02)
-        self._line = Client(address.read_text(encoding="utf-8"), authkey=key)
+        pid, where = address.read_text(encoding="utf-8").split("\n", 1)
+        self._real_pid = int(pid)
+        self._line = Client(where, authkey=key)
         log.info("calculator helper %s started in %.1f s", self.pid, time.monotonic() - started)
 
     def _last_words(self, what: str) -> str:
@@ -121,17 +125,28 @@ class Helper:
             f" Its last words: {lines[-1][:300]}" if lines else ""
         )
 
+    def _kill(self) -> None:
+        process, pid = self._process, self._real_pid
+        if process is None:
+            return
+        # in a virtual environment on Windows python.exe only starts the real one, which
+        # would go on without it
+        if pid is not None and pid != process.pid and process.poll() is None:
+            with contextlib.suppress(OSError):
+                os.kill(pid, signal.SIGTERM)
+        with contextlib.suppress(OSError):
+            process.kill()
+
     def _drop(self) -> None:
         line, self._line = self._line, None
-        process, self._process = self._process, None
+        self._kill()
+        process, self._process, self._real_pid = self._process, None, None
         folder, self._folder = self._folder, None
         self._loaded.clear()
         if line is not None:
             with contextlib.suppress(OSError):
                 line.close()
         if process is not None:
-            with contextlib.suppress(OSError):
-                process.kill()
             with contextlib.suppress(subprocess.TimeoutExpired):
                 process.wait(timeout=10)
         if folder is not None:
@@ -186,10 +201,7 @@ class Helper:
     def close(self) -> None:
         """End it now, whatever it is doing."""
         self._closed = True
-        process = self._process
-        if process is not None:
-            with contextlib.suppress(OSError):
-                process.kill()  # a call that is waiting for an answer lets go of the lock
+        self._kill()  # a call that is waiting for an answer lets go of the lock
         with self._lock:
             self._drop()
 
@@ -335,7 +347,7 @@ def main(argv=None) -> int:
     lonely.start()
     with Listener(authkey=bytes.fromhex(key)) as listener:
         part = folder / "address.part"
-        part.write_text(str(listener.address), encoding="utf-8")
+        part.write_text(f"{os.getpid()}\n{listener.address}", encoding="utf-8")
         os.replace(part, folder / ADDRESS)
         line = listener.accept()
         lonely.cancel()
