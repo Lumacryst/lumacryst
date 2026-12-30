@@ -67,7 +67,7 @@ which type is which, and **Dynamics → Run Log** reads `log.lammps`.
 
 For the potential, choose EAM (setfl, Finnis–Sinclair, or one funcfl file per
 element), MEAM (the library file, then the parameter file), Tersoff,
-Stillinger–Weber, a trained MACE or NEP model, or *Type the lines myself* for
+Stillinger–Weber, a trained MACE, NEP or DeePMD model, or *Type the lines myself* for
 anything else (a hybrid, a Buckingham potential with charges and `kspace_style`).
 Give file names as LAMMPS will find them from the folder. *Type order* sets which
 element is type 1, 2, …; any order works as long as every element is named.
@@ -210,8 +210,8 @@ material.
 ## Machine-learned potentials
 
 *From version 0.1.1.* The Machine Learning group of the Dynamics tab helps with three steps
-of making a potential such as MACE or NEP. Its three tools open one window, a page
-each. Nothing is trained inside LumaCryst: training needs a GPU node, so the window
+of making a potential such as MACE, NEP or a Deep Potential (DeePMD-kit), and with finding
+what to add to its data. Its four tools open one window, a page each. Nothing is trained inside LumaCryst: training needs a GPU node, so the window
 writes the files and scripts to run there.
 
 **1. Dynamics → Training Set** builds the structures from the open bulk crystal. Its supercell
@@ -352,6 +352,15 @@ single run, its last frames do. It then writes:
   no internet. Check the licence of the foundation model you choose.
 - for **NEP**: `train.xyz` and `test.xyz` in GPUMD's format, with the virial in eV
   (positive when compressed), `nep.in` and `train.sh` running `nep`.
+- for **DeePMD-kit** (from version 0.1.3): the set as DeePMD systems, one folder for each
+  composition, in `data/train` and `data/test`, and `model_1` … `model_4`, each with an
+  `input.json` and a `train.sh` that trains, freezes and tests it. The models differ only in
+  their random seed, which is what finds new structures below; set *models* to 1 if you
+  want one. *Standard* is a common se_e2_a network with a 6 Å cutoff; *Ito et al. 2025* has
+  the settings of Commun. Mater. 6, 195 (2025), made for hydrogen in fcc alloys. Isolated
+  atoms are left out, since DeePMD-kit finds its energy shifts from the rest.
+  `train_all.sh` trains the models one after the other, and with a scheduler
+  `submit_all.sh` submits a job for each.
 
 With a scheduler chosen, `job.sh` is a SLURM or PBS script that runs `train.sh`
 once (see [Job Script](electronic.md)). It loads the **Modules** and then runs the
@@ -388,6 +397,9 @@ the job:
 - LAMMPS with `pair_style mace` (the model converted with MACE's
   `create_lammps_model.py`);
 - LAMMPS with `pair_style nep` (NEP_CPU's interface);
+- LAMMPS with `pair_style deepmd`: one model, or several with a space between them, and
+  LAMMPS then also writes how far they disagree to `model_devi.out`. DeePMD is a LAMMPS
+  plugin, found through `LAMMPS_PLUGIN_PATH`;
 - GPUMD (`run.in` and `model.xyz`).
 
 Atom types follow the element order of the training set.
@@ -400,17 +412,42 @@ poor on surfaces says so. The predictions can come from:
 - *Read Predictions…*: the extended-XYZ file `mace_eval_configs` writes;
 - *Read NEP Output…*: GPUMD's `energy_test.out`, `force_test.out` and
   `virial_test.out`;
-- *Evaluate on a Test Set…*: a built-in calculator or a MACE model file run here.
+- *Read DeePMD Test…*: the folder where `dp test` wrote its results, such as `model_1`;
+- *Evaluate on a Test Set…*: a built-in calculator, or a MACE or DeePMD model file run
+  here.
 
 A model you trained can also be used in the app: every calculator list (Quick Relax,
 Vibrations, Phonons, Run MD, the genetic searches, Soft Modes and the surface
-tools) has **A MACE model file…** and the model files used lately. A model is
+tools) has **A model file (MACE, DeePMD)…** and the model files used lately. A model is
 refused for elements it was not trained on, and every report names it and repeats
 that it is only as good as its training data. From a terminal:
 `lumacryst md POSCAR --calculator my.model`.
 
 *Learning Curve…* plots the errors against epoch or generation, from MACE's
-`results/*_train.txt` or GPUMD's `loss.out`.
+`results/*_train.txt`, GPUMD's `loss.out` or DeePMD-kit's `lcurve.out`.
+
+**DeePMD models in the app.** DeePMD-kit is built for one exact PyTorch, not the one MACE
+uses, so it stays in an environment of its own. The first time you choose a `.pth` or
+`.pb` model, LumaCryst asks for that environment's Python (`bin/python`, or `python.exe` on
+Windows) and remembers it. To make one: `python -m venv deepmd`, then
+`deepmd/bin/pip install "deepmd-kit[torch]"`.
+
+**4. Dynamics → New Structures** *(from version 0.1.3)* finds what the training set lacks.
+Models trained on the same data from different seeds agree where the data taught them and
+part where it did not. Run MD with several DeePMD models (*Write Run Files…*, LAMMPS Inputs
+or Hydrogen Diffusion), then *Read Runs…* on the folder that holds the runs. Each frame's
+largest force disagreement puts it in one of three groups:
+
+- below the window it is *known*: nothing to learn;
+- inside it is a *candidate*: new, and still physical;
+- above it is *failed*: the models may have driven the atoms somewhere absurd.
+
+Start with a window from about the force error on your test set to three or four times
+that. *Choose* takes as many candidates as you ask, spread over the runs and over the
+window and never two frames close together in time. *Use as the Training Set* puts them on
+the first page, where *Write DFT Inputs…* makes the runs; collect them, add them to the
+set, and train again. When more than 99 % is known the models are done for these
+conditions.
 
 ## Learning from a table of data
 

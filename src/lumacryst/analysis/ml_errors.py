@@ -19,6 +19,7 @@ lines MACE writes into ``results/*_train.txt``.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -220,6 +221,76 @@ def from_gpumd(folder, which: str = "test") -> Parity:
     return parity
 
 
+def _deepmd_systems(data: Path, energies: np.ndarray) -> list[tuple[str, int]]:
+    """(config type, atoms) of every tested frame. ``dp test`` puts the systems one after the
+    other and names only the first, so each is found by its reference energies; [] if they
+    cannot all be."""
+    left = {}
+    for folder in sorted(p for p in data.iterdir() if p.is_dir()) if data.is_dir() else ():
+        file, types = folder / "set.000" / "energy.npy", folder / "type.raw"
+        if file.is_file() and types.is_file():
+            atoms = len(types.read_text(encoding="utf-8").split())
+            left[folder] = (np.load(file).ravel() / atoms, atoms)
+    out: list[tuple[str, int]] = []
+    while len(out) < len(energies):
+        at = len(out)
+        found = next((f for f, (e, _n) in left.items() if len(energies) - at >= len(e) > 0
+                      and np.allclose(energies[at : at + len(e)], e, atol=1e-6)), None)  # fmt: skip
+        if found is None:
+            return []
+        e, atoms = left.pop(found)
+        listed = found / "config_types.txt"
+        kinds = listed.read_text(encoding="utf-8").split("\n")[:-1] if listed.is_file() else []
+        if len(kinds) != len(e):
+            kinds = [found.name] * len(e)
+        out += [(kind, atoms) for kind in kinds]
+    return out
+
+
+def from_deepmd(folder) -> Parity:
+    """``dp test -d``'s predictions in ``folder`` (``test.e_peratom.out`` and the rest, R58).
+    The config types come from the data the test ran on, if it is where the inputs say."""
+    folder = Path(folder)
+    found = sorted(folder.glob("*.e_peratom.out"))
+    if not found:
+        raise ErrorsError(f"no *.e_peratom.out in {folder}: dp test -d test writes it")
+    stem = found[0].name[: -len(".e_peratom.out")]
+
+    def table(which: str) -> np.ndarray:
+        path = folder / f"{stem}.{which}.out"
+        if not path.is_file():
+            return np.empty((0, 2))
+        return np.array([[float(x) for x in line.split()]
+                         for line in path.read_text(encoding="utf-8").splitlines()
+                         if line.strip() and not line.startswith("#")])  # fmt: skip
+
+    energy = table("e_peratom")
+    if not len(energy):
+        raise ErrorsError(f"{found[0].name} holds no numbers")
+    head = found[0].read_text(encoding="utf-8").split("\n", 1)[0]
+    first = re.split(r"(?: \(|: )", head.lstrip("# "), maxsplit=1)[0]
+    frames = _deepmd_systems((folder / first).parent, energy[:, 0])
+    kinds = [kind for kind, _ in frames] or ["Default"] * len(energy)
+    parity = Parity(source=f"DeePMD test in {folder.name}")
+    parity.energy = Quantity("Energy", "meV/atom", energy[:, 1] * 1000, energy[:, 0] * 1000,
+                             np.array(kinds))  # fmt: skip
+    force = table("f")
+    if len(force):
+        per_atom = [kind for kind, atoms in frames for _ in range(atoms)]
+        if len(per_atom) != len(force):
+            per_atom = ["Default"] * len(force)
+        parity.forces = Quantity("Forces", "meV/Å", force[:, 3:].ravel() * 1000,
+                                 force[:, :3].ravel() * 1000, np.repeat(per_atom, 3))  # fmt: skip
+    virial = table("v_peratom")
+    if len(virial):
+        keep = [0, 4, 8, 5, 2, 1]
+        own = kinds if len(virial) == len(kinds) else ["Default"] * len(virial)
+        parity.stress = Quantity("Virial", "meV/atom", virial[:, 9:][:, keep].ravel() * 1000,
+                                 virial[:, :9][:, keep].ravel() * 1000,
+                                 np.repeat(own, 6))  # fmt: skip
+    return parity
+
+
 def evaluate(frames, calculator, reference: str = "REF_") -> Parity:
     """Run ``calculator`` (a key of ``analysis.calculators``, a MACE model file, or a
     function of the atoms that returns a calculator) on frames holding reference
@@ -264,13 +335,15 @@ class Curve:
 
 
 def learning_curve(path) -> Curve:
-    """Training history: GPUMD's loss.out, or MACE's ``*_train.txt`` (a file or a
-    folder holding ``results/``)."""
+    """Training history: GPUMD's loss.out, DeePMD's lcurve.out, or MACE's
+    ``*_train.txt`` (a file or a folder holding ``results/``)."""
     path = Path(path)
     if path.is_dir():
         found = sorted((path / "results").glob("*_train.txt")) or sorted(path.glob("*_train.txt"))
         if (path / "loss.out").is_file():
             path = path / "loss.out"
+        elif (path / "lcurve.out").is_file():
+            path = path / "lcurve.out"
         elif found:
             path = found[-1]
         else:
@@ -282,6 +355,22 @@ def learning_curve(path) -> Curve:
         units = ["eV/atom", "eV/Å", "eV/atom"] * 2
         series = {n: data[:, 4 + k] for k, n in enumerate(names) if data.shape[1] > 4 + k}
         return Curve(data[:, 0], "generation", series, dict(zip(names, units, strict=True)))
+    if path.name == "lcurve.out":  # DeePMD-kit: a column per name on the first line
+        lines = path.read_text(encoding="utf-8").splitlines()
+        names = lines[0].lstrip("# ").split() if lines else []
+        data = np.array([[float(x) for x in line.split()] for line in lines
+                         if line.strip() and not line.startswith("#")])  # fmt: skip
+        if "step" not in names or not len(data) or data.shape[1] != len(names):
+            raise ErrorsError(f"{path.name} is not a DeePMD learning curve")
+        units = {"e": "eV/atom", "f": "eV/Å", "v": "eV/atom"}
+        series, unit = {}, {}
+        for k, name in enumerate(names):
+            part = name.split("_")
+            if part[0] == "rmse" and len(part) == 3 and part[1] in units:
+                what = {"e": "energy", "f": "force", "v": "virial"}[part[1]]
+                label = f"{what}, {'test' if part[2] == 'val' else 'train'}"
+                series[label], unit[label] = data[:, k], units[part[1]]
+        return Curve(data[:, names.index("step")], "step", series, unit)
     rows = []
     for line in path.read_text().splitlines():
         try:
