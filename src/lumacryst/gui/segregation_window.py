@@ -293,7 +293,9 @@ class SegregationWindow(_FigureWindow):
         left.axhline(0, color="0.5", lw=0.8)
         left.set_xlabel("Distance from the boundary (Å)")
         left.set_ylabel("Segregation energy (eV)")
-        left.legend(fontsize=8)
+        # above the plot: with a pair there are six entries, and they hid the points
+        left.legend(fontsize=7, ncols=2, loc="lower center", bbox_to_anchor=(0.5, 1.0),
+                    frameon=False, columnspacing=1.0)  # fmt: skip
         low, high = sorted((float(self.coldest.value()), float(self.hottest.value())))
         t = np.linspace(low, max(high, low + 1), 200)
         share = float(self.share.value()) / 100

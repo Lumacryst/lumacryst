@@ -42,7 +42,7 @@ class SegregationReadError(ValueError):
 class SiteEnergy:
     solute: str
     site: str
-    distance: float  # Å from the boundary (for a pair, between its atoms)
+    distance: float  # Å from the boundary (for a pair, the mean of its two sites)
     multiplicity: int
     boundary: float  # E_seg at the grain boundary, eV
     surface: float | None = None  # E_seg on the free surface, eV
@@ -203,11 +203,13 @@ def from_energies(manifest: dict, energies: dict[str, float]) -> Segregation:
             each = [single.get((p, s)) for p, s in zip(parts, place["sites"], strict=True)]
             if None not in each:
                 interaction = boundary - sum(each)
+            away = float(np.mean([places[s]["distance_A"] for s in place["sites"]]))
         else:
             place = places[run["site"]]
+            away = float(place["distance_A"])
             single[(run["solute"], run["site"])] = boundary
         out.append(
-            SiteEnergy(run["solute"], run["site"], float(place["distance_A"]),
+            SiteEnergy(run["solute"], run["site"], away,
                        int(place["multiplicity"]), boundary, surface, interaction)
         )  # fmt: skip
     if missing:
