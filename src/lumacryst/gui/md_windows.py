@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 
 from lumacryst.analysis.md import DIMS, msd, rdf, unwrap
 from lumacryst.core.data import DataCollection
+from lumacryst.gui.background import heavy
 from lumacryst.gui.plot_toolbar import PlotToolbar
 from lumacryst.gui.timeline import Timeline  # noqa: F401  (its old home)
 from lumacryst.visual import md as plots
@@ -216,7 +217,10 @@ class RDFWindow(_AnalysisWindow):
                 if self.pairs.item(k).checkState() == Qt.CheckState.Checked]  # fmt: skip
 
     def _compute(self):
-        res = rdf(self.frames(), self.rmax.value(), self.bins.value(), self.chosen_pairs())
+        frames, rmax = list(self.frames()), self.rmax.value()
+        bins, pairs = self.bins.value(), self.chosen_pairs()
+        res = heavy(self, "Pairs of atoms", lambda: rdf(frames, rmax, bins, pairs),
+                    sum(map(len, frames)))  # fmt: skip
         lines = [f"{res.n_frames} frame(s), r max {res.rmax:g} Å", "",
                  "Pair      First peak (Å)   g(peak)   n(r) at first minimum"]  # fmt: skip
         for key in res.g:

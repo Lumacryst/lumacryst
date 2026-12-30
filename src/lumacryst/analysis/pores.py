@@ -42,6 +42,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from lumacryst.core.cancel import tracked
+
 RADII = ("vdw", "covalent")
 AVOGADRO = 6.02214076e23
 
@@ -93,6 +95,10 @@ def _images(atoms, reach: float):
     return every[keep] @ cell, index[keep]
 
 
+#: Grid points looked up at once, between two looks at the Stop button.
+BLOCK = 100_000
+
+
 class _Clearance:
     """d(x) for any points, with a tree per distinct radius."""
 
@@ -118,8 +124,14 @@ class _Clearance:
     def __call__(self, points) -> np.ndarray:
         points = np.atleast_2d(points)
         best = np.full(len(points), np.inf)
-        for r, tree in self.trees:
-            best = np.minimum(best, tree.query(points)[0] - r)
+        if len(points) < BLOCK:  # a point or a few, asked for thousands of times
+            for r, tree in self.trees:
+                best = np.minimum(best, tree.query(points)[0] - r)
+            return best
+        for start in tracked(range(0, len(points), BLOCK), lambda _k: "grid points"):
+            part = slice(start, start + BLOCK)
+            for r, tree in self.trees:
+                best[part] = np.minimum(best[part], tree.query(points[part])[0] - r)
         return best
 
 
@@ -335,7 +347,7 @@ def accessible_surface(atoms, radii, probe: float, points: int = 400) -> tuple[f
     unit = _sphere_points(points)
     home = atoms.get_scaled_positions() % 1.0 @ atoms.cell.array
     area = np.zeros(len(atoms))
-    for a in range(len(atoms)):
+    for a in tracked(range(len(atoms)), lambda _a: "surface of the atoms"):
         dots = home[a] + reach[a] * unit
         near = tree.query_ball_point(home[a], reach[a] + float(reach.max()))
         near = [k for k in near if not (index[k] == a and np.allclose(positions[k], home[a]))]
@@ -480,7 +492,7 @@ def scan(
     top = max(float(d.max()), 0.0)
     sizes = np.linspace(0.0, top, steps)
     accessible, pockets, dimension = [], [], []
-    for size in sizes:
+    for size in tracked(sizes, lambda _s: "probe sizes"):
         fits = d >= size
         labels, through = percolation(fits)
         on_paths = np.isin(labels, list(through)) if through else np.zeros_like(fits)

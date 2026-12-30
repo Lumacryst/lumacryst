@@ -34,6 +34,8 @@ from lumacryst.core.cancel import tracked
 
 log = logging.getLogger(__name__)
 
+#: Atoms of the cell whose phonons are asked for.
+LARGEST_CELL = 1000
 #: THz below which a negative (imaginary) frequency is put down to numerical noise.
 IMAGINARY_TOLERANCE = 0.05
 #: THz → cm⁻¹ and THz → meV.
@@ -103,6 +105,10 @@ def setup(structure, supercell=(2, 2, 2), amplitude: float = 0.01,
     atoms = structure.to_ase() if hasattr(structure, "to_ase") else structure
     if not atoms.pbc.all():
         raise PhononError("phonons need a crystal periodic in all three directions")
+    if len(atoms) > LARGEST_CELL:
+        raise PhononError(f"the open structure has {len(atoms)} atoms, and phonons need several "
+                          "runs for each distinct one: open the unit cell, up to "
+                          f"{LARGEST_CELL} atoms")  # fmt: skip
     if amplitude <= 0 or amplitude > 0.2:
         raise PhononError("the displacement must be between 0 and 0.2 Å")
     matrix = tuple(int(v) for v in supercell)

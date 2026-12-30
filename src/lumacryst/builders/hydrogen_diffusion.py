@@ -117,6 +117,10 @@ def place(cell, sites: np.ndarray, count: int, rng, apart: float = 2.1, solute: 
     return out
 
 
+#: Atoms of the host. The sites of each are searched by symmetry, and each is an MD atom.
+LARGEST_CELL = 5000
+
+
 def plan(crystal, temperatures, count: int = 1, site: str = "octahedral", copies: int = 3,
          min_length: float = 10.0, repeat=None, apart: float = 2.1, solute: str = "H",
          seed: int = 0) -> DiffusionPlan:  # fmt: skip
@@ -127,6 +131,9 @@ def plan(crystal, temperatures, count: int = 1, site: str = "octahedral", copies
 
     if not np.all(crystal.pbc) or crystal.cell.rank < 3:
         raise HydrogenError("start from a bulk crystal, periodic in all three directions")
+    if len(crystal) > LARGEST_CELL:
+        raise HydrogenError(f"the open structure has {len(crystal)} atoms; start from the unit "
+                            f"cell or a supercell of up to {LARGEST_CELL}")  # fmt: skip
     if solute in crystal.get_chemical_symbols():
         raise HydrogenError(f"the crystal already holds {solute}: open the one without it")
     temperatures = sorted({float(t) for t in temperatures})

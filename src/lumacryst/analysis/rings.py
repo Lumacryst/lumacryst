@@ -32,6 +32,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from lumacryst.core.cancel import tracked
+
 
 class RingError(ValueError):
     """The rings cannot be found as asked."""
@@ -218,7 +220,7 @@ def ring_statistics(atoms, max_size: int = 10, method: str = "primitive", cutoff
         raise RingError("there are no bonds between these atoms: check the cutoff")
     zero = (0, 0, 0)
     found: dict[tuple, list] = {}
-    for count, a in enumerate(network):
+    for count, a in enumerate(tracked(network, lambda _a: "atoms")):
         centre = (a, zero)
         nbrs = [(b, s) for b, s in adj[a]]
         for x in range(len(nbrs)):
@@ -235,7 +237,11 @@ def ring_statistics(atoms, max_size: int = 10, method: str = "primitive", cutoff
             progress(count, len(network))
     notes = []
     if method == "primitive":
-        found = {k: n for k, n in found.items() if _is_primitive(adj, n)}
+        found = {
+            k: found[k]
+            for k in tracked(list(found), lambda _k: "rings")
+            if _is_primitive(adj, found[k])
+        }
     rings = sorted(found, key=lambda r: (len(r), r))
     if not rings:
         notes.append(f"no ring of {max_size} atoms or fewer: raise the largest size, or check "

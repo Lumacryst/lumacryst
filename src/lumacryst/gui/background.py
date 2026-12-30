@@ -167,3 +167,19 @@ def run_files(owner: QWidget, label: str, work):
     if app is None or QThread.currentThread() is not app.thread():
         return work()
     return _Wait(owner, label, work).wait()
+
+
+#: Atoms (over all frames) above which an analysis leaves the window's thread.
+HEAVY = 2000
+
+
+def heavy(owner: QWidget, label: str, work, atoms: int):
+    """An analysis of ``atoms`` atoms: at once when there are few, otherwise as
+    :func:`run_files`, with the window alive and a Stop button. A stopped analysis has no
+    result, which is said as an error."""
+    if atoms <= HEAVY:
+        return work()
+    try:
+        return run_files(owner, label, work)
+    except Stopped:
+        raise ValueError(f"{label}: stopped.") from None

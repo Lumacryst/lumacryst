@@ -34,6 +34,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from lumacryst.core.cancel import each_frame, tracked
+
 
 class StructureFactorError(ValueError):
     """S(q) cannot be computed as asked."""
@@ -133,7 +135,7 @@ def structure_factor(frames, q_max: float = 12.0, bins: int = 240, weighting: st
     partial = {(a, b): np.zeros(bins) for i, a in enumerate(elements) for b in elements[i:]}
     counts = np.zeros(bins)
     q_min = np.inf
-    for atoms in frames:
+    for atoms in each_frame(frames):
         if len(atoms) != n_atoms:
             raise StructureFactorError("the number of atoms changes during the run")
         q, size, smallest, thinned = _q_vectors(atoms.cell.array, q_max, max_vectors)
@@ -143,7 +145,8 @@ def structure_factor(frames, q_max: float = 12.0, bins: int = 240, weighting: st
         for el in elements:
             r = atoms.positions[symbols == el]
             out = np.empty(len(q), complex)
-            for start in range(0, len(q), 2000):  # bounded memory: 2000 x N phases
+            for start in tracked(range(0, len(q), 2000), lambda _k: "wave vectors"):
+                # bounded memory: 2000 x N phases
                 out[start : start + 2000] = np.exp(-1j * (q[start : start + 2000] @ r.T)).sum(1)
             rho[el] = out
         amp = sum(weights[el] * rho[el] for el in elements)

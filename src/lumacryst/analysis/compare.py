@@ -180,6 +180,12 @@ def _same_order(a: Structure, b: Structure, ltol: float, angle_tol: float) -> np
     vec -= vec.mean(axis=0)
     d = np.linalg.norm(vec, axis=1)
     sym = np.array(ta.get_chemical_symbols())
+    if len(ta) > 500:  # a table of all pairs would take gigabytes
+        from lumacryst.core.neighbors import closest_distance
+
+        apart = [closest_distance(ta[sym == el], 12.0) for el in set(sym)]
+        nearest = min((x for x in apart if x > 0), default=np.inf)
+        return d if d.max() < 0.5 * nearest else None
     dist = ta.get_all_distances(mic=True)
     dist[sym[:, None] != sym[None, :]] = np.inf  # only atoms of the same element
     np.fill_diagonal(dist, np.inf)

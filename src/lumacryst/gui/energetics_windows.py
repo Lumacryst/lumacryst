@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from lumacryst.gui import theme
-from lumacryst.gui.background import run_files
+from lumacryst.gui.background import heavy, run_files
 from lumacryst.gui.dft_post_windows import _FigureWindow, _spin, _whole
 from lumacryst.visual import energetics as plots
 
@@ -419,7 +419,9 @@ class ShortRangeOrderWindow(_AtomsWindow):
             except ValueError:
                 raise ValueError("The shell radii are numbers in Å, such as: 2.9 3.6") from None
             shells = list(itertools.pairwise(edges))
-        return lo.short_range_order(self.atoms(), shells, self.count.value())
+        atoms, count = self.atoms(), self.count.value()
+        return heavy(self, "Short-range order",
+                     lambda: lo.short_range_order(atoms, shells, count), len(atoms))  # fmt: skip
 
     def per_atom(self) -> np.ndarray:
         return self.result.per_atom[0]
@@ -461,7 +463,9 @@ class SimilarityWindow(_AtomsWindow):
         settings = lo.FingerprintSettings(
             cutoff=self.cutoff.value(), by_element=self.by_element.isChecked()
         )
-        return lo.similarity(self.atoms(), chosen, settings)
+        atoms = self.atoms()
+        return heavy(self, "Similarity", lambda: lo.similarity(atoms, chosen, settings),
+                     len(atoms))  # fmt: skip
 
     def per_atom(self) -> np.ndarray:
         return self.result.values

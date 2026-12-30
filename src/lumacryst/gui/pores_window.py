@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 from PySide6.QtWidgets import QComboBox, QLineEdit, QPushButton
 
+from lumacryst.gui.background import heavy
 from lumacryst.gui.dft_post_windows import _FigureWindow, _spin
 
 VIEWS = (
@@ -100,11 +101,13 @@ class PoresWindow(_FigureWindow):
         atoms = data.structure.to_ase()
         custom = self.custom_radii()
         common = {"radii": self.radii.currentData(), "scale": self.scale.value()}
-        result = pores.analyse(
-            atoms, self.probe.value(), spacing=self.spacing.value(), custom=custom, **common
-        )
-        coarse = max(self.spacing.value(), 0.2)
-        self.scan = pores.scan(atoms, spacing=coarse, custom=custom, **common)
+        probe, spacing = self.probe.value(), self.spacing.value()
+
+        def work():
+            measured = pores.analyse(atoms, probe, spacing=spacing, custom=custom, **common)
+            return measured, pores.scan(atoms, spacing=max(spacing, 0.2), custom=custom, **common)
+
+        result, self.scan = heavy(self, "Pores", work, len(atoms))
         self.profile = (self.scan.diameters, self.scan.accessible + self.scan.pockets)
         return result
 
