@@ -767,11 +767,14 @@ def standard_commands() -> list[Command]:
           "(strained, rattled, vacancies, surfaces), with DFT inputs for each and the "
           "finished runs collected (R01)", CELL, size="large"),
         C("dyn.ml_files", "Training Files", "Dynamics", "Machine Learning", "graduation-cap",
-          "Training files and batch scripts for MACE and GPUMD's NEP, and the files that "
-          "run a trained model in LAMMPS or GPUMD (R02)", size="small"),
+          "Training files and batch scripts for MACE, GPUMD's NEP and DeePMD-kit, and the "
+          "files that run a trained model in LAMMPS or GPUMD (R02, R58)", size="small"),
         C("dyn.ml_errors", "Model Errors", "Dynamics", "Machine Learning", "target",
           "How a trained potential reproduces its reference: energy, force and stress "
           "parity, errors per structure type, and the learning curve (R03)", size="small"),
+        C("dyn.ml_new", "New Structures", "Dynamics", "Machine Learning", "package-plus",
+          "New training structures from runs where several models disagree about the forces, "
+          "sent to the DFT inputs (R58)", size="small"),
         C("dyn.learn", "Learn from Data", "Dynamics", "Machine Learning", "network",
           "Random forests, gradient boosting, Gaussian processes and neural networks on a "
           "table of your own data: compositions turned into features, models compared by "

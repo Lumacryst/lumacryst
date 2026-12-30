@@ -43,6 +43,8 @@ import numpy as np
 SCRIPT_NAME = "in.lammps"
 DATA_NAME = "structure.data"
 DUMP_NAME = "dump.lammpstrj"
+#: Where a committee of DeePMD models writes how far their forces differ (R58).
+DEVIATION_NAME = "model_devi.out"
 CURVE_NAME = "stress_strain.txt"
 JOB_NAME = "job.sh"
 
@@ -66,6 +68,7 @@ POTENTIALS: dict[str, str] = {
     "sw": "Stillinger-Weber",
     "mace": "MACE model (the -lammps.pt file)",
     "nep": "NEP model (nep.txt)",
+    "deepmd": "DeePMD model (.pth or .pb; several give their deviation)",
     "custom": "Type the lines myself",
 }
 
@@ -217,6 +220,13 @@ def has_velocities(atoms) -> bool:
 
 
 # ------------------------------------------------------------------ the potential
+def _frame_steps(s: LammpsSettings) -> int:
+    """Steps between frames (100 where there are none)."""
+    if s.task == "minimise" or s.dump_every <= 0:
+        return 100
+    return max(1, round(s.dump_every / (s.timestep_fs / 1000.0)))
+
+
 def pair_lines(settings: LammpsSettings, order: list[str]) -> tuple[list[str], list[str]]:
     """(lines before read_data, the potential's lines)."""
     style = settings.pair_style
@@ -253,6 +263,16 @@ def pair_lines(settings: LammpsSettings, order: list[str]) -> tuple[list[str], l
         return (["atom_modify map yes", "newton on"],
                 ["pair_style mace no_domain_decomposition",
                  f"pair_coeff * * {files[0]} {names}"])  # fmt: skip
+    if style == "deepmd":
+        lines = ["# DeePMD is a LAMMPS plugin: LAMMPS_PLUGIN_PATH=<deepmd-kit>/lib/deepmd_lmp"]
+        if len(files) == 1:
+            lines.append(f"pair_style deepmd {files[0]}")
+        else:
+            # with the frames, so that a structure can be taken where the models disagree
+            lines += ["# the first model moves the atoms; the others say where it can be trusted",
+                      f"pair_style deepmd {' '.join(files)} out_file {DEVIATION_NAME} "
+                      f"out_freq {_frame_steps(settings)}"]  # fmt: skip
+        return [], [*lines, f"pair_coeff * * {names}"]
     # NEP_CPU's interface: the element names follow the order on the model's first line
     return [], ["pair_style nep", f"pair_coeff * * {files[0]} {names}"]
 

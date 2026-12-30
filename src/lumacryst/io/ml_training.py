@@ -378,6 +378,9 @@ def write_nep(train, test, folder, settings: NepSettings | None = None, job=None
 
 
 # --------------------------------------------------------------------- running a model
+DUMP_STEPS = 100
+
+
 def lammps_run(atoms, kind: str, model: str, elements: list[str] | None = None,
                temperature: float = 300.0, steps: int = 10000,
                timestep_fs: float = 1.0) -> tuple[str, str]:  # fmt: skip
@@ -405,8 +408,15 @@ def lammps_run(atoms, kind: str, model: str, elements: list[str] | None = None,
         # of each type, named as on the model's first line
         pair = ["pair_style    nep", f"pair_coeff    * * {model} {' '.join(elements)}"]
         head = []
+    elif kind == "deepmd":
+        files = model.split()
+        several = f" out_file model_devi.out out_freq {DUMP_STEPS}" if len(files) > 1 else ""
+        pair = ["# DeePMD is a LAMMPS plugin: LAMMPS_PLUGIN_PATH=<deepmd-kit>/lib/deepmd_lmp",
+                f"pair_style    deepmd {' '.join(files)}{several}",
+                f"pair_coeff    * * {' '.join(elements)}"]  # fmt: skip
+        head = []
     else:
-        raise TrainingFilesError("kind is 'mace' or 'nep'")
+        raise TrainingFilesError("kind is 'mace', 'nep' or 'deepmd'")
     seed = 4928459
     script = [
         f"# {kind.upper()} potential, NVT at {temperature:g} K (written by LumaCryst, R02)",
@@ -422,7 +432,7 @@ def lammps_run(atoms, kind: str, model: str, elements: list[str] | None = None,
         f"{100 * timestep_fs / 1000:g}",
         "thermo_style  custom step temp pe ke etotal press vol",
         "thermo        100",
-        "dump          traj all custom 100 dump.lammpstrj id type element x y z",
+        f"dump          traj all custom {DUMP_STEPS} dump.lammpstrj id type element x y z",
         f"dump_modify   traj element {' '.join(elements)}",
         f"run           {steps}",
     ]
@@ -449,8 +459,9 @@ def gpumd_run(atoms, temperature: float = 300.0, steps: int = 10000,
 
 def write_run(atoms, folder, kind: str, model: str, elements=None, job=None,
               **run) -> Written:  # fmt: skip
-    """The files that run a trained model on ``atoms``: LAMMPS for "mace" and
-    "nep", GPUMD for "gpumd"."""
+    """The files that run a trained model on ``atoms``: LAMMPS for "mace", "nep" and
+    "deepmd" (several models, separated by spaces, give their deviation), GPUMD for
+    "gpumd"."""
     from dataclasses import replace
 
     folder = Path(folder)

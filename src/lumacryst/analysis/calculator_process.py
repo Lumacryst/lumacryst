@@ -223,6 +223,9 @@ def shutdown(only_resting: bool = False) -> None:
     """End the helper, if there is one. The next calculation starts a new one.
     ``only_resting`` leaves it alone while a calculation is using it."""
     global _helper
+    from lumacryst.analysis import deepmd_calculator
+
+    deepmd_calculator.shutdown(only_resting)
     with _guard:
         if only_resting and _helper is not None and not _helper.resting:
             return

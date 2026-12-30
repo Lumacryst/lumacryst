@@ -26,6 +26,13 @@ version is 0, a minor bump may change behaviour.
   interstitial sites of the open metal or alloy, LAMMPS or GPUMD runs at several
   temperatures with job scripts, and from their frames D(T) and the activation energy with
   error bars taken from the scatter of independent hydrogens, copies and blocks.
+- **DeePMD-kit** (R58). Training Files writes DeePMD data and inputs for one model or a
+  committee, with a preset from Ito et al. 2025 for hydrogen in fcc alloys; LAMMPS Inputs
+  and Write Run Files run them, several at once; Model Errors reads `dp test` and
+  `lcurve.out`; and a frozen model works in every calculator list, run by the Python of the
+  environment where DeePMD-kit is installed.
+- **New Structures** (R58), in the Dynamics tab: training structures from MD runs where the
+  models disagree about the forces, sent to the DFT inputs.
 
 ### Changed
 
