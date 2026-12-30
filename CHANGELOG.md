@@ -16,6 +16,15 @@ version is 0, a minor bump may change behaviour.
 
 ### Changed
 
+- **Writing and reading run folders no longer holds the window up** (R62). Equations of
+  state, elastic constants, VASP and Quantum ESPRESSO inputs, NEB images, phonon and
+  frozen-phonon cells, gamma surfaces, cleavage openings, step paths, boundary shift
+  grids, constant-potential series and the potentiostat work in the background, say which
+  folder they are at and have a **Stop** button. The POTCAR library is read once per set
+  instead of once per folder, which is most of the wait on a network drive.
+
+### Changed
+
 - **Machine-learned potentials run in a process of their own** (I08). Loading PyTorch
   and MACE held up the window for the first seconds of a relaxation; now the view turns
   smoothly throughout. The same goes for MD, phonons, vibrations and the searches. The

@@ -15,7 +15,9 @@ from PySide6.QtWidgets import (
     QPushButton,
 )
 
+from lumacryst.core.cancel import tracked
 from lumacryst.gui import theme
+from lumacryst.gui.background import Stopped, run_files
 from lumacryst.gui.builder_dialogs import _BuilderDialog, _ispin, _spin
 from lumacryst.gui.energetics_windows import _CellWindow, _number, _text_box
 
@@ -227,14 +229,24 @@ class CleavageWindow(_CellWindow):
         from lumacryst.builders.cleave import opening_series
 
         folder = Path(folder)
-        folder.mkdir(parents=True, exist_ok=True)
         paths = []
         gaps = self.openings()
-        for d, atoms in zip(gaps, opening_series(self._atoms, self.height(), gaps), strict=True):
-            run = folder / f"gap_{d:.3f}"
-            run.mkdir(exist_ok=True)
-            write(run / "POSCAR", atoms, format="vasp", direct=True, sort=True)
-            paths.append(run)
+        series = opening_series(self._atoms, self.height(), gaps)
+
+        def work() -> None:
+            folder.mkdir(parents=True, exist_ok=True)
+            for d, atoms in tracked(list(zip(gaps, series, strict=True)),
+                                    lambda item: f"gap_{item[0]:.3f}"):  # fmt: skip
+                run = folder / f"gap_{d:.3f}"
+                run.mkdir(exist_ok=True)
+                write(run / "POSCAR", atoms, format="vasp", direct=True, sort=True)
+                paths.append(run)
+
+        try:
+            run_files(self, "Writing the openings", work)
+        except (Stopped, OSError) as error:
+            self.summary.setPlainText(str(error))
+            return paths
         self.summary.setPlainText(f"Wrote {len(paths)} openings to {folder}: run each with the "
                                   "atoms held fixed, then Read Runs.")  # fmt: skip
         return paths
@@ -246,7 +258,11 @@ class CleavageWindow(_CellWindow):
     def read_runs(self, folder):
         from lumacryst.io.run_energy import read_folders
 
-        runs, notes = read_folders(folder)
+        try:
+            runs, notes = run_files(self, "Reading the runs", lambda: read_folders(folder))
+        except (ValueError, OSError) as error:
+            self.summary.setPlainText(str(error))
+            return None
         rows = []
         for name, run in runs.items():
             if name.startswith("gap_"):
@@ -431,7 +447,9 @@ class StackingFaultWindow(_CellWindow):
 
         if self.cell is None:
             self.make_cell()
-        made = sf.write_inputs(self.cell, self.displacements(), folder, fmt)
+        cell, points = self.cell, self.displacements()
+        made = run_files(self, "Writing the faults",
+                         lambda: sf.write_inputs(cell, points, folder, fmt))  # fmt: skip
         self.summary.setPlainText(f"Wrote {len(made.names)} faults to {made.folder}.\n"
                                   + "\n".join(made.notes))  # fmt: skip
         return made
@@ -442,7 +460,7 @@ class StackingFaultWindow(_CellWindow):
             return None
         try:
             return self.write_inputs(folder)
-        except ValueError as error:
+        except (ValueError, OSError) as error:
             self.summary.setPlainText(str(error))
             return None
 
@@ -450,8 +468,8 @@ class StackingFaultWindow(_CellWindow):
         from lumacryst.builders import stacking_fault as sf
 
         try:
-            surface, notes = sf.from_runs(folder)
-        except (sf.FaultError, ValueError) as error:
+            surface, notes = run_files(self, "Reading the runs", lambda: sf.from_runs(folder))
+        except (ValueError, OSError) as error:
             self.summary.setPlainText(str(error))
             return None
         self.area.setValue(surface.area)
@@ -598,7 +616,13 @@ class StepPathsWindow(_CellWindow):
 
         if self.paths is None and self.build() is None:
             return None
-        written = sp.write_paths(self.paths, folder, fixed_below=self._cut())
+        paths, cut = self.paths, self._cut()
+        try:
+            written = run_files(self, "Writing the paths",
+                                lambda: sp.write_paths(paths, folder, fixed_below=cut))  # fmt: skip
+        except (ValueError, OSError) as error:
+            self.summary.setPlainText(str(error))
+            return None
         self.summary.setPlainText(
             f"Wrote {len(written)} paths to {folder}, each with image folders 00, 01, … "
             "and path.extxyz. Relax the first and last image, copy their OUTCARs into "
@@ -622,8 +646,8 @@ class StepPathsWindow(_CellWindow):
         from lumacryst.builders import step_paths as sp
 
         try:
-            return self._show(sp.read_runs(folder))
-        except sp.StepPathError as error:
+            return self._show(run_files(self, "Reading the runs", lambda: sp.read_runs(folder)))
+        except (ValueError, OSError) as error:
             self.summary.setPlainText(str(error))
             return None
 

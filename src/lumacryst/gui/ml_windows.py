@@ -4,14 +4,13 @@ model's errors (R03), as three pages of one window."""
 from __future__ import annotations
 
 import tempfile
-import time
 from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -34,6 +33,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from lumacryst.gui.background import Background
 from lumacryst.gui.builder_dialogs import _ispin, _spin
 from lumacryst.gui.plot_toolbar import PlotToolbar
 
@@ -247,45 +247,6 @@ class TrainingDftDialog(QDialog):
         })  # fmt: skip
 
 
-class _Background(QThread):
-    """Runs ``work(report)`` off the window's thread: writing the DFT folders to, or
-    reading the runs back from, a network share is a file operation a round trip, and
-    on the window's thread that froze it, the folder dialog still painted on top, until
-    the last file was written (owner, 26 Dec). ``stop()`` ends the work at its next
-    report."""
-
-    progress = Signal(int, int, str)  # done, total, what
-    done = Signal(object, object)  # result, error (Cancelled when stopped)
-
-    def __init__(self, work, parent=None):
-        super().__init__(parent)
-        self._work = work
-        self._stop = False
-        self._last = 0.0
-
-    def stop(self) -> None:
-        self._stop = True
-
-    def run(self) -> None:
-        from lumacryst.core.cancel import Cancelled
-
-        def report(done: int, total: int, what: str = "") -> None:
-            if self._stop:
-                raise Cancelled
-            now = time.monotonic()
-            if now - self._last < 0.05 and 0 < done < total:
-                return  # the bar cannot show more than the screen refreshes
-            self._last = now
-            self.progress.emit(int(done), int(total), str(what))
-
-        try:
-            out = self._work(report)
-        except Exception as error:  # Cancelled too: the window says which
-            self.done.emit(None, error)
-            return
-        self.done.emit(out, None)
-
-
 class MLPotentialsWindow(QWidget):
     title = "ML Potentials"
 
@@ -339,7 +300,7 @@ class MLPotentialsWindow(QWidget):
         self.busy_bar.setRange(0, 0)  # busy until the first report
         self.busy_stop.setEnabled(True)
         self.busy.show()
-        job = _Background(work, self)
+        job = Background(work, self)
         # bound methods of the window: queued onto its thread whatever thread emits
         job.progress.connect(self._background_progress, Qt.ConnectionType.QueuedConnection)
         job.done.connect(self._background_done, Qt.ConnectionType.QueuedConnection)

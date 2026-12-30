@@ -27,6 +27,8 @@ from pathlib import Path
 
 import numpy as np
 
+from lumacryst.core.cancel import tracked
+
 K_B = 8.617333262e-5  # eV/K
 MOMENT_FLOOR = 0.3  # μB: smaller moments are not counted as magnetic atoms
 SHELL_TOLERANCE = 0.03  # relative: distances within this are one shell
@@ -271,7 +273,7 @@ def read_run(path) -> Configuration:
 
 
 def read_runs(paths) -> list[Configuration]:
-    return [read_run(p) for p in paths]
+    return [read_run(p) for p in tracked(paths, lambda p: Path(p).name)]
 
 
 def model_energy(config: Configuration, distances, constants, e0: float = 0.0) -> float:

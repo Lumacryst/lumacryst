@@ -123,20 +123,21 @@ def write_vasp(structure, excess, folder, solvent: Solvent | None = None, settin
     """A ``vacuum`` folder and one VASPsol folder per excess electron count dN."""
     from dataclasses import replace
 
+    from lumacryst.core.cancel import tracked
     from lumacryst.io import vasp_inputs as vi
 
     solvent = solvent or Solvent()
     base = settings or vi.VaspSettings(task="static", dipole="off")
     base = replace(base, task="static", dipole="off")
     folder = Path(folder)
-    written, notes = [], []
+    written, notes, potcars = [], [], {}
     vacuum = vi.prepare(structure, replace(base, charge=0.0), library)
-    written += vi.write_inputs(vacuum, folder / "vacuum", library)
+    written += vi.write_inputs(vacuum, folder / "vacuum", library, potcar_cache=potcars)
     _append(folder / "vacuum" / "INCAR", "\nLWAVE = .TRUE.\n")
-    for dn in _series(excess):
+    for dn in tracked(_series(excess), folder_name):
         files = vi.prepare(structure, replace(base, charge=-dn), library)
         target = folder / folder_name(dn)
-        vi.write_inputs(files, target, library)
+        vi.write_inputs(files, target, library, potcar_cache=potcars)
         lines = ["", "# Implicit electrolyte (R26): copy the WAVECAR of ../vacuum here first"]
         for tag, value, comment in solvent.vaspsol():
             lines.append(f"{tag} = {value}" + (f"   # {comment}" if comment else ""))
@@ -181,12 +182,13 @@ def environ_in(solvent: Solvent, axis: int = 3) -> str:
 def write_environ(structure, excess, folder, solvent: Solvent | None = None,
                   pseudopotentials: dict[str, str] | None = None) -> Series:  # fmt: skip
     """A folder per dN with pw.in (``tot_charge = -dN``) and environ.in."""
+    from lumacryst.core.cancel import tracked
     from lumacryst.io.codes import CodeError, write_input
 
     solvent = solvent or Solvent()
     folder = Path(folder)
     written, notes = [], []
-    for dn in _series(excess):
+    for dn in tracked(_series(excess), folder_name):
         target = folder / folder_name(dn)
         target.mkdir(parents=True, exist_ok=True)
         try:
@@ -325,12 +327,14 @@ def read_point(folder) -> Point:
 
 def read_series(folder, she: float = SHE_ABSOLUTE) -> Capacitance:
     """Every dN_… folder of a series written by :func:`write_vasp`."""
+    from lumacryst.core.cancel import tracked
     from lumacryst.io.volumetric import read_volumetric
 
     folder = Path(folder)
     points, notes = [], []
     area = None
-    for sub in sorted(p for p in folder.iterdir() if p.is_dir() and p.name.startswith("dN_")):
+    runs = sorted(p for p in folder.iterdir() if p.is_dir() and p.name.startswith("dN_"))
+    for sub in tracked(runs, lambda p: p.name):
         try:
             points.append(read_point(sub))
         except (ConstantPotentialError, ValueError, OSError) as error:

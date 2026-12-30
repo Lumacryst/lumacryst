@@ -148,11 +148,17 @@ def strained_structures(structure: Structure, points: int = 7,
 def write_strained_inputs(structure: Structure, folder: str | Path, settings, library=None,
                           points: int = 7, span: float = 0.06) -> list[Path]:  # fmt: skip
     """VASP inputs for every strained cell, in folders V_0.940, V_0.960, ..."""
+    from lumacryst.core.cancel import tracked
     from lumacryst.io.vasp_inputs import prepare, write_inputs
 
     folder = Path(folder)
-    written = []
-    for f, s in strained_structures(structure, points, span):
+    written, potcars = [], {}
+    cells = strained_structures(structure, points, span)
+    for f, s in tracked(cells, lambda cell: f"V_{cell[0]:.3f}"):
         files = prepare(s, settings, library)
-        written.extend(write_inputs(files, folder / f"V_{f:.3f}", library, settings.potcar_set))
+        written.extend(
+            write_inputs(
+                files, folder / f"V_{f:.3f}", library, settings.potcar_set, potcar_cache=potcars
+            )
+        )
     return written

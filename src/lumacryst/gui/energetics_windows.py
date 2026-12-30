@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from lumacryst.gui import theme
+from lumacryst.gui.background import run_files
 from lumacryst.gui.dft_post_windows import _FigureWindow, _spin, _whole
 from lumacryst.visual import energetics as plots
 
@@ -176,11 +177,11 @@ class BoundaryEnergyWindow(_CellWindow):
     def read_runs(self, folder):
         """Fill the table from the finished runs in ``folder`` (R36), one per sub-folder,
         and calculate. Folders that hold no finished run are listed, not guessed at."""
-        from lumacryst.io.run_energy import RunEnergyError, read_folders
+        from lumacryst.io.run_energy import read_folders
 
         try:
-            runs, notes = read_folders(folder)
-        except RunEnergyError as error:
+            runs, notes = run_files(self, "Reading the runs", lambda: read_folders(folder))
+        except (ValueError, OSError) as error:
             self.summary.setPlainText(str(error))
             return None
         if not runs:

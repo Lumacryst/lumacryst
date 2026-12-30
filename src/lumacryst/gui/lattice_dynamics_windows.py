@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QPushButton,
 )
 
+from lumacryst.gui.background import run_files
 from lumacryst.gui.builder_dialogs import _ispin, _spin
 from lumacryst.gui.dft_post_windows import _FigureWindow
 
@@ -351,11 +352,12 @@ class SoftModeWindow(_FigureWindow):
         from lumacryst.analysis import soft_modes as sm
 
         try:
-            shape = self._pattern()
-        except sm.SoftModeError as error:
+            shape, amplitudes = self._pattern(), self.amplitudes()
+            written = run_files(self, "Writing the frozen-phonon cells",
+                                lambda: sm.write_inputs(shape, folder, amplitudes))  # fmt: skip
+        except (ValueError, OSError) as error:
             self.summary.setPlainText(str(error))
             return None
-        written = sm.write_inputs(shape, folder, self.amplitudes())
         self.summary.setPlainText(
             f"Wrote {len(written)} folders (Q-0.400 … Q+0.400 and so on, each with a POSCAR) "
             f"and amplitudes.csv to {folder}. Run a single point in each, then Read Runs."
@@ -368,7 +370,6 @@ class SoftModeWindow(_FigureWindow):
 
     def read_runs(self, folder):
         from lumacryst.analysis import soft_modes as sm
-        from lumacryst.io.run_energy import RunEnergyError
 
         harmonic, cells = np.nan, 1
         try:
@@ -377,8 +378,9 @@ class SoftModeWindow(_FigureWindow):
         except sm.SoftModeError:
             pass
         try:
-            curve = sm.read_runs(folder, harmonic, cells)
-        except (sm.SoftModeError, RunEnergyError) as error:
+            curve = run_files(self, "Reading the runs",
+                              lambda: sm.read_runs(folder, harmonic, cells))  # fmt: skip
+        except (ValueError, OSError) as error:
             self.summary.setPlainText(str(error))
             return None
         self._show_curve(curve)

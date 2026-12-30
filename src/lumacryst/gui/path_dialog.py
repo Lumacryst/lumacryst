@@ -27,6 +27,8 @@ from lumacryst.builders.path import (
     moved_copy,
     reorder,
 )
+from lumacryst.core.cancel import tracked
+from lumacryst.gui.background import Stopped, run_files
 from lumacryst.gui.builder_dialogs import _BuilderDialog
 
 
@@ -341,7 +343,13 @@ class PathDialog(_BuilderDialog):
     def write_folders(self) -> str | None:
         """Write 00/POSCAR, 01/POSCAR, … as an NEB calculation expects."""
         folder = QFileDialog.getExistingDirectory(self, "Choose a folder for the images")
-        return self.write_to(folder) if folder else None
+        if not folder:
+            return None
+        try:
+            return self.write_to(folder)
+        except (PathError, OSError) as error:
+            self.middle_label.setText(str(error))
+            return None
 
     def write_to(self, folder) -> str:
         """Write the numbered image folders into ``folder``. Returns where."""
@@ -350,10 +358,18 @@ class PathDialog(_BuilderDialog):
         if not self.chain:
             raise PathError("there is no path to write")
         root = Path(folder)
-        for index, image in enumerate(self.chain):
-            where = root / f"{index:02d}"
-            where.mkdir(parents=True, exist_ok=True)
-            write(str(where / "POSCAR"), image, format="vasp")
+        images = list(enumerate(self.chain))
+
+        def work() -> None:
+            for index, image in tracked(images, lambda item: f"{item[0]:02d}"):
+                where = root / f"{index:02d}"
+                where.mkdir(parents=True, exist_ok=True)
+                write(str(where / "POSCAR"), image, format="vasp")
+
+        try:
+            run_files(self, "Writing the images", work)
+        except Stopped as error:
+            raise PathError(str(error)) from None
         if self.main is not None:
             text = f"Wrote {len(self.chain)} images to {root.name}/00…{len(self.chain) - 1:02d}"
             if self.report is not None and self.report.middle is not None:

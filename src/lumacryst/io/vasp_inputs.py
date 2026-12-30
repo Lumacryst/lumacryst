@@ -584,11 +584,13 @@ def write_inputs(files: list[InputFiles], folder: str | Path,
     ``incar_override`` replaces the INCAR of a single-folder run (edited in the GUI);
     ``potcar_cache`` (a dict kept between calls) reads each POTCAR combination from the
     library once."""
+    from lumacryst.core.cancel import tracked
     from lumacryst.io.writers import write_structure
 
     folder = Path(folder)
     written = []
-    for f in files:
+    potcar_cache = {} if potcar_cache is None else potcar_cache
+    for f in tracked(files, lambda f: f.name):
         target = folder / f.name if len(files) > 1 else folder
         target.mkdir(parents=True, exist_ok=True)
         incar = incar_override if (incar_override and len(files) == 1) else f.incar

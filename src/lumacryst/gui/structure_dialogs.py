@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from lumacryst.gui import theme
+from lumacryst.gui.background import run_files
 from lumacryst.pipeline.steps import (
     Center,
     ChangeSetting,
@@ -425,11 +426,11 @@ class BicrystalDialog(_StepDialog):
         if not folder:
             return None
         try:
-            paths = write_shift_grid(
-                self.structure, folder, counts=tuple(w.value() for w in self.grid),
-                fmt=self.grid_format.currentData(), **step._arguments(),
-            )  # fmt: skip
-        except (PolycrystalError, OSError) as e:
+            structure, counts = self.structure, tuple(w.value() for w in self.grid)
+            fmt, arguments = self.grid_format.currentData(), step._arguments()
+            paths = run_files(self, "Writing the shifted cells", lambda: write_shift_grid(
+                structure, folder, counts=counts, fmt=fmt, **arguments))  # fmt: skip
+        except (PolycrystalError, ValueError, OSError) as e:
             self.note.setText(theme.span(str(e), "error"))
             return None
         self.note.setText(

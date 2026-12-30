@@ -31,6 +31,7 @@ from lumacryst.analysis.magnetic_order import MagneticOrder, enumerate_orders
 from lumacryst.core import settings as user_settings
 from lumacryst.core.data import DataCollection
 from lumacryst.gui import theme
+from lumacryst.gui.background import run_files
 from lumacryst.gui.vasp_dialog import DIPOLE, HUBBARD, SPIN, _combo
 from lumacryst.io import pseudopotentials as pp
 from lumacryst.io.qe_inputs import (
@@ -338,8 +339,10 @@ class QeInputsWindow(QWidget):
         if self.run is None:
             return None
         try:
-            written = write_inputs(self.run, folder, self.edited)
-        except OSError as e:
+            run, edited = self.run, self.edited
+            written = run_files(self, "Writing the inputs",
+                                lambda: write_inputs(run, folder, edited))  # fmt: skip
+        except (OSError, ValueError) as e:
             QMessageBox.warning(self, "Could not write", str(e))
             return None
         self.status.setText(f"Written to {written}")

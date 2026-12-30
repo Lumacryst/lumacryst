@@ -30,6 +30,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from lumacryst.core.cancel import tracked
+
 log = logging.getLogger(__name__)
 
 #: Atoms closer than this fraction of the bulk nearest-neighbour distance are merged.
@@ -863,24 +865,22 @@ def write_shift_grid(structure, folder, counts=(5, 5), spans=None, fmt: str = "v
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     paths, lines = [], [f"file,shift_{plane[0]}_A,shift_{plane[1]}_A,atoms"]
-    for i in range(counts[0]):
-        for j in range(counts[1]):
-            shift = start.copy()
-            shift[AXES[plane[0]]] += spans[0] * i / counts[0]
-            shift[AXES[plane[1]]] += spans[1] * j / counts[1]
-            atoms, _ = bicrystal(structure, shift=tuple(shift), **params)
-            path = folder / f"shift_{i}_{j}{suffixes[fmt]}"
-            order = np.argsort(atoms.get_chemical_symbols(), kind="stable")
-            extra = (
-                {"specorder": sorted(set(atoms.get_chemical_symbols()))}
-                if fmt == "lammps-data"
-                else {}
-            )
-            write(str(path), atoms[order], format=fmt, **extra)
-            paths.append(path)
-            lines.append(
-                f"{path.name},{shift[AXES[plane[0]]]:.6f},{shift[AXES[plane[1]]]:.6f},{len(atoms)}"
-            )
+    grid = [(i, j) for i in range(counts[0]) for j in range(counts[1])]
+    for i, j in tracked(grid, lambda ij: f"shift_{ij[0]}_{ij[1]}"):
+        shift = start.copy()
+        shift[AXES[plane[0]]] += spans[0] * i / counts[0]
+        shift[AXES[plane[1]]] += spans[1] * j / counts[1]
+        atoms, _ = bicrystal(structure, shift=tuple(shift), **params)
+        path = folder / f"shift_{i}_{j}{suffixes[fmt]}"
+        order = np.argsort(atoms.get_chemical_symbols(), kind="stable")
+        extra = (
+            {"specorder": sorted(set(atoms.get_chemical_symbols()))} if fmt == "lammps-data" else {}
+        )
+        write(str(path), atoms[order], format=fmt, **extra)
+        paths.append(path)
+        lines.append(
+            f"{path.name},{shift[AXES[plane[0]]]:.6f},{shift[AXES[plane[1]]]:.6f},{len(atoms)}"
+        )
     (folder / "shifts.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return paths
 

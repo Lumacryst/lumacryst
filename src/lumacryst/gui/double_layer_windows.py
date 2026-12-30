@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 from PySide6.QtWidgets import QComboBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton
 
+from lumacryst.gui.background import run_files
 from lumacryst.gui.builder_dialogs import _spin
 from lumacryst.gui.dft_post_windows import _FigureWindow
 from lumacryst.gui.energetics_windows import _text_box
@@ -93,12 +94,14 @@ class ConstantPotentialWindow(_FigureWindow):
             self.summary.setPlainText("Open the electrode slab first.")
             return None
         try:
+            slab, excess, solvent = self._structure, self.excess(), self.solvent()
             if self.code.currentData() == "vasp":
-                series = cp.write_vasp(self._structure, self.excess(), folder, self.solvent(),
-                                       library=pot.configured_library())  # fmt: skip
+                series = run_files(self, "Writing the series", lambda: cp.write_vasp(
+                    slab, excess, folder, solvent, library=pot.configured_library()))  # fmt: skip
             else:
-                series = cp.write_environ(self._structure, self.excess(), folder, self.solvent())
-        except (cp.ConstantPotentialError, ValueError) as error:
+                series = run_files(self, "Writing the series", lambda: cp.write_environ(
+                    slab, excess, folder, solvent))  # fmt: skip
+        except (ValueError, OSError) as error:
             self.summary.setPlainText(str(error))
             return None
         self.summary.setPlainText(series.summary())
@@ -111,9 +114,10 @@ class ConstantPotentialWindow(_FigureWindow):
     def read_runs(self, folder):
         from lumacryst.io import constant_potential as cp
 
+        she = self.she.value()
         try:
-            result = cp.read_series(folder, self.she.value())
-        except (cp.ConstantPotentialError, OSError) as error:
+            result = run_files(self, "Reading the runs", lambda: cp.read_series(folder, she))
+        except (ValueError, OSError) as error:
             self.summary.setPlainText(str(error))
             return None
         self.result = result

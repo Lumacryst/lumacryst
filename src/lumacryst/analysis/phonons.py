@@ -30,6 +30,8 @@ from pathlib import Path
 
 import numpy as np
 
+from lumacryst.core.cancel import tracked
+
 log = logging.getLogger(__name__)
 
 #: THz below which a negative (imaginary) frequency is put down to numerical noise.
@@ -180,7 +182,8 @@ def write_displacements(setup_: PhononSetup, folder) -> list[Path]:
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     paths = []
-    for k, cell in enumerate(setup_.supercells, start=1):
+    cells = list(enumerate(setup_.supercells, start=1))
+    for k, cell in tracked(cells, lambda item: f"disp-{item[0]:03d}"):
         sub = folder / f"disp-{k:03d}"
         sub.mkdir(exist_ok=True)
         write(sub / "POSCAR", cell, format="vasp", direct=True, sort=False)
@@ -195,7 +198,7 @@ def forces_from_folder(setup_: PhononSetup, folder) -> np.ndarray:
 
     folder = Path(folder)
     out = []
-    for k in range(1, setup_.n_displacements + 1):
+    for k in tracked(range(1, setup_.n_displacements + 1), lambda k: f"disp-{k:03d}"):
         sub = folder / f"disp-{k:03d}"
         for name in ("vasprun.xml", "OUTCAR"):
             if (sub / name).is_file():
@@ -346,7 +349,7 @@ def write_modes(result: PhononResult, folder, amplitude: float = 0.25, n_frames:
     table.write_text("\n".join(lines) + "\n", encoding="utf-8")
     paths = [table]
     if animations:
-        for band in range(len(freqs)):
+        for band in tracked(range(len(freqs)), lambda band: f"mode-{band + 1:03d}"):
             path = folder / f"mode-{band + 1:03d}.extxyz"
             write(path, mode_frames(result, band, amplitude=amplitude, n_frames=n_frames))
             paths.append(path)

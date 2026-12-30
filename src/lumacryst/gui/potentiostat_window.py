@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from lumacryst.gui.background import run_files
 from lumacryst.gui.builder_dialogs import _ispin, _spin
 from lumacryst.gui.ml_windows import _note, _summary_box
 from lumacryst.gui.plot_toolbar import PlotToolbar
@@ -395,8 +396,9 @@ class PotentiostatWindow(QWidget):
             self.run_summary.setPlainText("Build the cell on the first page first.")
             return None
         try:
-            written = write_run(self.cell, folder, self.run_settings(),
-                                library=pot.configured_library(), job=self._job())  # fmt: skip
+            cell, settings, job = self.cell, self.run_settings(), self._job()
+            written = run_files(self, "Writing the run", lambda: write_run(
+                cell, folder, settings, library=pot.configured_library(), job=job))  # fmt: skip
         except (PotentiostatError, JobScriptError, ValueError, OSError) as error:
             self.run_summary.setPlainText(str(error))
             return None
@@ -445,7 +447,7 @@ class PotentiostatWindow(QWidget):
         from lumacryst.io.potentiostat import PotentiostatError, read_run
 
         try:
-            self.run = read_run(folder)
+            self.run = run_files(self, "Reading the run", lambda: read_run(folder))
         except (PotentiostatError, OSError, KeyError, ValueError) as error:
             self.results_summary.setPlainText(str(error))
             return None
