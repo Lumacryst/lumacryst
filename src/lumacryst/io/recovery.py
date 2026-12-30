@@ -195,9 +195,20 @@ class Orphan:
         return self.folder / entry.file
 
 
+def _unlisted(folder: Path) -> list[Entry]:
+    """The tabs found in a folder that has no readable list of them."""
+    from lumacryst.io.project import EXTENSION
+
+    return [
+        Entry(p.stem[4:], f"Tab {p.stem[4:]}", p.name, None, None, p.stat().st_mtime)
+        for p in sorted(folder.glob(f"tab-*{EXTENSION}"))
+        if not p.stem.endswith(".part")
+    ]
+
+
 def orphans(base: Path | None = None) -> list[Orphan]:
-    """Recovery folders of runs that did not close properly, newest first. Empty or
-    unreadable ones are cleared away."""
+    """Recovery folders of runs that did not close properly, newest first. Only
+    folders that hold no tab are cleared away."""
     base = base or root()
     if not base.is_dir():
         return []
@@ -208,8 +219,10 @@ def orphans(base: Path | None = None) -> list[Orphan]:
         try:
             data = json.loads((folder / MANIFEST).read_text(encoding="utf-8"))
             entries = [Entry(**e) for e in data.get("tabs", [])]
-        except (OSError, ValueError, TypeError):
-            entries = []
+        except (FileNotFoundError, ValueError, TypeError, AttributeError):
+            entries = _unlisted(folder)  # the list is gone or damaged, the tabs may not be
+        except OSError:  # held by another program for now: offered at the next start
+            continue
         entries = [e for e in entries if (folder / e.file).is_file()]
         if not entries:
             shutil.rmtree(folder, ignore_errors=True)
