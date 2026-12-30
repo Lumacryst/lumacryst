@@ -65,7 +65,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | A06 | Batch format conversion ✅ | VASPKIT, VESTA | ASE / pmg | Batch dialog + CLI | P0 | H |
 | A07 | Session/project file (scene, styles, pipeline) ✅ | VESTA .vesta, OVITO .ovito | — | **Write** (JSON + NumPy archive) | P1 | H |
 | A08 | Tabs, multiple windows, recent files ✅ | VESTA | — | Qt | P0 | H |
-| A09 | Open remote files over SSH (e.g. CHGCAR on a cluster) · reading a large file *from* a mounted remote filesystem at speed ✅ | — | — | **Write** (differentiator) | P4 | M |
+| A09 | Open remote files over SSH (e.g. CHGCAR on a cluster) · reading a large file *from* a mounted remote filesystem at speed ✅ (29 Dec: read once, off the window's thread, with a local copy kept) | — | — | **Write** (differentiator) | P4 | M |
 | A10 | Gather snapshots into one file / split multi-frame files; convert whole file lists ✅ | Atomsk | ASE io | Batch dialog + CLI | P2 | M |
 | A11 | Match atom IDs between two systems; copy per-atom properties across ✅ | Atomsk | — | **Write** | P3 | M |
 | A12 | Per-atom auxiliary properties (charges, forces, velocities, custom) — import, edit, remove, colour by ✅ | Atomsk, OVITO | ASE `Atoms.arrays` | Property table UI | P1 | H |

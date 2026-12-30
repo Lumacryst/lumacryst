@@ -17,7 +17,8 @@ gets written to a file stay as they are.
 
 - **View → Unit Cell**, **View → Bonds**, **View → Labels**, **View → Axes**,
   **View → Legend** and **View → Scale Bar** switch those items on and off. Legend
-  and scale bar also appear in saved pictures.
+  and scale bar also appear in saved pictures. Labels are for up to 1,000 atoms; on a
+  larger structure the button is off.
 - **View → Bond Rules** decides what counts as a bond: a factor on the covalent
   radii, distance ranges for chosen pairs of elements, metal–metal bonds, hydrogen
   bonds (drawn dashed).

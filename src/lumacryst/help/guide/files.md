@@ -91,3 +91,9 @@ name (`3C-SiC`, searched by its formula). The Materials Project page needs the
 Mount the remote folder as you normally do and open files from it. If reading is
 slow, `lumacryst benchmark-read FILE` measures your storage and says which settings
 read fastest, or whether the link itself is the limit.
+
+A trajectory (extended XYZ, LAMMPS dump, XDATCAR) opened from a network drive is copied
+to this computer while it is being read. Turning the view and stepping through frames
+then no longer depend on the drive, and the same file opens quickly the next time,
+unless it has changed. The copies are in LumaCryst's cache folder, readable by you only;
+one goes after 14 days without use, and together they take at most 10 GB.
