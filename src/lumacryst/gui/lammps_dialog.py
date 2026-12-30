@@ -50,13 +50,15 @@ def _combo(items: dict[str, str], chosen: str) -> QComboBox:
 class LammpsInputsDialog(_BuilderDialog):
     """Task, potential and run settings; OK writes the folder. Choices are remembered."""
 
+    SETTING = SETTING  # the name they are remembered under
+
     def __init__(self, structure, parent=None, folder: str | Path | None = None):
         super().__init__("LAMMPS Inputs", parent)
         from lumacryst.core import settings as stored
 
         self.structure = structure
         self.atoms = structure.to_ase()
-        saved = stored.get(SETTING, {}) or {}
+        saved = stored.get(self.SETTING, {}) or {}
         if not isinstance(saved, dict):
             saved = {}
         d = li.LammpsSettings()
@@ -313,11 +315,11 @@ class LammpsInputsDialog(_BuilderDialog):
         s.pop("notes", None)
         s.pop("elements", None)
         job = self.job()
-        previous = stored.get(SETTING, {}) or {}
+        previous = stored.get(self.SETTING, {}) or {}
         s["write_job"] = job is not None
         s["job"] = asdict(job) if job is not None else (
             previous.get("job", {}) if isinstance(previous, dict) else {})  # fmt: skip
-        stored.set(SETTING, s)
+        stored.set(self.SETTING, s)
 
     def write(self) -> li.LammpsInputs:
         result = li.write(self.atoms, Path(self.folder.text().strip()).expanduser(),

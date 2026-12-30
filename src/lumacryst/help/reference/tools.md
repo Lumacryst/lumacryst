@@ -2,7 +2,7 @@
 
 # Every tool
 
-All 278 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
+All 279 tools of the ribbon, tab by tab and group by group, with what each does. The text is the same as the tooltip you see when the pointer rests on a tool. A code in brackets, such as (B03), is the tool's number in the project's feature list.
 
 Tools that cannot be used on what is open are greyed out; their tooltip says what they need. **Ctrl+K** (Find Tool) searches all of them by name.
 
@@ -500,6 +500,7 @@ Tools that cannot be used on what is open are greyed out; their tooltip says wha
 | Tool | What it does | Shortcut |
 |---|---|---|
 | **Salt Interface** | For a molten salt on an alloy: assign ionic charges, plot each element across the interface, find alloy atoms that dissolved, and follow the coordination of a cation over the run (M13, M14, B38) |  |
+| **Hydrogen Diffusion** | Hydrogen in a metal or alloy: MD runs at several temperatures, and from them the diffusion coefficient and the activation energy with their uncertainties (R59) |  |
 | **RDF** | Radial distribution function and coordination numbers |  |
 | **MSD** | Mean squared displacement and diffusion coefficients |  |
 | **Displacements** | Displacement vectors |  |
