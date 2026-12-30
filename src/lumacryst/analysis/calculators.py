@@ -131,7 +131,7 @@ _loaded: dict[tuple[str, str], object] = {}  # (path, device) -> MACE calculator
 
 def is_model(key) -> bool:
     """Whether ``key`` names a model file (``model:/path/to/x.model``), MACE's or, by its
-    ending (.pth, .pb), DeePMD-kit's."""
+    ending, DeePMD-kit's (.pth, .pb) or an EAM potential (.eam, .alloy, .fs)."""
     return str(key).startswith(MODEL_PREFIX)
 
 
@@ -139,6 +139,12 @@ def _deepmd(key) -> bool:
     from lumacryst.analysis.deepmd_calculator import is_deepmd
 
     return is_model(key) and is_deepmd(model_path(key))
+
+
+def _eam(key) -> bool:
+    from lumacryst.analysis.eam_calculator import is_eam
+
+    return is_model(key) and is_eam(model_path(key))
 
 
 def model_key(path) -> str:
@@ -154,7 +160,8 @@ def model_path(key: str):
 
 
 def model_name(key: str) -> str:
-    return f"Your model {model_path(key).name}"
+    kind = "EAM" if _eam(key) else "Your model"
+    return f"{kind} {model_path(key).name}"
 
 
 def recent_models() -> list[str]:
@@ -185,6 +192,8 @@ def hint(key: str) -> str:
         from lumacryst.analysis.deepmd_calculator import MISSING
 
         return MISSING
+    if _eam(key):
+        return f"{model_path(key)} is not there any more."
     if is_model(key):
         return addons.hint("mace")
     return addons.hint(_MODULES.get(str(key).lower(), key))
@@ -198,6 +207,8 @@ def installed(key: str) -> bool:
         from lumacryst.analysis.deepmd_calculator import python
 
         return bool(python()) and model_path(key).is_file()
+    if _eam(key):
+        return model_path(key).is_file()
     if is_model(key):
         return importlib.util.find_spec("mace") is not None and model_path(key).is_file()
     module = _MODULES.get(key)
@@ -233,6 +244,18 @@ def make(key: str, structure=None):
         calc = DeepmdCalculator(model_path(key))
         if structure is not None:
             check_elements(key, set(calc.elements), structure.symbols)
+        return calc
+    if _eam(key):
+        from lumacryst.analysis.eam_calculator import EamCalculator
+
+        if not model_path(key).is_file():
+            raise CalculatorError(hint(key))
+        calc = EamCalculator(model_path(key))
+        if structure is not None:
+            missing = sorted(set(structure.symbols) - calc.elements)
+            if missing:
+                raise CalculatorError(f"{model_path(key).name} has no {', '.join(missing)}; it "
+                                      f"covers {', '.join(sorted(calc.elements))}")  # fmt: skip
         return calc
     if is_model(key):
         if IN_A_PROCESS and model_path(key).is_file() and installed(key):
@@ -463,6 +486,8 @@ def _ilmlip(model: str):
 
 def display_name(key) -> str:
     """How a calculator is named in a report: ``EMT``, ``MACE-MP``, ``your model x``."""
+    if _eam(key):
+        return f"the EAM potential {model_path(key).name}"
     if is_model(key):
         return f"your model {model_path(key).name}"  # it stands inside a sentence
     calculator = CALCULATORS.get(str(key).lower())
@@ -471,6 +496,9 @@ def display_name(key) -> str:
 
 def caveat(key: str) -> str:
     """The sentence that has to travel with any number this calculator produced."""
+    if _eam(key):
+        return (f"{model_name(key)}: good for what its paper fitted and tested; cite the paper "
+                "named in the file's first lines")  # fmt: skip
     if is_model(key):
         return (f"{model_name(key)} (MACE, trained by you): as good as its training "
                 "data and no better; check it with Dynamics → Model Errors on structures "

@@ -12,6 +12,9 @@ on:
       - "src/lumacryst/io/lammps_inputs.py"
       - "src/lumacryst/io/jobscripts.py"
       - "validation/lammps_inputs.py"
+      - "src/lumacryst/analysis/boundary_search.py"
+      - "src/lumacryst/analysis/eam_calculator.py"
+      - "validation/boundary_search.py"
       - ".github/workflows/lammps-inputs.yml"
   workflow_dispatch:
 
@@ -38,3 +41,7 @@ jobs:
         run: |
           python validation/lammps_inputs.py | tee "$RUNNER_TEMP/lmp.txt"
           ! grep -q "^Skipped" "$RUNNER_TEMP/lmp.txt"
+      - name: EAM files and published grain-boundary energies
+        run: |
+          python validation/boundary_search.py | tee "$RUNNER_TEMP/gb.txt"
+          ! grep -q "^Skipped" "$RUNNER_TEMP/gb.txt"

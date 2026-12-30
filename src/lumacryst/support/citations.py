@@ -622,6 +622,21 @@ REFERENCES: dict[str, Reference] = {
         "surfaces and voids were constructed as alpha shapes",
         doi="10.1145/174462.156635",
     ),
+    "frolov2013": _ref(
+        "frolov2013",
+        "Structural phase transformations in metallic grain boundaries",
+        """
+@article{frolov2013,
+  title = {Structural phase transformations in metallic grain boundaries},
+  author = {Frolov, Timofey and Olmsted, David L. and Asta, Mark and Mishin, Yuri},
+  journal = {Nature Communications},
+  volume = {4}, pages = {1899}, year = {2013},
+  doi = {10.1038/ncomms2919}
+}""",
+        "the lowest-energy structure of a grain boundary is searched over sideways shifts and "
+        "the number of atoms in the boundary",
+        doi="10.1038/ncomms2919",
+    ),
     "rice_wang": _ref(
         "rice1989",
         "Embrittlement of interfaces by solute segregation",
@@ -784,6 +799,7 @@ BY_FEATURE: dict[str, tuple[str, ...]] = {
     "md_run": ("ase",),
     "atomic_strain": ("falk_langer", "shimizu"),
     "phonons": ("phonopy",),
+    "boundary_search": ("frolov2013", "ase"),
     "segregation": ("rice_wang", "white_coghlan"),
     "vdos": ("dickey_paskin",),
     "rings": ("king_rings",),

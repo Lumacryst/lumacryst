@@ -451,6 +451,9 @@ def standard_commands() -> list[Command]:
           "separator-horizontal",
           "Open a stack along a plane: work of separation, Griffith toughness and the "
           "binding-energy curve (R24)", CELL, size="small"),
+        C("surface.boundary_search", "Boundary Search", "Surface", "Energetics", "waypoints",
+          "Find the lowest-energy structure of a grain boundary: sideways shifts and atomic "
+          "densities, relaxed and ranked by energy (R49)", CELL, size="small"),
         C("surface.segregation", "Segregation", "Surface", "Energetics", "crosshair",
           "A solute on every distinct site of a grain boundary and of the surface it opens "
           "into: inputs, segregation energies, whether it embrittles, and its coverage with "

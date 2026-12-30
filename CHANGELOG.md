@@ -17,6 +17,15 @@ version is 0, a minor bump may change behaviour.
   dislocations and twinning: the intrinsic and extrinsic faults, a twin, and seven frames
   of one {111} half sliding over the other, as made and rattled; I1, I2 and E for hcp;
   also at random-alloy compositions. Unticked by default.
+- **Boundary Search** (R49), in **Surface → Boundary Search**: the lowest-energy structure of
+  a grain boundary of one element. One grain is shifted over the other on a grid, with
+  different numbers of atoms left in the boundary; every candidate is relaxed and ranked, in
+  the background. The energies are absolute, from a cell with two copies of the same boundary
+  and no surface. With Mishin's copper potential it gives the published 0.905 J/m² for
+  Σ5 (310) and 0.022 J/m² for the coherent twin.
+- **EAM potentials** in every calculator list (I08): *A model file…* takes `.eam.alloy`,
+  `.eam.fs` and `.eam` files as LAMMPS reads them, for relaxations, phonons, MD and the
+  searches.
 - **Segregation** (R61), in **Surface → Segregation**: a solute, or a pair, on every
   distinct site of a grain boundary and of the surface it opens into, substitutional or
   interstitial. Writes the DFT folders with job scripts and reads them back as segregation

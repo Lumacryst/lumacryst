@@ -418,7 +418,7 @@ poor on surfaces says so. The predictions can come from:
 
 A model you trained can also be used in the app: every calculator list (Quick Relax,
 Vibrations, Phonons, Run MD, the genetic searches, Soft Modes and the surface
-tools) has **A model file (MACE, DeePMD)…** and the model files used lately. A model is
+tools) has **A model file (MACE, DeePMD, EAM)…** and the model files used lately. A model is
 refused for elements it was not trained on, and every report names it and repeats
 that it is only as good as its training data. From a terminal:
 `lumacryst md POSCAR --calculator my.model`.

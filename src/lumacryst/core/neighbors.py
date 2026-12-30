@@ -53,28 +53,49 @@ def neighbor_list(quantities, a, cutoff, self_interaction=False, max_nbins=1e6):
                              self_interaction=self_interaction, max_nbins=max_nbins)  # fmt: skip
 
 
-def with_images(atoms, reach: float) -> np.ndarray:
+def with_images(atoms, reach: float, index: bool = False):
     """Positions of the atoms wrapped into their cell, followed by every periodic image
-    within ``reach`` Å of it: for a k-d tree, which knows no skewed cell."""
+    within ``reach`` Å of it: for a k-d tree, which knows no skewed cell. With ``index``
+    also which atom each one is."""
     cell = atoms.cell.array
     pbc = np.asarray(atoms.pbc, bool)
     if not pbc.any() or atoms.cell.rank < 3:
-        return np.array(atoms.positions, float)
+        plain = np.array(atoms.positions, float)
+        return (plain, np.arange(len(plain))) if index else plain
     inverse = np.linalg.inv(cell)
     frac = atoms.positions @ inverse
     frac[:, pbc] %= 1.0
+    which = np.arange(len(frac))
     margin = np.where(pbc, reach * np.linalg.norm(inverse, axis=0), 0.0)
     for axis in np.flatnonzero(pbc):
         n = int(np.ceil(margin[axis]))
-        copies = [frac]
+        copies, own = [frac], [which]
         for k in [*range(-n, 0), *range(1, n + 1)]:
             moved = frac[:, axis] + k
             near = (moved >= -margin[axis]) & (moved <= 1.0 + margin[axis])
             image = frac[near].copy()
             image[:, axis] += k
             copies.append(image)
-        frac = np.concatenate(copies)
-    return frac @ cell
+            own.append(which[near])
+        frac, which = np.concatenate(copies), np.concatenate(own)
+    return (frac @ cell, which) if index else frac @ cell
+
+
+def pairs_within(atoms, cutoff: float):
+    """(i, j, distance, vector) of every pair up to ``cutoff``, both ways round and through
+    the boundaries, as ASE's neighbour list gives them (in another order); several times
+    quicker for the few hundred atoms a relaxation meets again at every step."""
+    from scipy.spatial import cKDTree
+
+    points, which = with_images(atoms, cutoff, index=True)
+    n = len(atoms)
+    near = cKDTree(points[:n]).sparse_distance_matrix(
+        cKDTree(points), cutoff, output_type="coo_matrix"
+    )
+    i, image, d = near.row, near.col, near.data
+    keep = image != i  # an atom and itself; its images are kept
+    i, image, d = i[keep], image[keep], d[keep]
+    return i, which[image], d, points[image] - points[i]
 
 
 def closest_distance(atoms, longest: float = 6.0) -> float:

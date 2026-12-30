@@ -1007,7 +1007,7 @@ class MLPotentialsWindow(QWidget):
 
         for calc in available():
             self.evaluator.addItem(calc.name, calc.key)
-        self.evaluator.addItem("A model file (MACE, DeePMD)…", "file")
+        self.evaluator.addItem("A model file (MACE, DeePMD, EAM)…", "file")
         evaluate = QPushButton("Evaluate on a Test Set…")
         evaluate.clicked.connect(lambda: self.evaluate_dialog())
         read_dp = QPushButton("Read DeePMD Test…")
@@ -1115,10 +1115,9 @@ class MLPotentialsWindow(QWidget):
     def evaluate_dialog(self):
         model = None
         if self.evaluator.currentData() == "file":
-            from lumacryst.gui.model_choice import ready
+            from lumacryst.gui.model_choice import KINDS, ready
 
-            kinds = "Models (*.model *.pt *.pth *.pb);;All files (*)"
-            model, _ = QFileDialog.getOpenFileName(self, "A model file", "", kinds)
+            model, _ = QFileDialog.getOpenFileName(self, "A model file", "", KINDS)
             if not model or not ready(self, model):
                 return None
         path, _ = QFileDialog.getOpenFileName(self, "Test set with reference data", "",
