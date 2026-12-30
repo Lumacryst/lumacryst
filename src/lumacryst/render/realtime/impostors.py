@@ -63,7 +63,7 @@ class ImpostorMaterial(gfx.Material):
         d["ambient"], d["diffuse"], d["specular"] = ambient, diffuse, specular
         d["shininess"], d["edge_darkening"] = shininess, edge_darkening
         d["bands"], d["outline"] = float(bands), float(outline)
-        d["frontal"] = float(frontal)
+        d["frontal"] = self.frontal = float(frontal)
         d["outline_color"] = tuple(float(c) for c in outline_color)
         self.uniform_buffer.update_full()
 

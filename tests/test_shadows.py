@@ -81,9 +81,13 @@ def test_the_key_light_matches_the_impostor_shader() -> None:
     """The shadow must fall where the shading says the light is."""
     from lumacryst.render.realtime import impostors
 
-    x, y, z = shadows.KEY_LIGHT
-    expected = f"let key = normalize(vec3<f32>({x}, {y}, {z}));"
-    assert expected in impostors._COMMON_WGSL, "the shadow light has drifted from the shading"
+    for light in (shadows.KEY_LIGHT, shadows.FRONTAL_LIGHT):  # the shader mixes the two
+        x, y, z = light
+        expected = f"vec3<f32>({x}, {y}, {z})"
+        assert expected in impostors._COMMON_WGSL, "the shadow light has drifted from the shading"
+    assert shadows.key_light(0.0) == shadows.KEY_LIGHT
+    towards = np.asarray(shadows.FRONTAL_LIGHT) / np.linalg.norm(shadows.FRONTAL_LIGHT)
+    assert np.allclose(shadows.key_light(1.0), towards)
 
 
 def test_a_world_direction_is_expressed_in_view_space() -> None:

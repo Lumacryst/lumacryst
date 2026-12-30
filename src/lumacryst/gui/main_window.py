@@ -1624,7 +1624,8 @@ class MainWindow(QMainWindow):
 
         _width, height = self.canvas.get_physical_size()
         shadows.apply_to(self.renderer, self.camera, self.style_.shadows,
-                         self.style_.shadow_reach, 1.0, max(1, int(height)))  # fmt: skip
+                         self.style_.shadow_reach, 1.0, max(1, int(height)),
+                         frontal=self.graph.material.frontal)  # fmt: skip
 
     def refresh(self, reset_camera: bool = False) -> None:
         if self.data is None:
