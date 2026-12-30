@@ -24,6 +24,7 @@ from lumacryst.commands.registry import (
     needs_trajectory,
     needs_volumetric,
 )
+from lumacryst.core.unit_cell import SYMMETRY_LIMIT
 from lumacryst.visual.scene import LABEL_LIMIT
 
 S = (needs_structure,)
@@ -37,6 +38,12 @@ DISORDER = (needs_structure, needs_disorder)
 VOL = (needs_volumetric,)
 ELEC = (needs_electronic,)
 MAG = (needs_magnetism,)
+
+
+def _symmetry(what: str):
+    """For tools that start from a symmetry search, whose time grows with the square of the
+    atoms: seconds at the limit, minutes in a polycrystal, which has no symmetry to find."""
+    return at_most_atoms(SYMMETRY_LIMIT, what)
 
 
 # fmt: off
@@ -263,7 +270,8 @@ def standard_commands() -> list[Command]:
         C("build.supercell", "Supercell", "Build", "Crystals", "grid-3x3",
           "Repeat the cell along a, b and c", CELL, size="small"),
         C("build.primitive", "Primitive / Conventional", "Build", "Crystals", "repeat",
-          "Convert between primitive and conventional cells", CELL, size="small"),
+          "Convert between primitive and conventional cells",
+          (*CELL, _symmetry("Symmetry")), size="small"),
         C("build.orient", "Orient Crystal", "Build", "Crystals", "axis-3d",
           "Cut a new cell along chosen lattice directions; find an orthogonal one", CELL),
         C("build.molecule", "Molecule", "Build", "Molecules", "hexagon",
@@ -298,12 +306,16 @@ def standard_commands() -> list[Command]:
         C("build.twist", "Twist", "Build", "Deform", "tornado",
           "Twist about an axis, slice by slice (B29)", S, size="small"),
         C("build.defect", "Point Defects", "Build", "Defects", "circle-off",
-          "Vacancies, substitutions and interstitials, in a supercell", CELL, size="large"),
+          "Vacancies, substitutions and interstitials, in a supercell",
+          (*CELL, _symmetry("Point defects by symmetry (in a larger structure, select atoms "
+                             "and use Delete or Replace Element)")), size="large"),
         C("build.interstitial", "Interstitials", "Build", "Defects", "crosshair",
           "Place interstitials with a live preview: step through the sites, fill a "
-          "type, or type coordinates (B11)", CELL, size="large"),
+          "type, or type coordinates (B11)",
+          (*CELL, at_most_atoms(5000, "Interstitial sites")), size="large"),
         C("build.grain_boundary", "Grain Boundary", "Build", "Defects", "split",
-          "CSL tilt and twist boundaries, by Σ (B18)", CELL, size="large"),
+          "CSL tilt and twist boundaries, by Σ (B18)",
+          (*CELL, _symmetry("Grain boundaries from a unit cell")), size="large"),
         C("build.dislocation", "Dislocation", "Build", "Defects", "spline",
           "A straight edge, screw or mixed dislocation in a cylinder of the crystal, with "
           "the isotropic or anisotropic elastic field (B19)", BULK),
@@ -371,7 +383,8 @@ def standard_commands() -> list[Command]:
           S, size="small"),
         # ================================================================ Surface
         P("surface.cleave", "Cleave Slab", "Surface", "Slab", "scissors",
-          "Cut a slab with Miller indices (hkl)", "D01", BULK, size="large"),
+          "Cut a slab with Miller indices (hkl)", "D01",
+          (*BULK, _symmetry("Slabs from a unit cell")), size="large"),
         P("surface.standard", "Standard Surface", "Surface", "Slab", "grid-2x2",
           "fcc(111), fcc(211), bcc(110), hcp(0001), ...", "D02"),
         P("surface.fix_layers", "Fix Layers", "Surface", "Slab", "lock",
@@ -488,18 +501,23 @@ def standard_commands() -> list[Command]:
         C("analyze.polyhedra", "Polyhedron Metrics", "Analyze", "Geometry", "pentagon",
           "Volume, distortion index, quadratic elongation, angle variance (H03)", S),
         C("analyze.bond_valence", "Bond Valence", "Analyze", "Geometry", "scale",
-          "Bond-valence sums and a charge-balanced oxidation state guess (H04)", S),
+          "Bond-valence sums and a charge-balanced oxidation state guess (H04)",
+          (*S, at_most_atoms(1000, "Bond valence"))),
         C("analyze.symmetry", "Symmetry", "Analyze", "Crystallography", "shapes",
-          "Space group, Wyckoff positions, or the point group of a molecule", S),
+          "Space group, Wyckoff positions, or the point group of a molecule",
+          (*S, _symmetry("Symmetry"))),
         C("analyze.symmetrize", "Symmetrize", "Analyze", "Crystallography", "sparkle",
-          "Make a slightly distorted crystal exactly symmetric", CELL, size="small"),
+          "Make a slightly distorted crystal exactly symmetric",
+          (*CELL, _symmetry("Symmetry")), size="small"),
         C("analyze.setting", "Setting", "Analyze", "Crystallography", "replace",
           "Describe the crystal in another setting of its space group (unique axis, "
           "axis order, origin choice, hexagonal or rhombohedral axes), or on any axes "
-          "typed as in International Tables (C06)", CELL, size="small"),
+          "typed as in International Tables (C06)",
+          (*CELL, _symmetry("Symmetry")), size="small"),
         C("analyze.symmetry_elements", "Symmetry Elements", "Analyze", "Crystallography",
           "rotate-ccw", "Draw rotation and screw axes, mirror and glide planes and inversion "
-          "centres in the cell (C04)", CELL),
+          "centres in the cell (C04)",
+          (*CELL, _symmetry("Symmetry"))),
         C("analyze.compare", "Compare Structures", "Analyze", "Crystallography", "git-compare",
           "Are two structures the same? Displacements after the best match", S, size="small"),
         C("analyze.overlay", "Compare in the View", "Analyze", "Crystallography",
@@ -516,9 +534,10 @@ def standard_commands() -> list[Command]:
           S, checkable=True),
         C("analyze.xrd", "XRD Pattern", "Analyze", "Experiments", "chart-spline",
           "Simulated powder X-ray and neutron diffraction, with a broadened profile (H06)",
-          CELL, size="large"),
+          (*CELL, at_most_atoms(1500, "Powder patterns")), size="large"),
         C("analyze.saed", "Electron Diffraction", "Analyze", "Experiments",
-          "aperture", "Single-crystal SAED patterns down any beam direction (H09)", CELL),
+          "aperture", "Single-crystal SAED patterns down any beam direction (H09)",
+          (*CELL, at_most_atoms(2000, "Diffraction patterns"))),
         C("analyze.leed", "LEED Pattern", "Analyze", "Experiments", "circle-dot",
           "Where the LEED spots of a slab are at a beam energy: substrate and "
           "superstructure spots, with Wood's notation (H10)", SLAB, size="small"),
@@ -625,7 +644,8 @@ def standard_commands() -> list[Command]:
           "Carrier effective masses", "J04", ELEC),
         C("elec.unfold", "Unfold Bands", "Electronic", "Bands", "unfold-horizontal",
           "The primitive-cell band structure of a supercell, from its WAVECAR "
-          "(Popescu-Zunger weights); writes the K-points to run (J05)", CELL, size="small"),
+          "(Popescu-Zunger weights); writes the K-points to run (J05)",
+          (*CELL, _symmetry("Band unfolding")), size="small"),
         C("elec.bands3d", "3D Bands", "Electronic", "Bands", "mountain-snow",
           "Bands as surfaces over a plane of the Brillouin zone, for 2D materials, from "
           "a run on a uniform k-mesh (J07)", ELEC, size="small"),
@@ -636,7 +656,8 @@ def standard_commands() -> list[Command]:
           "Fermi-surface sheets in the Brillouin zone from a run on a uniform k-mesh (J06)",
           ELEC, size="small"),
         P("elec.bz", "Brillouin Zone", "Electronic", "Bands", "hexagon",
-          "Brillouin zone and k-path", "C08", CELL),
+          "Brillouin zone and k-path", "C08",
+          (*CELL, _symmetry("Brillouin zones"))),
         P("elec.charge", "Isosurfaces", "Electronic", "Volumetric", "cloud",
           "Charge density, ELF, spin density", "F01", VOL, size="large"),
         P("elec.slices", "Slices", "Electronic", "Volumetric", "layers-2",

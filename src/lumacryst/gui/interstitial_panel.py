@@ -259,10 +259,25 @@ class InterstitialPanel(QDockWidget):
         if not len(extra) or not self.sites:
             return taken
         at = np.array([s.position for s in self.sites])
+        if len(extra) > 50:  # a whole grain or layer put in, not the few placed here
+            return self._taken_by_many(at, extra)
         for p in extra:
             d = _minimum_image(at - p, self._host_cell)
             taken |= np.einsum("ij,ij->i", d, d) < TAKEN_WITHIN**2
         return taken
+
+    def _taken_by_many(self, at, extra) -> np.ndarray:
+        from ase import Atoms
+        from scipy.spatial import cKDTree
+
+        from lumacryst.core.neighbors import with_images
+
+        def boxed(points):
+            return Atoms(numbers=np.ones(len(points), int), positions=points,
+                         cell=self._host_cell, pbc=True)  # fmt: skip
+
+        tree = cKDTree(with_images(boxed(extra), TAKEN_WITHIN))
+        return tree.query(with_images(boxed(at), TAKEN_WITHIN)[: len(at)])[0] < TAKEN_WITHIN
 
     def _fill_targets(self) -> None:
         wanted = self.target.currentData()

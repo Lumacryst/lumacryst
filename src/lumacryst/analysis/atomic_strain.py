@@ -157,13 +157,8 @@ def atomic_strain(
 
 def suggested_cutoff(structure) -> float:
     """Between the first and second neighbour shells: a little past the first."""
-    from lumacryst.core.neighbors import neighbor_list
+    from lumacryst.core.neighbors import closest_distance
 
     atoms = structure.to_ase() if hasattr(structure, "to_ase") else structure
-    if len(atoms) < 2:
-        return 3.0
-    d = neighbor_list("d", atoms, 6.0)
-    if not len(d):
-        return 3.0
-    first = float(np.min(d))
-    return round(first * 1.2, 2)
+    first = closest_distance(atoms, 6.0)
+    return round(first * 1.2, 2) if first else 3.0

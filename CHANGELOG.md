@@ -53,6 +53,13 @@ version is 0, a minor bump may change behaviour.
 - **A quick double-click on an atom centres the view on a slow computer too** (G01). When
   both clicks came before the view was drawn again, nothing moved and the atom was
   deselected.
+- **Tools no longer freeze the window on a large polycrystal.** *MAGMOM / +U*, *VASP
+  Inputs*, *QE Inputs* and *k-Points* (minutes or more on 20,000 atoms) open in about a
+  second; so do *Bicrystal*, *Stacking Fault*, *Roll / Bend*, *Fill a Region*, *vdW Stack*,
+  *Clusters* and *Surface Mesh*. Tools that start from a crystal's symmetry (*Symmetry*,
+  *Cleave Slab*, *Point Defects*, *Grain Boundary*, *Brillouin Zone* and others) are greyed
+  out above 2,000 atoms, *XRD Pattern* above 1,500 and *Bond Valence* above 1,000, and say
+  so. Every tool was opened on a polycrystal of 77,000 atoms to check.
 
 ## [0.1.2] — 2026-12-30
 

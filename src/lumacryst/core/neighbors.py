@@ -51,3 +51,41 @@ def neighbor_list(quantities, a, cutoff, self_interaction=False, max_nbins=1e6):
 
     return ase_neighbor_list(quantities, enclosed(a), cutoff,
                              self_interaction=self_interaction, max_nbins=max_nbins)  # fmt: skip
+
+
+def with_images(atoms, reach: float) -> np.ndarray:
+    """Positions of the atoms wrapped into their cell, followed by every periodic image
+    within ``reach`` Å of it: for a k-d tree, which knows no skewed cell."""
+    cell = atoms.cell.array
+    pbc = np.asarray(atoms.pbc, bool)
+    if not pbc.any() or atoms.cell.rank < 3:
+        return np.array(atoms.positions, float)
+    inverse = np.linalg.inv(cell)
+    frac = atoms.positions @ inverse
+    frac[:, pbc] %= 1.0
+    margin = np.where(pbc, reach * np.linalg.norm(inverse, axis=0), 0.0)
+    for axis in np.flatnonzero(pbc):
+        n = int(np.ceil(margin[axis]))
+        copies = [frac]
+        for k in [*range(-n, 0), *range(1, n + 1)]:
+            moved = frac[:, axis] + k
+            near = (moved >= -margin[axis]) & (moved <= 1.0 + margin[axis])
+            image = frac[near].copy()
+            image[:, axis] += k
+            copies.append(image)
+        frac = np.concatenate(copies)
+    return frac @ cell
+
+
+def closest_distance(atoms, longest: float = 6.0) -> float:
+    """The shortest distance between two atoms, periodic images included; 0 if none is
+    within ``longest`` Å. One neighbour is looked up for each atom, so a hundred thousand
+    atoms, or many piled into a small space, are quick."""
+    from scipy.spatial import cKDTree
+
+    if len(atoms) < 2:
+        return 0.0
+    points = with_images(atoms, longest)
+    found = cKDTree(points).query(points[: len(atoms)], k=2, distance_upper_bound=longest)[0]
+    nearest = float(found[:, 1].min())
+    return nearest if np.isfinite(nearest) else 0.0

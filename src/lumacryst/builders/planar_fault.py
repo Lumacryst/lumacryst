@@ -72,6 +72,13 @@ class StackingReport:
                 f"planes: {self.stacking}")  # fmt: skip
 
 
+NEEDS = (
+    "stacking faults are built in an fcc crystal (on {111}) or an hcp one (on the "
+    "basal plane) of one element. For an alloy, build the fault in the pure crystal, "
+    "then set the elements (SQS or Point Defects)"
+)
+
+
 def _lattice_of(crystal) -> tuple[str, tuple[int, int, int]]:
     """fcc (Fm-3m, one atom in the primitive cell) or hcp (P6_3/mmc, two), by spglib.
     bcc and simple cubic also have one atom, and bcc {111} planes also stack ABC, but
@@ -82,6 +89,8 @@ def _lattice_of(crystal) -> tuple[str, tuple[int, int, int]]:
 
     primitive = _primitive(crystal)
     elements = set(primitive.get_chemical_symbols())
+    if len(elements) > 1 or len(primitive) > 2:
+        raise FaultError(NEEDS)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DeprecationWarning)
         data = spglib.get_symmetry_dataset(
@@ -93,11 +102,7 @@ def _lattice_of(crystal) -> tuple[str, tuple[int, int, int]]:
         return "fcc", (1, 1, 1)
     if len(elements) == 1 and len(primitive) == 2 and number == 194:
         return "hcp", (0, 0, 1)
-    raise FaultError(
-        "stacking faults are built in an fcc crystal (on {111}) or an hcp one (on the "
-        "basal plane) of one element. For an alloy, build the fault in the pure crystal, "
-        "then set the elements (SQS or Point Defects)"
-    )
+    raise FaultError(NEEDS)
 
 
 def _layers(atoms, spacing_hint: float) -> list[np.ndarray]:

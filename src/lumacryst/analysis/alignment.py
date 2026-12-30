@@ -173,9 +173,10 @@ def _defect_centre(defect: Structure, bulk: Structure) -> np.ndarray:
         for position in source.positions:
             if _nearest(position, other.positions, cell, 0.75) is None:
                 return np.asarray(position, float)
+    defect_symbols, bulk_symbols = defect.symbols, bulk.symbols
     for k, position in enumerate(defect.positions):
         j = _nearest(position, bulk.positions, cell, 0.75)
-        if j is not None and defect.symbols[k] != bulk.symbols[j]:
+        if j is not None and defect_symbols[k] != bulk_symbols[j]:
             return np.asarray(position, float)  # a substitution
     return cell.sum(axis=0) / 2.0
 

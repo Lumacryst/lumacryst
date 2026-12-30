@@ -71,13 +71,18 @@ def _crystal_of(atoms) -> tuple[str, float, np.ndarray]:
 
     import spglib
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        cell = (atoms.cell.array, atoms.get_scaled_positions(), atoms.numbers)
-        data = spglib.get_symmetry_dataset(cell, symprec=1e-3)
-        primitive = spglib.find_primitive(cell, symprec=1e-3)
+    from lumacryst.core.unit_cell import for_symmetry
+
+    atoms = for_symmetry(atoms)
+    data = primitive = None
+    if atoms is not None:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            cell = (atoms.cell.array, atoms.get_scaled_positions(), atoms.numbers)
+            data = spglib.get_symmetry_dataset(cell, symprec=1e-3)
+            primitive = spglib.find_primitive(cell, symprec=1e-3)
     number = getattr(data, "number", None) if data is not None else None
-    one = len(set(atoms.get_chemical_symbols())) == 1
+    one = atoms is not None and len(set(atoms.get_chemical_symbols())) == 1
     if primitive is None or not one or number not in (225, 229) or len(primitive[1]) != 1:
         raise BuildError(
             "dislocation loops are built in a perfect fcc or bcc crystal of one element "
