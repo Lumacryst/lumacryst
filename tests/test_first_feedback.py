@@ -2606,7 +2606,7 @@ def test_final_corrections_of_14_december(window, tmp_path, monkeypatch):
     assert float(solid.spheres[0].radii[0]) == pytest.approx(2.87 * 3**0.5 / 4, rel=0.01)
     sticks = build_scene(_collection(iron), Style())
     assert solid.shading.specular < sticks.shading.specular
-    assert solid.shading.ambient > sticks.shading.ambient
+    assert solid.shading.frontal > sticks.shading.frontal  # lit from beside the camera
 
 
 def test_radiation_damage_tools_in_the_window(window, tmp_path):

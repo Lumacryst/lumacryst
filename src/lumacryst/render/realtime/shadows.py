@@ -40,6 +40,18 @@ SPREAD = 0.16
 #: vector is what makes a shadow fall where the shading says the light is. It is
 #: fixed in view space, so the shadows turn with the camera, as the highlights do.
 KEY_LIGHT = (-0.45, 0.6, 0.66)
+#: Where the key light stands for a matte solid (``Shading.frontal`` = 1): nearly beside
+#: the camera. The shader mixes the two directions, and so does :func:`key_light`.
+FRONTAL_LIGHT = (-0.22, 0.2, 1.0)
+
+
+def key_light(frontal: float = 0.0) -> tuple[float, float, float]:
+    """The key light in view space, as the impostor shader has it for this shading."""
+    if frontal <= 0.0:
+        return KEY_LIGHT
+    mixed = (1.0 - frontal) * np.asarray(KEY_LIGHT) + frontal * np.asarray(FRONTAL_LIGHT)
+    x, y, z = mixed / np.linalg.norm(mixed)
+    return float(x), float(y), float(z)
 
 
 WGSL = """
@@ -179,12 +191,12 @@ def light_in_view(camera, direction) -> tuple[float, float, float]:
 
 def configure(effect, camera, strength: float = 0.5, reach: float = 6.0,
               pixel_ratio: float = 1.0, height: int = 900,
-              world_direction=None) -> None:  # fmt: skip
+              world_direction=None, frontal: float = 0.0) -> None:  # fmt: skip
     """Point the pass at the camera and the light it is being used with.
 
     ``reach`` is in Å: how far a blocker may stand from a point and still shade it.
-    The light is :data:`KEY_LIGHT` unless ``world_direction`` names one in world
-    space, which is then expressed in view space.
+    The light is :func:`key_light` of the shading's ``frontal`` unless
+    ``world_direction`` names one in world space, which is then expressed in view space.
     """
     from lumacryst.render.realtime.occlusion import depth_range
 
@@ -209,7 +221,7 @@ def configure(effect, camera, strength: float = 0.5, reach: float = 6.0,
     effect.focus = float(focus * pixel_ratio)
     effect.orthographic = 1.0 if orthographic else 0.0
     if world_direction is None:
-        x, y, z = KEY_LIGHT
+        x, y, z = key_light(frontal)
     else:
         x, y, z = light_in_view(camera, world_direction)
     effect.light_x = x
@@ -219,7 +231,7 @@ def configure(effect, camera, strength: float = 0.5, reach: float = 6.0,
 
 def apply_to(renderer, camera, strength: float, reach: float = 6.0,
              pixel_ratio: float = 1.0, height: int = 900,
-             world_direction=None):  # fmt: skip
+             world_direction=None, frontal: float = 0.0):  # fmt: skip
     """Add, update or remove the shadow pass on a renderer. Returns the pass.
 
     The pass goes on after the occlusion pass when both are on: occlusion is about
@@ -234,7 +246,8 @@ def apply_to(renderer, camera, strength: float, reach: float = 6.0,
             renderer.effect_passes = tuple(p for p in renderer.effect_passes if p not in existing)
         return None
     effect = existing[0] if existing else make_pass()
-    configure(effect, camera, strength, reach, pixel_ratio, height, world_direction)
+    configure(effect, camera, strength, reach, pixel_ratio, height, world_direction,
+              frontal)  # fmt: skip
     if not existing:
         renderer.effect_passes = (*renderer.effect_passes, effect)
     return effect

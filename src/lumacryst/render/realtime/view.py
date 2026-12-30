@@ -534,7 +534,8 @@ def render_image(
     if shadows > 0:  # likewise for the shadows (G01)
         from lumacryst.render.realtime import shadows as soft_shadows
 
-        soft_shadows.apply_to(renderer, camera, shadows, shadow_reach, 1.0, h)
+        soft_shadows.apply_to(renderer, camera, shadows, shadow_reach, 1.0, h,
+                              frontal=rs.shading.frontal)  # fmt: skip
 
     def draw() -> None:
         corners = graph.has_triad or graph.has_overlay
