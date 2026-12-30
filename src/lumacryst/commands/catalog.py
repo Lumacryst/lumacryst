@@ -438,6 +438,10 @@ def standard_commands() -> list[Command]:
           "separator-horizontal",
           "Open a stack along a plane: work of separation, Griffith toughness and the "
           "binding-energy curve (R24)", CELL, size="small"),
+        C("surface.segregation", "Segregation", "Surface", "Energetics", "target",
+          "A solute on every distinct site of a grain boundary and of the surface it opens "
+          "into: inputs, segregation energies, whether it embrittles, and its coverage with "
+          "temperature (R61)", CELL, size="small"),
         C("surface.stacking_fault", "Stacking Faults", "Surface", "Energetics", "blinds",
           "Generalised stacking-fault energies of a slip plane: inputs, a quick estimate, "
           "and the gamma line or surface from finished runs (R33)", CELL, size="small"),

@@ -622,6 +622,35 @@ REFERENCES: dict[str, Reference] = {
         "surfaces and voids were constructed as alpha shapes",
         doi="10.1145/174462.156635",
     ),
+    "rice_wang": _ref(
+        "rice1989",
+        "Embrittlement of interfaces by solute segregation",
+        """
+@article{rice1989,
+  title = {Embrittlement of interfaces by solute segregation},
+  author = {Rice, James R. and Wang, Jian-Sheng},
+  journal = {Materials Science and Engineering: A},
+  volume = {107}, pages = {23--40}, year = {1989},
+  doi = {10.1016/0921-5093(89)90372-9}
+}""",
+        "the embrittling potency is the difference of the segregation energies at the "
+        "boundary and the free surface",
+        doi="10.1016/0921-5093(89)90372-9",
+    ),
+    "white_coghlan": _ref(
+        "white1977",
+        "The spectrum of binding energies approach to grain boundary segregation",
+        """
+@article{white1977,
+  title = {The spectrum of binding energies approach to grain boundary segregation},
+  author = {White, C. L. and Coghlan, W. A.},
+  journal = {Metallurgical Transactions A},
+  volume = {8}, number = {9}, pages = {1403--1412}, year = {1977},
+  doi = {10.1007/BF02642853}
+}""",
+        "the coverage sums McLean's isotherm over the boundary's sites",
+        doi="10.1007/BF02642853",
+    ),
     "popescu_zunger": _ref(
         "popescu2012",
         "Extracting E versus k effective band structure from supercell calculations",
@@ -755,6 +784,7 @@ BY_FEATURE: dict[str, tuple[str, ...]] = {
     "md_run": ("ase",),
     "atomic_strain": ("falk_langer", "shimizu"),
     "phonons": ("phonopy",),
+    "segregation": ("rice_wang", "white_coghlan"),
     "vdos": ("dickey_paskin",),
     "rings": ("king_rings",),
     "surface_mesh": ("alpha_shapes",),

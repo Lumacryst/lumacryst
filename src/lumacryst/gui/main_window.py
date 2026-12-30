@@ -4763,6 +4763,18 @@ class MainWindow(QMainWindow):
         """Work of separation and toughness of a cut (R24)."""
         return self._surface_tool_window("cleavage_window", "CleavageWindow")
 
+    def show_segregation(self):
+        """Solutes at a grain boundary and on the surface it opens into (R61)."""
+        from lumacryst.gui.segregation_window import SegregationWindow
+
+        if getattr(self, "segregation_window", None) is None:
+            self.segregation_window = SegregationWindow(self)
+        window = self.segregation_window
+        window.set_data(self.data)
+        window.show()
+        window.raise_()
+        return window
+
     def show_stacking_faults(self):
         """Generalised stacking-fault energies (R33)."""
         return self._surface_tool_window("stacking_fault_window", "StackingFaultWindow")
@@ -6663,6 +6675,7 @@ class MainWindow(QMainWindow):
         r.bind("surface.boundary_energy", self.show_boundary_energy)
         r.bind("surface.near_surface", self.near_surface_dialog)
         r.bind("surface.cleavage", self.show_cleavage)
+        r.bind("surface.segregation", self.show_segregation)
         r.bind("surface.stacking_fault", self.show_stacking_faults)
         r.bind("surface.step_paths", self.show_step_paths)
         r.bind("elec.soft_modes", self.show_soft_modes)
