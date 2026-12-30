@@ -68,3 +68,44 @@ def test_empty_leftovers_are_cleared(tmp_path):
     (tmp_path / "20260101-000000-1-0001").mkdir()
     assert recovery.orphans(tmp_path) == []
     assert not any(tmp_path.iterdir())
+
+
+def _crashed(tmp_path):
+    save = recovery.Autosave(tmp_path)
+    save.save("4", _document().state, {}, "Cu")
+    recovery._unlock(save._handle)
+    save._handle.close()
+    return save.folder
+
+
+def test_a_damaged_list_of_tabs_does_not_cost_the_tabs(tmp_path):
+    from lumacryst.io import project
+
+    folder = _crashed(tmp_path)
+    (folder / "tab-4.part.lumacryst").write_bytes(b"half")
+    for damage in ("", "[]", '{"tabs": [{"new": 1}]}', None):
+        if damage is None:
+            (folder / recovery.MANIFEST).unlink()
+        else:
+            (folder / recovery.MANIFEST).write_text(damage)
+        found = recovery.orphans(tmp_path)
+        assert len(found) == 1 and [e.file for e in found[0].entries] == ["tab-4.lumacryst"]
+        assert project.load(found[0].path(found[0].entries[0])).state is not None
+
+
+def test_a_list_that_cannot_be_read_now_is_left_for_later(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    folder = _crashed(tmp_path)
+    read = Path.read_text
+
+    def held(self, *args, **kwargs):
+        if self.name == recovery.MANIFEST:
+            raise PermissionError("in use by another program")
+        return read(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", held)
+    assert recovery.orphans(tmp_path) == []
+    monkeypatch.undo()
+    assert folder.is_dir()
+    assert [e.title for e in recovery.orphans(tmp_path)[0].entries] == ["Cu"]

@@ -3277,6 +3277,8 @@ def test_unsaved_tabs_are_recovered_after_a_crash(window):
     assert window.autosave() == 1
     assert window.autosave() == 0  # unchanged since
     # the run "crashes": its lock goes, the folder stays
+    # (let go of first: after a bare close, Windows frees a lock when it gets to it)
+    recovery._unlock(window._autosave._handle)
     window._autosave._handle.close()
     window._autosave._handle = None
     window._autosave.folder = None
