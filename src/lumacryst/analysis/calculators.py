@@ -130,8 +130,15 @@ _loaded: dict[tuple[str, str], object] = {}  # (path, device) -> MACE calculator
 
 
 def is_model(key) -> bool:
-    """Whether ``key`` names a MACE model file (``model:/path/to/x.model``)."""
+    """Whether ``key`` names a model file (``model:/path/to/x.model``), MACE's or, by its
+    ending (.pth, .pb), DeePMD-kit's."""
     return str(key).startswith(MODEL_PREFIX)
+
+
+def _deepmd(key) -> bool:
+    from lumacryst.analysis.deepmd_calculator import is_deepmd
+
+    return is_model(key) and is_deepmd(model_path(key))
 
 
 def model_key(path) -> str:
@@ -174,6 +181,10 @@ def hint(key: str) -> str:
     """Where to get a calculator that is not installed (its add-on)."""
     from lumacryst.core import addons
 
+    if _deepmd(key):
+        from lumacryst.analysis.deepmd_calculator import MISSING
+
+        return MISSING
     if is_model(key):
         return addons.hint("mace")
     return addons.hint(_MODULES.get(str(key).lower(), key))
@@ -183,6 +194,10 @@ def installed(key: str) -> bool:
     """Whether this calculator can actually be made here."""
     if key == "emt":
         return True
+    if _deepmd(key):
+        from lumacryst.analysis.deepmd_calculator import python
+
+        return bool(python()) and model_path(key).is_file()
     if is_model(key):
         return importlib.util.find_spec("mace") is not None and model_path(key).is_file()
     module = _MODULES.get(key)
@@ -212,6 +227,13 @@ IN_A_PROCESS = False
 
 def make(key: str, structure=None):
     """An ASE calculator, or a :class:`CalculatorError` saying why not."""
+    if _deepmd(key):  # in a process of its own always: see deepmd_calculator
+        from lumacryst.analysis.deepmd_calculator import DeepmdCalculator
+
+        calc = DeepmdCalculator(model_path(key))
+        if structure is not None:
+            check_elements(key, set(calc.elements), structure.symbols)
+        return calc
     if is_model(key):
         if IN_A_PROCESS and model_path(key).is_file() and installed(key):
             return _remote(key, structure)
@@ -397,7 +419,7 @@ def _probe_cuda(torch) -> tuple[str, str]:
 def device_note(key: str) -> str:
     """What to tell the user about where ``key`` runs; empty when there is nothing
     to say (EMT, or a machine with no graphics card PyTorch can see)."""
-    if str(key).lower() in ("emt", ""):
+    if str(key).lower() in ("emt", "") or _deepmd(key):
         return ""
     if IN_A_PROCESS:
         from lumacryst.analysis.calculator_process import helper

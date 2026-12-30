@@ -6697,6 +6697,7 @@ class MainWindow(QMainWindow):
         r.bind("dyn.ml_set", lambda: self.show_ml_potentials("set"))
         r.bind("dyn.ml_files", lambda: self.show_ml_potentials("files"))
         r.bind("dyn.ml_errors", lambda: self.show_ml_potentials("errors"))
+        r.bind("dyn.ml_new", lambda: self.show_ml_potentials("new"))
         r.bind("dyn.learn", lambda: self.show_learning())
         r.bind("surface.adsorption_energy", self.show_adsorption_energy)
         r.bind("surface.phase_diagram", self.show_surface_phases)

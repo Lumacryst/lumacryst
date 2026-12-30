@@ -1,0 +1,42 @@
+name: DeePMD files against DeePMD-kit
+
+# The training files, the calculator and the LAMMPS lines for Deep Potentials (R58) are run
+# for real: two small models trained, frozen and tested, then used in the app's calculator
+# and in LAMMPS. DeePMD-kit (LGPL) and LAMMPS (GPL) go into an environment of their own on
+# the runner, never into LumaCryst's install. Runs when the code involved changes.
+on:
+  pull_request:
+    paths:
+      - "src/lumacryst/io/deepmd_files.py"
+      - "src/lumacryst/analysis/deepmd_*.py"
+      - "src/lumacryst/analysis/new_structures.py"
+      - "validation/deepmd.py"
+      - ".github/workflows/deepmd.yml"
+  workflow_dispatch:
+
+jobs:
+  dp:
+    name: DeePMD files run with dp and lmp
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install LumaCryst
+        run: python -m pip install -e .
+      - name: Install DeePMD-kit in its own environment
+        run: |
+          python -m venv "$RUNNER_TEMP/dp"
+          "$RUNNER_TEMP/dp/bin/pip" install --quiet "torch==2.11.0" \
+            --index-url https://download.pytorch.org/whl/cpu
+          # the LAMMPS plugin links the CUDA runtime, with or without a card
+          "$RUNNER_TEMP/dp/bin/pip" install --quiet "deepmd-kit[lmp]==3.2.1" \
+            nvidia-cuda-runtime-cu12
+          echo "LUMACRYST_DEEPMD_PYTHON=$RUNNER_TEMP/dp/bin/python" >> "$GITHUB_ENV"
+      - name: Train, test, calculate and run
+        run: |
+          set -o pipefail
+          python validation/deepmd.py | tee "$RUNNER_TEMP/dp.txt"
+          ! grep -q "^Skipped" "$RUNNER_TEMP/dp.txt"

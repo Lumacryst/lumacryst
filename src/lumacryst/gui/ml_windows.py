@@ -33,11 +33,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from lumacryst.gui.background import Background
+from lumacryst.gui.background import Background, Stopped, run_files
 from lumacryst.gui.builder_dialogs import _ispin, _spin
 from lumacryst.gui.plot_toolbar import PlotToolbar
 
-PAGES = ("set", "files", "errors")
+PAGES = ("set", "files", "errors", "new")
 
 
 def _summary_box() -> QPlainTextEdit:
@@ -268,6 +268,7 @@ class MLPotentialsWindow(QWidget):
         self.tabs.addTab(self._set_page(), "Training Set")
         self.tabs.addTab(self._files_page(), "Training Files")
         self.tabs.addTab(self._errors_page(), "Model Errors")
+        self.tabs.addTab(self._new_page(), "New Structures")
         self.job = None  # the write or collect running in the background
         self._job_label = ""
         self._job_done = 0
@@ -682,6 +683,8 @@ class MLPotentialsWindow(QWidget):
         self.code = QComboBox()
         self.code.addItem("MACE", "mace")
         self.code.addItem("NEP (GPUMD)", "nep")
+        self.code.addItem("DeePMD-kit", "deepmd")
+        self.code.currentIndexChanged.connect(lambda _i: self._show_code())
         self.mace_size = QComboBox()
         for size in ("small", "medium", "large"):
             self.mace_size.addItem(size, size)
@@ -713,6 +716,24 @@ class MLPotentialsWindow(QWidget):
         self.nep_cutoff = _spin(3.0, 12.0, 6.0, 0.5, " Å", 2)
         self.nep_angular = _spin(2.0, 8.0, 4.0, 0.5, " Å", 2)
         self.generations = _ispin(1000, 10_000_000, 100000)
+        from lumacryst.io.deepmd_files import PRESETS
+
+        self.dp_preset = QComboBox()
+        for key, label in PRESETS.items():
+            self.dp_preset.addItem(label, key)
+        self.dp_preset.setToolTip(
+            "Standard: se_e2_a with 25/50/100 embedding, 6 Å. Ito et al., Commun. Mater. 6, "
+            "195 (2025): 20/40/80, 6.5 Å. Both with a 3 × 240 fitting net"
+        )
+        self.dp_preset.currentIndexChanged.connect(lambda _i: self._dp_preset_chosen())
+        self.dp_rcut = _spin(3.0, 12.0, 6.0, 0.5, " Å", 2)
+        self.dp_steps = _ispin(1000, 100_000_000, 1_000_000)
+        self.dp_models = _ispin(1, 20, 4)
+        self.dp_models.setToolTip("Models that differ only in their random seed. Where they "
+                                  "disagree in a run is where the set needs more")  # fmt: skip
+        self.dp_backend = QComboBox()
+        self.dp_backend.addItem("PyTorch", "pt")
+        self.dp_backend.addItem("TensorFlow", "tf")
         saved = self._saved_training_job()
         self.scheduler = QComboBox()
         self.scheduler.addItem("No batch script", "")
@@ -739,6 +760,7 @@ class MLPotentialsWindow(QWidget):
         self.run_kind.addItem("LAMMPS with MACE", "mace")
         self.run_kind.addItem("LAMMPS with NEP", "nep")
         self.run_kind.addItem("GPUMD with NEP", "gpumd")
+        self.run_kind.addItem("LAMMPS with DeePMD", "deepmd")
         # stage two's model: the one train.sh evaluates and exports (mace_model_file)
         self.model_path = QLineEdit("model_stagetwo.model-lammps.pt")
         self.temperature = _spin(1.0, 10000.0, 300.0, 50.0, " K", 1)
@@ -753,6 +775,12 @@ class MLPotentialsWindow(QWidget):
         for w in (QLabel("cutoffs"), self.nep_cutoff, self.nep_angular,
                   QLabel("generations"), self.generations):  # fmt: skip
             nep_row.addWidget(w)
+        dp_row = QHBoxLayout()
+        for w in (self.dp_preset, QLabel("cutoff"), self.dp_rcut, self.dp_backend):
+            dp_row.addWidget(w)
+        dp_row2 = QHBoxLayout()
+        for w in (QLabel("steps"), self.dp_steps, QLabel("models"), self.dp_models):
+            dp_row2.addWidget(w)
         job_row = QHBoxLayout()
         for w in (self.scheduler, self.partition, QLabel("GPUs"), self.gpus, self.walltime):
             job_row.addWidget(w)
@@ -761,8 +789,14 @@ class MLPotentialsWindow(QWidget):
         form.addRow("Test share", self.test_share)
         form.addRow("Code", self.code)
         form.addRow("MACE", mace_row)
-        form.addRow("Start from", self._pair(self.foundation, self.multihead))
+        foundation_row = self._pair(self.foundation, self.multihead)
+        form.addRow("Start from", foundation_row)
         form.addRow("NEP", nep_row)
+        form.addRow("DeePMD", dp_row)
+        form.addRow("", dp_row2)
+        self._files_form = form
+        self._code_rows = {"mace": [mace_row, foundation_row], "nep": [nep_row],
+                           "deepmd": [dp_row, dp_row2]}  # fmt: skip
         form.addRow("Batch job", job_row)
         form.addRow("Modules", self.modules)
         form.addRow("Set-up line", self.setup)
@@ -776,15 +810,28 @@ class MLPotentialsWindow(QWidget):
         lay = QHBoxLayout(page)
         left = QVBoxLayout()
         left.addWidget(_note(
-            "Files to train MACE or a NEP model on a cluster from the collected set, split "
+            "Files to train MACE, NEP or DeePMD models on a cluster from the collected set, split "
             "into train and test sets by config type, with a batch script if you choose a "
             "scheduler; and the files that then run the trained model in LAMMPS or GPUMD. "
             "Nothing is trained in the app."))  # fmt: skip
         left.addLayout(form)
+        left.addStretch(1)
         lay.addLayout(left, 1)
         lay.addWidget(self.files_summary, 1)
         self._foundation_chosen()
+        self._show_code()
         return page
+
+    def _show_code(self) -> None:
+        """Only the chosen code's settings."""
+        for code, rows in self._code_rows.items():
+            for row in rows:
+                self._files_form.setRowVisible(row, code == self.code.currentData())
+
+    def _dp_preset_chosen(self) -> None:
+        from lumacryst.io.deepmd_files import preset
+
+        self.dp_rcut.setValue(preset(self.dp_preset.currentData()).rcut)
 
     def foundation_name(self) -> str:
         data = self.foundation.currentData() or ""
@@ -887,12 +934,25 @@ class MLPotentialsWindow(QWidget):
                                            foundation=self.foundation_name(),
                                            multihead=self.multihead.isChecked())  # fmt: skip
                 written = mt.write_mace(train, test, folder, settings, self._job())
+            elif self.code.currentData() == "deepmd":
+                from lumacryst.io import deepmd_files as df
+
+                rcut, steps = float(self.dp_rcut.value()), int(self.dp_steps.value())
+                chosen = df.preset(self.dp_preset.currentData(), rcut=rcut, steps=steps,
+                                   models=int(self.dp_models.value()),
+                                   backend=self.dp_backend.currentData())  # fmt: skip
+                job = self._job()
+                written = run_files(self, "Writing the training files", lambda: df.write_deepmd(
+                    train, test, folder, chosen, job))  # fmt: skip
+                self.model_path.setText(" ".join(
+                    f"model_{k}{chosen.suffix}" for k in range(1, chosen.models + 1)))  # fmt: skip
+                self.run_kind.setCurrentIndex(self.run_kind.findData("deepmd"))
             else:
                 settings = mt.NepSettings(cutoff=(self.nep_cutoff.value(),
                                                   self.nep_angular.value()),
                                           generation=int(self.generations.value()))  # fmt: skip
                 written = mt.write_nep(train, test, folder, settings, self._job())
-        except (mt.TrainingFilesError, JobScriptError) as error:
+        except (mt.TrainingFilesError, JobScriptError, Stopped) as error:
             self.files_summary.setPlainText(str(error))
             return None
         self.files_summary.setPlainText(
@@ -947,13 +1007,17 @@ class MLPotentialsWindow(QWidget):
 
         for calc in available():
             self.evaluator.addItem(calc.name, calc.key)
-        self.evaluator.addItem("A MACE model file…", "file")
+        self.evaluator.addItem("A model file (MACE, DeePMD)…", "file")
         evaluate = QPushButton("Evaluate on a Test Set…")
         evaluate.clicked.connect(lambda: self.evaluate_dialog())
+        read_dp = QPushButton("Read DeePMD Test…")
+        read_dp.setToolTip("The folder where dp test -d wrote test.e_peratom.out and the "
+                           "rest: model_1 of the training files")  # fmt: skip
+        read_dp.clicked.connect(lambda: self.read_deepmd_dialog())
         curve = QPushButton("Learning Curve…")
         curve.clicked.connect(lambda: self.curve_dialog())
         row = QHBoxLayout()
-        for w in (read_xyz, read_nep, curve):
+        for w in (read_xyz, read_nep, read_dp, curve):
             row.addWidget(w)
         row2 = QHBoxLayout()
         row2.addWidget(self.evaluator, 1)
@@ -1021,6 +1085,19 @@ class MLPotentialsWindow(QWidget):
         folder = QFileDialog.getExistingDirectory(self, "Folder of the NEP training")
         return self.read_nep(folder) if folder else None
 
+    def read_deepmd(self, folder):
+        from lumacryst.analysis import ml_errors as me
+
+        try:
+            return self._show_parity(me.from_deepmd(folder))
+        except (me.ErrorsError, OSError, ValueError) as error:
+            self.errors_summary.setPlainText(str(error))
+            return None
+
+    def read_deepmd_dialog(self):
+        folder = QFileDialog.getExistingDirectory(self, "Folder of dp test's output")
+        return self.read_deepmd(folder) if folder else None
+
     def evaluate(self, test_path, model=None):
         from ase.io import read
 
@@ -1038,9 +1115,11 @@ class MLPotentialsWindow(QWidget):
     def evaluate_dialog(self):
         model = None
         if self.evaluator.currentData() == "file":
-            model, _ = QFileDialog.getOpenFileName(self, "MACE model", "",
-                                                   "MACE model (*.model);;All (*)")  # fmt: skip
-            if not model:
+            from lumacryst.gui.model_choice import ready
+
+            kinds = "Models (*.model *.pt *.pth *.pb);;All files (*)"
+            model, _ = QFileDialog.getOpenFileName(self, "A model file", "", kinds)
+            if not model or not ready(self, model):
                 return None
         path, _ = QFileDialog.getOpenFileName(self, "Test set with reference data", "",
                                               "Extended XYZ (*.extxyz *.xyz);;All (*)")  # fmt: skip
@@ -1073,6 +1152,125 @@ class MLPotentialsWindow(QWidget):
         return curve
 
     def curve_dialog(self):
-        logs = "Training logs (loss.out *_train.txt);;All (*)"
+        logs = "Training logs (loss.out lcurve.out *_train.txt);;All (*)"
         path, _ = QFileDialog.getOpenFileName(self, "loss.out or MACE *_train.txt", "", logs)
         return self.show_curve(path) if path else None
+
+    # ======================================================================= R58
+    def _new_page(self) -> QWidget:
+        from lumacryst.analysis import new_structures as ns
+
+        page = QWidget()
+        self.runs = None  # deviations of the runs last read
+        self.choice = None
+        read = QPushButton("Read Runs…")
+        read.setToolTip("A folder of LAMMPS runs with several DeePMD models: every "
+                        "model_devi.out in it that has a dump beside it")  # fmt: skip
+        read.clicked.connect(lambda: self.read_deviation_dialog())
+        self.low = _spin(0.0, 10.0, ns.LOW, 0.01, " eV/Å", 3)
+        self.low.setToolTip("Below this the models agree: the structure is known. About the "
+                            "force error on the test set")  # fmt: skip
+        self.high = _spin(0.001, 100.0, ns.HIGH, 0.05, " eV/Å", 3)
+        self.high.setToolTip("From here on the models may have made nonsense of the structure")
+        self.how_many = _ispin(1, 10000, 50)
+        self.apart = _ispin(1, 100000, 5)
+        self.apart.setToolTip("Frames of one run at least this far apart")
+        choose = QPushButton("Choose")
+        choose.clicked.connect(lambda: self.choose_new())
+        use = QPushButton("Use as the Training Set")
+        use.setToolTip("Puts them on the first page, where Write DFT Inputs makes the runs")
+        use.clicked.connect(lambda: self.use_new())
+        window = QHBoxLayout()
+        for w in (self.low, QLabel("to"), self.high):
+            window.addWidget(w)
+        form = QFormLayout()
+        form.addRow("Runs", read)
+        form.addRow("Deviation from", window)
+        form.addRow("Structures at most", self.how_many)
+        form.addRow("Frames apart", self.apart)
+        buttons = QHBoxLayout()
+        buttons.addWidget(choose)
+        buttons.addWidget(use)
+        form.addRow("", buttons)
+        self.new_summary = _summary_box()
+        self.new_figure = Figure(figsize=(6, 3.6), dpi=100, layout="constrained")
+        self.new_canvas = FigureCanvasQTAgg(self.new_figure)
+        left = QVBoxLayout()
+        left.addWidget(_note(
+            "New structures for the training set, taken from MD runs where several models "
+            "trained on the same data disagree about the forces. Below the window the models "
+            "know the structure; above it they cannot be trusted to have kept it physical; "
+            "inside it a DFT run teaches them most."))  # fmt: skip
+        left.addLayout(form)
+        left.addWidget(self.new_summary, 1)
+        right = QVBoxLayout()
+        right.addWidget(PlotToolbar(self.new_canvas, self))
+        right.addWidget(self.new_canvas, 1)
+        lay = QHBoxLayout(page)
+        lay.addLayout(left, 1)
+        lay.addLayout(right, 1)
+        return page
+
+    def read_deviation(self, folder):
+        from lumacryst.analysis import new_structures as ns
+
+        try:
+            self.runs = run_files(self, "Reading the runs", lambda: ns.read_runs(folder))
+        except (ValueError, OSError) as error:
+            self.new_summary.setPlainText(str(error))
+            return None
+        self.choose_new()
+        return self.runs
+
+    def read_deviation_dialog(self):
+        folder = QFileDialog.getExistingDirectory(self, "Folder of the runs")
+        return self.read_deviation(folder) if folder else None
+
+    def choose_new(self):
+        from lumacryst.analysis import new_structures as ns
+        from lumacryst.io.trajectory import TrajectoryError
+
+        if not self.runs:
+            self.new_summary.setPlainText("Read the runs first.")
+            return None
+        runs, count, gap = self.runs, int(self.how_many.value()), int(self.apart.value())
+        low, high, seed = float(self.low.value()), float(self.high.value()), int(self.seed.value())
+        try:
+            self.choice = run_files(self, "Choosing the structures", lambda: ns.choose(
+                runs, count, low, high, gap, seed=seed))  # fmt: skip
+        except (ValueError, OSError, TrajectoryError) as error:
+            self.new_summary.setPlainText(str(error))
+            return None
+        self.new_summary.setPlainText(f"{len(runs)} runs\n" + self.choice.summary())
+        self._draw_deviation()
+        return self.choice
+
+    def _draw_deviation(self) -> None:
+        c = self.choice
+        self.new_figure.clear()
+        ax = self.new_figure.add_subplot(111)
+        shown = c.values[np.isfinite(c.values) & (c.values > 0)]
+        if len(shown):
+            edges = np.geomspace(shown.min(), max(shown.max(), shown.min() * 1.01), 50)
+            ax.hist(shown, edges, color="#0072B2", alpha=0.7)
+            ax.set_xscale("log")
+        ax.axvspan(c.low, c.high, color="#E69F00", alpha=0.25, label="candidates")
+        ax.set_xlabel("Largest force deviation (eV/Å)")
+        ax.set_ylabel("Frames")
+        ax.legend(frameon=False, fontsize=8)
+        self.new_canvas.draw_idle()
+
+    def use_new(self):
+        from lumacryst.analysis import new_structures as ns
+
+        if self.choice is None:
+            self.new_summary.setPlainText("Read the runs first.")
+            return None
+        try:
+            self.training = ns.as_training_set(self.choice)
+        except ValueError as error:
+            self.new_summary.setPlainText(str(error))
+            return None
+        self.set_summary.setPlainText(self.training.summary())
+        self.show_page("set")
+        return self.training
