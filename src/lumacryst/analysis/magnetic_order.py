@@ -83,6 +83,12 @@ def moments(structure: Structure) -> np.ndarray | None:
     return np.asarray(m, float).reshape(len(structure), -1)[:, -1]  # collinear: z part
 
 
+#: Antiferromagnetic orders are looked for in cells of up to this many atoms.
+ORDER_LIMIT = 500
+#: What the input windows say instead of them on a larger cell.
+LARGE_CELL = "Antiferromagnetic orders are looked for in cells of up to 500 atoms."
+
+
 def magnetic_atoms(structure: Structure, elements=None) -> list[int]:
     chosen = MAGNETIC if elements is None else set(elements)
     return [i for i, el in enumerate(structure.symbols) if el in chosen]
@@ -102,10 +108,14 @@ def enumerate_orders(
     With more than ``max_sites`` magnetic atoms in the cell only orders in which the
     cell's atoms share one sign (q != 0) are tried; reduce the cell to its primitive
     cell first for more. Sorted by magnetic-cell size, then by how many nearest
-    neighbours are antiparallel (most first)."""
-    mag = magnetic_atoms(structure, elements)
-    if not mag or not structure.has_cell:
+    neighbours are antiparallel (most first). None for more than :data:`ORDER_LIMIT`
+    atoms: the search takes seconds there, and no such cell is a unit cell."""
+    if len(structure) > ORDER_LIMIT or not structure.has_cell:
         return []
+    mag = magnetic_atoms(structure, elements)
+    if not mag:
+        return []
+    symbols = structure.symbols
     frac = structure.to_ase().get_scaled_positions(wrap=True)
     ops = _operations(structure, frac, symprec)
     perms = [_permutation(frac, structure.numbers, r, t, mag) for r, t in ops]
@@ -115,7 +125,7 @@ def enumerate_orders(
     vs = [v for v in product((0, 1), repeat=3) if all(periodic[i] or not v[i] for i in range(3))]
     by_element: dict[str, list[int]] = {}
     for k, i in enumerate(mag):
-        by_element.setdefault(structure.symbols[i], []).append(k)
+        by_element.setdefault(symbols[i], []).append(k)
     if len(mag) <= max_sites:
         patterns = [(1, *rest) for rest in product((1, -1), repeat=len(mag) - 1)]
     else:
@@ -320,7 +330,8 @@ def neighbour_shells(cell: Structure, n_shells: int = 2, tol: float = 0.03) -> t
 
 
 def _describe(v, structure, mag, cell):
-    els = sorted({structure.symbols[i] for i in mag})
+    symbols = structure.symbols
+    els = sorted({symbols[i] for i in mag})
     who = "/".join(els)
     q = "(" + ", ".join("½" if x else "0" for x in v) + ")"
     parts = [f"q = {q}"]

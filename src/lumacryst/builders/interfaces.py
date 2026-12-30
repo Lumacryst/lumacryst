@@ -561,8 +561,7 @@ def stack_layers(layers, stacking: str = "AB", spacing: float = 3.35, vacuum: fl
         here.set_scaled_positions(placed)
         positions = here.get_positions()
         positions[:, 2] = _flatten(sheet) + height
-        for symbol, position in zip(here.get_chemical_symbols(), positions, strict=True):
-            out.append(Atoms(symbol, positions=[position])[0])
+        out += Atoms(here.get_chemical_symbols(), positions=positions)
         height += thickness + spacing
     total = height - spacing + vacuum
     cell = np.asarray(out.cell, float)

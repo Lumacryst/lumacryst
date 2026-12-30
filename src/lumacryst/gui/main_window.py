@@ -4176,8 +4176,9 @@ class MainWindow(QMainWindow):
             frac = np.linalg.solve(s.cell.T, s.positions[idx].T).T
             header += ["a (frac)", "b (frac)", "c (frac)"]
         lines = ["\t".join(header)]
+        symbols, positions = s.symbols, s.positions
         for k, i in enumerate(idx):
-            row = [str(i), s.symbols[i], *(f"{v:.6f}" for v in s.positions[i])]
+            row = [str(i), symbols[i], *(f"{v:.6f}" for v in positions[i])]
             if frac is not None:
                 row += [f"{v:.6f}" for v in frac[k]]
             lines.append("\t".join(row))
@@ -4606,12 +4607,12 @@ class MainWindow(QMainWindow):
         if symbol is None:
             from lumacryst.gui.periodic_table import pick_element
 
-            s = self.data.structure
-            chosen = sorted({s.symbols[i] for i in self.selection})
+            symbols = self.data.structure.symbols
+            chosen = sorted({symbols[i] for i in self.selection})
             n = len(self.selection)
             symbol = pick_element(
                 self, "Replace Element", current=chosen[0] if len(chosen) == 1 else None,
-                present=set(s.symbols), scheme=self.style_.color_scheme,
+                present=set(symbols), scheme=self.style_.color_scheme,
                 prompt=f"Replace {n} selected atom{'s' if n != 1 else ''} "
                        f"({', '.join(chosen)}) with:",
             )  # fmt: skip
@@ -5091,7 +5092,28 @@ class MainWindow(QMainWindow):
             return False
         return self.apply_step(dialog.step())
 
+    def _hide_too_large(self) -> None:
+        """An open window follows the structure, so a window whose tool is not offered for
+        this many atoms closes, instead of holding up the program while it tries."""
+        if self.data is None or self.data.structure is None:
+            return
+        from dataclasses import replace
+
+        ctx = context_for(self.data, n_selected=len(self.selection))
+        for window, cid in ((self.symmetry_window, "analyze.symmetry"),
+                            (self.brillouin_window, "elec.bz"),
+                            (self.valence_window, "analyze.bond_valence"),
+                            (self.interstitial, "build.interstitial")):  # fmt: skip
+            if window is None or not window.isVisible():
+                continue
+            command = self.registry[cid]
+            offered, why = command.availability(ctx)
+            if not offered and command.availability(replace(ctx, n_atoms=1))[0]:
+                window.hide()
+                self.statusBar().showMessage(why, 6000)
+
     def _sync_properties(self) -> None:
+        self._hide_too_large()
         windows = (self.eos_window, self.elastic_window, self.thermo_window,
                    self.symmetry_window, self.rdf_window, self.msd_window,
                    self.distribution_window, self.coverage_window, self.coordination_window,
@@ -5292,6 +5314,7 @@ class MainWindow(QMainWindow):
         return self.interstitial
 
     def _update_interstitial_sites(self) -> None:
+        self._hide_too_large()
         panel = self.interstitial
         if panel is None or not panel.isVisible():
             return

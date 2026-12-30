@@ -346,6 +346,11 @@ def _cubic_kind(crystal) -> str | None:
 
     import spglib
 
+    from lumacryst.core.unit_cell import for_symmetry
+
+    crystal = for_symmetry(crystal)
+    if crystal is None:
+        return None
     cell = (np.asarray(crystal.cell, float), crystal.get_scaled_positions(), crystal.numbers)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DeprecationWarning)
@@ -363,6 +368,9 @@ def _to_cubic_axes(crystal) -> np.ndarray:
 
     import spglib
 
+    from lumacryst.core.unit_cell import reduced
+
+    crystal = reduced(crystal)
     cell = (np.asarray(crystal.cell, float), crystal.get_scaled_positions(), crystal.numbers)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DeprecationWarning)

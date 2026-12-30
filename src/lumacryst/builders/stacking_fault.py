@@ -104,6 +104,11 @@ def _primitive(crystal):
     import spglib
     from ase import Atoms
 
+    from lumacryst.core.unit_cell import for_symmetry
+
+    whole, crystal = crystal, for_symmetry(crystal)
+    if crystal is None:  # thousands of atoms with no repeat among them: its own cell
+        return whole
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DeprecationWarning)
         found = spglib.standardize_cell(

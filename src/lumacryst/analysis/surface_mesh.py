@@ -75,10 +75,9 @@ class SurfaceMesh:
 
 
 def default_probe(atoms) -> float:
-    from lumacryst.core.neighbors import neighbor_list
+    from lumacryst.core.neighbors import closest_distance
 
-    d = neighbor_list("d", atoms, 6.0)
-    return float(0.9 * d.min()) if len(d) else 2.5
+    return 0.9 * closest_distance(atoms, 6.0) or 2.5
 
 
 def _circumradius(p: np.ndarray) -> np.ndarray:

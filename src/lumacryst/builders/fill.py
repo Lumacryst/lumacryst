@@ -251,17 +251,21 @@ def fill_region(atoms, species: str, count: int, lo=(0.0, 0.0, 0.0), hi=(1.0, 1.
         raise FillError(f"the number of copies must be between 1 and {MAX_COPIES}")
     if not 0.3 <= min_distance <= 20:
         raise FillError("the closest distance must be between 0.3 and 20 Å")
+    from scipy.spatial import cKDTree
+
+    from lumacryst.core.neighbors import with_images
+
     mol = species_atoms(species)
     shape = mol.get_positions()
     size = len(mol)
     rng = np.random.default_rng(int(seed))
     inverse = np.linalg.inv(cell)
     pbc = np.asarray(atoms.pbc, bool)
-    # Every atom so far, in one array that grows; distances by the minimum image.
-    capacity = len(atoms) + count * size
-    taken = np.empty((capacity, 3))
-    taken[: len(atoms)] = atoms.get_positions()
-    n_taken = len(atoms)
+    # The atoms there already in a k-d tree with their images; the copies placed so far in
+    # an array that grows, distances by the minimum image.
+    tree = cKDTree(with_images(atoms, min_distance)) if len(atoms) else None
+    taken = np.empty((count * size, 3))
+    n_taken = 0
     limit = min_distance * min_distance
     placed: list[np.ndarray] = []
     for _ in range(count):
@@ -269,6 +273,11 @@ def fill_region(atoms, species: str, count: int, lo=(0.0, 0.0, 0.0), hi=(1.0, 1.
         turns = _random_rotations(rng, TRIES_PER_COPY) if size > 1 else None
         for k in range(TRIES_PER_COPY):
             trial = (shape @ turns[k].T if size > 1 else shape) + centres[k]
+            if tree is not None:
+                here = trial @ inverse
+                here[:, pbc] %= 1.0
+                if (tree.query(here @ cell)[0] < min_distance).any():
+                    continue
             delta = taken[None, :n_taken, :] - trial[:, None, :]
             frac = delta @ inverse
             frac[..., pbc] -= np.round(frac[..., pbc])

@@ -714,11 +714,12 @@ def passivate(atoms: Atoms, element: str = "H", bond: float | None = None,
     capped = atoms.copy()
     added: list[tuple[str, np.ndarray]] = []
     cap_radius = covalent_radii[atomic_numbers[element]]
+    inverse = np.linalg.pinv(np.asarray(atoms.cell, float)) if any(atoms.pbc) else None
     for k, symbol in enumerate(symbols):
         missing = usual[symbol] - len(neighbours[k])
         if missing <= 0:
             continue
-        arms = [_arm(atoms, k, j) for j in neighbours[k]]
+        arms = [_arm(atoms, k, j, inverse) for j in neighbours[k]]
         if not arms:
             continue
         away = -np.sum(arms, axis=0)
@@ -731,8 +732,8 @@ def passivate(atoms: Atoms, element: str = "H", bond: float | None = None,
             distance = covalent_radii[atomic_numbers[symbol]] + cap_radius
         for cap in _cap_directions(away, arms, missing):
             added.append((element, atoms.positions[k] + cap * distance))
-    for symbol, position in added:
-        capped += Atoms(symbol, positions=[position])
+    if added:  # all at once: atom by atom copies everything each time
+        capped += Atoms([symbol for symbol, _p in added], positions=[p for _s, p in added])
     return capped
 
 
@@ -757,12 +758,13 @@ def _cap_directions(away: np.ndarray, arms: list[np.ndarray], missing: int) -> l
     return out[:missing]
 
 
-def _arm(atoms: Atoms, i: int, j: int) -> np.ndarray:
-    """The unit vector from atom i to its neighbour j, by the shortest image."""
+def _arm(atoms: Atoms, i: int, j: int, inverse=None) -> np.ndarray:
+    """The unit vector from atom i to its neighbour j, by the shortest image
+    (``inverse``: the cell's, when it is known)."""
     delta = atoms.positions[j] - atoms.positions[i]
     if any(atoms.pbc):
         cell = np.asarray(atoms.cell, float)
-        fractional = delta @ np.linalg.pinv(cell)
+        fractional = delta @ (np.linalg.pinv(cell) if inverse is None else inverse)
         shift = np.where(np.asarray(atoms.pbc, bool), np.round(fractional), 0.0)
         delta = (fractional - shift) @ cell
     size = np.linalg.norm(delta)

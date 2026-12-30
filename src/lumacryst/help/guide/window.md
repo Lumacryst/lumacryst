@@ -34,6 +34,13 @@ bulk.* LumaCryst works out for itself whether a structure is a bulk crystal, a s
 a wire, a cluster or a molecule, from the vacuum around it, and whether it carries a
 trajectory, volumetric data or calculation results.
 
+Some tools also have a largest structure, and give it as the reason. Those that begin
+with a crystal's symmetry (**Analyze → Symmetry**, **Surface → Cleave Slab**,
+**Build → Point Defects**, **Electronic → Brillouin Zone** and others) take up to 2,000
+atoms: the search takes four times as long for twice the atoms, and a polycrystal has no
+symmetry to find. In a large structure, select atoms and use **Home → Delete** for
+vacancies.
+
 ### Find Tool
 
 **Home → Find Tool** (Ctrl+K) searches every tool by its name, its tab or what it

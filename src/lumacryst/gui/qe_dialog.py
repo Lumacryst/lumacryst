@@ -27,7 +27,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from lumacryst.analysis.magnetic_order import MagneticOrder, enumerate_orders
+from lumacryst.analysis.magnetic_order import (
+    LARGE_CELL,
+    ORDER_LIMIT,
+    MagneticOrder,
+    enumerate_orders,
+)
 from lumacryst.core import settings as user_settings
 from lumacryst.core.data import DataCollection
 from lumacryst.gui import theme
@@ -66,6 +71,7 @@ class QeInputsWindow(QWidget):
         self.order.setToolTip("Collinear antiferromagnetic orders of this cell and of its "
                               "doubled cells; atoms of one element with opposite moments "
                               "become two species (Fe1, Fe2)")  # fmt: skip
+        self._order_tip = self.order.toolTip()
         self.orders: list[MagneticOrder] = []
         self.hubbard = _combo(HUBBARD, "auto")
         self.vdw = _combo(VDW, "none")
@@ -226,6 +232,8 @@ class QeInputsWindow(QWidget):
                 self.order.addItem(f"{o.name} ({o.n_atoms} atoms)", k)
                 self.order.setItemData(k + 1, o.description, Qt.ItemDataRole.ToolTipRole)
             self.order.setEnabled(bool(self.orders))
+            big = structure is not None and len(structure) > ORDER_LIMIT
+            self.order.setToolTip(LARGE_CELL if big else self._order_tip)
         finally:
             self._syncing = False
 

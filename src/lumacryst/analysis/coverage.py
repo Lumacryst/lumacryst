@@ -20,6 +20,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 import numpy as np
+from ase.data import chemical_symbols
 
 from lumacryst.builders.adsorption import (
     SITE_LABELS,
@@ -134,7 +135,7 @@ def identify(structure: Structure) -> CoverageResult:
         site = sites[k]
         site = Site(site.kind, site.position, site.normal,
                     tuple(int(substrate[a]) for a in site.atoms), site.morphology)  # fmt: skip
-        symbols = [structure.symbols[i] for i in group]
+        symbols = [chemical_symbols[structure.numbers[i]] for i in group]
         formula = _formula(symbols)
         out.append(Adsorbate(tuple(int(i) for i in group), formula, binding, site,
                              float(height[k]), float(lateral[k])))  # fmt: skip

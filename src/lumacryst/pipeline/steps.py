@@ -2049,7 +2049,8 @@ class PointDefect(Step):
         if self.kind == "substitution":
             s = _structure(data)
             idx = _check_indices(self.indices, len(s))
-            if all(s.symbols[i] == self.element for i in idx):
+            symbols = s.symbols
+            if all(symbols[i] == self.element for i in idx):
                 raise StepError(f"these atoms are already {self.element}")
             return SetElement(tuple(idx), self.element).apply(data)
         s = _structure(data)
