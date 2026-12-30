@@ -72,7 +72,7 @@ def test_a_missing_or_unloadable_model_is_refused(model_file):
 
 
 def test_every_calculator_list_offers_your_models(window, model_file, monkeypatch):
-    from PySide6.QtWidgets import QComboBox, QFileDialog
+    from PySide6.QtWidgets import QComboBox, QFileDialog, QMessageBox
 
     from lumacryst.gui.calculate_dialogs import _calculator_box
     from lumacryst.gui.model_choice import CHOOSE, offer_models
@@ -84,12 +84,19 @@ def test_every_calculator_list_offers_your_models(window, model_file, monkeypatc
     other = model_file.with_name("other.model")
     other.write_bytes(b"x")
     plain = offer_models(QComboBox())
-    if not plain.model().item(plain.count() - 1).isEnabled():
-        pytest.skip("MACE is not installed: the entry is offered greyed out")
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a, **k: (str(other), ""))
+    said = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: said.append(a[1]))
+    before = plain.currentData()
+    monkeypatch.setattr(C, "installed", lambda key: False)  # without MACE: says so, no change
     plain.setCurrentIndex(plain.findData(CHOOSE))
     plain.activated.emit(plain.currentIndex())
-    assert plain.currentData() == C.model_key(other)
+    assert said == ["MACE is needed"] and plain.currentData() == before
+    assert C.recent_models()[0] == C.model_key(model_file)
+    monkeypatch.setattr(C, "installed", lambda key: True)  # and with it
+    plain.setCurrentIndex(plain.findData(CHOOSE))
+    plain.activated.emit(plain.currentIndex())
+    assert len(said) == 1 and plain.currentData() == C.model_key(other)
     assert C.recent_models()[0] == C.model_key(other)
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a, **k: ("", ""))
     plain.setCurrentIndex(plain.findData(CHOOSE))
