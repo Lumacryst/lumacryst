@@ -192,6 +192,10 @@ def _rattled(atoms, sigma: float, rng):
     return out
 
 
+#: Every structure of a set is a DFT run: nothing larger than this is a unit cell.
+LARGEST_CRYSTAL = 1000
+
+
 def _random_strain(rng, largest: float) -> np.ndarray:
     e = rng.uniform(-largest, largest, (3, 3))
     return (e + e.T) / 2
@@ -212,6 +216,10 @@ def _low_index(atoms) -> list[tuple[int, int, int]]:
 
 def generate(crystal, recipe: Recipe | None = None) -> TrainingSet:
     """The structures of the recipe, built from the bulk ``crystal`` (ase.Atoms)."""
+    if len(crystal) > LARGEST_CRYSTAL:
+        raise TrainingSetError(f"the open structure has {len(crystal)} atoms; a training set is "
+                               "built from a crystal's unit cell or a small supercell, up to "
+                               f"{LARGEST_CRYSTAL}")  # fmt: skip
     from lumacryst.builders.defects import site_orbits, supercell_for
     from lumacryst.core.data import Structure
 

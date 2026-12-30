@@ -112,6 +112,10 @@ def _nearest_neighbour(atoms) -> float:
     if len(atoms) < 2:
         cell = np.asarray(atoms.cell, float)
         return float(min(np.linalg.norm(row) for row in cell if np.linalg.norm(row) > 0))
+    if len(atoms) > 500:  # a table of all pairs would take gigabytes
+        from lumacryst.core.neighbors import closest_distance
+
+        return closest_distance(atoms, 12.0)
     distances = atoms.get_all_distances(mic=True)
     np.fill_diagonal(distances, np.inf)
     return float(distances.min())

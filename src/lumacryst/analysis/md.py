@@ -57,9 +57,46 @@ class RDFResult:
         return float(self.r[k]), float(g[k]), float(self.r[m]), float(self.coordination[key][m])
 
 
+#: Above this many atoms the pairs are counted without being listed: 20,000 atoms have ten
+#: million pairs within 10 Å, and the list of them takes several gigabytes.
+COUNT_FROM = 3000
+
+
+def _pair_counts(atoms, symbols, elements, edges) -> dict:
+    """(A, B) -> the number of A-B distances in each bin, counted atom block by atom block."""
+    from scipy.spatial import cKDTree
+
+    from lumacryst.core.cancel import tracked
+    from lumacryst.core.neighbors import with_images
+
+    rmax = float(edges[-1])
+    points, which = with_images(atoms, rmax, index=True)
+    kind = np.array([elements.index(s) for s in symbols])
+    home = points[: len(atoms)]
+    every = cKDTree(points)
+    bins, ne = len(edges) - 1, len(elements)
+    out = np.zeros(ne * ne * bins)
+    # as many atoms at a time as keep about two million pairs in memory
+    around = len(atoms) / atoms.cell.volume * 4.2 * rmax**3
+    block = max(50, int(2e6 / max(around, 1.0)))
+    for start in tracked(range(0, len(home), block), lambda _k: "pairs of atoms"):
+        some = home[start : start + block]
+        near = cKDTree(some).sparse_distance_matrix(every, rmax, output_type="coo_matrix")
+        real = near.col != near.row + start  # not the atom itself; its images are pairs
+        d = near.data[real]
+        at = np.minimum((d / rmax * bins).astype(int), bins - 1)
+        at -= d < edges[at]  # rounding in the division, against the edges themselves
+        at += (d >= edges[at + 1]) & (at < bins - 1)
+        code = (kind[near.row[real] + start] * ne + kind[which[near.col[real]]]) * bins + at
+        out += np.bincount(code, minlength=len(out))
+    out = out.reshape(ne, ne, bins)
+    return {(a, b): out[x, y] for x, a in enumerate(elements) for y, b in enumerate(elements)}
+
+
 def rdf(frames, rmax: float = 8.0, nbins: int = 200, pairs=None) -> RDFResult:
     """RDFs of ASE Atoms ``frames`` (3D periodic). ``pairs``: (A, B) element pairs for
     partial RDFs; default every pair of elements present."""
+    from lumacryst.core.cancel import each_frame
     from lumacryst.core.neighbors import neighbor_list
 
     frames = list(frames)
@@ -85,10 +122,19 @@ def rdf(frames, rmax: float = 8.0, nbins: int = 200, pairs=None) -> RDFResult:
     n = len(symbols)
     g = {"total": np.zeros(nbins), **{f"{a}-{b}": np.zeros(nbins) for a, b in pairs}}
     hist_sum = {k: np.zeros(nbins) for k in g}
-    for atoms in frames:
+    for atoms in each_frame(frames):
         if len(atoms) != n:
             raise ValueError("all frames must have the same atoms")
         vol = atoms.cell.volume
+        if n > COUNT_FROM:
+            for key, h in _pair_counts(atoms, sym, elements, edges).items():
+                a, b = key
+                hist_sum["total"] += h
+                g["total"] += vol * h / (n * n * shell)
+                if f"{a}-{b}" in g:
+                    g[f"{a}-{b}"] += vol * h / (counts[a] * counts[b] * shell)
+                    hist_sum[f"{a}-{b}"] += h
+            continue
         i, j, d = neighbor_list("ijd", atoms, rmax)
         h, _ = np.histogram(d, bins=edges)
         g["total"] += vol * h / (n * n * shell)

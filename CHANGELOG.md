@@ -64,6 +64,12 @@ version is 0, a minor bump may change behaviour.
 
 ### Fixed
 
+- **The buttons inside the windows on large structures** (I04), pressed one by one on a
+  polycrystal of 19,000 atoms. Bicrystal, Spin Spiral and Pair Distribution no longer run
+  out of memory. Ring Statistics, Pores, Structure Factor, RDF, Short-Range Order and
+  Similarity work in the background above 2,000 atoms, with their progress and a **Stop**
+  button. Phonons, Training Files and Hydrogen Diffusion say at once that they start from a
+  unit cell, and Roll refuses a crystal so thick that its atoms would land on each other.
 - **A quick double-click on an atom centres the view on a slow computer too** (G01). When
   both clicks came before the view was drawn again, nothing moved and the atom was
   deselected.

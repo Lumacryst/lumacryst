@@ -180,6 +180,12 @@ def roll(atoms, along=0, normal=2, turn: float = 360.0, vacuum: float = 12.0,
         closest_before=closest_before,
         closest_after=_closest(out),
     )
+    if 0 < report.closest_after < 0.3:
+        raise DeformError(
+            f"atoms would land on top of each other ({report.closest_after:.2f} Å apart): the "
+            f"structure is {np.ptp(local):.0f} Å thick, too thick for a radius of "
+            f"{bend_radius:.0f} Å. Roll a sheet or a thin slab, or bend to a larger radius"
+        )
     _warn_if_crushed(report)
     return out, report
 

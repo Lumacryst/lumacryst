@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QPushButton,
 )
 
+from lumacryst.gui.background import heavy
 from lumacryst.gui.dft_post_windows import _FigureWindow, _spin
 from lumacryst.gui.energetics_windows import _number, _text_box
 from lumacryst.visual.energetics import COLORS
@@ -311,9 +312,10 @@ class PairDistributionWindow(_RunWindow):
     def _compute(self):
         from lumacryst.analysis import spectra
 
-        return spectra.pair_distribution(
-            self.frames(), self.rmax.value(), 0.02, self.width.value(), self.weighting.currentData()
-        )
+        frames, rmax = list(self.frames()), self.rmax.value()
+        width, weighting = self.width.value(), self.weighting.currentData()
+        return heavy(self, "Pairs of atoms", lambda: spectra.pair_distribution(
+            frames, rmax, 0.02, width, weighting), sum(map(len, frames)))  # fmt: skip
 
     def fit(self):
         from lumacryst.analysis import spectra

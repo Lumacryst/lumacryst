@@ -217,12 +217,11 @@ def moment_vectors(structure: Structure) -> tuple[np.ndarray, bool] | None:
 def arrow_length(structure: Structure, magnetic) -> float:
     """A length (Å) for the largest moment's arrow that reads at a glance: 0.9 of the
     shortest distance between two magnetic atoms, kept between 1.5 and 4.5 Å."""
-    from lumacryst.core.neighbors import neighbor_list
+    from lumacryst.core.neighbors import closest_distance
 
     magnetic = np.asarray(list(magnetic), dtype=int)
     if len(magnetic) < 2:
         return 3.0
     atoms = structure.to_ase()[magnetic]
-    d = neighbor_list("d", atoms, 8.0)
-    d = d[d > 1e-6]
-    return float(np.clip(0.9 * d.min(), 1.5, 4.5)) if len(d) else 3.0
+    nearest = closest_distance(atoms, 8.0)
+    return float(np.clip(0.9 * nearest, 1.5, 4.5)) if nearest > 1e-6 else 3.0

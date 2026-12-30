@@ -58,3 +58,9 @@ def tracked(items, name=None):
     # a nested loop leaves this to the outer one, which then counts the item as done
     if items and not getattr(report, "nested", False):
         report(len(items), len(items), "")
+
+
+def each_frame(frames):
+    """The frames of a run, counted; a single frame leaves the counting to what is done
+    with it."""
+    return frames if len(frames) == 1 else tracked(frames, lambda _frame: "frames")

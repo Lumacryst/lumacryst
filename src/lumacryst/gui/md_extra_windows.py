@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from lumacryst.gui import theme
+from lumacryst.gui.background import heavy
 from lumacryst.gui.md_windows import _AnalysisWindow
 from lumacryst.gui.strain_cluster_windows import _store
 
@@ -173,8 +174,10 @@ class StructureFactorWindow(_AnalysisWindow):
         from lumacryst.analysis.structure_factor import spatial_correlation, structure_factor
 
         if self.what.currentData() == "sq":
-            res = structure_factor(self.frames(), self.qmax.value(),
-                                   weighting=self.weighting.currentData())  # fmt: skip
+            frames, q_max = list(self.frames()), self.qmax.value()
+            weighting = self.weighting.currentData()
+            res = heavy(self, "Structure factor", lambda: structure_factor(
+                frames, q_max, weighting=weighting), sum(map(len, frames)))  # fmt: skip
             self.summary.setPlainText(res.summary())
             return res
         name = self.prop.currentData()
@@ -344,8 +347,9 @@ class RingsWindow(_ReportWindow):
             b = data.bonds
             bonds = (b.pairs[:, 0], b.pairs[:, 1], b.offsets)
             cutoff = None
-        return ring_statistics(s.to_ase(), self.max_size.value(), self.method.currentData(),
-                               cutoff, elements, bonds)  # fmt: skip
+        atoms, largest, method = s.to_ase(), self.max_size.value(), self.method.currentData()
+        return heavy(self, "Rings", lambda: ring_statistics(
+            atoms, largest, method, cutoff, elements, bonds), len(atoms))  # fmt: skip
 
     def colour(self) -> bool:
         if self.result is None:

@@ -115,6 +115,10 @@ def _as_ase(structure):
 def _closest(atoms) -> float:
     if len(atoms) < 2:
         return 0.0
+    if len(atoms) > 500:  # a table of all pairs would take gigabytes
+        from lumacryst.core.neighbors import closest_distance
+
+        return closest_distance(atoms, 12.0)
     distances = atoms.get_all_distances(mic=bool(np.any(atoms.pbc)))
     np.fill_diagonal(distances, np.inf)
     return float(distances.min())
