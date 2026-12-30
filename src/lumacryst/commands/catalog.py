@@ -727,6 +727,10 @@ def standard_commands() -> list[Command]:
           "For a molten salt on an alloy: assign ionic charges, plot each element "
           "across the interface, find alloy atoms that dissolved, and follow the "
           "coordination of a cation over the run (M13, M14, B38)", S),
+        C("dyn.hydrogen", "Hydrogen Diffusion", "Dynamics", "Analysis", "footprints",
+          "Hydrogen in a metal or alloy: MD runs at several temperatures, and from them the "
+          "diffusion coefficient and the activation energy with their uncertainties (R59)",
+          size="small"),
         C("dyn.rdf", "RDF", "Dynamics", "Analysis", "activity",
           "Radial distribution function and coordination numbers", CELL),
         C("dyn.msd", "MSD", "Dynamics", "Analysis", "trending-up",

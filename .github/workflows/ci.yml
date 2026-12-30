@@ -125,6 +125,8 @@ jobs:
         run: python validation/stacking_sequence.py
       - name: Segregation to a grain boundary, against brute force over the atoms, direct opening and Monte Carlo
         run: python validation/segregation.py
+      - name: Hydrogen diffusion, random walks with a known barrier, through LAMMPS dumps, and the error bars
+        run: python validation/hydrogen_diffusion.py
       - name: Frank and prismatic dislocation loops, by dislocation analysis and fault naming, before and after EMT relaxation
         run: python validation/dislocation_loops.py
       - name: Multi-walled nanotubes against single-walled tubes (radii, periods, atoms, bonds, strain)

@@ -22,6 +22,10 @@ version is 0, a minor bump may change behaviour.
   interstitial. Writes the DFT folders with job scripts and reads them back as segregation
   energies, the Rice–Wang embrittling potency, the work of separation with the solute and
   McLean's coverage against temperature.
+- **Hydrogen diffusion** (R59), in **Dynamics → Hydrogen Diffusion**: hydrogen on the
+  interstitial sites of the open metal or alloy, LAMMPS or GPUMD runs at several
+  temperatures with job scripts, and from their frames D(T) and the activation energy with
+  error bars taken from the scatter of independent hydrogens, copies and blocks.
 
 ### Changed
 

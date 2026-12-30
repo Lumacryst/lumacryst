@@ -120,6 +120,37 @@ against the LAMMPS inputs for the same task (steps, temperatures, couplings, rat
 and for the files they write. Run one test in both programs with the same NEP model
 before relying on the GPUMD numbers; the sign of a shear curve especially.
 
+## Hydrogen diffusion
+
+*From version 0.1.3.* **Dynamics → Hydrogen Diffusion** measures how fast hydrogen moves
+through a metal or an alloy, and the energy barrier it has to cross. Open the crystal
+without hydrogen; a random alloy or an SQS is built first and opened the same way.
+
+*Write Runs…* repeats the cell to at least 10 Å, puts hydrogen on interstitial sites
+drawn at random (octahedral, tetrahedral or either, no two closer than 2.1 Å), and
+writes one LAMMPS or GPUMD run for each temperature and copy. It asks for the potential,
+the run length and the job script once; every run gets its own temperature, sites and
+velocities, and the potential is kept once in the top folder. Start with one hydrogen, a
+time step of 0.5 fs and frames every 0.1 ps. Choose temperatures at which it hops many
+times in a run: for nickel, 700 K and up with a few hundred picoseconds.
+
+*Read Runs…* follows each hydrogen through its frames, takes off the drift of the crystal,
+drops the equilibration, and gives:
+
+- **D at each temperature**, from the slope of the mean squared displacement. The error
+  is the scatter over hydrogens, copies and four blocks of each run. How straight one
+  curve looks says little, because its points are made of the same few hops;
+- the **activation energy** and D₀, from ln D against 1/T with each point weighted by its
+  error, and D at 300 K with the uncertainty of extrapolating there.
+
+A temperature where the hydrogens moved less than 3 Å, or whose D is not twice its error,
+is left out of the line and shown hollow. More copies or longer runs bring it in. Runs of
+your own can be read too: folders with a temperature in their names (`800K`), a trajectory
+in each, and the time between frames typed in the window.
+
+The MD is classical. Below about room temperature hydrogen tunnels, so the extrapolated
+value there is what a classical particle would do.
+
 ## Radiation damage
 
 *From version 0.1.1.* Three tools prepare and read displacement cascades. The cascade itself is run

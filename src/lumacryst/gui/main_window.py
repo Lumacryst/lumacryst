@@ -3090,6 +3090,17 @@ class MainWindow(QMainWindow):
         self.strain_window.raise_()
         return self.strain_window
 
+    def show_hydrogen(self):
+        """Hydrogen diffusion from MD at several temperatures (R59)."""
+        from lumacryst.gui.hydrogen_window import HydrogenWindow
+
+        if getattr(self, "hydrogen_window", None) is None:
+            self.hydrogen_window = HydrogenWindow(self)
+        self.hydrogen_window.set_data(self.data)
+        self.hydrogen_window.show()
+        self.hydrogen_window.raise_()
+        return self.hydrogen_window
+
     def show_salt(self):
         """Salt Interface window (M13, M14, B38)."""
         from lumacryst.gui.salt_window import SaltWindow
@@ -6822,6 +6833,7 @@ class MainWindow(QMainWindow):
         r.bind("dyn.play", self.play)
         r.bind("dyn.rdf", self.show_rdf)
         r.bind("dyn.salt", self.show_salt)
+        r.bind("dyn.hydrogen", self.show_hydrogen)
         r.bind("dyn.msd", self.show_msd)
         r.bind("dyn.bond_dist", self.show_distributions)
         r.bind("dyn.movie", self.movie_dialog)
