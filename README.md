@@ -6,7 +6,7 @@
   <a href="https://github.com/Lumacryst/lumacryst/releases/latest"><img alt="Download" src="https://img.shields.io/github/v/release/Lumacryst/lumacryst?label=download&color=2d6cdf"></a>
   <a href="https://pypi.org/project/lumacryst/"><img alt="PyPI" src="https://img.shields.io/pypi/v/lumacryst?color=2d6cdf"></a>
   <a href="https://lumacryst.github.io/lumacryst/"><img alt="User guide" src="https://img.shields.io/badge/user%20guide-online-2d6cdf"></a>
-  <a href="https://doi.org/10.5281/zenodo.25621069"><img alt="DOI" src="https://img.shields.io/badge/DOI-10.5281%2Fzenodo.25621069-blue"></a>
+  <a href="https://doi.org/10.5281/zenodo.25779112"><img alt="DOI" src="https://img.shields.io/badge/DOI-10.5281%2Fzenodo.25779112-blue"></a>
   <a href="https://github.com/Lumacryst/lumacryst/blob/main/LICENSE"><img alt="BSD-3-Clause" src="https://img.shields.io/badge/license-BSD--3--Clause-green"></a>
   <img alt="Windows, macOS, Linux" src="https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-lightgrey">
 </p>
@@ -106,7 +106,16 @@ Structures already made this way in 0.1.1 should be built again. A project saved
 
 The window speaks English, French, Spanish, German, Korean, Swedish, Chinese and Russian.
 
-### Coming in 0.1.1 (already on `main`)
+### New in 0.1.2
+
+- **Magnetism:** spin cycloids and helices from a propagation vector, with non-collinear VASP inputs.
+- **Nanotubes** with several walls, of one material or of different ones (carbon in BN in MoS₂).
+- **Defects:** stacking faults, dislocation loops and two-phase polycrystals.
+- **Adsorption** in the subsurface and on the bottom face of a slab.
+- **Simulation set-ups:** GPUMD runs, and more control over training-set DFT jobs on a cluster.
+- **Speed and looks:** files on network drives open without holding up the window; crisper grain boundaries.
+
+### Added in 0.1.1
 
 - **Machine-learned potentials:**
   - training sets built from your crystal, with DFT inputs for each structure;
@@ -179,7 +188,7 @@ Use **Home → Report a Bug** or **Help → Feedback** in the app, or [open an i
 
 ## Citing
 
-LumaCryst is written by Dennis Boakye ([ORCID 0009-0000-5394-058X](https://orcid.org/0009-0000-5394-058X)). If it helps your research, please cite it; the metadata is in [`CITATION.cff`](https://github.com/Lumacryst/lumacryst/blob/main/CITATION.cff). Version 0.1.1 is archived on Zenodo: [doi:10.5281/zenodo.25621069](https://doi.org/10.5281/zenodo.25621069). **Home → Cite What I Used** writes BibTeX for the methods and libraries a session used.
+LumaCryst is written by Dennis Boakye ([ORCID 0009-0000-5394-058X](https://orcid.org/0009-0000-5394-058X)). If it helps your research, please cite it; the metadata is in [`CITATION.cff`](https://github.com/Lumacryst/lumacryst/blob/main/CITATION.cff). Version 0.1.2 is archived on Zenodo: [doi:10.5281/zenodo.25779112](https://doi.org/10.5281/zenodo.25779112). **Home → Cite What I Used** writes BibTeX for the methods and libraries a session used.
 
 ## License
 
