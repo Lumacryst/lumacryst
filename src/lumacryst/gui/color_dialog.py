@@ -115,6 +115,8 @@ class ColorDialog(QDialog):
                              "rule over an earlier one)"))  # fmt: skip
         self.rules = RulesEditor(main)
         lay.addWidget(self.rules)
+        self.fade = FadeEditor(main)
+        lay.addWidget(self.fade)
         lay.addWidget(QLabel("<b>Colour-blind and greyscale check</b>"))
         lay.addWidget(self.check)
         lay.addWidget(safe_button)
@@ -249,11 +251,84 @@ class ColorDialog(QDialog):
 
     # -- buttons
     RESTORED = ("color_by", "color_map", "color_range", "color_scheme", "background",
-                "background_mode", "colour_rules")  # fmt: skip
+                "background_mode", "colour_rules", "fade", "fade_opacity")  # fmt: skip
 
     def reject(self) -> None:
         self.main.set_style(**{f: getattr(self._style, f) for f in self.RESTORED})
         super().reject()
+
+
+class FadeEditor(QWidget):
+    """Which atoms are drawn faded, so that others show through them (E19)."""
+
+    def __init__(self, main):
+        super().__init__()
+        self.main = main
+        self.which = QComboBox()
+        self.which.setEditable(True)
+        self.which.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.which.addItem("Nothing", "")
+        structure = main.data.structure if main.data is not None else None
+        if structure is not None:
+            for symbol in dict.fromkeys(structure.symbols):
+                self.which.addItem(f"Element {symbol}", f"element == '{symbol}'")
+        self.which.setToolTip("An element, for example the host of an alloy, or a selection "
+                              "expression such as structure == 'bcc' or element in "
+                              "('Fe', 'Cr')")  # fmt: skip
+        self.left = QDoubleSpinBox()
+        self.left.setRange(5.0, 90.0)
+        self.left.setDecimals(0)
+        self.left.setSingleStep(5.0)
+        self.left.setSuffix(" %")
+        self.left.setToolTip("How much of a faded atom is left: lower shows more of what is "
+                             "behind it")  # fmt: skip
+        self.note = QLabel()
+        self.note.setWordWrap(True)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("<b>Fade</b>"))
+        row.addWidget(self.which, 1)
+        row.addWidget(QLabel("to"))
+        row.addWidget(self.left)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addLayout(row)
+        lay.addWidget(self.note)
+        style = main.style_
+        k = self.which.findData(style.fade)
+        if k >= 0:
+            self.which.setCurrentIndex(k)
+        else:
+            self.which.setEditText(style.fade)
+        self.left.setValue(100.0 * style.fade_opacity)
+        self.which.activated.connect(self.apply)
+        self.which.lineEdit().editingFinished.connect(self.apply)
+        self.left.valueChanged.connect(self.apply)
+        self._describe()
+
+    def expression(self) -> str:
+        text = self.which.currentText().strip()
+        k = self.which.findText(text)
+        return self.which.itemData(k) if k >= 0 else text
+
+    def apply(self, *_args) -> None:
+        new = {"fade": self.expression(), "fade_opacity": self.left.value() / 100.0}
+        if all(getattr(self.main.style_, name) == value for name, value in new.items()):
+            return
+        self.main.set_style(**new)
+        self._describe()
+
+    def _describe(self) -> None:
+        from lumacryst.visual.build import faded_atoms
+
+        self.note.setText("")
+        if self.main.data is None or not self.expression():
+            return
+        mask, wrong = faded_atoms(self.main.data, self.main.style_)
+        if wrong:
+            self.note.setText(theme.span(wrong, "error"))
+        else:
+            n = 0 if mask is None else int(mask.sum())
+            self.note.setText(f"{n} atoms are faded. Clicks go through them.")
 
 
 class RulesEditor(QWidget):

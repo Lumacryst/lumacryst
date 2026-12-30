@@ -440,3 +440,124 @@ def test_a_solid_is_matte_and_lit_from_the_camera():
     assert solid.specular == 0.0 and solid.frontal == 1.0
     balls = build_scene(data, Style()).shading
     assert balls.specular > 0 and balls.frontal == 0.0
+
+
+def _alloy():
+    from ase.build import bulk
+
+    from lumacryst.core.data import Structure
+
+    atoms = bulk("Fe", cubic=True) * (4, 4, 4)
+    atoms.symbols[63] = "Cr"
+    return Structure.from_ase(atoms)
+
+
+def test_the_host_fades_and_the_rest_stays_solid():
+    from lumacryst.analysis.bonding import detect_bonds
+    from lumacryst.core.data import DataCollection
+    from lumacryst.visual.build import Style, build_scene, style_from_dict, style_to_dict
+
+    s = _alloy()
+    data = DataCollection(structure=s, bonds=detect_bonds(s))
+    style = Style(mode="space-filling", boundary=False, fade="element == 'Fe'", fade_opacity=0.3)
+    solid, veil = build_scene(data, style).spheres
+    assert (len(solid), len(veil)) == (1, 127) and veil.faded and not solid.faded
+    assert np.allclose(veil.colors[:, 3], 0.3) and list(solid.ids) == [63]
+    # a selected atom is seen; of a bond, only the half at the solid atom is solid
+    solid, veil = build_scene(data, style, selection={5}).spheres
+    assert sorted(solid.ids) == [5, 63]
+    sticks = build_scene(data, style.__class__(**{**style.__dict__, "mode": "stick"}))
+    bonds = {b.faded: len(b) for b in sticks.cylinders[:2]}
+    assert bonds[False] == 8 and bonds[True] > 1000
+    # kept in a project; nothing to fade is no fuss; a mistake is said
+    assert style_from_dict(style_to_dict(style)).fade == style.fade
+    assert len(build_scene(data, Style(fade="element == 'W'")).spheres) == 1
+    wrong = build_scene(data, Style(fade="element = 'W'"))
+    assert any("Nothing is faded" in w for w in wrong.warnings)
+
+
+def test_a_veil_does_not_add_up_with_thickness():
+    pytest.importorskip("pygfx")
+    from lumacryst.render.realtime.view import render_image
+    from lumacryst.visual.scene import CameraSpec, RenderScene, SphereBatch
+
+    def picture(layers):
+        """A blue atom behind ``layers`` grey ones at 40 %, seen along -z."""
+        z = np.array([0.0, *(3.0 * (k + 1) for k in range(layers))])
+        centers = np.stack([0 * z, 0 * z, z], axis=1)
+        grey = np.tile([0.6, 0.6, 0.6, 0.4], (layers, 1))
+        spheres = [SphereBatch(centers[:1], [1.0], [[0.1, 0.2, 1.0, 1.0]], [0])]
+        if layers:
+            spheres.append(SphereBatch(centers[1:], np.ones(layers), grey,
+                                       np.arange(1, layers + 1), faded=True))  # fmt: skip
+        scene = RenderScene(spheres=spheres, background=(1.0, 1.0, 1.0, 1.0))
+        scene.camera = CameraSpec((0, 0, 0), 2.0, (0, 0, -1), (0, 1, 0), "orthographic")
+        try:
+            image = render_image(scene, size=(80, 80), safe_mode=True)
+        except Exception as e:
+            pytest.skip(f"no graphics adapter: {e}")
+        return image[40, 40, :3].astype(int)
+
+    bare, one, five = picture(0), picture(1), picture(5)
+    assert abs(bare - one).max() > 20  # it is a veil
+    assert one[2] > one[0] + 30  # and the blue atom shows through it
+    assert abs(one - five).max() <= 2  # five layers look like one
+
+
+def test_a_faded_host_in_svg_pdf_and_path_tracing(tmp_path):
+    """One layer there too: the picture without the host and the one with it, mixed."""
+    from lumacryst.render.export import vector
+    from lumacryst.visual.scene import unveil
+
+    data = DataCollection(structure=_alloy())
+    scene = build_scene(data, Style(mode="space-filling", boundary=False, show_cell=False,
+                                    fade="element == 'Fe'", fade_opacity=0.3))  # fmt: skip
+    left, bare, whole = unveil(scene)
+    assert left == pytest.approx(0.3) and bare.n_spheres == 1 and whole.n_spheres == 128
+    assert unveil(bare) is None and unveil(whole) is None
+    page = vector.build_page(scene, (300, 300))
+    text = vector.write_svg(page, tmp_path / "a.svg").read_text(encoding="utf-8")
+    assert text.count('<g opacity="0.300">') == text.count("</g>") == 1
+    assert "fill-opacity" not in text  # which would add up
+    assert text.count("<circle") == 1 + 128
+    assert vector.write_matplotlib(page, tmp_path / "a.pdf").stat().st_size > 1000
+    half = vector.crop_page(page, (0.0, 0.0, 0.5, 1.0))
+    assert half.whole.width == half.faded.width == 150
+
+    from lumacryst.render.pathtrace.mitsuba_backend import _mix
+
+    white, black = (np.full((2, 2, 4), [v, v, v, 255], np.uint8) for v in (255, 0))
+    assert (_mix(white, white, 0.3) == 255).all()
+    assert _mix(white, black, 0.5)[0, 0, 0] == 188  # half the light, not half the number
+
+
+def test_path_tracing_a_faded_host_is_two_renders(monkeypatch):
+    """Half the samples each; the floor and the lights stay where they were."""
+    from lumacryst.render.pathtrace import mitsuba_backend as mb
+    from lumacryst.visual.scene import unveil
+
+    data = DataCollection(structure=_alloy())
+    scene = build_scene(data, Style(mode="space-filling", boundary=False, show_cell=False,
+                                    fade="element == 'Fe'", fade_opacity=0.3))  # fmt: skip
+    seen, done, shown = [], [], []
+
+    def fake(rs, cam, settings, mask, progress, cancelled, pass_spp, preview):
+        assert unveil(rs) is None  # or it would never end
+        seen.append((rs, settings.spp))
+        progress(1.0)
+        value = 100 if len(seen) == 1 else 200
+        image = np.full((2, 2, 4), [value, value, value, 255], np.uint8)
+        preview(image, 0.5)
+        return image
+
+    monkeypatch.setattr(mb, "render", fake)
+    settings = mb.PathTraceSettings(spp=64)
+    image = mb._render_veiled(scene, unveil(scene), None, settings, None, done.append, None,
+                              16, lambda im, f: shown.append((im[0, 0, 0], f)))  # fmt: skip
+    (bare, a), (whole, b) = seen
+    assert a == b == 32 and done == [0.5, 1.0]
+    assert [f for _, f in shown] == [0.25, 0.75] and shown[0][0] == 100
+    assert 100 < image[0, 0, 0] < 200
+    up = np.array([0.0, 0.0, 1.0])
+    assert mb.ground_height(bare, up) == mb.ground_height(whole, up)
+    assert np.allclose(bare.extent(), whole.extent())

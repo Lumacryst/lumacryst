@@ -207,6 +207,11 @@ class Style:
     #: selection followed by Assign Color. Kept from structure to structure, so the
     #: same picture can be made of the next file.
     colour_rules: tuple[tuple[str, str, str], ...] = ()
+    #: The atoms drawn faded, as a selection expression ("" for none), and how much of
+    #: them is left: the host of an alloy or a grain boundary, so that the solutes
+    #: inside show (E19). Kept from structure to structure like the colour rules.
+    fade: str = ""
+    fade_opacity: float = 0.35
 
     def __post_init__(self):
         if self.mode not in STYLES:
@@ -480,6 +485,38 @@ def rule_masks(data: DataCollection, style: Style):
     return colour_rules(style.colour_rules, data.structure, data_names(data))
 
 
+def faded_atoms(data: DataCollection, style: Style):
+    """(mask of the atoms ``style.fade`` names, or None; what is wrong with it)."""
+    if not style.fade.strip() or data.structure is None:
+        return None, ""
+    from lumacryst.analysis.selection import SelectionError, data_names, evaluate
+
+    try:
+        mask = evaluate(style.fade, data.structure, data_names(data))
+    except SelectionError as e:
+        return None, str(e)
+    return (mask, "") if mask.any() else (None, "")
+
+
+def _split_faded(batch):
+    """The solid and the faded part of a batch of spheres or cylinders."""
+    if isinstance(batch, SphereBatch):
+        faded = batch.colors[:, 3] < 1.0
+        if not faded.any():
+            return [batch]
+        return [SphereBatch(batch.centers[m], batch.radii[m], batch.colors[m], batch.ids[m],
+                            batch.role, faded=f)
+                for m, f in ((~faded, False), (faded, True)) if m.any() or not f]  # fmt: skip
+    alpha = np.minimum(batch.colors0[:, 3], batch.colors1[:, 3])
+    faded = alpha < 1.0
+    if not faded.any():
+        return [batch]
+    batch.colors0[:, 3] = batch.colors1[:, 3] = alpha  # one opacity for each piece
+    return [CylinderBatch(batch.p0[m], batch.p1[m], batch.radii[m], batch.colors0[m],
+                          batch.colors1[m], faded=f)
+            for m, f in ((~faded, False), (faded, True)) if m.any()]  # fmt: skip
+
+
 def _base_colors(data: DataCollection, style: Style) -> np.ndarray:
     numbers = np.asarray(data.structure.numbers)
     if style.color_by:
@@ -750,12 +787,19 @@ def build_scene(
         colors[~lit, :3] *= SPOTLIGHT_DIM
         radii = radii.copy()
         radii[lit] *= SPOTLIGHT_SCALE
+    faded, wrong = faded_atoms(data, style)
+    if wrong:
+        scene.warnings.append(f"Nothing is faded: {wrong}")
+    if faded is not None:
+        colors = colors.copy()
+        colors[faded, 3] = float(np.clip(style.fade_opacity, 0.02, 1.0))
     bond_colors = colors
     plain_colors, plain_radii = colors, radii
     if selection:
         sel = np.fromiter((i for i in selection if 0 <= i < len(s)), dtype=np.int64)
         colors = colors.copy()
         colors[sel, :3] = (1 - SELECTION_MIX) * colors[sel, :3] + SELECTION_MIX * SELECTION_COLOR
+        colors[sel, 3] = 1.0  # a selected atom is always seen
         radii = radii.copy()
         radii[sel] *= SELECTION_SCALE
 
@@ -809,10 +853,13 @@ def build_scene(
     if pies:
         scene.meshes.extend(pies)
         shown = ~np.isin(a, np.fromiter(sites_from(data.metadata), dtype=np.int64))
-        scene.spheres.append(SphereBatch(disp.positions[shown], drawn_radii[shown],
-                                         drawn_colors[shown], a[shown]))  # fmt: skip
+        scene.spheres.extend(_split_faded(
+            SphereBatch(disp.positions[shown], drawn_radii[shown], drawn_colors[shown], a[shown])
+        ))  # fmt: skip
     else:
-        scene.spheres.append(SphereBatch(disp.positions, drawn_radii, drawn_colors, a))
+        scene.spheres.extend(
+            _split_faded(SphereBatch(disp.positions, drawn_radii, drawn_colors, a))
+        )
     if markers is not None and len(markers):
         scene.spheres.append(markers)
 
@@ -822,7 +869,7 @@ def build_scene(
         else:
             cylinders, hbonds = _bond_geometry(disp, dbonds, bond_colors, style)
             if cylinders is not None:
-                scene.cylinders.append(cylinders)
+                scene.cylinders.extend(_split_faded(cylinders))
             if hbonds is not None:
                 scene.lines.append(hbonds)
 

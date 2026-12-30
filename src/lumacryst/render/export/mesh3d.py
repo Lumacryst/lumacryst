@@ -253,6 +253,8 @@ def _detail_for(scene, detail: int | None) -> tuple[int, list[str]]:
     atoms = sum(len(b) for b in getattr(scene, "spheres", []) if getattr(b, "role", "") == "atom")
     bonds = sum(len(b) for b in getattr(scene, "cylinders", []))
     notes: list[str] = []
+    if any(getattr(b, "faded", False) for b in getattr(scene, "spheres", [])):
+        notes.append("Faded atoms are solid in a 3D model: hide them first to see inside.")
     wanted = 2 if detail is None else int(np.clip(detail, 0, 3))
     chosen = wanted
     while chosen > 0:

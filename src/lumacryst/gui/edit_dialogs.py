@@ -88,6 +88,11 @@ class SelectExpressionDialog(QDialog):
                               "(View → Colour) that follows edits and frames")  # fmt: skip
         self.paint.clicked.connect(lambda: self.colour_matches())
         bb.addButton(self.paint, QDialogButtonBox.ButtonRole.ActionRole)
+        self.veil = QPushButton("Fade These")
+        self.veil.setToolTip("Draw the atoms that match as a veil, so that the others show "
+                             "through them; how strong is under View → Colour")  # fmt: skip
+        self.veil.clicked.connect(lambda: self.fade_matches())
+        bb.addButton(self.veil, QDialogButtonBox.ButtonRole.ActionRole)
         form = QFormLayout()
         form.addRow("Expression", self.expression)
         form.addRow("", self.mode)
@@ -115,11 +120,21 @@ class SelectExpressionDialog(QDialog):
             self.count.setText("")
         self.ok.setEnabled(self.mask is not None)
         self.paint.setEnabled(self.mask is not None)
+        self.veil.setEnabled(self.mask is not None)
 
     def apply(self) -> bool:
         if self.mask is None:
             return False
         self.main.set_selection(np.flatnonzero(self.mask), self.mode.currentData())
+        return True
+
+    def fade_matches(self) -> bool:
+        """Draw the atoms the expression names faded (E19)."""
+        if self.mask is None:
+            return False
+        self.main.set_style(fade=self.expression.text().strip())
+        self.count.setText(f"<b>{int(self.mask.sum())}</b> atoms are faded; change it under "
+                           "View → Colour.")  # fmt: skip
         return True
 
     def colour_matches(self, colour: str | None = None, label: str | None = None) -> bool:

@@ -153,6 +153,8 @@ def write(path: str | Path, scene, title: str = "Structure", caption: str = "") 
         bytes_written=path.stat().st_size,
         title=title,
     )
+    if any(getattr(b, "faded", False) for b in scene.spheres):
+        report.notes.append("faded atoms are solid on the page: hide them first to see inside")
     if report.bytes_written > 20e6:
         report.notes.append(
             "this is a large file for supplementary information: fewer repeated "

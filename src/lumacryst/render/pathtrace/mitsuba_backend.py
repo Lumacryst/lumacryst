@@ -447,7 +447,7 @@ def ground_normal(forward, up) -> np.ndarray:
 def ground_height(rs: RenderScene, normal) -> float:
     """Where the floor is along ``normal``: touching the lowest atom."""
     lows = [float((b.centers @ normal - b.radii).min()) for b in rs.spheres
-            if b.role == "atom" and len(b)]  # fmt: skip
+            if b.role in ("atom", "unseen") and len(b)]  # fmt: skip
     if lows:
         return min(lows)
     lo, hi = rs.extent()
@@ -659,6 +659,41 @@ def _lights(preset: str, centre, radius, f, u, r) -> dict:
 
 
 # --------------------------------------------------------------------------- render
+def _mix(over: np.ndarray, under: np.ndarray, left: float) -> np.ndarray:
+    """``left`` of one sRGBA picture over another, mixed as light."""
+    a, b = (np.asarray(p, np.float32) / 255.0 for p in (over, under))
+    alpha = left * a[..., 3:] + (1.0 - left) * b[..., 3:]
+    light = [np.where(p[..., :3] <= 0.04045, p[..., :3] / 12.92,
+                      ((p[..., :3] + 0.055) / 1.055) ** 2.4) * p[..., 3:]
+             for p in (a, b)]  # fmt: skip
+    rgb = (left * light[0] + (1.0 - left) * light[1]) / np.maximum(alpha, 1e-6)
+    out = np.concatenate([_linear_to_srgb(rgb), alpha], axis=-1)
+    return np.clip(np.round(out * 255.0), 0, 255).astype(np.uint8)
+
+
+def _render_veiled(rs, parts, cam, settings, metal_mask, progress, cancelled, pass_spp, preview):
+    """Faded atoms (E19): the picture without them and the picture with them solid,
+    mixed. Making them see-through instead would darken with every layer, and the
+    impurities inside a crystal would not show."""
+    left, bare, whole = parts
+    # not drawn, but the lights and the floor stay where the whole structure puts them
+    bare = replace(bare, spheres=bare.spheres + [replace(b, role="unseen", faded=False)
+                                                 for b in rs.spheres if b.faded])  # fmt: skip
+    half = replace(settings, spp=max(1, (int(settings.spp) + 1) // 2))
+
+    def part(at):
+        return progress and (lambda f: progress(0.5 * (at + f)))
+
+    def mixed(image, fraction):
+        preview(_mix(image, under, left), 0.5 * (1.0 + fraction))
+
+    under = render(bare, cam, half, metal_mask, part(0), cancelled, pass_spp,
+                   preview and (lambda image, f: preview(image, 0.5 * f)))  # fmt: skip
+    over = render(whole, cam, half, metal_mask, part(1), cancelled, pass_spp,
+                  preview and mixed)  # fmt: skip
+    return _mix(over, under, left)
+
+
 def render(
     rs: RenderScene,
     cam: ViewCamera,
@@ -684,6 +719,12 @@ def render(
     is added on top. A third, quick render of the structure alone tells floor pixels
     from structure pixels at the outlines. With the environment shown as the backdrop
     the floor is an ordinary part of the scene and none of this is needed."""
+    from lumacryst.visual.scene import unveil
+
+    parts = unveil(rs)
+    if parts is not None:
+        return _render_veiled(rs, parts, cam, settings, metal_mask, progress, cancelled,
+                              pass_spp, preview)  # fmt: skip
     select_variant()
     import mitsuba as mi
 

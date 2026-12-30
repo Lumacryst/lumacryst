@@ -220,7 +220,7 @@ class CutDialog(QDialog):
         if s is None:
             return
         scene = self.main.graph.render_scene
-        shown = len(scene.spheres[0]) if scene.spheres else 0
+        shown = sum(len(b) for b in scene.spheres if b.role == "atom")
         self.note.setText(f"{shown} of the drawn atoms are left." if self.enabled.isChecked()
                           else theme.span("Nothing is cut away."))  # fmt: skip
 

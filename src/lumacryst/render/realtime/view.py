@@ -6,7 +6,12 @@ import numpy as np
 import pygfx as gfx
 
 from lumacryst.render.realtime import gpu
-from lumacryst.render.realtime.impostors import AtomSpheres, BondCylinders, ImpostorMaterial
+from lumacryst.render.realtime.impostors import (
+    AtomSpheres,
+    BondCylinders,
+    ImpostorMaterial,
+    VeilMaterial,
+)
 from lumacryst.visual.scene import CameraSpec, RenderScene, ViewCamera
 
 
@@ -24,6 +29,7 @@ class SceneGraph:
         self.background = gfx.Background.from_color("#ffffff")
         self.root.add(self.background, self.content)
         self.material = ImpostorMaterial(pick_write=True)
+        self.veil_materials = (VeilMaterial("depth"), VeilMaterial("colour"))
         # Lights for meshes (isosurfaces); impostor atoms shade themselves.
         self.root.add(gfx.AmbientLight(intensity=0.9))
         self.headlight = gfx.DirectionalLight(intensity=2.2)
@@ -124,16 +130,27 @@ class SceneGraph:
         self.content.clear()
         self._pick_map.clear()
         self._billboards = []
+        veils = []
         for b in rs.spheres:
-            if len(b):
+            if len(b) and b.faded:
+                veils.append((AtomSpheres, (b.centers, b.radii, b.colors)))
+            elif len(b):
                 obj = AtomSpheres(b.centers, b.radii, b.colors, self.material)
                 self._pick_map[id(obj)] = (b.role, b.ids, b.centers)
                 self.content.add(obj)
         for c in rs.cylinders:
-            if len(c):
+            if len(c) and c.faded:
+                veils.append((BondCylinders, (c.p0, c.p1, c.radii, c.colors0, c.colors1)))
+            elif len(c):
                 self.content.add(
                     BondCylinders(c.p0, c.p1, c.radii, c.colors0, c.colors1, self.material)
                 )
+        for order, material in enumerate(self.veil_materials if veils else ()):
+            material.apply(rs.shading)
+            for kind, arrays in veils:
+                obj = kind(*arrays, material)
+                obj.render_order = order - 2  # after the solid atoms, before other blending
+                self.content.add(obj)
         for m in rs.meshes:
             if len(m):
                 self.content.add(_mesh(m))

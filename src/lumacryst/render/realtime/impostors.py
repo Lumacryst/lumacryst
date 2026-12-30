@@ -79,6 +79,21 @@ class ImpostorMaterial(gfx.Material):
         return {"instance_index": values["index"]}
 
 
+class VeilMaterial(ImpostorMaterial):
+    """Faded atoms and bonds, in two passes: ``depth`` writes only where the nearest of
+    them is, then ``colour`` blends that one layer over what is behind.
+
+    Plain transparency adds up: behind ten layers of host atoms at 30 % an impurity is
+    gone. One layer looks the same however thick the crystal is, needs no sorting, and
+    costs a second draw call. A click goes through it to the solid atoms."""
+
+    def __init__(self, veil: str, **kwargs):
+        first = veil == "depth"
+        super().__init__(alpha_mode="blend", depth_write=first, depth_compare="<=",
+                         pick_write=False, **kwargs)  # fmt: skip
+        self.veil = veil
+
+
 class AtomSpheres(gfx.WorldObject):
     """Spheres from ``positions`` (N,3), ``radii`` (N,), ``colors`` (N,4 sRGBA)."""
 
@@ -111,6 +126,9 @@ class BondCylinders(gfx.WorldObject):
 
 _COMMON_WGSL = """
 {$ include 'pygfx.std.wgsl' $}
+
+// How far behind its own surface (Å) the depth pass of the veil is written.
+const VEIL: f32 = 0.02;
 
 struct VertexInput {
     @builtin(vertex_index) index : u32,
@@ -216,8 +234,16 @@ fn fs_main(varyings: Varyings) -> FragmentOutput {
     let normal = (hit - varyings.center) / varyings.radius;
 
     var out: FragmentOutput;
+    $$ if veil == "depth"
+    out.color = vec4<f32>(0.0);
+    out.depth = hit_depth(hit + rd * VEIL);
+    $$ elif veil == "colour"
+    out.color = vec4<f32>(shade(varyings.color.rgb, normal), varyings.color.a);
+    out.depth = hit_depth(hit);
+    $$ else
     out.color = vec4<f32>(shade(varyings.color.rgb, normal), 1.0);
     out.depth = hit_depth(hit);
+    $$ endif
     $$ if write_pick
     out.pick = pick_pack(u32(u_wobject.global_id), 20) + pick_pack(varyings.pick_idx, 32);
     $$ endif
@@ -301,8 +327,16 @@ fn fs_main(varyings: Varyings) -> FragmentOutput {
     if (y > 0.5 * baba) { base = varyings.color2.rgb; }
 
     var out: FragmentOutput;
+    $$ if veil == "depth"
+    out.color = vec4<f32>(0.0);
+    out.depth = hit_depth(hit + rd * VEIL);
+    $$ elif veil == "colour"
+    out.color = vec4<f32>(shade(base, normal), varyings.color.a);
+    out.depth = hit_depth(hit);
+    $$ else
     out.color = vec4<f32>(shade(base, normal), 1.0);
     out.depth = hit_depth(hit);
+    $$ endif
     $$ if write_pick
     out.pick = pick_pack(u32(u_wobject.global_id), 20) + pick_pack(varyings.pick_idx, 32);
     $$ endif
@@ -321,6 +355,10 @@ class _ImpostorShader(BaseShader):
     type = "render"
     attributes: tuple[str, ...] = ()
     code = ""
+
+    def __init__(self, wobject):
+        super().__init__(wobject)
+        self["veil"] = getattr(wobject.material, "veil", "")
 
     def get_bindings(self, wobject, shared, scene=None):
         geometry = wobject.geometry

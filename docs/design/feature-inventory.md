@@ -182,6 +182,7 @@ This document lists every feature we intend to cover, where the idea comes from 
 | E16 | Surface mesh / solvent-accessible surface ✅ | OVITO | — | **Write** (alpha shapes) | P4 | L |
 | E17 | Phonon / vibrational mode animation ✅ | — | phonopy / ASE Vibrations eigenvectors | **Write** | P4 | M |
 | E18 | Scene panel: the cell, the bonds and each element with a visibility tick box; double-click selects ✅ | V_ASE, OVITO | ours | New | P3 | M |
+| E19 | Fade an element or the atoms an expression names, so others show through: only the nearest faded layer is drawn, so it does not add up with thickness ✅ | OVITO (transparency) | — | **Write** | P1 | H |
 
 ## F. Volumetric data
 
