@@ -349,9 +349,8 @@ def test_tools_that_need_an_add_on_say_where_to_get_it():
     box = _calculator_box()
     for row in range(box.count()):
         key = box.itemData(row)
-        if key == CHOOSE:  # asks for a model file: greyed out with the hint without MACE
-            if not box.model().item(row).isEnabled():
-                assert "Add-ons" in box.itemText(row)
+        if key == CHOOSE:  # asks for a model file, and then says what that model needs
+            assert box.model().item(row).isEnabled()
             continue
         if not calculators.installed(key):
             assert "Add-ons" in box.itemText(row)
