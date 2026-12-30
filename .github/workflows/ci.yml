@@ -128,6 +128,9 @@ jobs:
 
       - name: Grain-boundary search
         run: python validation/boundary_search.py
+
+      - name: Properties against temperature
+        run: python validation/quasi_harmonic.py
       - name: Hydrogen diffusion, random walks with a known barrier, through LAMMPS dumps, and the error bars
         run: python validation/hydrogen_diffusion.py
       - name: Frank and prismatic dislocation loops, by dislocation analysis and fault naming, before and after EMT relaxation
