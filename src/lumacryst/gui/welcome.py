@@ -61,46 +61,37 @@ class News:
 
 WHATS_NEW: tuple[News, ...] = (
     News(
-        "Spin spirals: cycloids and helices from a propagation vector, seen face-on, "
-        "with non-collinear VASP inputs",
-        "elec.spin_spiral",
-        "Spin Spiral",
+        "Grain boundaries: search for the lowest-energy structure of a boundary",
+        "surface.boundary_search",
+        "Boundary Search",
     ),
     News(
-        "Examples: CeSiI, the van der Waals heavy-fermion metal, and its spin cycloid "
-        "from neutron data",
-        "help.tutorials",
-        "Examples",
-    ),
-    News("Go on drawing an open molecule: the sketcher's From Canvas", "build.sketch", "Sketch"),
-    News(
-        "Stacking faults and dislocation loops put into a crystal",
-        "build.stacking_fault",
-        "Stacking Fault",
+        "Where solutes go at a grain boundary, and whether they embrittle it",
+        "surface.segregation",
+        "Segregation",
     ),
     News(
-        "Multi-walled nanotubes, now of mixed materials (carbon in BN in MoS2), and "
-        "two-phase polycrystals",
-        "build.nanotube",
-        "Nanotube",
+        "Thermal expansion, bulk modulus and heat capacity against temperature",
+        "elec.thermal",
+        "Thermal Expansion",
     ),
     News(
-        "Adsorption sites below the surface and on the bottom face",
-        "surface.sites",
-        "Adsorption Sites",
+        "Hydrogen diffusion in metals and alloys: run files, D(T) and the barrier",
+        "dyn.hydrogen",
+        "Hydrogen Diffusion",
     ),
-    News("GPUMD runs, besides LAMMPS", "dyn.lammps_inputs", "LAMMPS Inputs"),
+    News("Fade the host to see the solutes inside", "view.color_property", "Colour"),
     News(
-        "Fixed: Rectangular Cell and Orient Crystal no longer put atoms on top of each other",
-        "surface.rectangular",
-        "Rectangular Cell",
+        "DeePMD-kit models, and new training structures where the models disagree",
+        "dyn.ml_new",
+        "New Structures",
     ),
     News(
-        "Fixed: the potentiostat charges the metal the right way, and stops when the "
-        "electrons stop converging",
-        "surface.potentiostat",
-        "Potentiostat",
+        "EAM files (.eam.alloy, .eam.fs) in every calculator list",
+        "elec.quick_relax",
+        "Quick Relax",
     ),
+    News("Large polycrystals no longer freeze the tools; long work has a Stop button"),
 )
 
 

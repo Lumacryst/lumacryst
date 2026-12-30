@@ -328,7 +328,7 @@ def test_whats_new_links_name_real_commands(window) -> None:
     from lumacryst.support import gallery
 
     for news in WHATS_NEW:
-        assert news.command in window.actions, news.command
+        assert not news.command or news.command in window.actions, news.command
     for key in EXAMPLES:
         gallery.by_key(key)
         assert example_picture(key) is not None, key

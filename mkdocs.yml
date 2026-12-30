@@ -47,11 +47,11 @@ theme:
         icon: material/weather-sunny
         name: Light
 extra:
-  version: "0.1.2"
+  version: "0.1.3"
   # A line shown above every page (HTML). Empty it when it no longer applies.
   announce: >-
-    <b>LumaCryst 0.1.2</b> (30 December) fixes Rectangular Cell and Orient Crystal, which
-    in 0.1.1 could put atoms on top of each other.
+    Still on <b>LumaCryst 0.1.1</b>? Please update: there, Rectangular Cell and Orient
+    Crystal could put atoms on top of each other.
     <a href="https://github.com/Lumacryst/lumacryst#known-issue-in-lumacryst-011">If you
     made structures with them in 0.1.1</a>
   keywords: >-

@@ -18,7 +18,7 @@
 </p>
 
 > [!NOTE]
-> **LumaCryst 0.1.2 (30 December 2026) fixes a fault of 0.1.1:** Rectangular Cell and Orient Crystal could put atoms on top of each other. [If you made structures with them in 0.1.1](#known-issue-in-lumacryst-011)
+> **Still on 0.1.1? Please update.** In that version Rectangular Cell and Orient Crystal could put atoms on top of each other. [If you made structures with them in 0.1.1](#known-issue-in-lumacryst-011)
 
 ![The LumaCryst window: a copper polycrystal coloured grain by grain](https://raw.githubusercontent.com/Lumacryst/lumacryst/main/src/lumacryst/help/images/gallery/grains.png)
 
@@ -129,7 +129,16 @@ Every picture here was built and drawn by LumaCryst itself.
 
 The window speaks English, French, Spanish, German, Korean, Swedish, Chinese and Russian.
 
-### New in 0.1.2
+### New in 0.1.3
+
+- **Grain boundaries:** search for the lowest-energy structure of a boundary, and scan where solutes segregate, with the embrittling potency.
+- **Thermal expansion**, bulk modulus and heat capacity against temperature.
+- **Hydrogen diffusion** in metals and alloys: run files, D(T) and the activation energy with error bars.
+- **Potentials:** DeePMD-kit models, EAM files in every calculator list, stacking faults in training sets, and new training structures picked where the models disagree.
+- **Looks:** fade the host to see the solutes inside.
+- **Speed:** large polycrystals no longer freeze the tools, and run folders are written and read in the background with a Stop button.
+
+### Added in 0.1.2
 
 - **Magnetism:** spin cycloids and helices from a propagation vector, with non-collinear VASP inputs.
 - **Nanotubes** with several walls, of one material or of different ones (carbon in BN in MoS₂).
