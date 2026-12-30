@@ -17,6 +17,11 @@ version is 0, a minor bump may change behaviour.
   dislocations and twinning: the intrinsic and extrinsic faults, a twin, and seven frames
   of one {111} half sliding over the other, as made and rattled; I1, I2 and E for hcp;
   also at random-alloy compositions. Unticked by default.
+- **Segregation** (R61), in **Surface → Segregation**: a solute, or a pair, on every
+  distinct site of a grain boundary and of the surface it opens into, substitutional or
+  interstitial. Writes the DFT folders with job scripts and reads them back as segregation
+  energies, the Rice–Wang embrittling potency, the work of separation with the solute and
+  McLean's coverage against temperature.
 
 ### Changed
 

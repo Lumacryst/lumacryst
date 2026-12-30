@@ -104,6 +104,42 @@ opening, `gap_0.000` and so on; *Read Runs* reads the final energy of each from
 built-in calculator (*Compute Now*, with the atoms held where they are). *Open in the
 View* applies the opening to the structure as an undoable step.
 
+## Segregation to a grain boundary
+
+*From version 0.1.3.* **Surface → Segregation** asks where a solute goes at a grain
+boundary and what it does there. Open a grain-boundary cell (**Build → Grain Boundary**,
+or a file), relax it first, and type the solute: `Te`, or `Te Cr` to put pairs on
+neighbouring sites too. *Find the Sites* locates the boundary, lists the sites near it
+that symmetry does not make equal and selects them in the view. *Between the atoms* puts
+the solute in the gaps instead, for hydrogen, boron or carbon.
+
+*Write Inputs…* makes one VASP folder per run, all with the same settings and the cell
+fixed, with job scripts and `submit_all.sh`: the clean boundary, the solute inside the
+grain, on every site of the boundary, and on every site of the surface the boundary
+leaves when it is pulled apart. The surface is the same cell opened by 12 Å on the plane
+that cuts the fewest bonds. *Read Runs…* takes that folder back; runs that have not
+finished are left out and named. *Compute Now* does the whole scan with a built-in
+calculator or a machine-learned potential, for a first look.
+
+What you get for each site:
+
+- the **segregation energy**, E_seg = [E(site) − E(clean)] − [E(bulk site) − E(clean)].
+  Negative: the solute leaves the grain for that site;
+- the **embrittling potency** of Rice and Wang, E_seg(boundary) − E_seg(surface).
+  Positive: the solute gains more on the surface, so the boundary comes apart more
+  easily. The work of separation is given clean and with the solute;
+- for pairs, their **interaction**: what is left when each solute's own segregation
+  energy is taken off. Negative: they attract each other there;
+- the **coverage**, McLean's isotherm summed over the sites, against temperature for the
+  concentration you type. It is for a dilute solute that does not interact with itself.
+
+Two things to watch. The bulk site is the atom farthest from every boundary, and in a
+short cell that is not far; the window says how far, and a separate bulk crystal can be
+the reference instead. And a symmetric boundary can sit on a saddle point that only a
+solute's presence lets it leave, which would count the boundary's own gain as
+segregation. All runs therefore start with the same small random displacement (0.02 Å),
+and *Read Runs* says when a boundary has changed away from the solute.
+
 ## Stacking faults
 
 *From version 0.1.1.* **Surface → Stacking Faults** gives the generalised

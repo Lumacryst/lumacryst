@@ -66,6 +66,8 @@ class TrainingDftDialog(QDialog):
     choices are remembered for the next set."""
 
     SETTING = "training.dft"
+    #: What a dialog for another kind of scan says instead (R61).
+    NOTE = ""
 
     def __init__(self, parent=None):
         from lumacryst.core import settings as stored
@@ -185,6 +187,8 @@ class TrainingDftDialog(QDialog):
             "can be compared; a model learns from differences between them. POTCARs "
             "come from the folder set in Electronic → VASP Inputs. submit_all.sh "
             "submits each folder and skips those whose run has finished.")  # fmt: skip
+        if self.NOTE:
+            note = _note(self.NOTE)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
                                    | QDialogButtonBox.StandardButton.Cancel)  # fmt: skip
         buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Choose Folder and Write…")
