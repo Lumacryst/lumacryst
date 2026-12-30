@@ -9,7 +9,7 @@ authors:
 license: BSD-3-Clause
 repository-code: "https://github.com/Lumacryst/lumacryst"
 doi: "10.5281/zenodo.25779112"
-version: "0.1.2"
+version: "0.1.3"
 date-released: "2026-12-30"
 keywords:
   - crystallography

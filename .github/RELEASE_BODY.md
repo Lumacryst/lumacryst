@@ -1,4 +1,16 @@
-LumaCryst 0.1.2: a free program for building, viewing and analysing crystal structures, with publication rendering built in. **This version fixes a bug in 0.1.1**: making a slab from Cleave Slab rectangular, or orienting a crystal with Orient Crystal, could put atoms on top of each other and leave others out. It also fixes the computational potentiostat, which put charge on the metal the wrong way. New in this version: spin spirals (cycloids and helices from a propagation vector, drawn as arrows, with non-collinear VASP inputs), with the spin cycloid of the van der Waals heavy-fermion metal CeSiI among the examples; stacking faults put straight into a crystal (fcc and hcp), Frank and prismatic dislocation loops, multi-walled nanotubes, also of mixed materials such as carbon in boron nitride in MoS₂, two-phase polycrystals with Kurdjumov–Sachs and Nishiyama–Wassermann orientations, subsurface and bottom-face adsorption sites, GPUMD runs from the LAMMPS Inputs window, and the sketcher's From Canvas, which brings an open molecule back into the sketcher. Everything is in the [changelog](https://github.com/Lumacryst/lumacryst/blob/v0.1.2/CHANGELOG.md); how to use it is in the user guide, inside the app under **Home → User Guide** (F1).
+LumaCryst 0.1.3: a free program for building, viewing and analysing crystal structures, with publication rendering built in.
+
+New in this version:
+
+- **Boundary Search**: the lowest-energy structure of a grain boundary of one element.
+- **Segregation**: a solute on every site of a grain boundary and its surface, with DFT inputs, segregation energies and the embrittling potency.
+- **Thermal Expansion**: volume, expansion, bulk modulus and heat capacity against temperature.
+- **Hydrogen Diffusion**: run files at several temperatures, then D(T) and the activation energy with error bars.
+- **DeePMD-kit** models and **EAM** files as calculators, stacking faults in training sets, and **New Structures** where the models disagree.
+- **Fade** the host to see the solutes inside.
+- **Large structures**: tools and their buttons no longer freeze the window or run out of memory on a polycrystal of tens of thousands of atoms. Long work runs in the background, with a Stop button.
+
+**If you still use 0.1.1, please update**: there, Rectangular Cell and Orient Crystal could put atoms on top of each other. Everything is in the [changelog](https://github.com/Lumacryst/lumacryst/blob/v0.1.3/CHANGELOG.md); how to use it is in the user guide, inside the app under **Home → User Guide** (F1).
 
 ## Installing
 
@@ -9,7 +21,7 @@ LumaCryst 0.1.2: a free program for building, viewing and analysing crystal stru
 | Ubuntu 24.04 (x86-64) | the `.deb` with `noble` in its name | `sudo apt install ./lumacryst_*noble*.deb` |
 | Ubuntu 26.04 (x86-64) | the `.deb` with `resolute` in its name | `sudo apt install ./lumacryst_*resolute*.deb` |
 | Other Linux, or an older Ubuntu | the `.whl`, as in the last row | `lumacryst` |
-| Any, with Python ≥ 3.12 | the `.whl` below: `pip install "lumacryst-0.1.2-py3-none-any.whl[gui,pathtrace]"` | `lumacryst` |
+| Any, with Python ≥ 3.12 | the `.whl` below: `pip install "lumacryst-0.1.3-py3-none-any.whl[gui,pathtrace]"` | `lumacryst` |
 
 LumaCryst is also on PyPI: `pip install "lumacryst[gui,pathtrace]"`.
 

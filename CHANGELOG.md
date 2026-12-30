@@ -7,6 +7,8 @@ version is 0, a minor bump may change behaviour.
 
 ## [Unreleased]
 
+## [0.1.3] — 2026-12-30
+
 ### Added
 
 - **Fade the host, see the solutes** (E19). View → Colour → **Fade** draws an element, or
@@ -80,6 +82,19 @@ version is 0, a minor bump may change behaviour.
   *Cleave Slab*, *Point Defects*, *Grain Boundary*, *Brillouin Zone* and others) are greyed
   out above 2,000 atoms, *XRD Pattern* above 1,500 and *Bond Valence* above 1,000, and say
   so. Every tool was opened on a polycrystal of 77,000 atoms to check.
+- **Unsaved tabs kept after a crash are not lost with their list** (R31). When the list of
+  tabs in the recovery folder was damaged, or another program held it at that moment, the
+  whole folder was deleted at the next start. The tabs are now offered without the list, or
+  left for the start after.
+
+### Known limitations
+
+- **Segregation** and **Hydrogen Diffusion** are checked on made-up data and closed forms,
+  not yet against published DFT energies or the measured barrier of nickel.
+- **Boundary Search** takes one element and does not find structures that spread over
+  several cells of the boundary (split kites).
+- **Thermal Expansion** leaves out part of the anharmonicity: for copper the expansion comes
+  out about a seventh smaller than from molecular dynamics with the same potential.
 
 ## [0.1.2] — 2026-12-30
 
@@ -676,7 +691,8 @@ far only seen files written in the documented layout rather than real output
 - The first start of an installed app is slow (several seconds) while it compiles
   its Python modules into a cache; later starts are quicker.
 
-[Unreleased]: https://github.com/Lumacryst/lumacryst/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/Lumacryst/lumacryst/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/Lumacryst/lumacryst/releases/tag/v0.1.3
 [0.1.2]: https://github.com/Lumacryst/lumacryst/releases/tag/v0.1.2
 [0.1.1]: https://github.com/Lumacryst/lumacryst/releases/tag/v0.1.1
 [0.1.0]: https://github.com/Lumacryst/lumacryst/releases/tag/v0.1.0
