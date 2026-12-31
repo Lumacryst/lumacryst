@@ -49,3 +49,63 @@ def test_a_failed_build_step_reaches_the_log(tmp_path, monkeypatch, body, said):
         assert said == "no_such_thing"
     text = log.read_text(encoding="utf-8")
     assert said in text and "a step of the build failed" in text
+
+
+def _source_only(tmp_path, version="1.0"):
+    """A source archive whose setup.py asks for a compiled part, as CHGNet's does."""
+    import io
+    import tarfile
+
+    path = tmp_path / f"chgnet-{version}.tar.gz"
+    files = {
+        "setup.py": "raise SystemExit('Microsoft Visual C++ 14.0 or greater is required')",
+        "pyproject.toml": f"[project]\nname = 'chgnet'\nversion = '{version}'\n",
+        "chgnet/__init__.py": "",
+    }
+    with tarfile.open(path, "w:gz") as archive:
+        for name, text in files.items():
+            info = tarfile.TarInfo(f"chgnet-{version}/{name}")
+            info.size = len(text)
+            archive.addfile(info, io.BytesIO(text.encode()))
+    return path
+
+
+READY = "chgnet-1.0-cp312-cp312-win_amd64.whl"
+
+
+@pytest.mark.parametrize("ending, plain", [("chgnet-1.0.tar.gz", True), (READY, False)])
+def test_chgnet_is_installed_without_its_compiled_part(tmp_path, ending, plain):
+    """The owner's CHGNet install on Windows, 31 Dec 2026: no C++ compiler."""
+    import shutil
+    from pathlib import Path
+
+    archive = _source_only(tmp_path)
+    limits = tmp_path / "limits.txt"
+    limits.write_text("", encoding="utf-8")
+    asked = []
+
+    def run(command):
+        if "--report" in command:
+            item = {"metadata": {"name": "chgnet", "version": "1.0"},
+                    "download_info": {"url": f"https://files/{ending}"}}  # fmt: skip
+            report = {"install": [item]}
+            Path(command[command.index("--report") + 1]).write_text(json.dumps(report))
+        elif "download" in command:
+            shutil.copy(archive, command[command.index("--dest") + 1])
+        else:
+            asked.append(command[-1])
+            if plain:
+                setup = Path(command[-1], "setup.py").read_text(encoding="utf-8")
+                assert "Visual" not in setup and "setup()" in setup
+        return 0
+
+    code = addon_install.main(["--target", str(tmp_path / "addons"), "--constraint", str(limits),
+                               "chgnet"], run=run)  # fmt: skip
+    assert code == 0 and len(asked) == 1
+    assert (asked[0] == "chgnet==1.0") is not plain
+
+
+def test_a_source_that_cannot_be_fetched_is_left_to_pip(tmp_path):
+    item = "chgnet==1.0"
+    got = addon_install.without_compiled_part(item, tmp_path / "a", None, lambda command: 1)
+    assert got == item

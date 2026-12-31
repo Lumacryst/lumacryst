@@ -70,6 +70,9 @@ version is 0, a minor bump may change behaviour.
   which failed on one computer and stopped the install. MACE uses that package only for
   training on a SLURM cluster. When another package cannot be built, the add-on log now
   says why.
+- **CHGNet in Help → Add-ons without a C++ compiler** (P01). CHGNet has no ready-made
+  package for the Python inside the installers, so installing it needed a compiler. Its one
+  compiled part is now left out; the results are the same.
 - **The buttons inside the windows on large structures** (I04), pressed one by one on a
   polycrystal of 19,000 atoms. Bicrystal, Spin Spiral and Pair Distribution no longer run
   out of memory. Ring Statistics, Pores, Structure Factor, RDF, Short-Range Order and

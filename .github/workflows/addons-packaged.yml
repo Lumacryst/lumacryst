@@ -79,7 +79,7 @@ jobs:
           Get-Content $log | Select-Object -Last 120
           Get-ChildItem -Recurse -ErrorAction SilentlyContinue $env:LOCALAPPDATA -Filter "*.log" | Where-Object { $_.FullName -match "umaCryst" } | ForEach-Object { Write-Host "=== $($_.FullName)"; Get-Content $_.FullName | Select-Object -Last 40 }
           if (-not (Select-String -Path $log -Pattern "as the window: exit code 0, installed True")) { exit 1 }
-      - name: ILMlip first, then MACE, into the app's own add-ons folder (the owner's order)
+      - name: ILMlip first, then MACE and CHGNet, into the app's own add-ons folder (the owner's order)
         shell: pwsh
         run: |
           $exe = Get-ChildItem -Recurse -ErrorAction SilentlyContinue "$env:LOCALAPPDATA\Programs", "$env:ProgramFiles" -Filter "LumaCryst.exe" | Select-Object -First 1
@@ -95,7 +95,9 @@ jobs:
           Write-Host "add-ons folder: $target"
           $i = 0
           # ILMlip as the 0.1.1 test build installed it (PyTorch 2.16), then MACE as now
-          foreach ($package in @("ilmlip", "mace-torch>=0.3.10 torch<2.16")) {
+          # then CHGNet with the compiler hidden, as on a computer that has none
+          Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer" -Filter "vswhere.exe" | Rename-Item -NewName "vswhere-hidden.exe"
+          foreach ($package in @("ilmlip", "mace-torch>=0.3.10 torch<2.16", "chgnet>=0.3.0 torch<2.16")) {
             $i += 1
             # nothing cached from an earlier step: python-hostlist is built afresh
             Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "$env:LOCALAPPDATA\pip\cache"
@@ -118,7 +120,7 @@ jobs:
           }
           Remove-Item Env:\LUMACRYST_AS_PYTHON
           Get-ChildItem $target | Format-Table Name
-      - name: Compute an energy with MACE inside the installed app
+      - name: Compute energies with MACE and CHGNet inside the installed app
         shell: pwsh
         run: |
           $exe = Get-ChildItem -Recurse -ErrorAction SilentlyContinue "$env:LOCALAPPDATA\Programs", "$env:ProgramFiles" -Filter "LumaCryst.exe" | Select-Object -First 1
@@ -146,6 +148,10 @@ jobs:
               pid = calculator_process.helper().pid
               out.write(f'helper {pid}: {there:.4f} eV, same {abs(here - there) < 1e-6}\n')
               calculator_process.shutdown()
+              calculators.IN_A_PROCESS = False
+              atoms = bulk('Fe', cubic=True)
+              atoms.calc = make('chgnet')
+              out.write(f'chgnet {atoms.get_potential_energy():.4f} eV\n')
           except BaseException:
               out.write(traceback.format_exc())
           out.close()
@@ -154,4 +160,5 @@ jobs:
           Start-Process -FilePath $exe.FullName -ArgumentList "`"$script`"" -Wait -NoNewWindow
           Get-Content "$env:RUNNER_TEMP\mace_check.txt"
           if (-not (Select-String -Path "$env:RUNNER_TEMP\mace_check.txt" -Pattern "^energy")) { exit 1 }
+          if (-not (Select-String -Path "$env:RUNNER_TEMP\mace_check.txt" -Pattern "^chgnet -")) { exit 1 }
           if (-not (Select-String -Path "$env:RUNNER_TEMP\mace_check.txt" -Pattern "^helper .*same True")) { exit 1 }
