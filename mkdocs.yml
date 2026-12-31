@@ -47,9 +47,11 @@ theme:
         icon: material/weather-sunny
         name: Light
 extra:
-  version: "0.1.3"
+  version: "0.1.2"  # the release people can download
   # A line shown above every page (HTML). Empty it when it no longer applies.
   announce: >-
+    The current release is <b>LumaCryst 0.1.2</b>. Tools marked "From version 0.1.3" in this
+    guide are <b>coming in 0.1.3</b>.
     Still on <b>LumaCryst 0.1.1</b>? Please update: there, Rectangular Cell and Orient
     Crystal could put atoms on top of each other.
     <a href="https://github.com/Lumacryst/lumacryst#known-issue-in-lumacryst-011">If you

@@ -250,7 +250,7 @@ Four more families can be ticked:
   environments the range holds. 60 to 100 compositions are enough for four
   elements; more cost DFT time without adding new environments;
 - *grain boundary*: the Σ5 (310) boundary, cubic crystals only;
-- *stacking fault*: for a potential meant for dislocations or twinning, in an fcc or hcp
+- *stacking fault* (from version 0.1.3): for a potential meant for dislocations or twinning, in an fcc or hcp
   crystal of one element. The energy of one close-packed plane shifted over the next sets
   how far a dislocation splits and whether it cross-slips, and no other family contains
   it. The set gets the intrinsic and extrinsic faults and a twin (I1, I2 and E in hcp),
@@ -418,7 +418,7 @@ poor on surfaces says so. The predictions can come from:
 
 A model you trained can also be used in the app: every calculator list (Quick Relax,
 Vibrations, Phonons, Run MD, the genetic searches, Soft Modes and the surface
-tools) has **A model file (MACE, DeePMD, EAM)…** and the model files used lately. A model is
+tools) has **A model file (MACE, DeePMD, EAM)…** (DeePMD and EAM from version 0.1.3) and the model files used lately. A model is
 refused for elements it was not trained on, and every report names it and repeats
 that it is only as good as its training data. From a terminal:
 `lumacryst md POSCAR --calculator my.model`.
