@@ -85,6 +85,51 @@ def placeholders(folder: str | Path) -> Path:
     return path
 
 
+#: Packages with one compiled part that they work without. CHGNet publishes ready-made
+#: packages for Python up to 3.12 only; for a later one pip compiles ``cygraph``, which
+#: needs a C++ compiler few Windows computers have. Without it CHGNet builds its graphs
+#: in Python: the same energies, forces, stresses and moments to the last digit, in the
+#: same time (NaCl and Fe up to 216 atoms, 31 Dec 2026).
+COMPILED_PART_OPTIONAL = frozenset({"chgnet"})
+
+
+def from_source(report: dict) -> set[str]:
+    """The packages of a pip ``--report`` that pip would build from source."""
+    found = set()
+    for item in report.get("install", []) or []:
+        url = (item.get("download_info") or {}).get("url") or ""
+        name = (item.get("metadata") or {}).get("name")
+        if name and url.split("#")[0].endswith((".tar.gz", ".zip")):
+            found.add(_key(name))
+    return found
+
+
+def without_compiled_part(item: str, folder: Path, log: str | None, run) -> str:
+    """Fetch the source of ``item`` (``name==version``) into ``folder`` and take its
+    compiled part out. Returns the folder for pip to install, or ``item`` as it was if
+    that did not work, for pip to try the ordinary way."""
+    import tarfile
+
+    folder.mkdir(parents=True)
+    name = item.partition("==")[0]
+    logging = ["--log", log] if log else []
+    code = int(run(child.command("pip", "download", *COMMON, "--no-deps", "--no-binary", name,
+                                 "--dest", str(folder), *logging, item)))  # fmt: skip
+    archives = list(folder.glob("*.tar.gz"))
+    if code != 0 or len(archives) != 1:
+        return item
+    with tarfile.open(archives[0]) as archive:
+        archive.extractall(folder / "source", filter="data")
+    setups = list((folder / "source").glob("*/setup.py"))
+    if len(setups) != 1 or not (setups[0].parent / "pyproject.toml").is_file():
+        return item
+    # everything but the compiled part is described in pyproject.toml
+    setups[0].write_text("from setuptools import setup\n\nsetup()\n", encoding="utf-8")
+    say(log, f"{item} has no ready-made package for this Python: installing it without its "
+             "compiled part, which it does not need.")  # fmt: skip
+    return str(setups[0].parent)
+
+
 def _key(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
@@ -257,7 +302,17 @@ def _install(args, run) -> int:
     say(args.log, f"Installing {len(wanted)} package(s): {' '.join(wanted)}")
     Path(args.target).mkdir(parents=True, exist_ok=True)
     clear_scripts(args.target)
-    code = int(run(fetch_command(wanted, args.target, args.log)))
+    with tempfile.TemporaryDirectory(
+        prefix="lumacryst-addon-", ignore_cleanup_errors=True
+    ) as build:
+        built = from_source(plan) & COMPILED_PART_OPTIONAL
+        sources = [
+            without_compiled_part(item, Path(build) / str(n), args.log, run)
+            if _key(item.partition("==")[0]) in built
+            else item
+            for n, item in enumerate(wanted)
+        ]
+        code = int(run(fetch_command(sources, args.target, args.log)))
     if code != 0:
         absent = missing(wanted, args.target)
         if not absent:
