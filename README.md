@@ -129,7 +129,9 @@ Every picture here was built and drawn by LumaCryst itself.
 
 The window speaks English, French, Spanish, German, Korean, Swedish, Chinese and Russian.
 
-### New in 0.1.3
+### Coming in 0.1.3
+
+Not in the download yet: the current release is 0.1.2.
 
 - **Grain boundaries:** search for the lowest-energy structure of a boundary, and scan where solutes segregate, with the embrittling potency.
 - **Thermal expansion**, bulk modulus and heat capacity against temperature.
@@ -138,7 +140,7 @@ The window speaks English, French, Spanish, German, Korean, Swedish, Chinese and
 - **Looks:** fade the host to see the solutes inside.
 - **Speed:** large polycrystals no longer freeze the tools, and run folders are written and read in the background with a Stop button.
 
-### Added in 0.1.2
+### New in 0.1.2
 
 - **Magnetism:** spin cycloids and helices from a propagation vector, with non-collinear VASP inputs.
 - **Nanotubes** with several walls, of one material or of different ones (carbon in BN in MoS₂).

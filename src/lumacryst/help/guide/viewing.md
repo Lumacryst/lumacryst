@@ -48,7 +48,7 @@ in greyscale, names the pairs that clash, and offers a safe palette.
 
 ### Fade the host to see what is inside
 
-The *Fade* row of **View → Colour** draws an element as a veil, so the other atoms show through it:
+*From version 0.1.3.* The *Fade* row of **View → Colour** draws an element as a veil, so the other atoms show through it:
 the solutes in an alloy, a segregated grain boundary, a cluster inside a crystal. Choose
 the element from the list, or type a selection expression such as `structure == 'bcc'`
 or `element in ('Fe', 'Cr')`. The percentage says how much of the faded atoms is left.
