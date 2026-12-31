@@ -4,8 +4,7 @@ name: Add-ons in the installed app
 # beside it. That path broke on Windows more than once in ways no test with a real
 # interpreter could show, so here the Windows app is built as the installer builds
 # it and the add-on installer is run inside it, on a package that exists only as
-# source code. Runs when the code involved
-# changes.
+# source code. Runs when the code involved changes.
 on:
   pull_request:
     paths:
@@ -38,6 +37,12 @@ jobs:
           briefcase create windows app --no-input
           briefcase build windows app --no-input
           briefcase package windows app --no-input --adhoc-sign
+      - name: Keep the MSI, for trying on a real computer
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-test-installer
+          path: dist/*.msi
+          retention-days: 14
       - name: Install the MSI
         shell: pwsh
         run: |
@@ -48,8 +53,8 @@ jobs:
       - name: A package that exists only as source, started as the window starts it
         shell: pwsh
         run: |
-          # no console and no standard streams, as Help -> Add-ons has it: the owner's
-          # MACE install failed this way (31 Dec 2026) while the steps below passed
+          # no console and no standard streams, as Help -> Add-ons has it; the steps
+          # below start it from a console, which is not how a user does
           $exe = Get-ChildItem -Recurse -ErrorAction SilentlyContinue "$env:LOCALAPPDATA\Programs", "$env:ProgramFiles" -Filter "LumaCryst.exe" | Select-Object -First 1
           $script = Join-Path $env:RUNNER_TEMP "as_window.py"
           $log = Join-Path $env:RUNNER_TEMP "as_window.log"
