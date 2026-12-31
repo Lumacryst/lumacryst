@@ -96,6 +96,11 @@ def command(module: str, *args: str) -> list[str]:
 #: lines pip uses for a Python interpreter (see :func:`_as_python`).
 AS_PYTHON_ENV = "LUMACRYST_AS_PYTHON"
 
+#: The add-on installer's log file, for the launcher standing in for Python: what it
+#: prints can be lost (a windowed launcher has no console), and pip then says only that
+#: a build "exited with 1".
+LOG_ENV = "LUMACRYST_ADDON_LOG"
+
 _FLAGS_ALONE = frozenset({"-I", "-E", "-s", "-S", "-u", "-B", "-O", "-OO", "-q", "-P"})
 _FLAGS_WITH_VALUE = frozenset({"-W", "-X"})
 
@@ -127,6 +132,17 @@ def _keep_the_standard_library(before: list[str]) -> None:
     for folder in before:
         if folder and folder not in sys.path and _holds_compiled_modules(folder):
             sys.path.append(folder)
+
+
+def _tell_the_log(argv: list[str]) -> None:
+    """Add the exception being handled to the add-on installer's log."""
+    import traceback
+
+    log = os.environ.get(LOG_ENV)
+    if log:
+        with contextlib.suppress(OSError), open(log, "a", encoding="utf-8") as handle:
+            handle.write(f"LumaCryst: a step of the build failed: {argv[1:]}\n")
+            handle.write(traceback.format_exc() + "\n")
 
 
 def _as_python(argv: list[str]) -> int:
@@ -178,7 +194,12 @@ def _as_python(argv: list[str]) -> int:
                 sys.path.insert(0, os.path.dirname(os.path.abspath(args[0])))
             runpy.run_path(args[0], run_name="__main__")
     except SystemExit as e:
+        if _exit_code(e) != 0:
+            _tell_the_log(argv)
         return _exit_code(e)
+    except Exception:
+        _tell_the_log(argv)
+        raise
     return 0
 
 

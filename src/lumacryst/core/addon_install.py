@@ -39,6 +39,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -52,6 +53,36 @@ from lumacryst.core import child
 #: source is prepared by pip, with the launcher standing in for Python
 #: (``child._as_python``); that works for pure Python, not for one that needs a compiler.
 COMMON = ("--no-input", "--disable-pip-version-check", "--prefer-binary")
+
+
+#: Packages an add-on lists but works without, and which would have to be built from
+#: source on the user's machine. MACE imports python-hostlist only to train on several
+#: nodes of a SLURM cluster, and goes on without it (``slurm_distributed.py``).
+NOT_NEEDED = {"python-hostlist": "MACE uses it only for training on a SLURM cluster"}
+_PLACEHOLDER = "0+lumacryst"
+
+
+def placeholders(folder: str | Path) -> Path:
+    """Fill ``folder`` with an empty package for each of :data:`NOT_NEEDED`, for the dry
+    run to choose instead of the real one, and return a constraints file that makes it.
+    None of them is ever installed (see :func:`needed`)."""
+    import zipfile
+
+    folder = Path(folder)
+    lines = []
+    for name in NOT_NEEDED:
+        stem = f"{name.replace('-', '_')}-{_PLACEHOLDER}"
+        info = f"{stem}.dist-info"
+        with zipfile.ZipFile(folder / f"{stem}-py3-none-any.whl", "w") as wheel:
+            about = f"Metadata-Version: 2.1\nName: {name}\nVersion: {_PLACEHOLDER}\n"
+            wheel.writestr(f"{info}/METADATA", about)
+            tags = "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
+            wheel.writestr(f"{info}/WHEEL", tags)
+            wheel.writestr(f"{info}/RECORD", "")
+        lines.append(f"{name}=={_PLACEHOLDER}\n")
+    path = folder / "not-needed.txt"
+    path.write_text("".join(lines), encoding="utf-8")
+    return path
 
 
 def _key(name: str) -> str:
@@ -84,6 +115,8 @@ def needed(report: dict, shipped: dict[str, str] | None = None) -> list[str]:
         meta = item.get("metadata") or {}
         if meta.get("name") and meta.get("version"):
             if shipped and _key(meta["name"]) in shipped:
+                continue
+            if _key(meta["name"]) in NOT_NEEDED and meta["version"] == _PLACEHOLDER:
                 continue
             wanted.append(f"{meta['name']}=={meta['version']}")
     return wanted
@@ -156,8 +189,11 @@ def say(log: str | None, text: str) -> None:
             pass
 
 
-def resolve_command(packages, constraint: str, report: str, log: str | None) -> list[str]:
+def resolve_command(packages, constraint: str, report: str, log: str | None,
+                    stand_ins: Path | None = None) -> list[str]:  # fmt: skip
     extra = ["--log", log] if log else []
+    if stand_ins is not None:
+        extra += ["--constraint", str(stand_ins), "--find-links", str(stand_ins.parent)]
     return child.command("pip", "install", "--dry-run", *COMMON, "--constraint", constraint,
                          "--report", report, *extra, *packages)  # fmt: skip
 
@@ -178,6 +214,8 @@ def main(argv=None, run=subprocess.call) -> int:
     parser.add_argument("--log")
     parser.add_argument("packages", nargs="+")
     args = parser.parse_args(argv)
+    if args.log:
+        os.environ[child.LOG_ENV] = args.log  # for the launcher standing in for Python
     try:
         code = _install(args, run)
     except Exception:  # whatever it is, the window must be able to show it
@@ -192,7 +230,9 @@ def main(argv=None, run=subprocess.call) -> int:
 def _install(args, run) -> int:
     with tempfile.TemporaryDirectory(prefix="lumacryst-addon-") as scratch:
         report = Path(scratch) / "report.json"
-        code = int(run(resolve_command(args.packages, args.constraint, str(report), args.log)))
+        stand_ins = placeholders(scratch)
+        code = int(run(resolve_command(args.packages, args.constraint, str(report), args.log,
+                                       stand_ins)))  # fmt: skip
         if code != 0:
             say(
                 args.log,

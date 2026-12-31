@@ -4,7 +4,7 @@ name: Add-ons in the installed app
 # beside it. That path broke on Windows more than once in ways no test with a real
 # interpreter could show, so here the Windows app is built as the installer builds
 # it and the add-on installer is run inside it, on a package that exists only as
-# source code (python-hostlist, which MACE needs). Runs when the code involved
+# source code. Runs when the code involved
 # changes.
 on:
   pull_request:
@@ -45,6 +45,35 @@ jobs:
           $p = Start-Process msiexec -ArgumentList "/i", "`"$($msi.FullName)`"", "/qn", "/l*v", "`"$env:RUNNER_TEMP\msi.log`"" -Wait -PassThru
           Write-Host "msiexec exit code: $($p.ExitCode)"
           if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\msi.log" | Select-Object -Last 60; exit 1 }
+      - name: A package that exists only as source, started as the window starts it
+        shell: pwsh
+        run: |
+          # no console and no standard streams, as Help -> Add-ons has it: the owner's
+          # MACE install failed this way (31 Dec 2026) while the steps below passed
+          $exe = Get-ChildItem -Recurse -ErrorAction SilentlyContinue "$env:LOCALAPPDATA\Programs", "$env:ProgramFiles" -Filter "LumaCryst.exe" | Select-Object -First 1
+          $script = Join-Path $env:RUNNER_TEMP "as_window.py"
+          $log = Join-Path $env:RUNNER_TEMP "as_window.log"
+          @"
+          import os, subprocess, sys, tempfile
+          from lumacryst.core import addon_install, addons
+          os.environ.pop('LUMACRYST_AS_PYTHON', None)
+          log = r'$log'
+          target = tempfile.mkdtemp()
+          limits = os.path.join(target, 'limits.txt')
+          open(limits, 'w', encoding='utf-8').write(addons.constraints())
+          command = [r'$($exe.FullName)', '--lumacryst-child', 'lumacryst.core.addon_install',
+                     '--target', target, '--constraint', limits, '--log', log, 'nvidia-ml-py3']
+          code = subprocess.call(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, creationflags=0x08000000)
+          open(log, 'a', encoding='utf-8').write(f'\nas the window: exit code {code}, installed '
+                                                 f'{os.path.exists(os.path.join(target, "pynvml.py"))}\n')
+          "@ -replace '(?m)^          ', '' | Set-Content -Path $script -Encoding utf8
+          $env:LUMACRYST_AS_PYTHON = "1"
+          Start-Process -FilePath $exe.FullName -ArgumentList "`"$script`"" -Wait
+          Remove-Item Env:\LUMACRYST_AS_PYTHON
+          Get-Content $log | Select-Object -Last 120
+          Get-ChildItem -Recurse -ErrorAction SilentlyContinue $env:LOCALAPPDATA -Filter "*.log" | Where-Object { $_.FullName -match "umaCryst" } | ForEach-Object { Write-Host "=== $($_.FullName)"; Get-Content $_.FullName | Select-Object -Last 40 }
+          if (-not (Select-String -Path $log -Pattern "as the window: exit code 0, installed True")) { exit 1 }
       - name: ILMlip first, then MACE, into the app's own add-ons folder (the owner's order)
         shell: pwsh
         run: |
